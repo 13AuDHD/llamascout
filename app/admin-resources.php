@@ -31,19 +31,23 @@ function admin_resources_tables_ready(PDO $db): bool
     }
 }
 
-function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false): array
+function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false, bool $facilities = false): array
 {
+    $parentReady = llama_resource_parent_place_ready($db);
+    if ($facilities && !$parentReady) return [];
     $where = [$archived ? 'r.is_active = 0' : 'r.is_active = 1'];
-    if (llama_resource_parent_place_ready($db)) {
-        $where[] = 'r.parent_place_id IS NULL';
+    if ($parentReady) {
+        $where[] = $facilities ? 'r.parent_place_id IS NOT NULL' : 'r.parent_place_id IS NULL';
     }
     $params = [];
 
     if ($search !== '') {
         $where[] = '(r.name LIKE ? OR r.street_address LIKE ? OR r.city LIKE ? OR r.state_region LIKE ?
-            OR r.slug LIKE ? OR CAST(r.id AS CHAR) = ?)';
+            OR r.slug LIKE ? OR CAST(r.id AS CHAR) = ?'
+            . ($facilities ? ' OR p.name LIKE ?' : '') . ')';
         $needle = '%' . $search . '%';
         array_push($params, $needle, $needle, $needle, $needle, $needle, ltrim($search, '#'));
+        if ($facilities) $params[] = $needle;
     }
 
     if (isset(llama_resource_types()[$type])) {
@@ -65,6 +69,7 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
     $statement = $db->prepare(
         'SELECT r.id, r.name, r.slug, r.street_address, r.city, r.state_region,
                 r.resource_type, r.status, r.is_active, r.verified_at,
+                ' . ($facilities ? 'r.parent_place_id, p.name AS parent_place_name,' : 'NULL AS parent_place_id, NULL AS parent_place_name,') . '
                 (SELECT ri.src FROM resource_images ri WHERE ri.resource_id = r.id
                  ORDER BY ri.is_featured DESC, ri.sort_order ASC, ri.id ASC LIMIT 1) AS featured_image,
                 (SELECT COUNT(*) FROM resource_images ri WHERE ri.resource_id = r.id) AS image_count,
@@ -72,7 +77,7 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
                  ORDER BY rs.sort_order ASC, rs.service_type ASC, rs.id ASC LIMIT 1) AS first_service,
                 (SELECT rs.service_type FROM resource_services rs WHERE rs.resource_id = r.id AND rs.is_active = 1
                  ORDER BY rs.sort_order ASC, rs.service_type ASC, rs.id ASC LIMIT 1 OFFSET 1) AS second_service
-         FROM resources r
+         FROM resources r ' . ($facilities ? 'LEFT JOIN places p ON p.id = r.parent_place_id' : '') . '
          WHERE ' . implode(' AND ', $where) . '
          ORDER BY r.name ASC, r.id ASC'
     );
