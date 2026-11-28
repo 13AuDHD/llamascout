@@ -83,9 +83,10 @@ $adminReadiness = (string) file_get_contents($root . '/admin/resource-ledger-rea
 $resourcesAdmin = (string) file_get_contents($root . '/admin/resources.php');
 $check(str_contains($adminReadiness, 'moderation_require_admin()')
     && str_contains($adminReadiness, 'llama_resource_ledger_readiness(db())')
-    && str_contains($resourcesAdmin, 'href="/admin/resource-ledger-readiness.php"')
     && !str_contains($adminReadiness, 'LLAMA_RESOURCE_HISTORY_WRITES_ENABLED=1'),
     'Only authenticated Admins can inspect the schema, and no UI path enables history.');
+$check(!str_contains($resourcesAdmin, 'resource-ledger-readiness.php'),
+    'The retired readiness link must not appear in the Resource inventory or editor.');
 
 $tables = [
     'resource_scout_report_schemas', 'resource_scout_reports',
