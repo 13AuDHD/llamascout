@@ -72,6 +72,8 @@ function llama_place_report_add_basic_location_fields(
         'required' => true,
         'wide' => true,
         'rows' => 5,
+        // Allow detailed descriptions while remaining within a UTF-8 TEXT column.
+        'maxlength' => 16000,
         'min_characters' =>
             llama_place_report_requirement_int(
                 'place_report_description_min_characters',
