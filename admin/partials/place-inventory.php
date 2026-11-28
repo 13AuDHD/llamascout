@@ -1,6 +1,9 @@
 <section class="admin-panel admin-user-filter-panel">
 
 <form class="admin-place-filters" method="get">
+    <?php foreach (($inventoryHiddenFields ?? []) as $field => $value): ?>
+        <input type="hidden" name="<?= moderation_e($field) ?>" value="<?= moderation_e($value) ?>">
+    <?php endforeach; ?>
     <label class="admin-user-search">
         <span>Search <?= moderation_e($inventoryName) ?>s</span>
         <div>
