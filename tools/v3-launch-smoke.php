@@ -777,6 +777,7 @@ $check('Normal reviewed applicability is active', static function () use ($asser
         'washboards' => 'Washboards',
         'potholes' => 'Potholes',
         'mud_risk' => 'Mud',
+        'sand_depth' => 'Sand',
         'steep_grades' => 'Steep grades',
         'drop_off_exposure' => 'Drop-offs',
         'water_crossings' => 'Water crossings',
@@ -793,6 +794,27 @@ $check('Normal reviewed applicability is active', static function () use ($asser
         'Duplicate Water Crossings follow-up question is still approved');
     $assert(!isset($roadFields['downed_tree_risk']),
         'Duplicate Downed Tree Risk follow-up question is still approved');
+    foreach ([
+        'approach_deep_ruts'=>'approach_deep_ruts', 'rocks'=>'rocks',
+        'washboards'=>'washboards', 'potholes'=>'potholes', 'mud_risk'=>'mud_risk',
+        'sand_depth'=>'sand_depth', 'steep_grades'=>'steep_grades',
+        'drop_off_exposure'=>'drop_off_exposure', 'water_crossing_depth'=>'water_crossings',
+        'downed_tree_severity'=>'downed_tree_risk',
+    ] as $key=>$pill) {
+        $field = $roadFields[$key] ?? [];
+        $assert(($field['type'] ?? '') === 'rating', $key . ' must use a 1–5 rating');
+        $assert(in_array('place', $field['report_scopes'] ?? [], true), $key . ' must belong to Place');
+        $input = ['type'=>'developed-campground', 'approach_road_hazards'=>[$pill]];
+        $assert(llama_place_report_question_applicable($input, $key), $key . ' must appear when its pill is selected');
+        foreach ([['none'], ['unknown'], []] as $selection) {
+            $input['approach_road_hazards'] = $selection;
+            $assert(!llama_place_report_question_applicable($input, $key), $key . ' must hide without its pill');
+        }
+        foreach (['1','5'] as $rating) {
+            $assert(llama_place_report_parse_answer($field, $rating)['value'] === (int) $rating, $key . ' rating must parse');
+        }
+    }
+
 
     $assert(($roadFields['approach_fee_required']['label'] ?? '') === 'Road access/Parking fee?',
         'Road access/Parking fee question label does not match');
