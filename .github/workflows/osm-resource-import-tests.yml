@@ -9,6 +9,9 @@ on:
       - 'admin/resource-address-enrichment.php'
       - 'admin/js/admin-resource-address-enrichment.js'
       - 'admin/resources.php'
+      - 'app/admin-resources.php'
+      - 'admin/partials/place-inventory.php'
+      - 'admin/js/admin-resource-conversion.js'
       - 'tools/tests/resource-address-enrichment.php'
       - 'tools/migrations/20261128_resource_address_enrichment.sql'
       - 'css/site/features/resource-form.css'
@@ -93,6 +96,8 @@ jobs:
           php -l admin/resource-address-enrichment.php
           php -l admin/resources.php
           php -l app/admin-resources.php
+          php -l admin/partials/place-inventory.php
+          node --check admin/js/admin-resource-conversion.js
           node --check admin/js/admin-resource-address-enrichment.js
           php tools/tests/resource-address-enrichment.php
           php -l resource.php
