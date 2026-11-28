@@ -135,8 +135,8 @@ function llama_place_report_layout_assignments(): array
         'getting_there:road_conditions' => [
             'road_surface', 'road_width', 'approach_road_condition',
             'approach_road_hazards', 'approach_deep_ruts',
-            'rocks', 'washboards', 'potholes', 'mud_risk',
-            'steep_grades', 'drop_off_exposure',
+            'rocks', 'washboards', 'potholes', 'mud_risk', 'sand_depth',
+            'steep_grades', 'drop_off_exposure', 'water_crossing_depth', 'downed_tree_severity',
         ],
 
         'getting_there:vehicle_access' => [
