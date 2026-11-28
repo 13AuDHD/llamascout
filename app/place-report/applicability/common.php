@@ -352,7 +352,8 @@ function llama_place_report_apply_common_applicability(
 
     llama_place_report_append_applicable($fields, [
         'approach_road_hazards', 'approach_deep_ruts', 'rocks',
-        'washboards', 'potholes', 'mud_risk', 'steep_grades', 'drop_off_exposure',
+        'washboards', 'potholes', 'mud_risk', 'sand_depth', 'steep_grades', 'drop_off_exposure',
+        'water_crossing_depth', 'downed_tree_severity',
     ], $typeRule('in', array_values(array_diff($approachTypes, ['rv-park-resort']))));
 
     llama_place_report_append_applicable($fields, [

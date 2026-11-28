@@ -24,6 +24,7 @@ function llama_place_report_add_road_condition_questions(callable $add): void
                 'washboards' => 'Washboards',
                 'potholes' => 'Potholes',
                 'mud_risk' => 'Mud',
+                'sand_depth' => 'Sand',
                 'steep_grades' => 'Steep grades',
                 'drop_off_exposure' => 'Drop-offs',
                 'water_crossings' => 'Water crossings',
@@ -40,6 +41,15 @@ function llama_place_report_add_road_condition_questions(callable $add): void
             'low' => 'Very poor',
             'high' => 'Excellent',
         ]);
+
+    foreach ([
+        'sand_depth' => ['Sand depth', 'Shallow', 'Very deep'],
+        'water_crossing_depth' => ['Water crossing depth', 'Shallow', 'Very deep'],
+        'downed_tree_severity' => ['Downed tree severity', 'Minor', 'Severe'],
+    ] as $key => [$label, $low, $high]) {
+        $add($key, $label, 'road_access', 'rating', 'details.' . $key,
+            $common + ['low' => $low, 'high' => $high]);
+    }
 
     $add('approach_deep_ruts', 'Deep ruts', 'road_access', 'rating',
         'details.approach_deep_ruts', $common + [
@@ -69,6 +79,9 @@ function llama_place_report_apply_road_hazard_dependencies(array &$fields): void
         'water_crossings',
         'downed_tree_risk',
         'approach_deep_ruts',
+        'sand_depth',
+        'water_crossing_depth',
+        'downed_tree_severity',
     ];
 
     foreach ($hazards as $key) {
@@ -80,7 +93,11 @@ function llama_place_report_apply_road_hazard_dependencies(array &$fields): void
         $existing[] = [
             'field' => 'approach_road_hazards',
             'operator' => 'in',
-            'value' => [$key],
+            'value' => [match ($key) {
+                'water_crossing_depth' => 'water_crossings',
+                'downed_tree_severity' => 'downed_tree_risk',
+                default => $key,
+            }],
         ];
         $fields[$key]['applicable_if'] = $existing;
     }

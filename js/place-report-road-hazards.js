@@ -3,8 +3,10 @@
 
   const HAZARDS = [
     'approach_deep_ruts', 'rocks', 'washboards', 'potholes',
-    'mud_risk', 'steep_grades', 'drop_off_exposure'
+    'mud_risk', 'sand_depth', 'steep_grades', 'drop_off_exposure',
+    'water_crossing_depth', 'downed_tree_severity'
   ];
+  const pillFor = key => ({water_crossing_depth: 'water_crossings', downed_tree_severity: 'downed_tree_risk'})[key] || key;
   const SPECIAL = new Set(['none', 'unknown']);
   const query = (root, selector) => root.querySelector(selector);
   const quote = (name) => CSS.escape(name);
@@ -40,7 +42,7 @@
       const anyChecked = hazards.some(el => el.checked);
       if (anyChecked) return;
       HAZARDS.forEach(key => {
-        if (answered(key) && byValue.has(key)) byValue.get(key).checked = true;
+        if (answered(key) && byValue.has(pillFor(key))) byValue.get(pillFor(key)).checked = true;
       });
     }
 
@@ -53,7 +55,7 @@
         const card = fieldCard(key);
         if (!card) return;
         // During question inventory review, no parent answer hides a question.
-        card.hidden = !inventoryReview && (noneOrUnknown || !selected.has(key));
+        card.hidden = !inventoryReview && (noneOrUnknown || !selected.has(pillFor(key)));
       });
     }
 
