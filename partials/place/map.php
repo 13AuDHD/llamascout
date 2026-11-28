@@ -228,6 +228,33 @@ $placeMapEditorUrl =
             $placeMapFeaturesApi
         ) ?>"
     >
+        <?php foreach (($placeFacilities ?? []) as $linkedFacility): ?>
+            <?php if (empty($linkedFacility['has_coordinates'])) continue; ?>
+            <?php
+            $linkedFacilityId = (int) $linkedFacility['id'];
+            $linkedFacilityPhoto = trim((string) ($linkedFacility['featured_image']['src'] ?? ''));
+            if ($linkedFacilityPhoto === '') {
+                require_once dirname(__DIR__, 2) . '/app/contribution-presentation.php';
+                $linkedFacilityPhoto = llama_contribution_photo_url($db);
+            } else {
+                $linkedFacilityPhoto = llama_resource_image_url($linkedFacilityPhoto);
+            }
+            ?>
+            <template data-linked-facility-point
+                data-facility-id="<?= $linkedFacilityId ?>"
+                data-latitude="<?= place_h((string) $linkedFacility['latitude']) ?>"
+                data-longitude="<?= place_h((string) $linkedFacility['longitude']) ?>"
+                data-name="<?= place_h((string) $linkedFacility['name']) ?>">
+                <a class="place-explorer-map-card is-purple" href="/resource.php?slug=<?= rawurlencode((string) $linkedFacility['slug']) ?>">
+                    <?php if ($linkedFacilityPhoto !== ''): ?><img src="<?= place_h($linkedFacilityPhoto) ?>" alt=""><?php endif; ?>
+                    <span class="place-explorer-map-card-body">
+                        <span>Facility · <?= place_h((string) $linkedFacility['resource_type_label']) ?></span>
+                        <strong><?= place_h((string) $linkedFacility['name']) ?></strong>
+                        <span>View Facility details</span>
+                    </span>
+                </a>
+            </template>
+        <?php endforeach; ?>
         <?php if ($placeMapHasLayerAccess): ?>
 
             <div
