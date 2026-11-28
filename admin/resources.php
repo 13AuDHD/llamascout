@@ -139,6 +139,12 @@ if (
                 // succeed or fail as one database transaction.
                 $db->beginTransaction();
                 try {
+                    // Saving an archived listing must not silently republish it.
+                    $activeCheck = $db->prepare('SELECT is_active FROM resources WHERE id = ? FOR UPDATE');
+                    $activeCheck->execute([$resourceId]);
+                    if ((int) $activeCheck->fetchColumn() !== 1) {
+                        throw new InvalidArgumentException('Restore this archived Resource before editing it.');
+                    }
                     $resourceId = admin_resource_save(
                         $db,
                         $actorUserId,
@@ -194,6 +200,18 @@ if (
                 }
                 header('Location: ' . $location, true, 303);
 
+                exit;
+            }
+
+            if ($action === 'convert_facility') {
+                admin_resource_convert_to_facility($db, $actorUserId, $resourceId, (int) ($_POST['conversion_parent_place_id'] ?? 0));
+                header('Location: /resources.php?converted=1', true, 303);
+                exit;
+            }
+
+            if ($action === 'restore') {
+                admin_resource_restore($db, $actorUserId, $resourceId);
+                header('Location: /resources.php?restored=1', true, 303);
                 exit;
             }
 
@@ -310,7 +328,14 @@ if (
     $tablesReady
     && (string) ($_GET['deactivated'] ?? '') === '1'
 ) {
-    $notice = 'Resource deactivated.';
+    $notice = 'Resource removed from the active inventory. You can restore it from Archived Resources.';
+}
+
+if ($tablesReady && ($_GET['converted'] ?? '') === '1') {
+    $notice = 'Resource converted to a Facility and moved to its Parent Place.';
+}
+if ($tablesReady && ($_GET['restored'] ?? '') === '1') {
+    $notice = 'Resource restored.';
 }
 
 if (
@@ -397,7 +422,10 @@ if ($showInventory) {
         $filterValue = '';
     }
     $states = admin_resources_states($db);
-    $resources = admin_resources_list($db, $search, '', $state, $filterValue);
+    $archivedInventory = ($_GET['archived'] ?? '') === '1';
+    $inventoryHiddenFields = $archivedInventory ? ['archived' => '1'] : [];
+    $inventoryUrl = $archivedInventory ? '/resources.php?archived=1' : '/resources.php';
+    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory);
     $stockImage = $resources ? llama_contribution_photo_url($db) : '';
     $statuses = array_replace(llama_resource_statuses(), ['closed' => 'Unavailable']);
 
@@ -726,11 +754,44 @@ $e =
     <?php endif; ?>
     <?php endif; ?>
 
-    <?php if ($editing && !empty($resource['is_active'])): ?>
+    <?php if ($editing && !$resourceSubmission && !$adminFacilityForm && !empty($resource['is_active']) && llama_resource_parent_place_ready($db)): ?>
+    <section class="admin-user-action-box">
+        <h3>Convert to Facility</h3>
+        <p>Move this Resource into an existing Place. Its coordinates, services, photos and saved observations are preserved. Its public URL changes to a Facility URL.</p>
+        <form method="post" data-resource-conversion>
+            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="resource_action" value="convert_facility">
+            <input type="hidden" name="resource_id" value="<?= (int) $resourceId ?>">
+            <label><span>Find Parent Place</span>
+                <input type="search" data-conversion-search autocomplete="off" placeholder="Search by Place name, city, or ID">
+            </label>
+            <button class="admin-button is-muted" type="button" data-conversion-find>Search Places</button>
+            <label><span>Parent Place</span>
+                <select name="conversion_parent_place_id" data-conversion-select required>
+                    <option value="">Select a Place</option>
+                </select>
+            </label>
+            <p data-conversion-status role="status" aria-live="polite"></p>
+            <button class="admin-button" type="submit" data-conversion-submit disabled>Convert to Facility</button>
+        </form>
+    </section>
+    <script src="/js/admin-resource-conversion.js?v=1" defer></script>
+    <?php endif; ?>
+
+    <?php if ($editing && !$resourceSubmission && !$adminFacilityForm && empty($resource['is_active'])): ?>
+    <form class="admin-user-action-box" method="post">
+        <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+        <input type="hidden" name="resource_action" value="restore">
+        <input type="hidden" name="resource_id" value="<?= (int) $resourceId ?>">
+        <button class="admin-button" type="submit">Restore Resource</button>
+    </form>
+    <?php endif; ?>
+
+    <?php if ($editing && !$resourceSubmission && !empty($resource['is_active'])): ?>
     <form
         class="admin-user-action-box"
         method="post"
-        onsubmit="return confirm('Deactivate this Resource?');"
+        onsubmit="return confirm('Remove this listing from active use? Its data will be retained.');"
     >
         <input
             type="hidden"
@@ -754,7 +815,7 @@ $e =
             class="admin-button is-muted"
             type="submit"
         >
-            Deactivate Resource
+            <?= $adminFacilityForm ? 'Deactivate Facility' : 'Remove Resource' ?>
         </button>
     </form>
     <?php endif; ?>
@@ -765,7 +826,11 @@ $e =
 <?php // Resource photos are managed only in the shared Resource editor above. ?>
 
 <?php if ($showInventory): ?>
-    <p><a class="admin-button" href="/resource-address-enrichment.php">Missing Resource addresses</a></p>
+    <div class="admin-user-form-actions">
+        <a class="admin-button" href="/resource-address-enrichment.php">Missing Resource addresses</a>
+        <a class="admin-button is-muted" href="<?= $archivedInventory ? '/resources.php' : '/resources.php?archived=1' ?>"><?= $archivedInventory ? 'Active Resources' : 'Archived Resources' ?></a>
+    </div>
+    <?php if ($archivedInventory): ?><p>Archived Resources are hidden from the public map and active inventory. Open Manage to restore one.</p><?php endif; ?>
     <?php require __DIR__ . '/partials/place-inventory.php'; ?>
 <?php endif; ?>
 

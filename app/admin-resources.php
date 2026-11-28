@@ -31,9 +31,12 @@ function admin_resources_tables_ready(PDO $db): bool
     }
 }
 
-function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = ''): array
+function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false): array
 {
-    $where = ['1 = 1'];
+    $where = [$archived ? 'r.is_active = 0' : 'r.is_active = 1'];
+    if (llama_resource_parent_place_ready($db)) {
+        $where[] = 'r.parent_place_id IS NULL';
+    }
     $params = [];
 
     if ($search !== '') {
@@ -988,6 +991,57 @@ function admin_resource_save(
     }
 
     return $resourceId;
+}
+
+/**
+ * Reclassify the existing Resource, never copy or delete it. Historical
+ * reports retain their original target kind; the current read bridge
+ * falls back to saved Experience until a new Facility report is approved.
+ */
+function admin_resource_convert_to_facility(PDO $db, int $actorUserId, int $resourceId, int $parentPlaceId): void
+{
+    if ($resourceId < 1 || $parentPlaceId < 1 || !llama_resource_parent_place_ready($db)) {
+        throw new InvalidArgumentException('Select an existing Resource and Parent Place.');
+    }
+    $db->beginTransaction();
+    try {
+        $stmt = $db->prepare('SELECT id, name, parent_place_id, is_active FROM resources WHERE id = ? FOR UPDATE');
+        $stmt->execute([$resourceId]);
+        $resource = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$resource || !(int) $resource['is_active'] || (int) $resource['parent_place_id'] > 0) {
+            throw new InvalidArgumentException('Only an active standalone Resource can be converted.');
+        }
+        $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured") FOR UPDATE');
+        $parent->execute([$parentPlaceId]);
+        if (!$parent->fetchColumn()) {
+            throw new InvalidArgumentException('Choose an active or featured Parent Place.');
+        }
+        $slug = 'facility-' . $parentPlaceId . '-' . llama_resource_slug((string) $resource['name']);
+        if (strlen($slug) > 190) {
+            throw new InvalidArgumentException('Shorten the Resource name before converting.');
+        }
+        $duplicate = $db->prepare('SELECT id FROM resources WHERE id <> ? AND
+            (slug = ? OR (parent_place_id = ? AND name = ?)) LIMIT 1');
+        $duplicate->execute([$resourceId, $slug, $parentPlaceId, $resource['name']]);
+        if ($duplicate->fetchColumn()) {
+            throw new InvalidArgumentException('A matching Facility already exists at this Place. Review the existing Facility first.');
+        }
+        $update = $db->prepare('UPDATE resources SET parent_place_id = ?, slug = ?, updated_by = ? WHERE id = ?');
+        $update->execute([$parentPlaceId, $slug, $actorUserId > 0 ? $actorUserId : null, $resourceId]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
+
+function admin_resource_restore(PDO $db, int $actorUserId, int $resourceId): void
+{
+    $stmt = $db->prepare('UPDATE resources SET is_active = 1, updated_by = ? WHERE id = ? AND is_active = 0 AND parent_place_id IS NULL');
+    $stmt->execute([$actorUserId > 0 ? $actorUserId : null, $resourceId]);
+    if ($stmt->rowCount() !== 1) {
+        throw new InvalidArgumentException('Archived standalone Resource not found.');
+    }
 }
 
 function admin_resource_deactivate(
