@@ -103,4 +103,10 @@ $assert(llama_resource_by_slug($db,$readResource($stationId)['slug'])===[],'Arch
 admin_resource_restore($db,9,$stationId);
 $assert(count(admin_resources_list($db,'Service filter fuel station','','','propane'))===1,'Restore returns Resource with existing services');
 $assert(admin_resources_list($db,'Service filter fuel station','','','',true)===[],'Restored Resource no longer archived');
+$db->exec("ALTER TABLE places ADD COLUMN IF NOT EXISTS name VARCHAR(160) NULL");
+$db->exec("UPDATE places SET name='Mather Campground' WHERE id=1");
+$linkedRows=admin_resources_list($db,'Mather Campground','','','shower',false,true);
+$assert(count($linkedRows)===1 && (int)$linkedRows[0]['id']===$laundryId,'Existing converted Facility discoverable by Parent Place and service');
+$assert($linkedRows[0]['parent_place_name']==='Mather Campground','Linked Facility inventory identifies parent');
+$assert(admin_resources_list($db,'Service filter laundromat')===[],'Linked inventory does not restore standalone listing');
 echo "PASS: Resource conversion, data preservation, removal and restore.\n";

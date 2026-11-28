@@ -723,6 +723,9 @@
 
     const createFeaturePopup =
         (feature) => {
+            if (feature.linkedFacilityTemplate) {
+                return feature.linkedFacilityTemplate.content.firstElementChild.cloneNode(true);
+            }
             const wrapper =
                 document.createElement(
                     'div'
@@ -1357,60 +1360,44 @@
 
     const loadMappedAreas =
         async () => {
-            if (
-                !hasExactCoordinates
-                || mappedAreasApi === ''
-            ) {
-                return;
+            if (!hasExactCoordinates) return;
+
+            // Linked Facility markers are projected from the authorized
+            // Place's canonical Resource records, not duplicated map features.
+            const linked = Array.from(mapCard?.querySelectorAll('template[data-linked-facility-point]') || [])
+                .filter(template => template.dataset.latitude !== '' && template.dataset.longitude !== ''
+                    && Number.isFinite(Number(template.dataset.latitude))
+                    && Number.isFinite(Number(template.dataset.longitude)))
+                .map(template => ({
+                    id: 'resource:' + template.dataset.facilityId,
+                    feature_type: 'facility_area',
+                    label: template.dataset.name,
+                    geometry: {type: 'Point', coordinates: [
+                        Number(template.dataset.longitude), Number(template.dataset.latitude)
+                    ]},
+                    linkedFacilityTemplate: template
+                }));
+            let legacy = [];
+            if (mappedAreasApi !== '') {
+                try {
+                    const url = new URL(mappedAreasApi, window.location.href);
+                    const season = new URLSearchParams(window.location.search).get('season');
+                    if (season && /^\d+$/.test(season)) url.searchParams.set('season', season);
+                    const response = await fetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+                    if (response.ok) {
+                        const payload = await response.json();
+                        if (payload?.ok === true && Array.isArray(payload.features)) legacy = payload.features;
+                    }
+                } catch (error) {
+                    console.error('Llama Scout mapped area request error:', error);
+                }
             }
 
             try {
-                const url = new URL(mappedAreasApi, window.location.href);
-                const season = new URLSearchParams(window.location.search).get('season');
-                if (season && /^\d+$/.test(season)) url.searchParams.set('season', season);
-                const response =
-                    await fetch(
-                        url,
-                        {
-                            credentials:
-                                'same-origin',
-
-                            headers: {
-                                Accept:
-                                    'application/json'
-                            }
-                        }
-                    );
-
-                if (!response.ok) {
-                    return;
-                }
-
-                const payload =
-                    await response.json();
-
-                if (
-                    !payload
-                    || payload.ok !== true
-                    || !Array.isArray(
-                        payload.features
-                    )
-                ) {
-                    return;
-                }
-
-                const features =
-                    payload.features
-                        .filter(
-                            (feature) =>
-                                feature
-                                && feature.geometry
-                                // Members may use the full map-features API,
-                                // but camping loops and parking groupings are
-                                // now administrative, not visitor map layers.
-                                && feature.feature_type !== 'camping_area'
-                                && feature.feature_type !== 'parking_area'
-                        );
+                const features = [...legacy, ...linked].filter(feature =>
+                    feature && feature.geometry
+                    && feature.feature_type !== 'camping_area'
+                    && feature.feature_type !== 'parking_area');
 
                 syncMappedAreaControls(
                     features

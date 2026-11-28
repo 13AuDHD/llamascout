@@ -16,6 +16,10 @@ on:
       - 'tools/migrations/20261128_resource_address_enrichment.sql'
       - 'css/site/features/resource-form.css'
       - 'resource.php'
+      - 'place.php'
+      - 'partials/place/facilities.php'
+      - 'partials/place/map.php'
+      - 'js/place-map.js'
       - 'partials/resources/location-map.php'
       - 'js/resource-location-map.js'
       - 'app/page-styles.php'
@@ -101,6 +105,10 @@ jobs:
           node --check admin/js/admin-resource-address-enrichment.js
           php tools/tests/resource-address-enrichment.php
           php -l resource.php
+          php -l place.php
+          php -l partials/place/facilities.php
+          php -l partials/place/map.php
+          node --check js/place-map.js
           php -l partials/resources/location-map.php
           php -l app/page-styles.php
           node --check js/resource-location-map.js

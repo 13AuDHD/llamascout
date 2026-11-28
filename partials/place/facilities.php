@@ -7,7 +7,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/app/resources.php';
 
 $parentPlaceId = (int) ($place['id'] ?? 0);
-$placeFacilities = llama_place_facilities($db, $parentPlaceId);
+$placeFacilities = $placeFacilities ?? llama_place_facilities($db, $parentPlaceId);
 if (!$placeFacilities) {
     return;
 }
@@ -17,7 +17,7 @@ if (!$placeFacilities) {
     <header class="scout-report-header">
         <div>
             <p class="eyebrow">Inside this Place</p>
-            <h2 id="place-linked-facilities-heading">Facilities</h2>
+            <h2 id="place-linked-facilities-heading">Facilities (<?= count($placeFacilities) ?>)</h2>
         </div>
     </header>
     <div class="place-linked-facilities-grid">
@@ -30,7 +30,7 @@ if (!$placeFacilities) {
             ));
             $facilityHero = (string) ($facility['featured_image']['src'] ?? '');
             ?>
-            <article class="place-linked-facility">
+            <article class="place-linked-facility" id="linked-facility-<?= (int) $facility['id'] ?>">
                 <?php if ($facilityHero !== ''): ?>
                     <img src="<?= place_h(llama_resource_image_url($facilityHero)) ?>"
                         alt="<?= place_h((string) ($facility['name'] ?? 'Facility')) ?>"
