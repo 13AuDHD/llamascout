@@ -69,3 +69,38 @@ $assert(count($rows)===3,'All services leaves inventory unfiltered');
 $rows=admin_resources_list($db,'Service filter','laundry','');
 $assert(count($rows)===2,'Existing primary-type query callers remain compatible');
 echo "PASS: Admin Resource service filtering and combined search.\n";
+
+// Reclassification changes only ownership and URL identity, never the underlying record.
+$db->exec("ALTER TABLE places ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active'");
+$db->exec("UPDATE places SET status='active' WHERE id=1");
+$db->exec("ALTER TABLE resources ADD COLUMN IF NOT EXISTS experience_json LONGTEXT NULL");
+$db->prepare("UPDATE resources SET experience_json=?, notes=?, source_provider=?, source_external_id=? WHERE id=?")
+    ->execute(['{}','Keep notes','OpenStreetMap','node/999999',$laundryId]);
+$db->prepare("INSERT INTO resource_images (resource_id,src,is_featured) VALUES (?, '/uploads/resources/test.jpg',1)")->execute([$laundryId]);
+$readResource=static function(int $id) use ($db):array {
+    $stmt=$db->prepare('SELECT * FROM resources WHERE id=?');
+    $stmt->execute([$id]);
+    return $stmt->fetch(PDO::FETCH_ASSOC);
+};
+$before=$readResource($laundryId);
+try {admin_resource_convert_to_facility($db,9,$laundryId,999999);throw new LogicException('Missing Parent Place accepted');}
+catch (InvalidArgumentException $e) {}
+$assert($readResource($laundryId)===$before,'Rejected conversion leaves record unchanged');
+admin_resource_convert_to_facility($db,9,$laundryId,1);
+$after=$readResource($laundryId);
+$assert((int)$after['parent_place_id']===1 && $after['slug']==='facility-1-service-filter-laundromat','Existing record converted to canonical Facility identity');
+foreach (['id','latitude','longitude','notes','experience_json','source_provider','source_external_id','is_active'] as $field) {
+    $assert($after[$field]===$before[$field],'Conversion preserves '.$field);
+}
+$assert(count(admin_resources_list($db,'Service filter laundromat'))===0,'Converted Facility absent from standalone inventory');
+$assert(count(array_filter(llama_place_facilities($db,1),static fn($row)=>(int)$row['id']===$laundryId))===1,'Converted record belongs to Parent Place');
+$assert((int)$db->query('SELECT COUNT(*) FROM resource_services WHERE resource_id='.$laundryId.' AND is_active=1')->fetchColumn()===3,'All services retained');
+$assert((int)$db->query('SELECT COUNT(*) FROM resource_images WHERE resource_id='.$laundryId)->fetchColumn()===1,'Gallery retained');
+admin_resource_deactivate($db,9,$stationId);
+$assert(admin_resources_list($db,'Service filter fuel station')===[],'Removed Resource disappears from active inventory');
+$assert(count(admin_resources_list($db,'Service filter fuel station','','','propane',true))===1,'Archived Resource remains searchable by service');
+$assert(llama_resource_by_slug($db,$readResource($stationId)['slug'])===[],'Archived Resource no longer public');
+admin_resource_restore($db,9,$stationId);
+$assert(count(admin_resources_list($db,'Service filter fuel station','','','propane'))===1,'Restore returns Resource with existing services');
+$assert(admin_resources_list($db,'Service filter fuel station','','','',true)===[],'Restored Resource no longer archived');
+echo "PASS: Resource conversion, data preservation, removal and restore.\n";
