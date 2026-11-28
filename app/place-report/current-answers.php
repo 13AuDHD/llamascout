@@ -37,6 +37,17 @@ function llama_place_report_current_answer_value(
             $rawValue
         );
 
+    // Published descriptions can predate the contribution limit or arrive
+    // through an official import. Reading them must not apply a new write
+    // limit, truncate the text, or prevent other fields from loading.
+    if (($field['key'] ?? '') === 'description'
+        && ($field['type'] ?? '') === 'textarea' && is_string($formValue)) {
+        $field['maxlength'] = max(
+            (int) ($field['maxlength'] ?? 5000),
+            mb_strlen($formValue, 'UTF-8')
+        );
+    }
+
     $parsed =
         llama_place_report_parse_answer(
             $field,
