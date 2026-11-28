@@ -205,7 +205,7 @@ if (
 
             if ($action === 'convert_facility') {
                 admin_resource_convert_to_facility($db, $actorUserId, $resourceId, (int) ($_POST['conversion_parent_place_id'] ?? 0));
-                header('Location: /resources.php?converted=1', true, 303);
+                header('Location: /resources.php?id=' . $resourceId . '&converted=1', true, 303);
                 exit;
             }
 
@@ -332,7 +332,7 @@ if (
 }
 
 if ($tablesReady && ($_GET['converted'] ?? '') === '1') {
-    $notice = 'Resource converted to a Facility and moved to its Parent Place.';
+    $notice = 'Resource converted to a Facility. You are now editing the same record as a Facility.';
 }
 if ($tablesReady && ($_GET['restored'] ?? '') === '1') {
     $notice = 'Resource restored.';
@@ -422,10 +422,15 @@ if ($showInventory) {
         $filterValue = '';
     }
     $states = admin_resources_states($db);
-    $archivedInventory = ($_GET['archived'] ?? '') === '1';
-    $inventoryHiddenFields = $archivedInventory ? ['archived' => '1'] : [];
-    $inventoryUrl = $archivedInventory ? '/resources.php?archived=1' : '/resources.php';
-    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory);
+    $facilityInventory = ($_GET['facilities'] ?? '') === '1';
+    $archivedInventory = !$facilityInventory && ($_GET['archived'] ?? '') === '1';
+    $inventoryHiddenFields = $facilityInventory ? ['facilities' => '1'] : ($archivedInventory ? ['archived' => '1'] : []);
+    $inventoryUrl = $facilityInventory ? '/resources.php?facilities=1' : ($archivedInventory ? '/resources.php?archived=1' : '/resources.php');
+    $inventoryName = $facilityInventory ? 'Facility' : 'Resource';
+    if ($facilityInventory) {
+        $searchPlaceholder = 'Name, Parent Place, address, city, state, or ID';
+    }
+    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory, $facilityInventory);
     $stockImage = $resources ? llama_contribution_photo_url($db) : '';
     $statuses = array_replace(llama_resource_statuses(), ['closed' => 'Unavailable']);
 
@@ -443,7 +448,7 @@ if ($showInventory) {
         'image_url' => trim((string) ($row['featured_image'] ?? '')) === ''
             ? $stockImage
             : llama_photo_public_url((string) $row['featured_image']),
-        'location' => [$row['street_address'], $row['city'], $row['state_region']],
+        'location' => [$row['parent_place_name'] ? 'Parent Place: ' . $row['parent_place_name'] : '', $row['street_address'], $row['city'], $row['state_region']],
         'facts' => [
             ['icon' => 'photo', 'text' => number_format((int) $row['image_count'])],
             ['text' => llama_resource_type_label($row['resource_type'])],
@@ -558,6 +563,12 @@ $e =
         <?php endif; ?>
     </header>
 
+    <?php if ($editing && !$resourceSubmission && $adminFacilityForm): ?>
+        <div class="admin-user-form-actions">
+            <a class="admin-button" href="/place.php?id=<?= (int) $resource['parent_place_id'] ?>&amp;facility=resource%3A<?= (int) $resourceId ?>">Manage at Parent Place</a>
+            <a class="admin-button is-muted" href="/resources.php?facilities=1">All linked Facilities</a>
+        </div>
+    <?php endif; ?>
     <?php if ($returnPlaceId > 0): ?>
         <p><a href="/place.php?id=<?= $returnPlaceId ?>&amp;mode=resource">Back to the Place editor</a></p>
     <?php endif; ?>
@@ -828,6 +839,7 @@ $e =
 <?php if ($showInventory): ?>
     <div class="admin-user-form-actions">
         <a class="admin-button" href="/resource-address-enrichment.php">Missing Resource addresses</a>
+        <a class="admin-button is-muted" href="<?= $facilityInventory ? '/resources.php' : '/resources.php?facilities=1' ?>"><?= $facilityInventory ? 'Active Resources' : 'Linked Facilities' ?></a>
         <a class="admin-button is-muted" href="<?= $archivedInventory ? '/resources.php' : '/resources.php?archived=1' ?>"><?= $archivedInventory ? 'Active Resources' : 'Archived Resources' ?></a>
     </div>
     <?php if ($archivedInventory): ?><p>Archived Resources are hidden from the public map and active inventory. Open Manage to restore one.</p><?php endif; ?>
