@@ -139,6 +139,12 @@ if (
                 // succeed or fail as one database transaction.
                 $db->beginTransaction();
                 try {
+                    // Saving an archived listing must not silently republish it.
+                    $activeCheck = $db->prepare('SELECT is_active FROM resources WHERE id = ? FOR UPDATE');
+                    $activeCheck->execute([$resourceId]);
+                    if ((int) $activeCheck->fetchColumn() !== 1) {
+                        throw new InvalidArgumentException('Restore this archived Resource before editing it.');
+                    }
                     $resourceId = admin_resource_save(
                         $db,
                         $actorUserId,
