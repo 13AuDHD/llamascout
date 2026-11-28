@@ -476,6 +476,11 @@ $locationParts =
 
 $db =
     db();
+require_once __DIR__ . '/app/resources.php';
+// Resolve linked Facilities once using the authorized Place identity, before
+// other presentation partials run. The map and cards share these exact rows.
+$placeFacilities = llama_place_facilities($db, (int) $place['id']);
+
 
 /*
  * Build the freshness data before the freshness partial renders.
@@ -760,6 +765,8 @@ require
         . '/partials/place/facts-weather-amenities.php';
     ?>
 
+    <?php require __DIR__ . '/partials/place/facilities.php'; ?>
+
     <?php
     if ($canPreviewPlacePhotos && !$galleryImages) {
         require_once __DIR__ . '/app/contribution-presentation.php';
@@ -781,8 +788,6 @@ require
     ?>
 
     <?php
-    require __DIR__ . '/partials/place/facilities.php';
-
     require
         __DIR__
         . '/partials/place/history.php';
