@@ -44,6 +44,31 @@ $assertNoAnswerDependencies = static function (
     }
 };
 $fields = llama_place_report_fields();
+$check('Published long Place descriptions remain readable without weakening submission validation', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/place-report/current-answers.php';
+    $field = llama_report_question('description');
+    $assert((int) $field['maxlength'] === 16000, 'Explicit description limit');
+    $imported = str_repeat('A detailed campground description. ', 700) . 'End of official description.';
+    $assert(mb_strlen($imported, 'UTF-8') > $field['maxlength'], 'Fixture exceeds contribution limit');
+    $target = ['scope'=>'place', 'source'=>'place', 'id'=>21];
+    $answer = llama_place_report_current_answer_envelope($field, true, $imported, $target);
+    $assert($answer['state'] === 'answered' && $answer['value'] === $imported, 'Preserve the entire stored description');
+    $assert(llama_place_report_current_answer_value($field, $imported, 'unknown') === null, 'Unknown semantics preserved');
+    $assert(llama_place_report_current_answer_value($field, $imported, 'unanswered') === null, 'Unanswered semantics preserved');
+    $assert(llama_place_report_parse_answer($field, str_repeat('a', 6000))['state'] === 'answered', 'Detailed new descriptions accepted');
+    $rejected = false;
+    try { llama_place_report_parse_answer($field, $imported); }
+    catch (InvalidArgumentException $e) { $rejected = str_contains($e->getMessage(), 'too long'); }
+    $assert($rejected, 'New submissions still enforce the explicit limit');
+    $shortField = ['key'=>'name','label'=>'Name','type'=>'text','maxlength'=>200];
+    $rejected = false;
+    try { llama_place_report_current_answer_value($shortField, str_repeat('a',201), 'answered'); }
+    catch (InvalidArgumentException $e) { $rejected = true; }
+    $assert($rejected, 'Other field validation is unchanged');
+    $base = ['name'=>'Mather Campground','description'=>$imported,'_answer_state'=>[]];
+    $saved = llama_place_report_build_data(['description'=>$imported,'name'=>'Mather Campground updated'], $base);
+    $assert($saved['description'] === $imported && $saved['name'] === 'Mather Campground updated', 'Unchanged imported text does not block unrelated edits');
+});
 $check('Location galleries use one permanent 10-photo limit', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/location-photo-policy.php';
     require_once dirname(__DIR__) . '/app/photo-staging.php';
