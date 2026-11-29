@@ -282,6 +282,17 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input): a
         );
     }
 
+    $accessPolicy = null; // Omission preserves existing values on older submissions/imports.
+    if (array_key_exists('access_policy', $input)) {
+        if (!is_string($input['access_policy']) || !isset(llama_resource_access_options()[$input['access_policy']])) {
+            throw new InvalidArgumentException('Choose a valid answer for who can use this Resource.');
+        }
+        $accessPolicy = $input['access_policy'];
+        if ($accessPolicy !== 'unknown' && !llama_resource_access_ready($db)) {
+            throw new InvalidArgumentException('Run the Resource accessibility database migration before saving this answer.');
+        }
+    }
+
     $parentPlaceId = (int) ($input['parent_place_id'] ?? 0);
     if ($resourceId > 0 && !array_key_exists('parent_place_id', $input)
         && llama_resource_parent_place_ready($db)) {
@@ -683,7 +694,7 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input): a
         'name', 'slug', 'resourceType', 'markerServiceType', 'latitude', 'longitude',
         'clean', 'countryCode', 'websiteUrl', 'hoursText', 'hoursMode', 'fixedOpenHour',
         'fixedCloseHour', 'status', 'notes', 'sourceUrl', 'sourceUpdatedAt', 'verifiedAt',
-        'services', 'weeklyHours', 'parentPlaceId'
+        'services', 'weeklyHours', 'parentPlaceId', 'accessPolicy'
     );
 }
 
@@ -873,6 +884,11 @@ function admin_resource_save(
         if (llama_resource_parent_place_ready($db)) {
             $parentWrite = $db->prepare('UPDATE resources SET parent_place_id = ? WHERE id = ?');
             $parentWrite->execute([$parentPlaceId ?: null, $resourceId]);
+        }
+
+        if ($accessPolicy !== null && llama_resource_access_ready($db)) {
+            $accessWrite = $db->prepare('UPDATE resources SET access_policy = ? WHERE id = ?');
+            $accessWrite->execute([$accessPolicy, $resourceId]);
         }
 
         // An Experience section submits its explicit presence flag even when
