@@ -241,6 +241,36 @@ function llama_resource_statuses(): array
     ];
 }
 
+function llama_resource_access_options(): array
+{
+    return [
+        'public' => 'Open to the public',
+        'registered_guests' => 'Registered guests only',
+        'customers' => 'Customers only',
+        'members' => 'Members only',
+        'restricted' => 'Restricted or private',
+        'unknown' => 'Unknown',
+    ];
+}
+
+function llama_resource_access_label(mixed $value): string
+{
+    return llama_resource_access_options()[is_string($value) ? $value : 'unknown'] ?? 'Unknown';
+}
+
+function llama_resource_access_ready(PDO $db): bool
+{
+    try {
+        return $db->query('SELECT access_policy FROM resources LIMIT 0') !== false;
+    } catch (PDOException $exception) {
+        if ($exception->getCode() === '42S22'
+            || str_contains(strtolower($exception->getMessage()), 'no such column')) {
+            return false;
+        }
+        throw $exception;
+    }
+}
+
 function llama_resource_fee_statuses(): array
 {
     return [
@@ -436,6 +466,7 @@ function llama_resources(
             fixed_open_hour,
             fixed_close_hour,
             status,
+            ' . (llama_resource_access_ready($db) ? 'access_policy' : "'unknown' AS access_policy") . ',
             notes,
             ' . ($experienceReady ? 'experience_json' : 'NULL AS experience_json') . ',
             source_provider,
@@ -845,6 +876,8 @@ function llama_resource_public_view(array $resource): array
                 $resource['status']
                 ?? 'unknown'
             ),
+        'access_policy' => array_key_exists((string) ($resource['access_policy'] ?? ''), llama_resource_access_options())
+            ? (string) $resource['access_policy'] : 'unknown',
         'notes' =>
             trim(
                 (string) (

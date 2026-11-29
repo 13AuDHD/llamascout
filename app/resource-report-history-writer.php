@@ -232,6 +232,11 @@ function llama_resource_ledger_record_approved(
     $recordSnapshot = array_intersect_key(
         $saved, array_fill_keys($recordFields, true)
     );
+    // Record the new metadata only when supplied or known, so replaying a
+    // historical report with the default Unknown does not change its digest.
+    if (($saved['access_policy'] ?? 'unknown') !== 'unknown') {
+        $recordSnapshot['access_policy'] = $saved['access_policy'];
+    }
     $eventMetadata = [
         'resource_record' => $recordSnapshot,
         'service_facts' => $serviceFacts,

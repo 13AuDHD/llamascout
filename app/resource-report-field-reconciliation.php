@@ -32,6 +32,7 @@ function llama_resource_report_base_field_catalog(): array
         'resource_type' => ['storage' => 'resources.resource_type', 'role' => 'identity', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => true, 'read_order' => 2],
         'marker_service_type' => ['storage' => 'resources.marker_service_type', 'role' => 'identity', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => true, 'read_order' => 3],
         'status' => ['storage' => 'resources.status', 'role' => 'operational', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => true, 'read_order' => 4],
+        'access_policy' => ['storage' => 'resources.access_policy', 'role' => 'access', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => true, 'read_order' => 21],
         'coordinates' => ['storage' => 'resources.latitude + resources.longitude', 'role' => 'location', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => false],
         'hours_mode' => ['storage' => 'resources.hours_mode', 'role' => 'hours', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => true, 'read_order' => 16],
         'fixed_open_hour' => ['storage' => 'resources.fixed_open_hour', 'role' => 'hours', 'decision' => 'metadata', 'form' => true, 'legacy_detail' => true, 'read_order' => 17],
