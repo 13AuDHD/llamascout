@@ -46,8 +46,9 @@ $expect(str_contains($save, '$resourceId = admin_resource_save(')
     'Facility creation must use existing transactional save, server-owned Place and no empty gallery rewrite.');
 $expect(str_contains($fields, 'name="coordinates" required')
     && str_contains($fields, 'data-resource-locate')
-    && str_contains($fields, "if (!\$facilityForm)"),
-    'Facility creation must use GPS location without address fields.');
+    && str_contains($fields, '$unifiedRelationship = !$resourceStaffFields')
+    && str_contains($fields, 'if (!$facilityForm || $unifiedRelationship)'),
+    'Admin linked Resource creation must use GPS without address fields; the unified contributor form may include optional addresses.');
 $pickerStyleStart = strpos($css, '.admin-place-shared-page .contribution-scope-picker {');
 $expect($pickerStyleStart !== false, 'Admin picker style must exist.');
 $pickerStyle = substr($css, $pickerStyleStart,

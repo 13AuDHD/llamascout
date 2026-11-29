@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// All four new contributions have independent targets; legacy pending Place
+// All three new contributions have independent targets; legacy pending Place
 // bundles retain local Site controls until moderation is finished.
 function tabs_check(bool $condition, string $message): void
 {
@@ -30,7 +30,7 @@ $facility = tabs_render('facility', 17);
 $resource = tabs_render('resource', 17);
 $admin = tabs_render('admin');
 
-foreach (['Place', 'Site', 'Facility', 'Resource'] as $label) {
+foreach (['Place', 'Site', 'Resource'] as $label) {
     foreach ([$place, $site, $facility, $resource] as $html) {
         tabs_check(str_contains($html, '>' . $label . '<'),
             'Missing ' . $label . ' contribution choice.');
@@ -47,31 +47,30 @@ tabs_check(str_contains($site, 'aria-current="page">Site</span>'),
     'Independent Add Site must select the Site navigation tab.');
 tabs_check(!str_contains($place, 'data-contribution-mode="area"'),
     'Facility must no longer be an Area panel in Add Place.');
-tabs_check(str_contains($place, '/resource-contribution.php?kind=facility&return_draft=17'),
-    'Facility must have an independent submission route and preserve Place draft.');
+foreach ([$place, $site, $facility, $resource] as $html) {
+    tabs_check(!str_contains($html, '>Facility<'), 'New contributions must not expose a separate Facility tab.');
+}
 tabs_check(str_contains($place, '/resource-contribution.php?return_draft=17'),
-    'Resource must have an independent submission route and preserve Place draft.');
-tabs_check(str_contains($facility, 'aria-current="page">Facility</span>'),
-    'Facility tab should be selected in the independent Facility form.');
+    'Resource must retain the return draft link.');
+tabs_check(str_contains($facility, 'aria-current="page">Resource</span>'),
+    'Legacy Facility route must highlight Resource.');
 tabs_check(str_contains($resource, 'aria-current="page">Resource</span>'),
-    'Resource tab should be selected in the independent Resource form.');
-tabs_check(str_contains($resource, '/resource-contribution.php?kind=facility&return_draft=17'),
-    'Resource to Facility navigation must retain draft ID.');
+    'Standalone Resource route must highlight Resource.');
 tabs_check(str_contains($facility, '/add-site.php'),
-    'Facility to Site navigation must use the independent Site form.');
+    'Linked Resource to Site navigation remains independent.');
 tabs_check(!str_contains($facility, 'data-contribution-mode'),
-    'Facility must not accidentally render an embedded Place form.');
+    'Resource must not render an embedded Place form.');
 tabs_check(!str_contains($admin, 'Resource</'),
     'Admin switcher should keep its existing scope.');
 
 $intros = [
     'place' => [$place, 'Add a Place', 'Describe a Place'],
     'site' => [$site, 'Add a Site', 'Describe a Site'],
-    'area' => [$facility, 'Add a Facility', 'Describe an on-site Facility'],
-    'resource' => [$resource, 'Add a Resource', 'Describe an off-site Resource'],
+    'linked-resource' => [$facility, 'Add a Resource', 'Describe a Resource'],
+    'resource' => [$resource, 'Add a Resource', 'Describe a Resource'],
 ];
 foreach ($intros as $mode => [$html, $name, $text]) {
-    tabs_check(str_contains($html, 'data-contribution-intro-mode="' . $mode . '"')
+    tabs_check(str_contains($html, 'data-contribution-intro-mode="' . ($mode === 'linked-resource' ? 'resource' : $mode) . '"')
         && !str_contains($html, $name) && str_contains($html, $text)
         && !str_contains($html, '<h2'),
         'Wrong description-only intro for ' . $name);
@@ -92,6 +91,6 @@ tabs_check(str_contains($editor, "partials/place-report/contribution-tabs.php"),
 tabs_check(str_contains($form, 'data-facility-parent-picker')
     && str_contains($form, 'name="parent_place_id"'),
     'Facility must require an explicit Parent Place.');
-tabs_check(str_contains($form, 'if (!$facilityForm)'),
-    'Facility must omit Resource address inputs.');
-echo "PASS: four independent contribution routes and legacy Place revision compatibility\n";
+tabs_check(str_contains($form, 'if (!$facilityForm || $unifiedRelationship)'),
+    'New Resource forms retain optional address fields in either mode.');
+echo "PASS: three contribution routes and legacy Place revision compatibility\n";

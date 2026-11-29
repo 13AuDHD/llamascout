@@ -48,7 +48,13 @@ if ($isUpdate && !$contributionResource) {
     http_response_code(404);
     exit('Resource not found.');
 }
-$contributionIsFacility = (string) ($_POST['contribution_kind'] ?? $_GET['kind'] ?? '') === 'facility';
+// Only new contributions can choose their relationship here. Existing records
+// and revisions retain their reviewed target until the Admin relationship workflow.
+$unifiedResourceRelationship = !$isUpdate && !$revision;
+$resourceParentChoice = $posted
+    ? (string) ($_POST['resource_parent_choice'] ?? (($_POST['contribution_kind'] ?? '') === 'facility' ? 'yes' : 'no'))
+    : ((($_GET['kind'] ?? '') === 'facility' || (int) ($_GET['parent_place_id'] ?? 0) > 0) ? 'yes' : 'no');
+$contributionIsFacility = $resourceParentChoice === 'yes';
 if ($revision) {
     $revisionValues = json_decode((string) $revision['form_data'], true);
     $contributionIsFacility = (int) ($revisionValues['parent_place_id'] ?? 0) > 0;
@@ -70,18 +76,24 @@ if ($posted) {
         if (!community_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
             throw new InvalidArgumentException('Your session expired. Reload the page and try again.');
         }
-        if ($contributionIsFacility && (int) ($_POST['parent_place_id'] ?? 0) < 1) {
-            throw new InvalidArgumentException('Search for and select a Parent Place first.');
-        }
-        if (!$contributionIsFacility) {
-            $_POST['parent_place_id'] = 0;
-        }
         // Preserve the original reviewed photo evidence when a contributor
         // resubmits a corrected Resource form after validation errors.
         $contributionResourceInput = array_replace(
             (array) ($contributionResourceInput ?? []),
             llama_resource_submission_input($_POST)
         );
+        if ($unifiedResourceRelationship && !in_array($resourceParentChoice, ['yes', 'no'], true)) {
+            throw new InvalidArgumentException('Choose whether this Resource belongs to a Place.');
+        }
+        if ($contributionIsFacility && filter_var($_POST['parent_place_id'] ?? '', FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]) === false) {
+            throw new InvalidArgumentException('Search for and select a Parent Place first.');
+        }
+        if (!$contributionIsFacility) {
+            $_POST['parent_place_id'] = 0;
+            $contributionResourceInput['parent_place_id'] = 0;
+        }
+
         // Published photo IDs may be reordered by a contributor, but
         // the public gallery changes only after an Admin approves the update.
         $publishedOrderJson = trim((string) ($_POST['resource_published_photo_order'] ?? ''));
@@ -117,13 +129,16 @@ if ($posted) {
         $error = $exception->getMessage();
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception, 'resource.contribution');
-        $error = 'The ' . ($contributionIsFacility ? 'Facility' : 'Resource') . ' could not be submitted. Try again later.';
+        $error = 'The Resource could not be submitted. Try again later.';
     }
 }
 
 // Render a confirmed Parent Place name, never trust typed search text as identity.
+if ($posted && $unifiedResourceRelationship && !$contributionIsFacility) {
+    $contributionResourceInput['parent_place_id'] = 0;
+}
 if ($contributionIsFacility && !$isUpdate && !isset($contributionResourceInput['parent_place_id'])) {
-    $contributionResourceInput['parent_place_id'] = max(0, (int) ($_GET['parent_place_id'] ?? 0));
+    $contributionResourceInput['parent_place_id'] = max(0, (int) ($_POST['parent_place_id'] ?? $_GET['parent_place_id'] ?? 0));
 }
 $contributionParentPlaceName = '';
 $parentPlaceId = (int) ($contributionResourceInput['parent_place_id']
@@ -137,7 +152,7 @@ if ($contributionIsFacility && $parentPlaceId > 0) {
 }
 $resourceContributionLevel = llama_user_contribution_level($db, $userId);
 $resourceContributionShortLabel = llama_contribution_level_short_label($resourceContributionLevel);
-$resourceLabel = $contributionIsFacility ? 'Facility' : 'Resource';
+$resourceLabel = 'Resource';
 $pageTitle = $revision ? 'Revise ' . $resourceLabel . ' Submission' : ($isUpdate ? 'Update ' . $resourceLabel : 'Add a ' . $resourceLabel);
 $pageStyles = ['site/pages/add-place.css', 'site/features/place-report-form.css', 'site/features/contribution-tabs.css', 'site/features/resource-form.css', 'photo-uploader.css'];
 $e = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');

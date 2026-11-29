@@ -9,7 +9,7 @@ $form = $contributionResourceInput ?? $resource;
 $resourceStaffFields = $contributionResourceAdmin ?? false;
 $resourceFormIsFacility = !empty($contributionIsFacility)
     || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0;
-$resourceFormLabel = $resourceFormIsFacility ? 'Facility' : 'Resource';
+$resourceFormLabel = $resourceStaffFields && $resourceFormIsFacility ? 'Facility' : 'Resource';
 $resourceEditorUrl = $resourceStaffFields
     ? 'https://admin.llamascout.com/resources.php'
     : 'https://llamascout.com/resource-contribution.php';
@@ -97,6 +97,6 @@ $resourceEditorUrl = $resourceStaffFields
 <script defer src="https://llamascout.com/js/photo-gallery-editor.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/photo-gallery-editor.js') ?>"></script>
 <?php endif; ?>
 <script defer src="https://llamascout.com/js/admin/resources.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/admin/resources.js') ?>"></script>
-<?php if ($resourceFormIsFacility): ?>
+<?php if ($resourceFormIsFacility || !empty($unifiedResourceRelationship)): ?>
 <script defer src="https://llamascout.com/js/facility-parent-search.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/facility-parent-search.js') ?>"></script>
 <?php endif; ?>
