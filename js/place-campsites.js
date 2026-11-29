@@ -1588,11 +1588,16 @@
             || sites.length === 0
         ) {
             mount.remove();
+            window.LlamaScoutSiteCatalogCount = 0;
+            window.dispatchEvent(new CustomEvent('llama:explorer-browser-ready', {
+                detail: { selectedSite: '', count: 0 },
+            }));
             return;
         }
 
+        window.LlamaScoutSiteCatalogCount = sites.length;
         const initialSelection = new URLSearchParams(window.location.search);
-        let selectedId = /^[1-9]\d*$/.test(initialSelection.get('area') || '')
+        let selectedId = (initialSelection.has('resource') || /^[1-9]\d*$/.test(initialSelection.get('area') || ''))
             ? ''
             : String(initialSelection.get('site') || '');
 
@@ -2127,7 +2132,7 @@
             selectSite(selectedId, false);
         }
         window.dispatchEvent(new CustomEvent('llama:explorer-browser-ready', {
-            detail: { selectedSite: selectedId },
+            detail: { selectedSite: selectedId, count: sites.length },
         }));
     };
 
