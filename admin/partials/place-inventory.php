@@ -37,6 +37,16 @@
         </select>
     </label>
 
+    <?php foreach (($inventoryExtraFilters ?? []) as $extraFilter): ?>
+        <label>
+            <span><?= moderation_e($extraFilter['label']) ?></span>
+            <select name="<?= moderation_e($extraFilter['name']) ?>">
+                <?php foreach ($extraFilter['options'] as $option => $label): ?>
+                    <option value="<?= moderation_e($option) ?>" <?= $extraFilter['value'] === $option ? 'selected' : '' ?>><?= moderation_e($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+    <?php endforeach; ?>
     <div class="admin-user-filter-actions">
         <button class="admin-button" type="submit">Filter</button>
         <a class="admin-button is-muted" href="<?= moderation_e($inventoryUrl) ?>">Clear</a>
@@ -95,7 +105,7 @@
         <div class="admin-place-list-main">
             <div class="admin-place-list-heading">
                 <div>
-                    <span><?= moderation_e($inventoryName) ?> #<?= (int) $row['id'] ?></span>
+                    <span><?php if (isset($row['resource_relationship'])): ?><i aria-hidden="true" style="color:<?= $row['resource_relationship'] === 'linked' ? '#9765cb' : '#147f83' ?>"><?= llama_icon('map-pin') ?></i> <?php endif; ?><?= moderation_e($inventoryName) ?> #<?= (int) $row['id'] ?></span>
                     <h2><?= moderation_e($row['name']) ?></h2>
                 </div>
                 <?php if ($services): ?>
