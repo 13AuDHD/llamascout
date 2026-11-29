@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/admin-resources.php';
+require_once __DIR__ . '/admin-moderation.php';
 require_once __DIR__ . '/resource-report-field-reconciliation.php';
 require_once __DIR__ . '/resource-submission-photos.php';
 require_once __DIR__ . '/resource-report-history-writer.php';
@@ -52,7 +53,8 @@ function llama_resource_submission_queue(PDO $db, ?bool $updates = null, int $li
 
     $sql = "SELECT rs.id, rs.name AS place_name, rs.status, rs.target_resource_id,
                    rs.created_at AS submitted_at, u.display_name, u.username,
-                   COALESCE(NULLIF(u.display_name, ''), u.username, 'Former Llama Scout Member') AS contributor_name,
+                   COALESCE(NULLIF(u.display_name, ''), NULLIF(u.username, ''), 'Former Llama Scout Member') AS contributor_name,
+                   " . admin_moderation_avatar_sql('u') . " AS profile_image_src,
                    1 AS is_resource,
                    CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(rs.form_data, '$.parent_place_id'))
                        REGEXP '^([1-9][0-9]*|pending:[1-9][0-9]*)$' THEN 1 ELSE 0 END AS is_facility,
