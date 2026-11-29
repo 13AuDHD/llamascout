@@ -2,8 +2,7 @@
 
 declare(strict_types=1);
 
-// A Facility is a Place-owned Resource-style record. The Place page has
-// already passed server-side visibility checks before this partial runs.
+// Place-owned Resources share the authorized Parent Place's visibility.
 require_once dirname(__DIR__, 2) . '/app/resources.php';
 
 $parentPlaceId = (int) ($place['id'] ?? 0);
@@ -12,15 +11,9 @@ if (!$placeFacilities) {
     return;
 }
 ?>
-<link rel="stylesheet" href="/css/site/features/place-linked-facilities.css">
-<section class="place-section place-linked-facilities" aria-labelledby="place-linked-facilities-heading">
-    <header class="scout-report-header">
-        <div>
-            <p class="eyebrow">Inside this Place</p>
-            <h2 id="place-linked-facilities-heading">Resources (<?= count($placeFacilities) ?>)</h2>
-        </div>
-    </header>
-    <div class="place-linked-facilities-grid">
+<section class="place-linked-facilities" aria-labelledby="place-linked-facilities-heading">
+    <h3 id="place-linked-facilities-heading">Resources (<?= count($placeFacilities) ?>)</h3>
+    <div class="place-linked-facilities-grid place-campsites-list" aria-label="Resources">
         <?php foreach ($placeFacilities as $facility): ?>
             <?php
             $facilityServices = array_values(array_filter(
@@ -28,29 +21,24 @@ if (!$placeFacilities) {
                 static fn (mixed $service): bool => is_array($service)
                     && !empty($service['is_active'])
             ));
-            $facilityHero = (string) ($facility['featured_image']['src'] ?? '');
+            $facilityType = llama_resource_type_label((string) ($facility['resource_type'] ?? ''));
+            $facilitySummary = array_values(array_unique(array_filter(array_merge(
+                [$facilityType],
+                array_map(
+                    static fn (array $service): string =>
+                        llama_resource_service_type_label((string) ($service['service_type'] ?? '')),
+                    $facilityServices
+                )
+            ))));
             ?>
-            <article class="place-linked-facility" id="linked-facility-<?= (int) $facility['id'] ?>">
-                <?php if ($facilityHero !== ''): ?>
-                    <img src="<?= place_h(llama_resource_image_url($facilityHero)) ?>"
-                        alt="<?= place_h((string) ($facility['name'] ?? 'Resource')) ?>"
-                        loading="lazy">
+            <a class="place-campsite-row place-linked-facility"
+                id="linked-facility-<?= (int) $facility['id'] ?>"
+                href="/resource.php?slug=<?= rawurlencode((string) $facility['slug']) ?>">
+                <span class="place-campsite-row-name"><?= place_h((string) $facility['name']) ?></span>
+                <?php if ($facilitySummary): ?>
+                    <span class="place-campsite-row-summary"><?= place_h(implode(' · ', $facilitySummary)) ?></span>
                 <?php endif; ?>
-                <div class="place-linked-facility-content">
-                    <h3><?= place_h((string) $facility['name']) ?></h3>
-                    <p><?= place_h(llama_resource_type_label((string) ($facility['resource_type'] ?? ''))) ?></p>
-                    <?php if ($facilityServices): ?>
-                        <p><?= place_h(implode(' · ', array_map(
-                            static fn(array $service): string =>
-                                llama_resource_service_type_label((string) ($service['service_type'] ?? '')),
-                            $facilityServices
-                        ))) ?></p>
-                    <?php endif; ?>
-                    <a href="/resource.php?slug=<?= rawurlencode((string) $facility['slug']) ?>">
-                        View Resource details
-                    </a>
-                </div>
-            </article>
+            </a>
         <?php endforeach; ?>
     </div>
 </section>
