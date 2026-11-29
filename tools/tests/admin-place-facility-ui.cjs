@@ -16,7 +16,7 @@ function setup(source) {
         '<nav data-contribution-picker hidden>',
         '<button type="button" data-contribution-mode="place" aria-pressed="true">Place</button>',
         '<button type="button" data-contribution-mode="site" aria-pressed="false">Site</button>',
-        '<button type="button" data-contribution-mode="facility" aria-pressed="false">Facility</button>',
+        '<button type="button" data-contribution-mode="facility" aria-pressed="false">Resource</button>',
         '</nav>',
         '<section data-admin-area-picker hidden>',
         '<select data-admin-area-selector data-admin-facility-selector><option value="map_feature:20">Bath House</option>',
