@@ -794,6 +794,8 @@ $hasSupplementalStayOptions =
 
     </div>
 
+    <?php require __DIR__ . '/facilities.php'; ?>
+
     <div
         class="place-area-photo-detail"
         data-stay-area-photo-detail
