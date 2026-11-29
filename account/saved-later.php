@@ -153,7 +153,9 @@ require dirname(__DIR__) . '/partials/header.php';
                 $draftPhotos = is_array($draft['photos'] ?? null)
                     ? $draft['photos']
                     : [];
-                $progress = llama_place_draft_progress(
+                $isSiteDraft = ($draftData['_draft_kind'] ?? '') === 'site';
+                if ($isSiteDraft) $draftPhotos = (array) ($draftData['_draft_site_photos'] ?? []);
+                $progress = $isSiteDraft ? [] : llama_place_draft_progress(
                     $db,
                     $draftData,
                     count($draftPhotos)
@@ -210,7 +212,7 @@ require dirname(__DIR__) . '/partials/header.php';
                     <div class="saved-later-card-main">
                         <div class="saved-later-title-row">
                             <div>
-                                <p class="account-eyebrow">Place Draft</p>
+                                <p class="account-eyebrow"><?= $isSiteDraft ? 'Site Draft' : 'Place Draft' ?></p>
                                 <h2><?= htmlspecialchars($draftName, ENT_QUOTES, 'UTF-8') ?></h2>
 
                                 <?php if ($draftId === $savedDraftId): ?>
@@ -223,11 +225,12 @@ require dirname(__DIR__) . '/partials/header.php';
                                 <?php endif; ?>
                             </div>
 
-                            <span class="saved-later-percent">
+                            <?php if (!$isSiteDraft): ?><span class="saved-later-percent">
                                 <?= $completionPercent ?>%
-                            </span>
+                            </span><?php endif; ?>
                         </div>
 
+                        <?php if (!$isSiteDraft): ?>
                         <progress
                             class="saved-later-progress"
                             max="100"
@@ -282,6 +285,9 @@ require dirname(__DIR__) . '/partials/header.php';
                             </p>
                         <?php endif; ?>
 
+                        <?php else: ?>
+                            <p>Parent Place: <?= htmlspecialchars((string) (($draftData['site_parent_name'] ?? '') ?: ($draftData['site_place_id'] ?? 'Not selected')), ENT_QUOTES, 'UTF-8') ?> · <?= count($draftPhotos) ?> photos</p>
+                        <?php endif; ?>
                         <p class="saved-later-updated">
                             Last saved
                             <?= htmlspecialchars(
@@ -299,7 +305,7 @@ require dirname(__DIR__) . '/partials/header.php';
                         <a
                             class="saved-later-continue"
                             href="<?= htmlspecialchars(
-                                $siteUrl . '/add-place.php?draft=' . $draftId,
+                                $siteUrl . ($isSiteDraft ? '/add-site.php?draft=' : '/add-place.php?draft=') . $draftId,
                                 ENT_QUOTES,
                                 'UTF-8'
                             ) ?>"

@@ -19,6 +19,8 @@
     let suppressFocusLookup = false;
     let contextRequest = 0;
     let contextPending = false;
+    const initialParentId = selectedId.value;
+    const submitNotice = message => form.dispatchEvent(new CustomEvent('llama:site-submit-blocked', {detail:{message}}));
     const setContext = context => {
         form.dataset.reportContext = JSON.stringify(context || {});
         form.dispatchEvent(new Event('change', {bubbles: true}));
@@ -27,21 +29,32 @@
         const seq = ++contextRequest;
         contextPending = true;
         setContext({});
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 10000);
         try {
             const url = new URL('/add-site.php', window.location.origin);
             url.searchParams.set('parent_report_context', id);
-            const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store'});
+            const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
             if (!response.ok) throw new Error('Parent Place context unavailable');
             const data = await response.json();
             if (seq !== contextRequest || selectedId.value !== String(id)) return;
             if (!data.context?.type) throw new Error('Parent Place context unavailable');
+            if (data.parent?.id) selectedId.value = String(data.parent.id);
+            if (data.parent?.name) input.value = String(data.parent.name);
+            input.setCustomValidity('');
             setContext(data.context);
+            const awaitingReview = data.parent?.status
+                ? ['pending', 'needs-changes'].includes(data.parent.status)
+                : selectedId.value.startsWith('pending:');
+            show(awaitingReview
+                ? 'Your Place is awaiting review. This Site can be submitted now, but cannot be published until its Parent Place is approved.'
+                : 'Parent Place selected.');
         } catch (_) {
             if (seq !== contextRequest) return;
-            selectedId.value = '';
-            input.setCustomValidity('Select the parent Place again. Its details could not be loaded.');
-            show('The parent Place details could not be loaded. Select it again.');
+            show('Parent details could not be loaded. Your selection is retained; submitting will validate it on the server.');
+            submitNotice('Parent details could not be loaded. You can retry the lookup, save for later, or submit for server validation.');
         } finally {
+            clearTimeout(timeout);
             if (seq === contextRequest) contextPending = false;
         }
     };
@@ -73,8 +86,14 @@
         pending?.abort();
         ++requestNumber;
         selectedId.value = String(place.id);
-        loadContext(place.id);
         input.value = String(place.name);
+        if (place.context?.type) {
+            ++contextRequest;
+            contextPending = false;
+            setContext(place.context);
+        } else {
+            loadContext(place.id);
+        }
         input.setCustomValidity("");
         show(place.status === "pending" || place.status === "needs-changes"
             ? "Your Place is awaiting review. This Site can be submitted now, but cannot be published until its Parent Place is approved."
@@ -190,15 +209,26 @@
     });
 
     form?.addEventListener("submit", event => {
+        if (event.submitter?.name === "save_for_later") return;
         if (contextPending) {
             event.preventDefault();
+            submitNotice("Parent Place details are still loading. Try Submit again once they finish, or Continue Later.");
             return;
         }
         if (!selectedId.value || !input.value.trim()) {
             event.preventDefault();
             input.setCustomValidity("Select a Parent Place from the search results.");
+            submitNotice("Select a Parent Place from the search results before submitting.");
             input.reportValidity();
             input.focus();
         }
     });
+
+    // Shared device recovery runs during form setup, after this deferred script.
+    // Refresh recovered identity/context after all deferred scripts initialize.
+    document.addEventListener("DOMContentLoaded", () => {
+        if (selectedId.value && (selectedId.value !== initialParentId || !input.value.trim())) {
+            loadContext(selectedId.value);
+        }
+    }, {once:true});
 })();

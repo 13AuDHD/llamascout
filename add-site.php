@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/site-submissions.php';
+require_once __DIR__ . '/app/place-drafts.php';
 
 require_verified_email();
 $userId = (int) (current_user()['id'] ?? 0);
@@ -27,6 +28,29 @@ if ($revision && (string) $revision['status'] !== 'needs-changes') {
     exit;
 }
 $isNeedsChanges = $revision !== null;
+$draftId = max(0, (int) ($_POST['draft_id'] ?? $_GET['draft'] ?? 0));
+$draft = $draftId > 0 ? llama_place_draft_for_user($db, $userId, $draftId) : null;
+if ($draftId > 0 && (!$draft || ($draft['form_data']['_draft_kind'] ?? '') !== 'site' || $isNeedsChanges)) {
+    http_response_code(404);
+    exit('That saved Site draft could not be found.');
+}
+$draftSaveToken = (string) ($_POST['draft_save_token'] ?? $draft['form_data']['draft_save_token'] ?? '');
+if (!preg_match('/^[a-f0-9]{64}$/D', $draftSaveToken)) {
+    $draftSaveToken = bin2hex(random_bytes(32));
+}
+if ($draft && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    $_POST = (array) $draft['form_data'];
+    try {
+        $restored = llama_place_draft_restore_photos($userId, $draftId,
+            (array) ($draft['form_data']['_draft_site_photos'] ?? []), 'add-site', 'site');
+        $_POST['photo_stage_token'] = $restored['token'];
+        $_POST['photos_json'] = json_encode($restored['photos'], JSON_THROW_ON_ERROR);
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception, 'site.draft.restore', ['draft_id'=>$draftId]);
+        $error = 'Your Site answers were restored, but its saved photos could not be loaded. They remain in the draft.';
+    }
+}
+
 $selectedPlaceId = $isNeedsChanges
     ? llama_site_submission_parent_reference($revision)
     : (string) ($_POST['site_place_id'] ?? $_GET['site_place_id'] ?? $_GET['place_id'] ?? '');
@@ -55,7 +79,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && isset($_GET['parent_repor
     header('Cache-Control: private, no-store');
     try {
         $parent = llama_site_parent_reference($db, (string) $_GET['parent_report_context'], $userId);
-        echo json_encode(['context' => $parent['context']],
+        echo json_encode(['context' => $parent['context'], 'parent' => ['id'=>$parent['id'], 'name'=>$parent['name'], 'status'=>$parent['status']]],
             JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_THROW_ON_ERROR);
     } catch (InvalidArgumentException $exception) {
         http_response_code(404);
@@ -69,6 +93,9 @@ if ($selectedPlaceId !== '' && $selectedPlaceId !== '0') {
         $selectedParentPlace = llama_site_parent_reference($db, $selectedPlaceId, $userId);
     } catch (InvalidArgumentException $exception) {
         $error = $exception->getMessage();
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception, 'site.parent_context', ['user_id'=>$userId]);
+        $error = 'Parent Place details are temporarily unavailable. You can still save this Site for later.';
     }
 }
 $siteFields = llama_site_submission_fields();
@@ -77,6 +104,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     try {
         if (!community_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
             throw new InvalidArgumentException('Your session expired. Refresh the page and try again.');
+        }
+        if (isset($_POST['save_for_later']) && !$isNeedsChanges) {
+            // Save even an incomplete questionnaire, without publishing any Site.
+            $input = array_intersect_key($_POST, $siteFields);
+            foreach (['site_place_id','site_parent_name','site_name','site_coordinates','visited_at'] as $key) {
+                $input[$key] = (string) ($_POST[$key] ?? '');
+            }
+            $input['_draft_kind'] = 'site';
+            $input['draft_save_token'] = $draftSaveToken;
+            // Reuse the existing independent Site photo snapshot namespace.
+            $input['site_photo_stage_token'] = (string) ($_POST['photo_stage_token'] ?? '');
+            $input['site_photos_json'] = (string) ($_POST['photos_json'] ?? '[]');
+            $saved = llama_place_draft_save($db, $userId, $draftId, $input);
+            header('Location: https://account.llamascout.com/saved-later.php?saved=' . $saved, true, 303);
+            exit;
         }
         if (!$ready) {
             throw new RuntimeException('The Site submissions database migration is not installed.');
@@ -108,14 +150,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 llama_photo_decode_form_photos($_POST['photos_json'] ?? '[]')
             );
         }
-        header('Location: /add-site.php?submitted=1', true, 303);
+        if ($draftId > 0) {
+            try { llama_place_draft_delete($db, $userId, $draftId); }
+            catch (Throwable $exception) { llama_log_caught_exception($exception, 'site.draft.cleanup', ['draft_id'=>$draftId]); }
+        }
+        header('Location: /add-site.php?submitted=1&site_place_id=' . rawurlencode($selectedPlaceId), true, 303);
         exit;
     } catch (InvalidArgumentException $exception) {
         $error = $exception->getMessage();
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception, 'site.submit',
             ['user_id' => $userId, 'place_id' => $selectedPlaceId]);
-        $error = 'The Site could not be submitted. Check your answers and try again.';
+        $error = isset($_POST['save_for_later']) ? 'The Site draft could not be saved. Your answers are still on this form.' : 'The Site could not be submitted. Your answers are still on this form. Check the error log and try again.';
     }
 }
 
@@ -212,6 +258,12 @@ require __DIR__ . '/partials/header.php';
             <h2 data-scout-card-heading tabindex="-1" class="scout-card-heading"></h2>
         </div>
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
+        <?php if (!$isNeedsChanges): ?>
+            <input type="hidden" name="draft_save_token" value="<?= $e($draftSaveToken) ?>">
+            <?php if ($draftId > 0): ?><input type="hidden" name="draft_id" value="<?= $draftId ?>"><?php endif; ?>
+        <?php endif; ?>
+        <p class="contribution-message is-error" data-site-submit-status role="alert" tabindex="-1" hidden></p>
+
         <?php if ($isNeedsChanges): ?>
             <input type="hidden" name="submission_id" value="<?= $revisionId ?>">
         <?php endif; ?>
@@ -222,9 +274,14 @@ require __DIR__ . '/partials/header.php';
 
         <?php require __DIR__ . '/partials/place-report/form.php'; ?>
         <div class="contribution-actions add-place-submit-bar" data-scout-card-step="Review and submit">
-            <button class="contribution-submit" type="submit" <?= $ready ? '' : 'disabled' ?>>
+            <button class="contribution-submit" type="submit" name="submit_for_review" value="1" <?= $ready ? '' : 'disabled' ?>>
                 <?= llama_icon('send') ?> <?= $isNeedsChanges ? 'Resubmit Site for Review' : 'Submit Site for Review' ?>
             </button>
+            <?php if (!$isNeedsChanges): ?>
+                <button class="contribution-submit" type="submit" name="save_for_later" value="1" formnovalidate>
+                    <?= llama_icon('device-floppy') ?> Continue Later
+                </button>
+            <?php endif; ?>
             <a href="/map.php">Cancel</a>
         </div>
         <div class="scout-card-controls" data-scout-card-controls hidden>
@@ -244,4 +301,5 @@ require __DIR__ . '/partials/header.php';
     . (int) filemtime(__DIR__ . '/js/add-site-location.js')) ?>" defer></script>
 <script src="<?= $e($siteUrl . '/js/place-report-form.js?v='
     . (int) filemtime(__DIR__ . '/js/place-report-form.js')) ?>" defer></script>
+<script src="/js/add-site-submit.js?v=<?= (int) filemtime(__DIR__ . '/js/add-site-submit.js') ?>" defer></script>
 <?php require __DIR__ . '/partials/footer.php'; ?>
