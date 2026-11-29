@@ -401,6 +401,17 @@ $datetimeLocal =
                         </select>
                     </label>
 
+                    <?php if (llama_resource_access_ready($db)): ?>
+                    <label class="contribution-field">
+                        <span>Who can use this Resource?</span>
+                        <select name="access_policy">
+                            <?php foreach (llama_resource_access_options() as $value => $label): ?>
+                                <option value="<?= $e($value) ?>" <?= ($form['access_policy'] ?? 'unknown') === $value ? 'selected' : '' ?>><?= $e($label) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <?php endif; ?>
+
                     <label class="contribution-field">
                         <span>Hours</span>
                         <select
