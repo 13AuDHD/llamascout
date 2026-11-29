@@ -1,31 +1,37 @@
-/* On-site Facilities are attached to their Parent Place, not Resource map pins. */
+/* Place-linked Resources reuse the compact Site card track, with a purple accent. */
+.place-linked-facilities {
+    min-width: 0;
+    max-width: 100%;
+}
+.place-linked-facilities h3 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
 .place-linked-facilities-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-    gap: 14px;
+    min-width: 0;
+    max-width: 100%;
 }
-.place-linked-facility {
+.place-overnight-options .place-linked-facilities .place-linked-facility {
+    align-content: start;
+    box-sizing: border-box;
+    border-color: #9765cb;
+    background: color-mix(in srgb, #9765cb 9%, var(--background));
+    color: var(--text);
+    text-decoration: none;
+}
+.place-overnight-options .place-linked-facilities .place-linked-facility:hover,
+.place-overnight-options .place-linked-facilities .place-linked-facility:focus-visible {
+    border-color: #9765cb;
+    box-shadow: inset 0 0 0 1px #9765cb;
+    background: color-mix(in srgb, #9765cb 16%, var(--background));
+    text-decoration: none;
+}
+.place-linked-facility .place-campsite-row-name {
+    overflow-wrap: anywhere;
+}
+.place-linked-facility .place-campsite-row-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     overflow: hidden;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-}
-.place-linked-facility > img {
-    display: block;
-    width: 100%;
-    height: 155px;
-    object-fit: cover;
-}
-.place-linked-facility-content {
-    display: grid;
-    gap: 6px;
-    padding: 15px;
-}
-.place-linked-facility-content h3,
-.place-linked-facility-content p {
-    margin: 0;
-}
-.place-linked-facility-content a {
-    justify-self: start;
-    margin-top: 5px;
 }
