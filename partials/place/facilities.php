@@ -17,7 +17,7 @@ if (!$placeFacilities) {
     <header class="scout-report-header">
         <div>
             <p class="eyebrow">Inside this Place</p>
-            <h2 id="place-linked-facilities-heading">Facilities (<?= count($placeFacilities) ?>)</h2>
+            <h2 id="place-linked-facilities-heading">Resources (<?= count($placeFacilities) ?>)</h2>
         </div>
     </header>
     <div class="place-linked-facilities-grid">
@@ -33,7 +33,7 @@ if (!$placeFacilities) {
             <article class="place-linked-facility" id="linked-facility-<?= (int) $facility['id'] ?>">
                 <?php if ($facilityHero !== ''): ?>
                     <img src="<?= place_h(llama_resource_image_url($facilityHero)) ?>"
-                        alt="<?= place_h((string) ($facility['name'] ?? 'Facility')) ?>"
+                        alt="<?= place_h((string) ($facility['name'] ?? 'Resource')) ?>"
                         loading="lazy">
                 <?php endif; ?>
                 <div class="place-linked-facility-content">
@@ -47,7 +47,7 @@ if (!$placeFacilities) {
                         ))) ?></p>
                     <?php endif; ?>
                     <a href="/resource.php?slug=<?= rawurlencode((string) $facility['slug']) ?>">
-                        View Facility details
+                        View Resource details
                     </a>
                 </div>
             </article>
