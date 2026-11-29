@@ -496,7 +496,7 @@
 
     window.LlamaScoutExplorer = Object.freeze({
         selected: () => ({ ...selection }),
-        selectPlace: () => placeView('card'),
+        selectPlace: (origin = 'card') => placeView(origin),
         selectSite: (id) => selectSite(id, 'map'),
     });
 })();

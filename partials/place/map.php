@@ -245,7 +245,7 @@ $placeMapEditorUrl =
                 data-latitude="<?= place_h((string) $linkedFacility['latitude']) ?>"
                 data-longitude="<?= place_h((string) $linkedFacility['longitude']) ?>"
                 data-name="<?= place_h((string) $linkedFacility['name']) ?>">
-                <a class="place-explorer-map-card is-purple" href="/resource.php?slug=<?= rawurlencode((string) $linkedFacility['slug']) ?>">
+                <a class="place-explorer-map-card is-purple" data-explorer-resource="<?= place_h((string) $linkedFacility['slug']) ?>" href="/place.php?slug=<?= rawurlencode((string) $place['slug']) ?>&amp;resource=<?= rawurlencode((string) $linkedFacility['slug']) ?>">
                     <?php if ($linkedFacilityPhoto !== ''): ?><img src="<?= place_h($linkedFacilityPhoto) ?>" alt=""><?php endif; ?>
                     <span class="place-explorer-map-card-body">
                         <span>Resource · <?= place_h((string) $linkedFacility['resource_type_label']) ?></span>

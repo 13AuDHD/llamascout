@@ -1,0 +1,83 @@
+/* Public Place explorer: conditional navigation, without sticky positioning. */
+.place-overnight-options[hidden],
+[data-explorer-tabs][hidden],
+[data-explorer-tabs] button[hidden],
+[data-explorer-panel][hidden],
+[data-explorer-resource-detail][hidden],
+.scout-report[data-explorer-tabs-report-hidden] {
+    display: none !important;
+}
+.place-overnight-options[data-explorer-tabs-ready] .place-explorer-overview {
+    display: none;
+}
+.place-explorer-tabs {
+    display: flex;
+    gap: 8px;
+    min-width: 0;
+}
+.place-explorer-tabs button {
+    --tab-accent: #249b56;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 11px 6px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--background);
+    color: var(--text);
+    font: inherit;
+    font-size: clamp(.77rem, 2.5vw, .98rem);
+    font-weight: 750;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.place-explorer-tabs button[data-explorer-tab="sites"] { --tab-accent: #e58a17; }
+.place-explorer-tabs button[data-explorer-tab="resources"] { --tab-accent: #9765cb; }
+.place-explorer-tabs button[aria-selected="true"] {
+    border-color: var(--tab-accent);
+    box-shadow: inset 0 0 0 1px var(--tab-accent);
+    background: color-mix(in srgb, var(--tab-accent) 12%, var(--background));
+}
+.place-explorer-tabs button:focus-visible { outline: 2px solid var(--tab-accent); outline-offset: 2px; }
+[data-explorer-panel] { min-width: 0; max-width: 100%; }
+[data-explorer-panel="place"] { display: none; }
+[data-explorer-panel="sites"] { display: grid; gap: 8px; }
+[data-explorer-panel="resources"] { display: grid; gap: 10px; }
+[data-explorer-panel="resources"] .place-linked-facilities h3 { display: none; }
+.place-overnight-options .place-linked-facilities .place-linked-facility.is-selected {
+    border-color: #9765cb;
+    box-shadow: inset 0 0 0 1px #9765cb;
+    background: color-mix(in srgb, #9765cb 18%, var(--background));
+}
+[data-explorer-resource-detail] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    --resource-accent: #9765cb;
+}
+[data-explorer-resource-detail] .resource-inline-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    border-inline-start: 3px solid #9765cb;
+    padding: 12px 14px;
+    margin-top: 12px;
+    border-radius: 8px;
+    background: var(--surface);
+}
+[data-explorer-resource-detail] .resource-inline-heading h3,
+[data-explorer-resource-detail] .resource-inline-heading p { margin: 3px 0; }
+[data-explorer-resource-detail] .resource-detail-body {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+}
+[data-explorer-resource-detail] .resource-detail-section { padding: 16px 0 20px; }
+[data-explorer-resource-detail] .resource-section-heading h2,
+[data-explorer-resource-detail] .resource-info-card h2 { font-size: 1.25rem; }
+[data-explorer-resource-detail] .resource-photo-section { margin: 0; }
+@media (max-width: 480px) {
+    .place-explorer-tabs { gap: 5px; }
+    .place-explorer-tabs button { min-height: 44px; }
+}

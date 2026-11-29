@@ -49,7 +49,7 @@
     const placeCategory = String(placeCard?.dataset.explorerCategory || '');
 
     const areaRows = [
-        ...fallbackList.querySelectorAll('[data-stay-area-id]'),
+        ...section.querySelectorAll('[data-stay-area-id]'),
     ].filter((row) => {
         const label = String(row.dataset.stayAreaName || '')
             .trim().toLocaleLowerCase();
@@ -68,7 +68,6 @@
 
     const extraRows = [
         ...mappedRows,
-        ...areaRows,
     ];
 
     if (mount) {
@@ -194,8 +193,9 @@
 
     refresh();
 
+    const selectionRows = [...mappedRows, ...areaRows];
     const clearSelection = () => {
-        for (const row of extraRows) {
+        for (const row of selectionRows) {
             row.classList.remove(
                 'is-selected'
             );
@@ -207,7 +207,7 @@
         }
     };
 
-    for (const row of extraRows) {
+    for (const row of selectionRows) {
         row.addEventListener(
             'click',
             () => {

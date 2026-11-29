@@ -63,8 +63,13 @@ const linkedResourceCards = read('partials/place/facilities.php');
 const placeMap = read('partials/place/map.php');
 const resourcePage = read('resource.php');
 assert.match(linkedResourceCards, /Resources \(<\?= count\(\$placeFacilities\)/);
-assert.match(linkedResourceCards, /<a class="place-campsite-row place-linked-facility"\s+id="linked-facility-<\?= \(int\) \$facility\['id'\] \?>"\s+href="\/resource\.php\?slug=<\?= rawurlencode\(\(string\) \$facility\['slug'\]\) \?>">\s*<span class="place-campsite-row-name"/,
-    'The compact Resource card itself must link to the canonical Resource detail page');
+assert.match(linkedResourceCards, /<a class="place-campsite-row place-linked-facility"/);
+assert.match(linkedResourceCards, /data-explorer-resource=/);
+assert.match(linkedResourceCards, /href="\/place\.php\?slug=[\s\S]*?&amp;resource=/,
+    'Compact linked Resource cards must deep-link to their Parent Place tab');
+assert.match(placeMap, /data-explorer-resource=/);
+assert.match(resourcePage, /hash_equals\(\(string\) \$facilityParent\['slug'\]/);
+assert.match(resourcePage, /header\('Location: \/place\.php\?slug='/);
 assert.match(placeMap, /View Resource details/);
 assert.match(placeMap, /Fit Resources/);
 assert.match(placeMap, /\$placeMapHasExactCoordinates \? \(\$placeFacilities \?\? \[\]\) : \[\]/,

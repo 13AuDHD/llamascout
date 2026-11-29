@@ -33,7 +33,8 @@ if (!$placeFacilities) {
             ?>
             <a class="place-campsite-row place-linked-facility"
                 id="linked-facility-<?= (int) $facility['id'] ?>"
-                href="/resource.php?slug=<?= rawurlencode((string) $facility['slug']) ?>">
+                data-explorer-resource="<?= place_h((string) $facility['slug']) ?>"
+                href="/place.php?slug=<?= rawurlencode((string) $place['slug']) ?>&amp;resource=<?= rawurlencode((string) $facility['slug']) ?>">
                 <span class="place-campsite-row-name"><?= place_h((string) $facility['name']) ?></span>
                 <?php if ($facilitySummary): ?>
                     <span class="place-campsite-row-summary"><?= place_h(implode(' · ', $facilitySummary)) ?></span>

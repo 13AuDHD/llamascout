@@ -707,6 +707,8 @@ if ($pageDescription === '') {
 $pageStyles = [
     'site/features/place-campsites.css',
     'site/features/place-linked-facilities.css',
+    'resource-detail.css',
+    'site/features/place-explorer-tabs.css',
 ];
 
 $pageSocialImage =
