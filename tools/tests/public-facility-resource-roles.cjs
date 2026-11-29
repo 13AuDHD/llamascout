@@ -63,7 +63,8 @@ const linkedResourceCards = read('partials/place/facilities.php');
 const placeMap = read('partials/place/map.php');
 const resourcePage = read('resource.php');
 assert.match(linkedResourceCards, /Resources \(<\?= count\(\$placeFacilities\)/);
-assert.match(linkedResourceCards, /View Resource details/);
+assert.match(linkedResourceCards, /<a class="place-campsite-row place-linked-facility"\s+id="linked-facility-<\?= \(int\) \$facility\['id'\] \?>"\s+href="\/resource\.php\?slug=<\?= rawurlencode\(\(string\) \$facility\['slug'\]\) \?>">\s*<span class="place-campsite-row-name"/,
+    'The compact Resource card itself must link to the canonical Resource detail page');
 assert.match(placeMap, /View Resource details/);
 assert.match(placeMap, /Fit Resources/);
 assert.match(placeMap, /\$placeMapHasExactCoordinates \? \(\$placeFacilities \?\? \[\]\) : \[\]/,
