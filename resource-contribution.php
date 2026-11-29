@@ -57,7 +57,7 @@ $resourceParentChoice = $posted
 $contributionIsFacility = $resourceParentChoice === 'yes';
 if ($revision) {
     $revisionValues = json_decode((string) $revision['form_data'], true);
-    $contributionIsFacility = (int) ($revisionValues['parent_place_id'] ?? 0) > 0;
+    $contributionIsFacility = (int) ($revisionValues['parent_place_id'] ?? 0) > 0 || llama_resource_pending_parent_id($revisionValues['parent_place_id'] ?? null) > 0;
 }
 if ($isUpdate) {
     $contributionIsFacility = (int) ($contributionResource['parent_place_id'] ?? 0) > 0;
@@ -85,7 +85,7 @@ if ($posted) {
         if ($unifiedResourceRelationship && !in_array($resourceParentChoice, ['yes', 'no'], true)) {
             throw new InvalidArgumentException('Choose whether this Resource belongs to a Place.');
         }
-        if ($contributionIsFacility && filter_var($_POST['parent_place_id'] ?? '', FILTER_VALIDATE_INT,
+        if ($contributionIsFacility && llama_resource_pending_parent_id($_POST['parent_place_id'] ?? null) === 0 && filter_var($_POST['parent_place_id'] ?? '', FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1]]) === false) {
             throw new InvalidArgumentException('Search for and select a Parent Place first.');
         }
@@ -122,7 +122,7 @@ if ($posted) {
                 : [],
             $publishedOrder
         );
-        $kind = $revision ? 'resource-resubmitted' : ($isUpdate ? 'resource-update' : ($contributionIsFacility ? 'facility' : 'resource'));
+        $kind = $revision ? 'resource-resubmitted' : ($isUpdate ? 'resource-update' : 'resource');
         header('Location: https://account.llamascout.com/contributions.php?submitted=' . $kind, true, 303);
         exit;
     } catch (InvalidArgumentException $exception) {
@@ -138,9 +138,17 @@ if ($posted && $unifiedResourceRelationship && !$contributionIsFacility) {
     $contributionResourceInput['parent_place_id'] = 0;
 }
 if ($contributionIsFacility && !$isUpdate && !isset($contributionResourceInput['parent_place_id'])) {
-    $contributionResourceInput['parent_place_id'] = max(0, (int) ($_POST['parent_place_id'] ?? $_GET['parent_place_id'] ?? 0));
+    $contributionResourceInput['parent_place_id'] = (string) ($_POST['parent_place_id'] ?? $_GET['parent_place_id'] ?? 0);
 }
 $contributionParentPlaceName = '';
+$pendingParentId = llama_resource_pending_parent_id($contributionResourceInput['parent_place_id'] ?? null);
+if ($contributionIsFacility && $pendingParentId > 0) {
+    $parent = llama_resource_pending_parent($db, $pendingParentId, $userId);
+    $contributionParentPlaceName = (string) ($parent['place_name'] ?? '');
+    if (!$parent || !in_array($parent['status'], ['pending','needs-changes','approved'], true)) {
+        $error = $error ?: 'The selected Parent Place is no longer available.';
+    }
+}
 $parentPlaceId = (int) ($contributionResourceInput['parent_place_id']
     ?? $contributionResource['parent_place_id'] ?? 0);
 if ($contributionIsFacility && $parentPlaceId > 0) {
