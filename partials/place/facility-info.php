@@ -145,7 +145,7 @@ if (!$hasFacilitySourceInfo) {
             </p>
 
             <h2 id="place-facility-info-heading">
-                Facility information
+                Resource information
             </h2>
         </div>
 
