@@ -2169,6 +2169,28 @@ $check('Unified Place map editor contract', static function () use ($assert): vo
     );
 });
 
+$check('Armed map pin placement takes priority over saved shapes and markers', static function () use ($assert): void {
+    $script = file_get_contents(dirname(__DIR__) . '/js/place-map-editor.js');
+    $assert(is_string($script), 'Unable to inspect map editor click routing');
+
+    $assert(
+        strpos($script, "editorMode === 'site' && sitePicking") !== false
+        && strpos($script, 'resourceMode() && resourcePicking') !== false
+        && strpos($script, 'facilityMode() && facilityPicking') !== false
+        && substr_count($script, 'L.DomEvent.stopPropagation(event);') >= 3,
+        'Armed point placement must consume the click before object selection'
+    );
+
+    $guard = 'if (handlePointPlacement(event)) return;';
+    $assert(
+        substr_count($script, $guard) === 4
+        && preg_match("/layer\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 1
+        && preg_match_all("/marker\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 2
+        && preg_match("/map\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 1,
+        'Boundary, Site, Resource and background clicks must route placement before selection'
+    );
+});
+
 $check('Public map Place and Area colors match unified editor', static function () use ($assert): void {
     $css = file_get_contents(dirname(__DIR__) . '/css/site/features/place-map.css');
     $assert(is_string($css), 'Unable to inspect public Place map CSS');
