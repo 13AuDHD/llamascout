@@ -444,7 +444,7 @@
             bubblingMouseEvents: false
         }).addTo(map);
         const tooltip = document.createElement('span');
-        tooltip.textContent = String(facility.label || 'Facility');
+        tooltip.textContent = String(facility.label || 'Resource');
         marker.bindTooltip(tooltip);
         marker.on('click', () => {
             const picker = document.querySelector('[data-admin-facility-selector]');
