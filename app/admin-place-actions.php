@@ -174,13 +174,13 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         if ($action === 'save-linked-facility') {
             $resourceId = (int) ($_POST['facility_resource_id'] ?? 0);
             if ($resourceId < 0) {
-                throw new InvalidArgumentException('Invalid Facility ID.');
+                throw new InvalidArgumentException('Invalid Resource ID.');
             }
             if ($resourceId > 0) {
                 $existing = admin_resource_get($db, $resourceId);
                 if (!$existing || (int) ($existing['parent_place_id'] ?? 0) !== $placeId) {
                     throw new InvalidArgumentException(
-                        'The selected Facility does not belong to this Place.'
+                        'The selected Resource does not belong to this Place.'
                     );
                 }
             }
@@ -242,7 +242,7 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
             $reportMode = trim((string) ($_POST['admin_report_mode'] ?? ''));
             if ($reportMode !== '') {
                 if (!in_array($reportMode, ['place', 'site', 'facility', 'area'], true)) {
-                    throw new InvalidArgumentException('Choose a valid Place, Site, or Facility report.');
+                    throw new InvalidArgumentException('Choose a valid Place, Site, or Resource report.');
                 }
                 $selectedSite = trim((string) ($_POST['selected_campsite_id'] ?? ''));
                 $selectedArea = trim((string) ($_POST['selected_area_id'] ?? ''));
@@ -253,23 +253,23 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
                     );
                 }
                 if (in_array($reportMode, ['area', 'facility'], true) && $selectedArea === '') {
-                    throw new InvalidArgumentException('Choose a Facility before saving its report.');
+                    throw new InvalidArgumentException('Choose a Resource before saving its report.');
                 }
                 if ($reportMode === 'place'
                     && ($selectedSite !== '' || $selectedArea !== '' || $bulkSites !== '')) {
                     throw new InvalidArgumentException(
-                        'A Place save cannot include Site or Facility targets. Reload and try again.'
+                        'A Place save cannot include Site or Resource targets. Reload and try again.'
                     );
                 }
                 if ($reportMode === 'site' && $selectedArea !== '') {
                     throw new InvalidArgumentException(
-                        'A Site save cannot include a Facility target. Reload and try again.'
+                        'A Site save cannot include a Resource target. Reload and try again.'
                     );
                 }
                 if (in_array($reportMode, ['area', 'facility'], true)
                     && ($selectedSite !== '' || $bulkSites !== '')) {
                     throw new InvalidArgumentException(
-                        'A Facility save cannot include Site targets. Reload and try again.'
+                        'A Resource save cannot include Site targets. Reload and try again.'
                     );
                 }
                 if ($reportMode !== 'site'
@@ -556,7 +556,7 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
                     'success' => true,
                     'message' => $photoOnly ? 'Photos saved.' : (match ($reportMode ?? '') {
                         'site' => 'Site Report saved.',
-                        'area', 'facility' => 'Facility Report saved.',
+                        'area', 'facility' => 'Resource Report saved.',
                         default => 'Place Report saved.',
                     }),
                     'photos_added' => $photosAdded,
