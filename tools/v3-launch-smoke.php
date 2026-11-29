@@ -2191,6 +2191,32 @@ $check('Armed map pin placement takes priority over saved shapes and markers', s
     );
 });
 
+$check('Place-linked Resources use compact cards below the Site browser', static function () use ($assert): void {
+    $root = dirname(__DIR__);
+    $page = file_get_contents($root . '/place.php');
+    $stay = file_get_contents($root . '/partials/place/overnight-options.php');
+    $cards = file_get_contents($root . '/partials/place/facilities.php');
+    $css = file_get_contents($root . '/css/site/features/place-linked-facilities.css');
+    $assert(is_string($page) && is_string($stay) && is_string($cards) && is_string($css),
+        'Unable to inspect the linked Resource card layout');
+
+    $resourceSection = strpos($stay, "'/facilities.php'");
+    $siteSection = strpos($stay, 'data-stay-options-list');
+    $assert(strpos($page, "'/partials/place/facilities.php'") === false
+        && $siteSection !== false && $resourceSection !== false && $resourceSection > $siteSection,
+        'Resources must appear below the Site browser, not above the Place gallery');
+    $assert(strpos($cards, 'place-linked-facilities-grid place-campsites-list') !== false
+        && strpos($cards, 'place-campsite-row place-linked-facility') !== false
+        && strpos($cards, 'place-campsite-row-name') !== false
+        && strpos($cards, 'place-campsite-row-summary') !== false
+        && strpos($cards, '<img') === false
+        && strpos($cards, '/resource.php?slug=') !== false,
+        'Resource cards must reuse the compact Site layout and link to the full Resource without large photos');
+    $assert(strpos($page, 'site/features/place-linked-facilities.css') !== false
+        && strpos($css, 'border-color: #9765cb') !== false,
+        'Compact Resource cards must retain the purple Resource accent');
+});
+
 $check('Public map Place and Area colors match unified editor', static function () use ($assert): void {
     $css = file_get_contents(dirname(__DIR__) . '/css/site/features/place-map.css');
     $assert(is_string($css), 'Unable to inspect public Place map CSS');
