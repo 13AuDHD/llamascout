@@ -31,12 +31,14 @@ function admin_resources_tables_ready(PDO $db): bool
     }
 }
 
-function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false, bool $facilities = false): array
+function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false, ?bool $facilities = false): array
 {
     $parentReady = llama_resource_parent_place_ready($db);
-    if ($facilities && !$parentReady) return [];
+    if ($facilities === true && !$parentReady) return [];
+    // null requests both ownership types; retain legacy standalone/linked callers.
+    $joinParent = $parentReady && $facilities !== false;
     $where = [$archived ? 'r.is_active = 0' : 'r.is_active = 1'];
-    if ($parentReady) {
+    if ($parentReady && $facilities !== null) {
         $where[] = $facilities ? 'r.parent_place_id IS NOT NULL' : 'r.parent_place_id IS NULL';
     }
     $params = [];
@@ -44,10 +46,10 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
     if ($search !== '') {
         $where[] = '(r.name LIKE ? OR r.street_address LIKE ? OR r.city LIKE ? OR r.state_region LIKE ?
             OR r.slug LIKE ? OR CAST(r.id AS CHAR) = ?'
-            . ($facilities ? ' OR p.name LIKE ?' : '') . ')';
+            . ($joinParent ? ' OR p.name LIKE ?' : '') . ')';
         $needle = '%' . $search . '%';
         array_push($params, $needle, $needle, $needle, $needle, $needle, ltrim($search, '#'));
-        if ($facilities) $params[] = $needle;
+        if ($joinParent) $params[] = $needle;
     }
 
     if (isset(llama_resource_types()[$type])) {
@@ -69,7 +71,7 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
     $statement = $db->prepare(
         'SELECT r.id, r.name, r.slug, r.street_address, r.city, r.state_region,
                 r.resource_type, r.status, r.is_active, r.verified_at,
-                ' . ($facilities ? 'r.parent_place_id, p.name AS parent_place_name,' : 'NULL AS parent_place_id, NULL AS parent_place_name,') . '
+                ' . ($joinParent ? 'r.parent_place_id, p.name AS parent_place_name,' : 'NULL AS parent_place_id, NULL AS parent_place_name,') . '
                 (SELECT ri.src FROM resource_images ri WHERE ri.resource_id = r.id
                  ORDER BY ri.is_featured DESC, ri.sort_order ASC, ri.id ASC LIMIT 1) AS featured_image,
                 (SELECT COUNT(*) FROM resource_images ri WHERE ri.resource_id = r.id) AS image_count,
@@ -77,7 +79,7 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
                  ORDER BY rs.sort_order ASC, rs.service_type ASC, rs.id ASC LIMIT 1) AS first_service,
                 (SELECT rs.service_type FROM resource_services rs WHERE rs.resource_id = r.id AND rs.is_active = 1
                  ORDER BY rs.sort_order ASC, rs.service_type ASC, rs.id ASC LIMIT 1 OFFSET 1) AS second_service
-         FROM resources r ' . ($facilities ? 'LEFT JOIN places p ON p.id = r.parent_place_id' : '') . '
+         FROM resources r ' . ($joinParent ? 'LEFT JOIN places p ON p.id = r.parent_place_id' : '') . '
          WHERE ' . implode(' AND ', $where) . '
          ORDER BY r.name ASC, r.id ASC'
     );
@@ -999,40 +1001,51 @@ function admin_resource_save(
 }
 
 /**
- * Reclassify the existing Resource, never copy or delete it. Historical
- * reports retain their original target kind; the current read bridge
- * falls back to saved Experience until a new Facility report is approved.
+ * Change ownership of an existing Resource without copying or deleting it.
+ * Keep immutable report history; the public URL retains its canonical
+ * ownership-specific slug format. A stale relationship request must fail.
  */
-function admin_resource_convert_to_facility(PDO $db, int $actorUserId, int $resourceId, int $parentPlaceId): void
+function admin_resource_set_parent(PDO $db, int $actorUserId, int $resourceId, int $parentPlaceId, ?int $expectedParentId = null): void
 {
-    if ($resourceId < 1 || $parentPlaceId < 1 || !llama_resource_parent_place_ready($db)) {
-        throw new InvalidArgumentException('Select an existing Resource and Parent Place.');
+    if ($resourceId < 1 || $parentPlaceId < 0 || !llama_resource_parent_place_ready($db)) {
+        throw new InvalidArgumentException('Select an existing Resource and a valid Parent Place.');
     }
     $db->beginTransaction();
     try {
         $stmt = $db->prepare('SELECT id, name, parent_place_id, is_active FROM resources WHERE id = ? FOR UPDATE');
         $stmt->execute([$resourceId]);
         $resource = $stmt->fetch(PDO::FETCH_ASSOC);
-        if (!$resource || !(int) $resource['is_active'] || (int) $resource['parent_place_id'] > 0) {
-            throw new InvalidArgumentException('Only an active standalone Resource can be converted.');
+        if (!$resource || !(int) $resource['is_active']) {
+            throw new InvalidArgumentException('Only an active Resource can change its Parent Place.');
         }
-        $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured") FOR UPDATE');
-        $parent->execute([$parentPlaceId]);
-        if (!$parent->fetchColumn()) {
-            throw new InvalidArgumentException('Choose an active or featured Parent Place.');
+        $currentParent = (int) $resource['parent_place_id'];
+        if ($expectedParentId !== null && $expectedParentId !== $currentParent) {
+            throw new InvalidArgumentException('The Parent Place changed. Reload this Resource and try again.');
         }
-        $slug = 'facility-' . $parentPlaceId . '-' . llama_resource_slug((string) $resource['name']);
-        if (strlen($slug) > 190) {
-            throw new InvalidArgumentException('Shorten the Resource name before converting.');
+        if ($currentParent === $parentPlaceId) {
+            $db->commit();
+            return;
+        }
+        if ($parentPlaceId > 0) {
+            $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured") FOR UPDATE');
+            $parent->execute([$parentPlaceId]);
+            if (!$parent->fetchColumn()) {
+                throw new InvalidArgumentException('Choose an active or featured Parent Place.');
+            }
+        }
+        $nameSlug = llama_resource_slug((string) $resource['name']);
+        $slug = $parentPlaceId > 0 ? 'facility-' . $parentPlaceId . '-' . $nameSlug : $nameSlug;
+        if ($nameSlug === '' || strlen($slug) > 190) {
+            throw new InvalidArgumentException('Choose a valid shorter Resource name before changing its Parent Place.');
         }
         $duplicate = $db->prepare('SELECT id FROM resources WHERE id <> ? AND
-            (slug = ? OR (parent_place_id = ? AND name = ?)) LIMIT 1');
+            (slug = ? OR (COALESCE(parent_place_id, 0) = ? AND name = ?)) LIMIT 1');
         $duplicate->execute([$resourceId, $slug, $parentPlaceId, $resource['name']]);
         if ($duplicate->fetchColumn()) {
-            throw new InvalidArgumentException('A matching Facility already exists at this Place. Review the existing Facility first.');
+            throw new InvalidArgumentException('A matching Resource already exists in the destination. Review it before changing ownership.');
         }
         $update = $db->prepare('UPDATE resources SET parent_place_id = ?, slug = ?, updated_by = ? WHERE id = ?');
-        $update->execute([$parentPlaceId, $slug, $actorUserId > 0 ? $actorUserId : null, $resourceId]);
+        $update->execute([$parentPlaceId ?: null, $slug, $actorUserId > 0 ? $actorUserId : null, $resourceId]);
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
@@ -1040,12 +1053,39 @@ function admin_resource_convert_to_facility(PDO $db, int $actorUserId, int $reso
     }
 }
 
+// Compatibility with existing conversion callers and older open Admin tabs.
+function admin_resource_convert_to_facility(PDO $db, int $actorUserId, int $resourceId, int $parentPlaceId): void
+{
+    if ($parentPlaceId < 1) {
+        throw new InvalidArgumentException('Select a Parent Place.');
+    }
+    admin_resource_set_parent($db, $actorUserId, $resourceId, $parentPlaceId, 0);
+}
+
 function admin_resource_restore(PDO $db, int $actorUserId, int $resourceId): void
 {
-    $stmt = $db->prepare('UPDATE resources SET is_active = 1, updated_by = ? WHERE id = ? AND is_active = 0 AND parent_place_id IS NULL');
-    $stmt->execute([$actorUserId > 0 ? $actorUserId : null, $resourceId]);
-    if ($stmt->rowCount() !== 1) {
-        throw new InvalidArgumentException('Archived standalone Resource not found.');
+    $db->beginTransaction();
+    try {
+        $hasParent = llama_resource_parent_place_ready($db);
+        $read = $db->prepare('SELECT is_active, ' . ($hasParent ? 'parent_place_id' : 'NULL AS parent_place_id') . ' FROM resources WHERE id = ? FOR UPDATE');
+        $read->execute([$resourceId]);
+        $resource = $read->fetch(PDO::FETCH_ASSOC);
+        if (!$resource || (int) $resource['is_active'] !== 0) {
+            throw new InvalidArgumentException('Archived Resource not found.');
+        }
+        if ((int) $resource['parent_place_id'] > 0) {
+            $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured") FOR UPDATE');
+            $parent->execute([(int) $resource['parent_place_id']]);
+            if (!$parent->fetchColumn()) {
+                throw new InvalidArgumentException('Restore the Parent Place before restoring this Resource.');
+            }
+        }
+        $stmt = $db->prepare('UPDATE resources SET is_active = 1, updated_by = ? WHERE id = ? AND is_active = 0');
+        $stmt->execute([$actorUserId > 0 ? $actorUserId : null, $resourceId]);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
     }
 }
 
