@@ -67,6 +67,9 @@ $resourceReviewNotice = match ($_GET['resource_review'] ?? '') {
                     <div>
                         <span class="admin-queue-type"><?= $isResource ? 'New Resource' : 'New Place' ?></span>
                         <h2><?= moderation_e($item['place_name']) ?></h2>
+                        <?php if ($isResource && llama_resource_pending_parent_id($item['parent_reference'] ?? null) > 0): ?>
+                            <p>Linked to Parent Place submission #<?= llama_resource_pending_parent_id($item['parent_reference']) ?></p>
+                        <?php endif; ?>
                         <p>
                             <?= moderation_e($item['display_name'] ?: ($item['username'] ?: 'Former Llama Scout Member')) ?>
                             · submitted <?= moderation_e(
