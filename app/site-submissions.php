@@ -99,9 +99,22 @@ function llama_site_parent_place_choices(PDO $db, string $needle = '', int $user
             'name' => (string) $row['name'],
             'state' => (string) ($data['state'] ?? ''),
             'status' => (string) $row['status'],
+            'context' => llama_site_pending_parent_context($data),
         ];
     }
     return array_merge($pending, $published);
+}
+
+/** Limited applicability context from the Scout's own pending submission. */
+function llama_site_pending_parent_context(array $data): array
+{
+    $context = ['type' => (string) $data['type']];
+    foreach (['amenity_wifi', 'amenity_toilets'] as $key) {
+        if (llama_place_report_answer_state($data, $key) !== 'unanswered') {
+            $context[$key] = llama_place_report_form_value_from_data($data, $key);
+        }
+    }
+    return $context;
 }
 
 /** Resolve a typed parent reference, checking ownership server-side. */
@@ -132,14 +145,7 @@ function llama_site_parent_reference(PDO $db, string $reference, int $userId = 0
         if (!is_array($data) || !is_string($data['type'] ?? null) || $data['type'] === '') {
             throw new InvalidArgumentException('The selected parent Place details are unavailable.');
         }
-        $context = ['type' => $data['type']];
-        foreach (['amenity_wifi', 'amenity_toilets'] as $key) {
-            // Pending Place answers use the canonical nested storage layout,
-            // including explicit Unknown metadata, not flat POST keys.
-            if (llama_place_report_answer_state($data, $key) !== 'unanswered') {
-                $context[$key] = llama_place_report_form_value_from_data($data, $key);
-            }
-        }
+        $context = llama_site_pending_parent_context($data);
         return [
             'id' => $reference, 'place_id' => null, 'parent_submission_id' => (int) $row['id'],
             'name' => (string) $row['place_name'], 'state' => (string) ($data['state'] ?? ''),
