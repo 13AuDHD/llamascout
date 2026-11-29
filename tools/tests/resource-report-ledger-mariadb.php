@@ -640,6 +640,7 @@ $apply($root . '/tools/migrations/20261101_v3_005_resource_marker_service.sql');
 $apply($root . '/tools/migrations/20261101_v3_006_resource_hours.sql');
 $apply($root . '/tools/migrations/20261109_resource_county.sql');
 $apply($root . '/tools/migrations/20261109_resource_moderation.sql');
+$apply($root . '/tools/migrations/20261128_resource_access_policy.sql');
 $db->exec("ALTER TABLE places ADD COLUMN status VARCHAR(32) NOT NULL DEFAULT 'active'");
 // The production Place visibility rule reads type during Facility submissions.
 // Only this disposable database receives the extra public campground fixture column.
@@ -902,8 +903,14 @@ $check($priorMen !== null && $priorSoap !== null
 
 $originalResource = llama_resource_active_record($db, $contributorResourceId);
 $beforeUpdate = llama_resource_snapshot($originalResource);
+$check($originalResource['access_policy'] === 'unknown', 'Existing Resource defaults to Unknown.');
+$legacySnapshot = $originalResource;
+unset($legacySnapshot['access_policy']);
+$check(llama_resource_snapshot($legacySnapshot) === $beforeUpdate, 'Unknown default preserves pre-migration pending update hashes.');
+
 $updateForm = $moderatedForm('Contributor Add End To End');
 $updateForm['experience']['toilet']['men']['facility_cleanliness'] = '4';
+$updateForm['access_policy'] = 'customers';
 $originalSavedExperience = (string) $db->query(
     'SELECT experience_json FROM resources WHERE id=' . $contributorResourceId
 )->fetchColumn();
@@ -928,6 +935,13 @@ $updatedId = llama_resource_review(
     $db, 8, $updateSubmission, $updateForm, 'Approved contributor Update'
 );
 $updateReport = $findSubmittedReport($updateSubmission);
+$check(llama_resource_active_record($db, $contributorResourceId)['access_policy'] === 'customers',
+    'Approved Scout update persists the Resource access policy.');
+$check(llama_resource_public_view(llama_resource_active_record($db, $contributorResourceId))['access_policy'] === 'customers',
+    'Public Resource projection includes approved access policy.');
+$check(llama_resource_snapshot(llama_resource_active_record($db, $contributorResourceId)) !== $beforeUpdate,
+    'Known access policy participates in stale update detection.');
+
 $updatedMen = $currentGet($contributorResourceId, 'toilet', 'men', 'facility_cleanliness');
 $unchangedSoap = $currentGet($contributorResourceId, 'toilet', 'men', 'facility_soap');
 $unchangedWomen = $currentGet($contributorResourceId, 'toilet', 'women', 'facility_cleanliness');
@@ -1364,3 +1378,25 @@ putenv('LLAMA_RESOURCE_CURRENT_READS_ENABLED');
 putenv('LLAMA_RESOURCE_HISTORY_WRITES_ENABLED');
 
 echo "PASS: Resource/Facility public+Admin read bridge chooses verified current data and safely falls back for disabled, legacy, drifted, corrupt, incomplete or missing schema.\n";
+
+// Resource accessibility is independent of ownership and legacy imports.
+$accessInput = $moderatedForm('Accessibility regression');
+$accessInput['access_policy'] = 'public';
+$accessId = admin_resource_save($db, 8, 0, $accessInput);
+$check(llama_resource_active_record($db, $accessId)['access_policy'] === 'public', 'Admin saves public access.');
+unset($accessInput['access_policy']);
+admin_resource_save($db, 8, $accessId, $accessInput);
+$check(llama_resource_active_record($db, $accessId)['access_policy'] === 'public', 'Omitted access policy preserves existing answer.');
+foreach (array_keys(llama_resource_access_options()) as $policy) {
+    $accessInput['access_policy'] = $policy;
+    admin_resource_save($db, 8, $accessId, $accessInput);
+    $check(llama_resource_active_record($db, $accessId)['access_policy'] === $policy, 'Save and read access policy ' . $policy);
+}
+$accessInput['access_policy'] = 'invalid';
+$rejected = false;
+try { admin_resource_save($db, 8, $accessId, $accessInput); }
+catch (InvalidArgumentException $e) { $rejected = true; }
+$check($rejected, 'Reject invalid access policy.');
+$check(llama_resource_active_record($db, $accessId)['access_policy'] === 'unknown', 'Rejected edit does not change access policy.');
+$check(llama_resource_access_label('registered_guests') === 'Registered guests only', 'Public access label matches questionnaire.');
+echo "PASS: Resource access policy defaults, moderation, public projection, legacy saves and validation.\n";
