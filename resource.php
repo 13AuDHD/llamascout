@@ -36,6 +36,21 @@ if ($resource && (int) ($resource['parent_place_id'] ?? 0) > 0) {
     }
 }
 $isFacility = $facilityParent !== null;
+$inline = ($_GET['inline'] ?? '') === '1';
+if ($inline) {
+    header('Cache-Control: private, no-store');
+    header('Content-Type: text/html; charset=UTF-8');
+    // A fragment is available only for the authorized, exact Parent Place.
+    if (!$resource || !$isFacility
+        || !hash_equals((string) $facilityParent['slug'], (string) ($_GET['parent'] ?? ''))) {
+        http_response_code(404);
+        exit;
+    }
+} elseif ($resource && $isFacility) {
+    header('Location: /place.php?slug=' . rawurlencode((string) $facilityParent['slug'])
+        . '&resource=' . rawurlencode((string) $resource['slug']), true, 302);
+    exit;
+}
 
 if (!$resource) {
     http_response_code(404);
@@ -247,6 +262,12 @@ $longitude =
         ? (float) $resource['longitude']
         : null;
 
+// Do not disclose coordinates through a child when its Parent Place does not
+// expose exact coordinates to this viewer.
+if ($inline && (($facilityParent['coordinate_status'] ?? 'missing') === 'missing'
+    || !isset($facilityParent['latitude'], $facilityParent['longitude']))) {
+    $latitude = $longitude = null;
+}
 $coordinates = $latitude !== null && $longitude !== null
     ? $latitude . ',' . $longitude
     : '';
@@ -288,11 +309,26 @@ if ($sourceDateRaw !== '') {
     }
 }
 
-require __DIR__ . '/partials/header.php';
+if (!$inline) {
+    require __DIR__ . '/partials/header.php';
+}
+$inlinePhotoPermissions = $inline
+    ? llama_place_photo_permissions($facilityParent, (int) (current_user()['id'] ?? 0))
+    : ['can_open' => true, 'can_preview' => true];
 ?>
 
 <article class="resource-page<?= $isFacility ? ' is-facility' : '' ?>">
 
+<?php if ($inline): ?>
+<header class="resource-inline-heading">
+    <div>
+        <p class="place-detail-eyebrow">Resource · <?= htmlspecialchars($typeLabel, ENT_QUOTES, 'UTF-8') ?></p>
+        <h3><?= htmlspecialchars((string) $resource['name'], ENT_QUOTES, 'UTF-8') ?></h3>
+        <p><?= htmlspecialchars($statusLabel, ENT_QUOTES, 'UTF-8') ?></p>
+    </div>
+    <a class="resource-link-button" href="/resource-contribution.php?resource_id=<?= $resourceId ?>">Update Resource</a>
+</header>
+<?php else: ?>
 <header class="place-detail-hero<?= $heroImage ? ' has-image' : ' no-image' ?>">
 
     <?php if ($heroImage): ?>
@@ -442,16 +478,17 @@ require __DIR__ . '/partials/header.php';
         </div>
     </div>
 </header>
+<?php endif; ?>
 
 <div class="place-detail-container resource-detail-body">
 <?php if (!$isFacility): ?>
     <?php require __DIR__ . '/partials/resources/location-map.php'; ?>
 <?php endif; ?>
 
-<?php if (($heroImage['source_provider'] ?? '') === 'KartaView'): ?>
+<?php if (!$inline && ($heroImage['source_provider'] ?? '') === 'KartaView'): ?>
     <p class="resource-photo-credit">Nearby street view, not a verified Resource photo. <?= htmlspecialchars((string)($heroImage['caption'] ?? ''),ENT_QUOTES,'UTF-8') ?> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">License</a> · <a href="<?= htmlspecialchars((string)$heroImage['source_url'],ENT_QUOTES,'UTF-8') ?>" target="_blank" rel="noopener noreferrer">View location on KartaView</a></p>
 <?php endif; ?>
-<?php if (($heroImage['source_provider'] ?? '') === 'Wikimedia Commons'
+<?php if (!$inline && ($heroImage['source_provider'] ?? '') === 'Wikimedia Commons'
     && str_starts_with((string)($heroImage['source_url'] ?? ''),'https://commons.wikimedia.org/wiki/File:')): ?>
     <p class="resource-photo-credit">Hero photo: <a href="<?= htmlspecialchars($heroImage['source_url'],ENT_QUOTES,'UTF-8') ?>" target="_blank" rel="noopener noreferrer"><?= htmlspecialchars((string)($heroImage['caption'] ?? 'Wikimedia Commons'),ENT_QUOTES,'UTF-8') ?></a> · Wikimedia Commons (display thumbnail)</p>
 <?php endif; ?>
@@ -739,11 +776,12 @@ foreach ($resourceReport['groups'] as $group) {
     }
 }
 ?>
-<?php if ($experienceSections): ?>
+<?php if ($experienceSections || $inline): ?>
 <section class="resource-detail-section resource-experience-display">
     <div class="resource-section-heading">
         <p class="place-detail-eyebrow">Experience</p>
-        <h2>Scout observations</h2>
+        <h2><?= $inline ? 'Scout Report' : 'Scout observations' ?></h2>
+        <?php if (!$experienceSections): ?><p>No Scout observations have been reported for this Resource yet.</p><?php endif; ?>
     </div>
     <div class="resource-experience-display-grid">
         <?php foreach ($experienceSections as $section): ?>
@@ -764,7 +802,7 @@ foreach ($resourceReport['groups'] as $group) {
 </section>
 <?php endif; ?>
 
-<?php if ($images): ?>
+<?php if ($images && !empty($inlinePhotoPermissions['can_preview'])): ?>
 <section class="place-photo-gallery-section resource-photo-section">
 
     <div class="place-photo-gallery-heading">
@@ -781,9 +819,10 @@ foreach ($resourceReport['groups'] as $group) {
 
     <div
         class="place-photo-gallery"
-        data-place-gallery
+        <?= !empty($inlinePhotoPermissions['can_open']) ? 'data-place-gallery' : '' ?>
     >
         <?php foreach ($images as $index => $image): ?>
+            <?php if (!empty($inlinePhotoPermissions['can_open'])): ?>
             <button
                 class="place-photo-thumb<?= !empty($image['is_featured']) ? ' is-featured' : '' ?>"
                 type="button"
@@ -793,6 +832,9 @@ foreach ($resourceReport['groups'] as $group) {
                 <?php endif; ?>
                 aria-label="Open Resource photo <?= (int) $index + 1 ?>"
             >
+            <?php else: ?>
+            <div class="place-photo-thumb">
+            <?php endif; ?>
                 <img
                     src="<?= htmlspecialchars(
                         llama_resource_image_url(
@@ -819,7 +861,7 @@ foreach ($resourceReport['groups'] as $group) {
                         Hero
                     </span>
                 <?php endif; ?>
-            </button>
+            <?php if (!empty($inlinePhotoPermissions['can_open'])): ?></button><?php else: ?></div><?php endif; ?>
         <?php endforeach; ?>
     </div>
     <?php foreach ($images as $index=>$image): ?>
@@ -833,6 +875,7 @@ foreach ($resourceReport['groups'] as $group) {
 
 </section>
 
+<?php if (!$inline): ?>
 <dialog
     class="place-gallery-lightbox"
     id="place-gallery-lightbox"
@@ -889,11 +932,13 @@ foreach ($resourceReport['groups'] as $group) {
     </div>
 </dialog>
 <?php endif; ?>
+<?php endif; ?>
 
 </div>
 
 </article>
 
+<?php if ($inline) exit; ?>
 <?php if ($coordinates !== ''): ?>
 <?php
 $directionsContext = 'resource';
