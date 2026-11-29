@@ -123,7 +123,8 @@ $assert(count(array_filter(llama_place_facilities($db,2),static fn($row)=>(int)$
 try { admin_resource_set_parent($db,9,$laundryId,0,1); throw new LogicException('Stale ownership accepted'); }
 catch (InvalidArgumentException $e) {}
 $assert((int)$readResource($laundryId)['parent_place_id']===2,'Stale relationship cannot overwrite current parent');
-$duplicateId=$insert('Service filter laundromat',37,-107,['laundry']);
+$duplicateId=$insert('Duplicate destination slug',37,-107,['laundry']);
+$db->prepare('UPDATE resources SET slug=? WHERE id=?')->execute([$before['slug'],$duplicateId]);
 try { admin_resource_set_parent($db,9,$laundryId,0,2); throw new LogicException('Duplicate destination accepted'); }
 catch (InvalidArgumentException $e) {}
 $assert((int)$readResource($laundryId)['parent_place_id']===2,'Duplicate destination does not change ownership');
