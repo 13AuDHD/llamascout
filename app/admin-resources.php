@@ -432,38 +432,23 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input, in
             )
         );
 
-    $coordinateParts =
-        array_map(
-            'trim',
-            explode(
-                ',',
-                $coordinates
-            )
-        );
-
-    if (
-        count($coordinateParts) !== 2
-        || !llama_resource_coordinates_valid(
-            $coordinateParts[0] ?? null,
-            $coordinateParts[1] ?? null
-        )
-    ) {
-        throw new InvalidArgumentException(
-            'Enter GPS coordinates as latitude, longitude.'
-        );
+    $alreadyUnmapped = false;
+    if ($coordinates === '' && $resourceId > 0) {
+        $location = $db->prepare('SELECT latitude, longitude FROM resources WHERE id = ?');
+        $location->execute([$resourceId]);
+        $stored = $location->fetch(PDO::FETCH_ASSOC);
+        $alreadyUnmapped = $stored && $stored['latitude'] === null && $stored['longitude'] === null;
     }
-
-    $latitude =
-        round(
-            (float) $coordinateParts[0],
-            7
-        );
-
-    $longitude =
-        round(
-            (float) $coordinateParts[1],
-            7
-        );
+    if ($alreadyUnmapped) {
+        $latitude = $longitude = null;
+    } else {
+        $coordinateParts = array_map('trim', explode(',', $coordinates));
+        if (count($coordinateParts) !== 2 || !llama_resource_coordinates_valid($coordinateParts[0] ?? null, $coordinateParts[1] ?? null)) {
+            throw new InvalidArgumentException('Enter GPS coordinates as latitude, longitude.');
+        }
+        $latitude = round((float) $coordinateParts[0], 7);
+        $longitude = round((float) $coordinateParts[1], 7);
+    }
 
     $status =
         trim(
