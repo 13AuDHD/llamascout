@@ -86,3 +86,26 @@ assert.match(migration, /SIGNAL SQLSTATE '45000'/,
     'Ordinary immutable history deletes must still be rejected');
 
 console.log('PASS: permanent Site deletion UI, per-Site authorization, confirmation, owned record cleanup, and history guards');
+
+// Resource pins use their own storage identity and do not delete the Resource.
+const resourcePins = read('app/place-map-resources.php');
+for (const selector of ['data-resource-point-target','data-resource-map-pick','data-resource-point-save','data-resource-point-remove']) {
+    assert.ok(page.includes(selector), 'Missing Resource pin control: ' + selector);
+}
+assert.match(page, /data-map-mode-button="resource">\s*Resource/);
+assert.doesNotMatch(page, /data-map-mode-button="area"/);
+assert.match(editor, /draggable:true/);
+assert.match(editor, /resourcePoints = data.resource_points/);
+assert.match(editor, /clear_resource_point':'save_resource_point/);
+assert.match(endpoint, /llama_place_map_resource_pin\(/);
+assert.match(resourcePins, /parent_place_id = \? AND is_active = 1 FOR UPDATE/);
+assert.match(resourcePins, /UPDATE resources SET latitude = \?, longitude = \?, updated_by = \?/);
+assert.doesNotMatch(resourcePins, /DELETE FROM resources/);
+const resourceDom = new JSDOM('<!doctype html><style>' + css + '</style>'
+    + '<div class="mapped-area-editor"><div data-resource-point-panel hidden>Resource</div>'
+    + '<button data-resource-point-remove hidden>Remove Resource pin</button></div>');
+for (const el of resourceDom.window.document.querySelectorAll('[hidden]')) {
+    assert.equal(resourceDom.window.getComputedStyle(el).display, 'none');
+}
+resourceDom.window.close();
+console.log('PASS: Resource tab, pin controls, draggable marker, scoped canonical storage and hidden controls.');
