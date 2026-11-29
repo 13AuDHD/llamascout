@@ -177,7 +177,7 @@ $canonicalUrl =
 
 $pageTitle =
     (string) $resource['name']
-    . ' | Llama Scout ' . ($isFacility ? 'Facility' : 'Resource');
+    . ' | Llama Scout Resource';
 
 $pageDescription =
     trim(
@@ -334,7 +334,7 @@ require __DIR__ . '/partials/header.php';
             <div class="place-detail-title-block">
 
                 <p class="place-detail-eyebrow">
-                    <?= $isFacility ? 'Facility' : 'Resource' ?> · <?= htmlspecialchars(
+                    Resource · <?= htmlspecialchars(
                         $typeLabel,
                         ENT_QUOTES,
                         'UTF-8'
@@ -403,7 +403,7 @@ require __DIR__ . '/partials/header.php';
             <div class="place-detail-actions">
                 <a class="place-detail-action-button" href="/resource-contribution.php?resource_id=<?= $resourceId ?>">
                     <i aria-hidden="true"><?= llama_icon('edit') ?></i>
-                    Update <?= $isFacility ? 'Facility' : 'Resource' ?>
+                    Update Resource
                 </a>
 
                 <?php if ($coordinates !== ''): ?>
@@ -653,7 +653,7 @@ require __DIR__ . '/partials/header.php';
 
     <article class="resource-info-card">
         <p class="place-detail-eyebrow">Details</p>
-        <h2><?= $isFacility ? 'Facility' : 'Resource' ?> notes</h2>
+        <h2>Resource notes</h2>
 
         <?php if (!empty($resource['notes'])): ?>
             <p class="resource-notes">
@@ -667,7 +667,7 @@ require __DIR__ . '/partials/header.php';
             </p>
         <?php else: ?>
             <p class="resource-notes is-empty">
-                No general <?= $isFacility ? 'Facility' : 'Resource' ?> notes have been added yet.
+                No general Resource notes have been added yet.
             </p>
         <?php endif; ?>
 
@@ -770,7 +770,7 @@ foreach ($resourceReport['groups'] as $group) {
     <div class="place-photo-gallery-heading">
         <div>
             <p class="place-detail-eyebrow">Photos</p>
-            <h2><?= $isFacility ? 'Facility' : 'Resource' ?> gallery</h2>
+            <h2>Resource gallery</h2>
         </div>
 
         <span>
@@ -791,7 +791,7 @@ foreach ($resourceReport['groups'] as $group) {
                 <?php if (in_array(($image['source_provider'] ?? ''),['Wikimedia Commons','KartaView'],true)): ?>
                     data-photo-credit="<?= htmlspecialchars((string)($image['caption'] ?? 'Wikimedia Commons'),ENT_QUOTES,'UTF-8') ?>"
                 <?php endif; ?>
-                aria-label="Open <?= $isFacility ? 'Facility' : 'Resource' ?> photo <?= (int) $index + 1 ?>"
+                aria-label="Open Resource photo <?= (int) $index + 1 ?>"
             >
                 <img
                     src="<?= htmlspecialchars(
@@ -836,7 +836,7 @@ foreach ($resourceReport['groups'] as $group) {
 <dialog
     class="place-gallery-lightbox"
     id="place-gallery-lightbox"
-    aria-label="<?= $isFacility ? 'Facility' : 'Resource' ?> photo viewer"
+    aria-label="Resource photo viewer"
 >
     <div class="place-gallery-lightbox-inner">
         <div class="place-gallery-lightbox-top">
