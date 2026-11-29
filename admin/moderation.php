@@ -7,7 +7,6 @@ require_once dirname(__DIR__) . '/app/admin-users.php';
 require_once dirname(__DIR__) . '/app/admin-moderation.php';
 require_once __DIR__ . '/_dashboard.php';
 require_once dirname(__DIR__) . '/app/resource-submissions.php';
-require_once dirname(__DIR__) . '/app/area-submissions.php';
 
 $adminUser = moderation_require_admin();
 $db = db();
@@ -15,7 +14,6 @@ $db = db();
 $queueStats =
     admin_moderation_stats($db);
 
-$newAreas = llama_area_submission_queue($db, 40);
 $newResources = llama_resource_submission_queue($db, false, 40);
 $resourceUpdates = llama_resource_submission_queue($db, true, 40);
 $newPlaces = array_slice(llama_resource_merge_queue(admin_moderation_new_places($db), $newResources), 0, 40);
@@ -52,11 +50,19 @@ require __DIR__ . '/_header.php';
 
 <section class="admin-moderation-overview-grid">
 
-<a href="/area-submissions.php">
-    <span>New Areas</span>
-    <strong><?= number_format(count($newAreas)) ?></strong>
-    <small>Map points and boundaries are optional</small>
+<a href="/site-submissions.php">
+    <span>New Sites</span>
+    <strong><?= number_format($queueStats['new_sites']) ?></strong>
+    <small>Oldest: <?= moderation_e(admin_moderation_age_label($queueStats['oldest_site'])) ?></small>
 </a>
+
+<?php if ($queueStats['legacy_areas'] > 0): ?>
+<a href="/area-submissions.php">
+    <span>Legacy Area Submissions</span>
+    <strong><?= number_format($queueStats['legacy_areas']) ?></strong>
+    <small>Oldest: <?= moderation_e(admin_moderation_age_label($queueStats['oldest_legacy_area'])) ?></small>
+</a>
+<?php endif; ?>
 
 <a href="/submissions.php">
     <span>New Places and Resources</span>
@@ -189,7 +195,7 @@ require __DIR__ . '/_header.php';
             )
         ) ?>
         ·
-        <?= !empty($item['is_resource']) ? 'New Resource' : moderation_e($item['role_at_submission'] ?: 'member') ?>
+        <?= !empty($item['is_resource']) ? 'New Resource' : 'New Place · ' . moderation_e($item['role_at_submission'] ?: 'member') ?>
     </small>
 </div>
 
@@ -216,7 +222,7 @@ require __DIR__ . '/_header.php';
 <header class="admin-panel-header">
     <div>
         <p>Queue</p>
-        <h2>Place Updates</h2>
+        <h2>Place and Resource Updates</h2>
     </div>
 
     <a class="admin-button is-muted" href="/updates.php">
