@@ -29,7 +29,7 @@ if ($placeId < 1) {
 $actionState = admin_place_handle_actions($db, $actorUserId, $placeId);
 $notice = (string) ($actionState['notice'] ?? '');
 if (($_GET['facility_saved'] ?? '') === '1') {
-    $notice = 'Facility saved.';
+    $notice = 'Resource saved.';
 }
 $error = (string) ($actionState['error'] ?? '');
 $action = (string) ($actionState['action'] ?? '');
@@ -398,7 +398,7 @@ $placeReportPhotoEndpoint = '/photo-upload.php';
 $placeReportPhotoCsrf = llama_photo_csrf_token();
 $placeReportPhotoMax = 10;
 $placeReportPhotoTitle = 'Place photos';
-$placeReportPhotoHelp = 'Add photos to the selected Place, Facility, or Site.';
+$placeReportPhotoHelp = 'Add photos to the selected Place, Resource, or Site.';
 ?>
 
 <?php if ($notice !== ''): ?>
