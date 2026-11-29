@@ -210,7 +210,7 @@ require __DIR__ . '/partials/header.php';
                     <select data-area-feature-type>
                         <option value="camping_area">Camping area</option>
                         <option value="parking_area">Parking area</option>
-                        <option value="facility_area">Facility / amenity point</option>
+                        <option value="facility_area">Resource / amenity point</option>
                     </select>
                 </label>
             </div>
@@ -267,9 +267,9 @@ require __DIR__ . '/partials/header.php';
         </div>
 
         <section class="mapped-area-editor-site-point-panel mapped-area-editor-facility-panel" data-facility-panel hidden>
-            <h3>Facility / amenity</h3>
+            <h3>Resource / amenity</h3>
             <p>Add a facility inside this Place. Its condition and service details belong to its Area Scout Report.</p>
-            <label>Facility type
+            <label>Resource type
                 <select data-facility-kind>
                     <option value="">Choose a facility type</option>
                     <?php foreach (llama_place_facility_kind_options() as $kind => $label): ?>
@@ -277,7 +277,7 @@ require __DIR__ . '/partials/header.php';
                     <?php endforeach; ?>
                 </select>
             </label>
-            <label>Facility name
+            <label>Resource name
                 <input type="text" maxlength="120" placeholder="Bathhouse A" data-facility-name>
             </label>
             <div class="mapped-area-editor-site-coordinates">
