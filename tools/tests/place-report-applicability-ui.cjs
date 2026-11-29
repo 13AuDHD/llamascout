@@ -839,7 +839,7 @@ async function testGuidedSiteCards() {
             </div></details>
         </div></details>
         <details data-contribution-place-photo-panel open><summary>Photos</summary><input name="photos_json" value="[]"></details>
-        <div data-scout-card-step="Review and submit"><button type="submit">Submit</button></div>
+        <div data-scout-card-step="Review and submit"><button type="submit">Submit</button><button type="submit" name="save_for_later" value="1" formnovalidate>Continue Later</button></div>
         <div data-scout-card-controls hidden><span data-scout-card-gesture-help>← Swipe →</span>
             <div class="scout-card-buttons"><button type="button" data-scout-card-back>Back</button><button type="button" data-scout-card-next>Next</button></div>
         </div>
@@ -857,7 +857,7 @@ async function testGuidedSiteCards() {
             if (params.has('parent_report_context')) return {ok:true,json:async()=>({context:{type:'developed-campground'}})};
             if (params.get('q') === 'error') return {ok:false};
             return {ok:true,json:async()=>({places:params.get('q') === 'empty' ? [] : [
-                {id:'pending:17',name:'My pending campground',status:'pending',state:'CO'},
+                {id:'pending:17',name:'My pending campground',status:'pending',state:'CO',context:{type:'developed-campground'}},
                 {id:17,name:'Example campground',state:'CO'}
             ]})};
         };
@@ -884,11 +884,15 @@ async function testGuidedSiteCards() {
         await settle();
         assert.equal(new w.FormData(form).get('site_place_id'),'pending:17');
         assert.equal(JSON.parse(form.dataset.reportContext).type,'developed-campground');
-        assert.ok(requests.some(params=>params.get('parent_report_context')==='pending:17'));
+        assert.ok(!requests.some(params=>params.get('parent_report_context')==='pending:17'),'Pending selection uses search context without a second request');
         assert.match(q('[data-site-parent-status]').textContent,/cannot be published/);
         assert.equal(q('[data-site-parent-picker]').classList.contains('is-scout-card-offstage'),false);
         assert.equal(location.classList.contains('is-scout-card-offstage'),true);
-        assert.equal(q('[name="save_for_later"]'),null,'Site must not use the Place draft endpoint');
+        assert.equal(q('[name="save_for_later"]').formNoValidate,true,'Site draft save bypasses required fields');
+        assert.equal(q('[name="save_for_later"]').parentElement,next.parentElement,'Continue Later moves into guided navigation');
+        const saveEvent = new w.SubmitEvent('submit',{bubbles:true,cancelable:true,submitter:q('[name="save_for_later"]')});
+        form.dispatchEvent(saveEvent);
+        assert.equal(saveEvent.defaultPrevented,false,'Parent selection must not block a draft save');
         next.click();
         assert.equal(heading.textContent,'Site name');
         assert.equal(q('[data-refresh-site-name]').closest('[data-scout-card-step]').classList.contains('is-scout-card-offstage'),false);
