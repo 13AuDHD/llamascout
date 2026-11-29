@@ -615,6 +615,11 @@ require __DIR__ . '/partials/header.php';
             </div>
             <?php endif; ?>
 
+            <div>
+                <dt>Who can use this Resource?</dt>
+                <dd><?= htmlspecialchars(llama_resource_access_label($resource['access_policy'] ?? null), ENT_QUOTES, 'UTF-8') ?></dd>
+            </div>
+
             <?php if (!empty($resource['hours_text'])): ?>
             <div>
                 <dt>Hours</dt>
