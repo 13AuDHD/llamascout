@@ -140,11 +140,19 @@ if (
                 $db->beginTransaction();
                 try {
                     // Saving an archived listing must not silently republish it.
-                    $activeCheck = $db->prepare('SELECT is_active FROM resources WHERE id = ? FOR UPDATE');
+                    $parentReady = llama_resource_parent_place_ready($db);
+                    $activeCheck = $db->prepare('SELECT is_active, ' . ($parentReady ? 'parent_place_id' : 'NULL AS parent_place_id') . ' FROM resources WHERE id = ? FOR UPDATE');
                     $activeCheck->execute([$resourceId]);
-                    if ((int) $activeCheck->fetchColumn() !== 1) {
+                    $lockedResource = $activeCheck->fetch(PDO::FETCH_ASSOC);
+                    if (!$lockedResource || (int) $lockedResource['is_active'] !== 1) {
                         throw new InvalidArgumentException('Restore this archived Resource before editing it.');
                     }
+                    $lockedParent = (int) $lockedResource['parent_place_id'];
+                    if (array_key_exists('parent_place_id', $_POST) && (int) $_POST['parent_place_id'] !== $lockedParent) {
+                        throw new InvalidArgumentException('The Parent Place changed. Reload this Resource before saving other edits.');
+                    }
+                    // Only the dedicated relationship action can change ownership.
+                    $_POST['parent_place_id'] = $lockedParent;
                     $resourceId = admin_resource_save(
                         $db,
                         $actorUserId,
