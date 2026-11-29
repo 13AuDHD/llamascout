@@ -27,6 +27,7 @@
             deleteButton,
             moveAreaButton,
             getFeatures,
+            getAdditionalPoints,
             getSelectedFeatureId,
             setSelectedFeatureId,
             getDirty,
@@ -386,9 +387,8 @@
                     const features =
                         currentFeatures();
 
-                    if (features.length === 0) {
-                        return;
-                    }
+                    const additionalPoints = getAdditionalPoints?.() || [];
+                    if (features.length === 0 && additionalPoints.length === 0) return;
 
                     const bounds =
                         leaflet.latLngBounds([]);
@@ -415,6 +415,7 @@
                         }
                     );
 
+                    for (const point of additionalPoints) bounds.extend(point);
                     if (!bounds.isValid()) {
                         return;
                     }
@@ -650,7 +651,7 @@
 
                     if (fitAllAreasButton) {
                         fitAllAreasButton.disabled =
-                            features.length === 0;
+                            features.length === 0 && !(getAdditionalPoints?.() || []).length;
                     }
 
                     if (features.length === 0) {

@@ -264,7 +264,7 @@ $datetimeLocal =
                     <div class="contribution-field add-place-coordinate-field">
                         <label class="place-report-field-label" for="resource-coordinates">Coordinates</label>
                         <div class="add-place-coordinate-row">
-                            <input id="resource-coordinates" type="text" name="coordinates" required
+                            <input id="resource-coordinates" type="text" name="coordinates" <?= !empty($resource['id']) && array_key_exists('latitude', $resource) && array_key_exists('longitude', $resource) && $resource['latitude'] === null && $resource['longitude'] === null ? '' : 'required' ?>
                                 value="<?= $e($coordinatesValue) ?>" placeholder="37.2694035, -107.9126176"
                                 inputmode="decimal" autocomplete="off" spellcheck="false">
                             <button class="add-place-coordinate-search" type="button" data-resource-search disabled>Search</button>

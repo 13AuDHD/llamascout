@@ -1255,6 +1255,113 @@
             syncSiteTarget();
         };
 
+    const resourcePanel = editor.querySelector('[data-resource-point-panel]');
+    const resourceTarget = editor.querySelector('[data-resource-point-target]');
+    const resourceName = editor.querySelector('[data-resource-point-name]');
+    const resourceType = editor.querySelector('[data-resource-point-type]');
+    const resourceService = editor.querySelector('[data-resource-point-service]');
+    const resourceLat = editor.querySelector('[data-resource-point-latitude]');
+    const resourceLng = editor.querySelector('[data-resource-point-longitude]');
+    const resourcePick = editor.querySelector('[data-resource-map-pick]');
+    const resourceSave = editor.querySelector('[data-resource-point-save]');
+    const resourceRemove = editor.querySelector('[data-resource-point-remove]');
+    const resourceDiscard = editor.querySelector('[data-resource-point-discard]');
+    const resourceNew = editor.querySelector('[data-resource-point-new]');
+    const resourceStatus = editor.querySelector('[data-resource-point-status]');
+    const resourceManage = editor.querySelector('[data-resource-manage-link]');
+    let resourcePoints = [], resourceLayers = [], resourcePreview = null;
+    let resourcePicking = false, canEditResourcePins = false, resourceBusy = false;
+    const currentResource = () => resourcePoints.find(row => String(row.id) === resourceTarget?.value);
+    const resourceMode = () => editorMode === 'resource';
+    const clearResourcePreview = () => {
+        if (resourcePreview) map.removeLayer(resourcePreview);
+        resourcePreview = null;
+        resourcePicking = false;
+        resourcePick?.classList.remove('is-active');
+    };
+    const syncResourceButtons = () => {
+        const active = resourceMode(), row = currentResource();
+        if (resourcePanel) resourcePanel.hidden = !active;
+        if (resourcePick) { resourcePick.hidden = !active || !canEditResourcePins; resourcePick.disabled = resourceBusy; }
+        if (resourceSave) { resourceSave.hidden = !active || !canEditResourcePins; resourceSave.disabled = resourceBusy || !dirty; }
+        if (resourceRemove) { resourceRemove.hidden = !active || !canEditResourcePins || !row?.has_coordinates; resourceRemove.disabled = resourceBusy; }
+        if (resourceDiscard) { resourceDiscard.hidden = !active || !dirty; resourceDiscard.disabled = resourceBusy; }
+        if (resourceTarget) resourceTarget.disabled = resourceBusy;
+        for (const field of [resourceName,resourceType,resourceService,resourceLat,resourceLng]) {
+            if (field) field.disabled = resourceBusy || !canEditResourcePins;
+        }
+    };
+    const syncResourceTarget = (id = resourceTarget?.value || 'new') => {
+        if (!resourceTarget) return;
+        clearResourcePreview();
+        resourceTarget.replaceChildren(new Option('New Resource', 'new'));
+        for (const row of resourcePoints) {
+            resourceTarget.add(new Option(row.name + (row.has_coordinates ? '' : ' (unmapped)'), String(row.id)));
+        }
+        resourceTarget.value = resourcePoints.some(row => String(row.id) === String(id)) ? String(id) : 'new';
+        resourceTarget.dataset.previous = resourceTarget.value;
+        const row = currentResource();
+        if (resourceNew) resourceNew.hidden = !!row;
+        resourceName.value = '';
+        resourceType.value = '';
+        resourceService.value = '';
+        resourceLat.value = row?.has_coordinates ? Number(row.latitude).toFixed(7) : '';
+        resourceLng.value = row?.has_coordinates ? Number(row.longitude).toFixed(7) : '';
+        if (resourceManage) {
+            resourceManage.hidden = !row || !editor.querySelector('[data-map-admin-return]');
+            if (row) resourceManage.href = 'https://admin.llamascout.com/resources.php?id=' + encodeURIComponent(row.id);
+        }
+        if (resourceStatus) resourceStatus.textContent = row?.has_coordinates
+            ? 'Drag the pin or choose another location, then save.'
+            : 'Place a pin on the map or enter coordinates.';
+        setDirty(false);
+        syncResourceButtons();
+    };
+    const setResourcePoint = (lat, lng, pan = false) => {
+        if (!canEditResourcePins || resourceBusy) return;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180 || (lat===0 && lng===0)) {
+            setStatus('Enter valid Resource GPS coordinates.', true);
+            return;
+        }
+        resourceLat.value = lat.toFixed(7);
+        resourceLng.value = lng.toFixed(7);
+        clearResourcePreview();
+        // A draggable preview is distinct from the saved record's marker.
+        resourcePreview = L.marker([lat,lng], {
+            draggable:true, icon:L.divIcon({className:'mapped-resource-drag-pin',html:'<span></span>',iconSize:[24,24],iconAnchor:[12,12]})
+        }).addTo(map);
+        resourcePreview.on('dragend', () => {
+            const point=resourcePreview.getLatLng();
+            resourceLat.value=point.lat.toFixed(7);
+            resourceLng.value=point.lng.toFixed(7);
+            setDirty(true);
+            syncResourceButtons();
+        });
+        if (pan) map.setView([lat,lng],Math.max(17,map.getZoom()));
+        setDirty(true);
+        syncResourceButtons();
+        renderExistingLayers();
+        resourceStatus.textContent = 'Pin selected. Drag to adjust, then save.';
+    };
+    const renderResourceLayers = () => {
+        resourceLayers.forEach(layer => map.removeLayer(layer));
+        resourceLayers = [];
+        for (const row of resourcePoints) {
+            if (!row.has_coordinates || (resourceMode() && resourcePreview && currentResource()?.id === row.id)) continue;
+            const selected = resourceMode() && currentResource()?.id === row.id;
+            const marker = L.circleMarker([row.latitude,row.longitude], {
+                radius:selected?10:8,color:selected?'#fff':'#9765cb',weight:3,fillColor:'#9765cb',fillOpacity:.9,bubblingMouseEvents:false
+            }).addTo(map);
+            marker.bindTooltip(String(row.name));
+            marker.on('click', () => {
+                if (resourceBusy || (dirty && !window.confirm('Discard the unsaved map changes?'))) return;
+                setDirty(false);
+                setMode('resource',{resourceId:row.id});
+            });
+            resourceLayers.push(marker);
+        }
+    };
+
     const clearFacilityPreview = () => {
         if (facilityPreview) map.removeLayer(facilityPreview);
         facilityPreview = null;
@@ -1307,11 +1414,13 @@
             options = {}
         ) => {
             const nextMode =
-                ['place', 'area', 'site']
+                ['place', 'area', 'site', 'resource']
                     .includes(mode)
                     ? mode
                     : 'place';
 
+            if (resourceBusy && nextMode !== editorMode) return;
+            if (resourceMode() && nextMode !== 'resource') clearResourcePreview();
             editorMode =
                 nextMode;
 
@@ -1338,6 +1447,28 @@
                 }
             );
 
+            if (resourceMode()) {
+                geometry?.clearGeometry();
+                clearSitePreview();
+                clearFacilityPreview();
+                selectedFeatureId = 0;
+                for (const el of [polygonEditor,sitePointPanel,facilityPanel,shapeTools,drawButton,finishButton,undoButton,saveButton,deleteButton,newButton,sitePickButton,saveSitePointButton,discardSitePointButton,deleteSiteButton,facilitySaveButton]) {
+                    if (el) el.hidden = true;
+                }
+                sitePicking = false;
+                facilityPicking = false;
+                syncResourceTarget(options.resourceId ?? resourceTarget?.value ?? 'new');
+                const row = currentResource();
+                if (row?.has_coordinates && canEditResourcePins) {
+                    setResourcePoint(row.latitude,row.longitude);
+                    setDirty(false);
+                }
+                syncResourceButtons();
+                setHelp('Choose a Resource, place or drag its purple pin, then save.');
+                renderExistingLayers();
+                return;
+            }
+            syncResourceButtons();
             const siteMode =
                 nextMode === 'site';
 
@@ -1564,6 +1695,7 @@
                     layer.on(
                         'click',
                         () => {
+                            if (resourceBusy) return;
                             featureState
                                 ?.chooseFeature(
                                     Number(
@@ -1589,6 +1721,8 @@
 
             siteLayers =
                 [];
+            renderResourceLayers();
+            if (fitAllAreasButton && resourcePoints.some(row=>row.has_coordinates)) fitAllAreasButton.disabled = false;
 
             campsites.forEach(
                 (site) => {
@@ -1651,6 +1785,7 @@
                     marker.on(
                         'click',
                         () => {
+                            if (resourceBusy) return;
                             if (
                                 dirty
                                 && !window.confirm(
@@ -1795,6 +1930,10 @@
                         return;
                     }
 
+                    if (resourceMode()) {
+                        setResourcePoint(position.lat,position.lng,true);
+                        return;
+                    }
                     if (facilityMode()) {
                         setFacilityPoint(position.lat, position.lng, true);
                         return;
@@ -1819,6 +1958,7 @@
             deleteButton,
             moveAreaButton,
 
+            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]),
             getFeatures:
                 () =>
                     features,
@@ -2024,12 +2164,50 @@
                     ? data.campsites
                     : [];
 
+            if (Array.isArray(data.resource_points)) resourcePoints = data.resource_points;
+            if (typeof data.can_edit_resource_pins === 'boolean') canEditResourcePins = data.can_edit_resource_pins;
             if (typeof data.can_delete_site === 'boolean') {
                 canDeleteSite = data.can_delete_site;
             }
             syncDeleteSiteButton();
         };
 
+    const writeResourcePoint = async (clear = false) => {
+        if (!resourceMode() || !canEditResourcePins || resourceBusy) return;
+        const row = currentResource();
+        if (clear && (!row?.has_coordinates || !window.confirm('Remove this Resource pin? The Resource, photos and reports will remain.'))) return;
+        if (!clear && (!resourceLat.value.trim() || !resourceLng.value.trim())) {
+            setStatus('Choose the Resource location first.',true); return;
+        }
+        if (!clear && !row && (!resourceName.value.trim() || !resourceType.value || !resourceService.value)) {
+            setStatus('Enter the Resource name, type and Service.',true); return;
+        }
+        resourceBusy = true;
+        syncResourceButtons();
+        try {
+            const data = await request({
+                action:clear?'clear_resource_point':'save_resource_point',
+                resource_id:row?.id || 0, expected_latitude:row?.latitude ?? null, expected_longitude:row?.longitude ?? null,
+                latitude:resourceLat.value.trim(),longitude:resourceLng.value.trim(),
+                name:resourceName.value.trim(),resource_type:resourceType.value,service_type:resourceService.value
+            });
+            resourcePoints = data.resource_points;
+            syncResourceTarget(data.resource_id);
+            const saved = currentResource();
+            if (!clear && saved?.has_coordinates) {
+                resourceBusy = false;
+                setResourcePoint(saved.latitude,saved.longitude);
+                setDirty(false);
+            }
+            renderExistingLayers();
+            setStatus(clear?'Resource pin removed. Resource information retained.':'Resource point saved.');
+        } catch (error) {
+            setStatus(error.message || 'The Resource location could not be saved.',true);
+        } finally {
+            resourceBusy=false;
+            syncResourceButtons();
+        }
+    };
     const saveFacilityPoint = async () => {
         if (!facilityMode()) return;
         const label = String(facilityName?.value || '').trim();
@@ -2603,6 +2781,10 @@
                 return;
             }
 
+            if (resourceMode()) {
+                if (resourcePicking) setResourcePoint(event.latlng.lat,event.latlng.lng);
+                return;
+            }
             if (facilityMode()) {
                 if (!facilityPicking) return;
                 facilityPicking = false;
@@ -2637,6 +2819,36 @@
             'click',
             deleteSitePermanently
         );
+    resourceTarget?.addEventListener('change', () => {
+        // The old selection is retained independently of the select's change event.
+        if (dirty && !window.confirm('Discard unsaved Resource changes?')) {
+            resourceTarget.value = resourceTarget.dataset.previous || 'new';
+            return;
+        }
+        syncResourceTarget(resourceTarget.value);
+        const row = currentResource();
+        if (row?.has_coordinates && canEditResourcePins) {
+            setResourcePoint(row.latitude,row.longitude);
+            setDirty(false);
+        }
+        syncResourceButtons();
+        renderExistingLayers();
+    });
+    resourcePick?.addEventListener('click', () => {
+        if (!canEditResourcePins || resourceBusy) return;
+        resourcePicking = !resourcePicking;
+        resourcePick.classList.toggle('is-active',resourcePicking);
+        resourceStatus.textContent = resourcePicking?'Tap the Resource location on the map.':'Point placement canceled.';
+    });
+    resourceSave?.addEventListener('click', () => writeResourcePoint());
+    resourceRemove?.addEventListener('click', () => writeResourcePoint(true));
+    resourceDiscard?.addEventListener('click', () => setMode('resource',{resourceId:currentResource()?.id || 'new'}));
+    for (const field of [resourceLat,resourceLng]) field?.addEventListener('change', () => {
+        setDirty(true);
+        syncResourceButtons();
+        if (resourceLat.value.trim() && resourceLng.value.trim()) setResourcePoint(Number(resourceLat.value),Number(resourceLng.value));
+    });
+    for (const field of [resourceName,resourceType,resourceService]) field?.addEventListener('input', () => {setDirty(true);syncResourceButtons();});
     facilitySaveButton?.addEventListener('click', saveFacilityPoint);
     facilityNewButton?.addEventListener('click', () => {
         if (dirty && !window.confirm('Discard unsaved facility changes?')) return;
@@ -2703,6 +2915,7 @@
             button.addEventListener(
                 'click',
                 () => {
+                    if (resourceBusy) return;
                     const nextMode =
                         String(
                             button.dataset
@@ -2739,6 +2952,10 @@
                         return;
                     }
 
+                    if (nextMode === 'resource') {
+                        setMode('resource',{resourceId:resourceTarget?.dataset.previous || resourcePoints[0]?.id || 'new'});
+                        return;
+                    }
                     featureState
                         .resetEditor(
                             true
