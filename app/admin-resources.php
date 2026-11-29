@@ -274,7 +274,7 @@ function admin_resource_service_rows(array $input): array
     return $services;
 }
 
-function llama_resource_prepare_input(PDO $db, int $resourceId, array $input): array
+function llama_resource_prepare_input(PDO $db, int $resourceId, array $input, int $pendingParentId = 0): array
 {
     if (!admin_resources_tables_ready($db)) {
         throw new RuntimeException(
@@ -293,7 +293,16 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input): a
         }
     }
 
-    $parentPlaceId = (int) ($input['parent_place_id'] ?? 0);
+    $rawParent = $input['parent_place_id'] ?? 0;
+    if ($rawParent === '') $rawParent = 0;
+    if ((!is_string($rawParent) && !is_int($rawParent))
+        || filter_var($rawParent, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]) === false) {
+        throw new InvalidArgumentException('Choose a valid Parent Place.');
+    }
+    $parentPlaceId = (int) $rawParent;
+    if ($pendingParentId > 0 && ($resourceId > 0 || $parentPlaceId > 0)) {
+        throw new InvalidArgumentException('A pending Parent Place is only valid for a new Resource submission.');
+    }
     if ($resourceId > 0 && !array_key_exists('parent_place_id', $input)
         && llama_resource_parent_place_ready($db)) {
         $existing = $db->prepare('SELECT parent_place_id FROM resources WHERE id = ?');
@@ -347,47 +356,53 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input): a
         $slug = 'facility-' . $parentPlaceId . '-' . $slug;
     }
 
-    $duplicateName =
-        $db->prepare(
-            'SELECT id
-             FROM resources
-             WHERE name = ?
-               AND id <> ?'
-             . (llama_resource_parent_place_ready($db)
-                ? ' AND COALESCE(parent_place_id, 0) = ?' : '')
-             . ' LIMIT 1'
-        );
-
-    $duplicateNameArgs = [$name, max(0, $resourceId)];
-    if (llama_resource_parent_place_ready($db)) {
-        $duplicateNameArgs[] = $parentPlaceId;
-    }
-    $duplicateName->execute($duplicateNameArgs);
-
-    if ($duplicateName->fetchColumn()) {
-        throw new InvalidArgumentException(
-            'A Resource with that name already exists. Include the store or station number so every Resource name stays unique.'
-        );
-    }
-
-    $duplicateSlug =
-        $db->prepare(
-            'SELECT id
-             FROM resources
-             WHERE slug = ?
-               AND id <> ?
-             LIMIT 1'
-        );
-
-    $duplicateSlug->execute([
-        $slug,
-        max(0, $resourceId),
-    ]);
-
-    if ($duplicateSlug->fetchColumn()) {
-        throw new InvalidArgumentException(
-            'That Resource name produces a URL already used by another Resource. Make the name more specific.'
-        );
+    // Pending parents have a separate namespace. Published duplicate checks
+    // run again against the real Parent Place during approval.
+    if ($pendingParentId > 0) {
+        $slug = 'pending-place-' . $pendingParentId . '-' . $slug;
+    } else {
+        $duplicateName =
+            $db->prepare(
+                'SELECT id
+                 FROM resources
+                 WHERE name = ?
+                   AND id <> ?'
+                 . (llama_resource_parent_place_ready($db)
+                    ? ' AND COALESCE(parent_place_id, 0) = ?' : '')
+                 . ' LIMIT 1'
+            );
+    
+        $duplicateNameArgs = [$name, max(0, $resourceId)];
+        if (llama_resource_parent_place_ready($db)) {
+            $duplicateNameArgs[] = $parentPlaceId;
+        }
+        $duplicateName->execute($duplicateNameArgs);
+    
+        if ($duplicateName->fetchColumn()) {
+            throw new InvalidArgumentException(
+                'A Resource with that name already exists. Include the store or station number so every Resource name stays unique.'
+            );
+        }
+    
+        $duplicateSlug =
+            $db->prepare(
+                'SELECT id
+                 FROM resources
+                 WHERE slug = ?
+                   AND id <> ?
+                 LIMIT 1'
+            );
+    
+        $duplicateSlug->execute([
+            $slug,
+            max(0, $resourceId),
+        ]);
+    
+        if ($duplicateSlug->fetchColumn()) {
+            throw new InvalidArgumentException(
+                'That Resource name produces a URL already used by another Resource. Make the name more specific.'
+            );
+        }
     }
 
     $resourceType =
@@ -670,7 +685,7 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input): a
             );
     }
 
-    if ($parentPlaceId > 0) {
+    if ($parentPlaceId > 0 || $pendingParentId > 0) {
         // Facilities inherit their address/region from their Parent Place.
         foreach (['street_address', 'city', 'county', 'state_region', 'postal_code'] as $key) {
             $clean[$key] = '';

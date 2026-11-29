@@ -1400,3 +1400,39 @@ $check($rejected, 'Reject invalid access policy.');
 $check(llama_resource_active_record($db, $accessId)['access_policy'] === 'unknown', 'Rejected edit does not change access policy.');
 $check(llama_resource_access_label('registered_guests') === 'Registered guests only', 'Public access label matches questionnaire.');
 echo "PASS: Resource access policy defaults, moderation, public projection, legacy saves and validation.\n";
+
+// Pending Place IDs have their own namespace and resolve only at approval.
+$db->exec('CREATE TABLE IF NOT EXISTS place_submissions (
+    id BIGINT UNSIGNED PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL,
+    place_id BIGINT UNSIGNED NULL, place_name VARCHAR(160), status VARCHAR(32)
+) ENGINE=InnoDB');
+$db->exec("INSERT INTO place_submissions (id,user_id,place_id,place_name,status) VALUES
+    (901,7,NULL,'Owned pending campground','pending'),
+    (902,99,NULL,'Other Scout campground','pending')");
+$pendingResourceForm = $moderatedForm('Pending parent resource');
+$pendingResourceForm['parent_place_id'] = 'pending:901';
+$check(llama_resource_pending_parent_id('pending:901') === 901
+    && llama_resource_pending_parent_id('901') === 0
+    && llama_resource_pending_parent_id('pending:0') === 0, 'Typed pending Place references remain separate from published IDs.');
+$foreignForm = $pendingResourceForm;
+$foreignForm['parent_place_id'] = 'pending:902';
+$failed = false;
+try { llama_resource_submit($db, 7, $foreignForm); } catch (InvalidArgumentException $e) { $failed = true; }
+$check($failed, 'A Scout cannot attach to another Scout’s pending Place.');
+llama_resource_submit($db, 7, $pendingResourceForm);
+$pendingRow = $db->query("SELECT id, form_data FROM resource_submissions WHERE name='Pending parent resource' AND status='pending'")->fetch(PDO::FETCH_ASSOC);
+$check(is_array($pendingRow) && json_decode($pendingRow['form_data'],true)['parent_place_id'] === 'pending:901',
+    'Pending Resource submission preserves the typed parent reference.');
+$pendingResourceSubmissionId = (int) $pendingRow['id'];
+$failed = false;
+try { llama_resource_review($db, 8, $pendingResourceSubmissionId, $pendingResourceForm); }
+catch (InvalidArgumentException $e) { $failed = true; }
+$check($failed && (int) $db->query("SELECT COUNT(*) FROM resources WHERE name='Pending parent resource'")->fetchColumn() === 0,
+    'Resource cannot publish before its Parent Place.');
+$check($db->query('SELECT status FROM resource_submissions WHERE id='.$pendingResourceSubmissionId)->fetchColumn() === 'pending',
+    'Blocked approval retains pending submission.');
+$db->exec("UPDATE place_submissions SET status='approved',place_id=42 WHERE id=901");
+$publishedPendingResource = llama_resource_review($db, 8, $pendingResourceSubmissionId, $pendingResourceForm);
+$check((int) llama_resource_active_record($db,$publishedPendingResource)['parent_place_id'] === 42,
+    'Approval resolves the original Place submission to its published Place ID.');
+echo "PASS: Pending Resource Parent Place ownership and approval dependency.\n";

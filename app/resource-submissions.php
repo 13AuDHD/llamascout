@@ -26,6 +26,24 @@ function llama_resource_review_notes_ready(PDO $db): bool
     }
 }
 
+/** Pending references are submission IDs, never published Place IDs. */
+function llama_resource_pending_parent_id(mixed $reference): int
+{
+    return is_string($reference) && preg_match('/^pending:([1-9][0-9]*)$/D', $reference, $m)
+        && filter_var($m[1], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]) !== false
+        ? (int) $m[1] : 0;
+}
+
+/** Only the parent submission's own Scout can attach new Resources. */
+function llama_resource_pending_parent(PDO $db, int $pendingId, int $userId, bool $lock = false): array
+{
+    if ($pendingId < 1 || $userId < 1) return [];
+    $stmt = $db->prepare('SELECT id, place_id, place_name, status FROM place_submissions
+        WHERE id = ? AND user_id = ? LIMIT 1' . ($lock ? ' FOR UPDATE' : ''));
+    $stmt->execute([$pendingId, $userId]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+}
+
 function llama_resource_submission_queue(PDO $db, ?bool $updates = null, int $limit = 0): array
 {
     if (!llama_resource_submissions_ready($db)) {
@@ -36,8 +54,9 @@ function llama_resource_submission_queue(PDO $db, ?bool $updates = null, int $li
                    rs.created_at AS submitted_at, u.display_name, u.username,
                    COALESCE(NULLIF(u.display_name, ''), u.username, 'Former Llama Scout Member') AS contributor_name,
                    1 AS is_resource,
-                   CASE WHEN CAST(JSON_UNQUOTE(JSON_EXTRACT(rs.form_data, '$.parent_place_id'))
-                       AS UNSIGNED) > 0 THEN 1 ELSE 0 END AS is_facility
+                   CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(rs.form_data, '$.parent_place_id'))
+                       REGEXP '^([1-9][0-9]*|pending:[1-9][0-9]*)$' THEN 1 ELSE 0 END AS is_facility,
+                   JSON_UNQUOTE(JSON_EXTRACT(rs.form_data, '$.parent_place_id')) AS parent_reference
             FROM resource_submissions rs
             LEFT JOIN users u ON u.id = rs.submitted_by
             WHERE rs.status IN ('pending', 'needs-changes')";
@@ -138,7 +157,23 @@ function llama_resource_submit(
         }
     }
 
-    $resource = llama_resource_prepare_input($db, $resourceId, $data);
+    $pendingParentId = llama_resource_pending_parent_id($data['parent_place_id'] ?? null);
+    $validationData = $data;
+    $unpublishedParentId = 0;
+    if ($pendingParentId > 0) {
+        if ($resourceId > 0) throw new InvalidArgumentException('Only a new Resource can select a pending Parent Place.');
+        $parent = llama_resource_pending_parent($db, $pendingParentId, $userId);
+        if (!$parent) throw new InvalidArgumentException('Choose a Parent Place you can access.');
+        if ($parent['status'] === 'approved' && (int) $parent['place_id'] > 0) {
+            $validationData['parent_place_id'] = (int) $parent['place_id'];
+        } elseif (in_array($parent['status'], ['pending', 'needs-changes'], true) && (int) $parent['place_id'] === 0) {
+            $validationData['parent_place_id'] = 0;
+            $unpublishedParentId = $pendingParentId;
+        } else {
+            throw new InvalidArgumentException('The selected Parent Place is no longer available.');
+        }
+    }
+    $resource = llama_resource_prepare_input($db, $resourceId, $validationData, $unpublishedParentId);
     $data['experience'] = llama_resource_experience_clean(
         $data['experience'] ?? [], array_keys($resource['services'])
     );
@@ -154,7 +189,9 @@ function llama_resource_submit(
             throw new InvalidArgumentException('Choose a Parent Place you can access.');
         }
     }
-    $identity = $resourceId > 0 ? 'resource:' . $resourceId : 'new:' . $resource['slug'];
+    $identity = $resourceId > 0 ? 'resource:' . $resourceId
+        : ($pendingParentId > 0 ? 'new:pending-place-' . $pendingParentId . '-' . llama_resource_slug($resource['name'])
+            : 'new:' . $resource['slug']);
     $key = hash('sha256', $userId . ':' . $identity);
     $photoContext = $resourceId > 0 ? 'update-resource' : 'add-resource';
     $newPhotos = [];
@@ -187,6 +224,10 @@ function llama_resource_submit(
                 throw new InvalidArgumentException('This Resource submission is no longer waiting for your changes.');
             }
             $previous = json_decode((string) $row['form_data'], true, 512, JSON_THROW_ON_ERROR);
+            $originalPendingParent = llama_resource_pending_parent_id($previous['parent_place_id'] ?? null);
+            if ($originalPendingParent > 0 && $originalPendingParent !== $pendingParentId) {
+                throw new InvalidArgumentException('This Resource revision must retain its original Parent Place.');
+            }
             $existingPhotos = llama_resource_submission_photos($previous, $revisionId);
         } elseif ($removedPhotoPaths) {
             throw new InvalidArgumentException('Only a revision can remove submitted Resource photos.');
@@ -426,7 +467,21 @@ function llama_resource_review(
                     throw new InvalidArgumentException('The Resource changed since submission. Review the current record before making any edits.');
                 }
             }
-            $parentId = llama_resource_review_parent_id($reviewData, $approvedInput, $current);
+            $pendingParentId = llama_resource_pending_parent_id($reviewData['parent_place_id'] ?? null);
+            if ($pendingParentId > 0) {
+                if ($targetId > 0) throw new InvalidArgumentException('A pending Parent Place cannot own an existing Resource update.');
+                $parent = llama_resource_pending_parent($db, $pendingParentId, (int) $submission['submitted_by'], true);
+                if (!$parent || $parent['status'] !== 'approved' || (int) $parent['place_id'] < 1) {
+                    throw new InvalidArgumentException('Approve the Parent Place before publishing this Resource.');
+                }
+                $parentId = (int) $parent['place_id'];
+                if ((string) ($approvedInput['parent_place_id'] ?? '') !== (string) $reviewData['parent_place_id']
+                    && (string) ($approvedInput['parent_place_id'] ?? '') !== (string) $parentId) {
+                    throw new InvalidArgumentException('This Resource must retain its approved Parent Place.');
+                }
+            } else {
+                $parentId = llama_resource_review_parent_id($reviewData, $approvedInput, $current);
+            }
             if ($parentId > 0) {
                 // Recheck at approval, even if the contributor's parent was
                 // available when submitted. Keep this lock through publication.

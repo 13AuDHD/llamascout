@@ -21,6 +21,11 @@ on:
       - 'admin/resources.php'
       - 'app/resource-report-projection.php'
       - 'resource.php'
+      - 'resource-contribution.php'
+      - 'api/facility-parent-places.php'
+      - 'js/facility-parent-search.js'
+      - 'account/contributions.php'
+      - 'admin/submissions.php'
       - 'app/admin-resources.php'
       - 'app/resource-submissions.php'
       - 'app/resource-submission-photos.php'
@@ -71,6 +76,11 @@ jobs:
           php -l partials/resources/fields.php
           php tools/tests/resource-report-field-reconciliation.php
           php -l resource.php
+          php -l resource-contribution.php
+          php -l api/facility-parent-places.php
+          php -l account/contributions.php
+          php -l admin/submissions.php
+          node --check js/facility-parent-search.js
           php -l tools/tests/resource-report-ledger-mariadb.php
       - name: Verify isolated Resource and linked Facility history schema
         env:

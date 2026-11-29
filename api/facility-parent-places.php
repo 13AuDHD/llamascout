@@ -49,6 +49,19 @@ try {
             ])),
         ];
     }
+    // Only show unpublished Places submitted by this signed-in Scout.
+    $pending = $db->prepare('SELECT id, place_name, status FROM place_submissions
+        WHERE user_id = ? AND status IN ("pending","needs-changes")
+          AND (place_id IS NULL OR place_id = 0)
+          AND (place_name LIKE ? OR CAST(id AS CHAR) = ?)
+        ORDER BY place_name ASC, id ASC LIMIT 10');
+    $pending->execute([$userId, '%' . $prefix . '%', $query]);
+    $owned = [];
+    foreach ($pending->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $owned[] = ['id'=>'pending:' . (int) $row['id'], 'name'=>(string) $row['place_name'],
+            'status'=>(string) $row['status'], 'location'=>'Your submitted Place'];
+    }
+    $results = array_merge($owned, $results);
     echo json_encode(['ok' => true, 'results' => $results],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 } catch (Throwable $exception) {
