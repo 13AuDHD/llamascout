@@ -6,7 +6,8 @@ declare(strict_types=1);
 $postFailed = !$resource || $form !== $resource;
 $facilityForm = !empty($contributionIsFacility)
     || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0;
-$facilityLabel = $facilityForm ? 'Facility' : 'Resource';
+$unifiedRelationship = !$resourceStaffFields && !empty($unifiedResourceRelationship);
+$facilityLabel = $resourceStaffFields && $facilityForm ? 'Facility' : 'Resource';
 $facilityParentId = $facilityForm
     ? max(0, (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0))
     : 0;
@@ -166,8 +167,16 @@ $datetimeLocal =
             <summary><span>Basic</span></summary>
             <div class="contribution-section-body">
                 <div class="contribution-grid">
-                    <?php if ($facilityForm): ?>
+                    <?php if ($unifiedRelationship): ?>
+                        <fieldset class="contribution-field contribution-field-wide resource-parent-choice">
+                            <legend>Does this Resource belong to a Place?</legend>
+                            <label><input type="radio" name="resource_parent_choice" value="yes" <?= $facilityForm ? 'checked' : '' ?>> Yes, it is inside a Place</label>
+                            <label><input type="radio" name="resource_parent_choice" value="no" <?= !$facilityForm ? 'checked' : '' ?>> No, it is a standalone Resource</label>
+                        </fieldset>
+                    <?php endif; ?>
+                    <?php if ($facilityForm || $unifiedRelationship): ?>
                         <div class="contribution-field contribution-field-wide facility-parent-field"
+                            <?= $unifiedRelationship && !$facilityForm ? 'hidden' : '' ?>
                             data-facility-parent-picker data-search-url="/api/facility-parent-places.php">
                             <label for="facility-parent-query">Parent Place *</label>
                             <?php if ($resourceStaffFields): ?>
@@ -260,7 +269,7 @@ $datetimeLocal =
                         At the <?= $e($facilityLabel) ?>? Tap Locate me. Otherwise, enter coordinates and tap Search.
                     </div>
 
-                    <?php if (!$facilityForm): ?>
+                    <?php if (!$facilityForm || $unifiedRelationship): ?>
                     <label class="contribution-field">
                         <span>Street address</span>
                         <input
