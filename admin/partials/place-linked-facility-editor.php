@@ -25,11 +25,11 @@ $contributionParentPlaceName = (string) ($place['name'] ?? '');
          data-admin-resource-facility-editor hidden>
     <header class="admin-place-report-header">
         <p>Place Administration</p>
-        <h2><?= $creatingFacility ? 'Add Facility' : 'Edit Facility' ?></h2>
+        <h2><?= $creatingFacility ? 'Add Resource' : 'Edit Resource' ?></h2>
         <span class="admin-place-muted">
             <?= $creatingFacility
-                ? 'Create a Facility at this Place with its name and GPS coordinates. You can add Services and Experience now, then photos after the first save.'
-                : 'Edit this Facility\'s location, Services, Details, Experience, and Photos. Changes save directly to the existing Facility.' ?>
+                ? 'Create a Resource at this Place with its name and GPS coordinates. You can add Services and Experience now, then photos after the first save.'
+                : 'Edit this Resource\'s location, Services, Details, Experience, and Photos. Changes save directly to the existing Resource.' ?>
         </span>
     </header>
 
@@ -48,7 +48,7 @@ $contributionParentPlaceName = (string) ($place['name'] ?? '');
         <?php endif; ?>
         <div class="admin-place-report-savebar">
             <button class="admin-button" type="submit">
-                <?= llama_icon('device-floppy') ?> <?= $creatingFacility ? 'Create Facility' : 'Save Facility' ?>
+                <?= llama_icon('device-floppy') ?> <?= $creatingFacility ? 'Create Resource' : 'Save Resource' ?>
             </button>
         </div>
     </form>
