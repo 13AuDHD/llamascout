@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// The same four-option contribution navigation is shared by Add a Place
+// The same contribution contribution navigation is shared by Add a Place
 // (three local panels plus the standalone Resource page) and Add a Resource.
 // The Resource editor is a separate form, never embedded in the Place form.
 $isResourcePage = !empty($contributionPickerResourcePage);
@@ -22,17 +22,10 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
         <a href="/add-place.php?tab=place<?= $placeDraftSuffix ?>">Place</a>
         <?php if (!empty($contributionIsSite)): ?>
             <span class="contribution-current-resource is-site" aria-current="page">Site</span>
-            <a href="/resource-contribution.php?kind=facility">Facility</a>
-            <a href="/resource-contribution.php">Resource</a>
-        <?php else: ?>
-        <a href="/add-site.php">Site</a>
-        <?php if (!empty($contributionIsFacility)): ?>
-            <span class="contribution-current-resource is-facility" aria-current="page">Facility</span>
             <a href="/resource-contribution.php<?= !empty($contributionReturnDraft) ? '?return_draft=' . (int) $contributionReturnDraft : '' ?>">Resource</a>
         <?php else: ?>
-            <a href="/resource-contribution.php?kind=facility<?= !empty($contributionReturnDraft) ? '&return_draft=' . (int) $contributionReturnDraft : '' ?>">Facility</a>
-            <span class="contribution-current-resource" aria-current="page">Resource</span>
-        <?php endif; ?>
+            <a href="/add-site.php">Site</a>
+            <span class="contribution-current-resource<?= !empty($contributionIsFacility) ? ' is-facility' : '' ?>" aria-current="page">Resource</span>
         <?php endif; ?>
     <?php else: ?>
         <button type="button" data-contribution-mode="place" aria-pressed="true">Place</button>
@@ -44,11 +37,9 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
         <?php if ($isAdminPlacePage): ?>
             <button type="button" data-contribution-mode="facility" aria-pressed="false">Facility</button>
         <?php elseif ($isNewContribution): ?>
-            <a href="/resource-contribution.php?kind=facility<?= !empty($draftId) ? '&return_draft=' . (int) $draftId : '' ?>"
-                data-contribution-facility-link>Facility</a>
             <a href="/resource-contribution.php<?= !empty($draftId) ? '?return_draft=' . (int) $draftId : '' ?>"
                data-contribution-resource-link
-               title="Create a separate, searchable Resource">Resource</a>
+               title="Add a standalone or Place-linked Resource">Resource</a>
         <?php else: ?>
             <button type="button" data-contribution-mode="area" aria-pressed="false">Facility</button>
         <?php endif; ?>
@@ -56,7 +47,7 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
 </div>
 <?php if ($isNewContribution): ?>
     <?php
-        // All four contributions share one explanatory card directly
+        // All three contributions share one explanatory card directly
         // under the switcher. Only the active report type is displayed.
         $contributionIntros = [
             'place' => [
@@ -65,16 +56,13 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
             'site' => [
                 'description' => 'Describe a Site (Campsite, Parking Spot, etc) that’s inside of a Place.',
             ],
-            'area' => [
-                'description' => 'Describe an on-site Facility (Laundry, Shower, Dump Station, etc) that’s inside of a Place.',
-            ],
             'resource' => [
-                'description' => 'Describe an off-site Resource (Water, Shower, Dump Station, etc) not inside of a Place.',
+                'description' => 'Describe a Resource (Water, Shower, Dump Station, Laundry, etc), either standalone or inside a Place.',
             ],
         ];
         $introMode = $isResourcePage
             ? (!empty($contributionIsSite) ? 'site'
-                : (!empty($contributionIsFacility) ? 'area' : 'resource'))
+                : 'resource')
             : (string) ($areaInitialTab ?? 'place');
     ?>
     <?php foreach ($contributionIntros as $introKey => $intro): ?>
