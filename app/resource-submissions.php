@@ -412,8 +412,8 @@ function llama_resource_review_parent_id(array $pending, array $approved, array 
     $selected = $parse($approved['parent_place_id'] ?? 0);
     if (($expected > 0) !== ($selected > 0)) {
         throw new InvalidArgumentException($expected > 0
-            ? 'This Facility requires a Parent Place. Select one before approval.'
-            : 'This Resource submission is not a Facility. Review its contribution type before approval.');
+            ? 'This Resource requires a Parent Place. Select one before approval.'
+            : 'This is a standalone Resource submission. Review its Parent Place relationship before approval.');
     }
     return $selected;
 }
@@ -489,7 +489,7 @@ function llama_resource_review(
                     AND status IN ("active", "featured") LIMIT 1 FOR UPDATE');
                 $parent->execute([$parentId]);
                 if (!$parent->fetchColumn()) {
-                    throw new InvalidArgumentException('The selected Parent Place is no longer available. Review the Facility before approval.');
+                    throw new InvalidArgumentException('The selected Parent Place is no longer available. Review the Resource before approval.');
                 }
             }
             $approvedInput['parent_place_id'] = $parentId;
