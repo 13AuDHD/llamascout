@@ -92,7 +92,7 @@
         changing = true;
         try {
             if (window.LlamaScoutExplorer) {
-                window.LlamaScoutExplorer.selectPlace();
+                window.LlamaScoutExplorer.selectPlace('initial');
             } else {
                 window.LlamaScoutCampsiteBrowser?.clearSelection();
                 window.dispatchEvent(new CustomEvent('llama:explorer-selection', {
@@ -194,15 +194,18 @@
         paint();
     });
 
-    // Map popup and compact card share the same inline selection path.
+    // Capture linked popup clicks before Leaflet's own propagation guard.
     document.addEventListener('click', event => {
         const link = event.target.closest?.('[data-explorer-resource]');
         if (link && (section.contains(link) || link.closest('.place-map-card'))
             && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
             event.preventDefault();
+            event.stopPropagation();
             void selectResource(link.dataset.explorerResource);
-            return;
         }
+    }, true);
+
+    document.addEventListener('click', event => {
         const area = event.target.closest?.('[data-stay-area-id]');
         if (area && section.contains(area) && !window.LlamaScoutExplorer) {
             window.dispatchEvent(new CustomEvent('llama:explorer-selection', {
