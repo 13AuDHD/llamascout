@@ -156,6 +156,10 @@ function admin_moderation_stats(
     PDO $db
 ): array {
     $queries = [
+        'new_sites' => 'SELECT COUNT(*) FROM place_site_submissions WHERE status = "pending"',
+        'oldest_site' => 'SELECT MIN(created_at) FROM place_site_submissions WHERE status = "pending"',
+        'legacy_areas' => 'SELECT COUNT(*) FROM place_area_submissions WHERE status IN ("pending","needs-changes")',
+        'oldest_legacy_area' => 'SELECT MIN(created_at) FROM place_area_submissions WHERE status IN ("pending","needs-changes")',
         'new_places' =>
             'SELECT COUNT(*)
              FROM place_submissions
