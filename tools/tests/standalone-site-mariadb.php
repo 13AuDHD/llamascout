@@ -308,6 +308,27 @@ $check($pendingContext['type'] === 'developed-campground'
     && ($pendingContext['amenity_wifi'] ?? '') === '1'
     && ($pendingContext['amenity_toilets'] ?? '') === 'flush',
     'Pending parent context derives from the canonical stored submission.');
+// Incomplete Site drafts must persist without publishing or validating required answers.
+require_once dirname(__DIR__, 2) . '/app/place-drafts.php';
+$db->exec('CREATE TABLE place_drafts (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL,
+    draft_name VARCHAR(200) NOT NULL, form_data LONGTEXT NOT NULL, photos_json LONGTEXT,
+    created_at DATETIME, updated_at DATETIME
+) ENGINE=InnoDB');
+$draftInput = ['_draft_kind'=>'site','draft_save_token'=>str_repeat('a',64),
+    'site_place_id'=>'pending:1','site_parent_name'=>'Pending campground','site_name'=>'Site 20'];
+$draftId = llama_place_draft_save($db,7,0,$draftInput);
+$draft = llama_place_draft_for_user($db,7,$draftId);
+$check($draft['draft_name'] === 'Site 20' && $draft['form_data']['site_place_id'] === 'pending:1',
+    'Incomplete Site draft retains typed parent and Site name.');
+$check(llama_place_draft_for_user($db,8,$draftId) === null,'Site drafts are private.');
+$draftInput['site_number']='20';
+$check(llama_place_draft_save($db,7,0,$draftInput)===$draftId,'Repeat save reuses the same draft.');
+$check(llama_place_draft_for_user($db,7,$draftId)['form_data']['site_number']==='20','Saved answers persist.');
+$failure(static fn()=>llama_place_draft_save($db,7,$draftId,
+    ['draft_save_token'=>str_repeat('b',64),'name'=>'Different kind']),
+    'A Place save must not overwrite a Site draft.');
+$check(llama_place_draft_delete($db,7,$draftId),'Site draft can be removed after submission.');
 $pendingPayload = array_replace($payload, ['site_place_id'=>'pending:1','site_name'=>'Waiting Site',
     'site_answers'=>['site_number'=>'21']]);
 $waiting = llama_site_submission_submit($db, 7, $pendingPayload);
