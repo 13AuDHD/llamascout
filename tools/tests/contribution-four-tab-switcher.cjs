@@ -11,7 +11,6 @@ function mount(initial) {
             <nav data-contribution-picker hidden>
                 <button data-contribution-mode="place" aria-pressed="true">Place</button>
                 <button data-contribution-mode="site" aria-pressed="false">Site</button>
-                <a href="/resource-contribution.php?kind=facility" data-contribution-facility-link>Facility</a>
                 <a href="/resource-contribution.php" data-contribution-resource-link>Resource</a>
             </nav>
             <section data-contribution-intro-mode="place">Place</section>
@@ -30,7 +29,7 @@ function mount(initial) {
 for (const initial of ['place', 'site']) {
     const {dom, q} = mount(initial);
     const buttons = [...dom.window.document.querySelectorAll('[data-contribution-mode]')];
-    assert.equal(buttons.length, 2, 'Facility and Resource navigate to independent forms');
+    assert.equal(buttons.length, 2, 'Resource navigates to independent form');
     assert.equal(q('[data-contribution-picker]').hidden, false);
     for (const button of buttons) {
         assert.equal(button.getAttribute('aria-pressed') === 'true',
@@ -38,8 +37,8 @@ for (const initial of ['place', 'site']) {
     }
     assert.equal(q('[data-contribution-report]').hidden, false);
     assert.equal(q('[data-contribution-intro-mode="' + initial + '"]').hidden, false);
-    assert.equal(q('[data-contribution-facility-link]').getAttribute('href'),
-        '/resource-contribution.php?kind=facility');
+    assert.equal(q('[data-contribution-facility-link]'), null);
+    assert.equal(q('[data-contribution-resource-link]').getAttribute('href'), '/resource-contribution.php');
     dom.window.close();
 }
 const {dom, q} = mount('place');
@@ -50,4 +49,4 @@ q('[data-contribution-mode="place"]').click();
 assert.equal(q('[data-contribution-mode="place"]').getAttribute('aria-pressed'), 'true');
 assert.equal(q('[data-contribution-report]').hidden, false);
 dom.window.close();
-console.log('PASS: local Place/Site tabs and independent Resource/Facility links');
+console.log('PASS: local Place/Site tabs and unified Resource link');
