@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/app/place-map-features.php';
 require_once dirname(__DIR__) . '/app/place-campsites.php';
 require_once dirname(__DIR__) . '/app/place-site-identity.php';
 require_once dirname(__DIR__) . '/app/place-pricing.php';
+require_once dirname(__DIR__) . '/app/place-map-resources.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -493,6 +494,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'can_edit' => $canEdit,
         'can_remove_site_point' => $canRemoveSavedSitePoint,
         'can_delete_site' => $canDeleteSite,
+        'can_edit_resource_pins' => $canRemoveSavedSitePoint,
+        'resource_points' => $canEdit ? llama_place_map_resource_points($db, $placeId) : [],
 
         'place' => [
             'id' => $placeId,
@@ -588,6 +591,16 @@ $action =
     );
 
 try {
+    if (in_array($action, ['save_resource_point', 'clear_resource_point'], true)) {
+        if (!$canRemoveSavedSitePoint) {
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only Master Scouts and Admins may edit Resource pins.'],403);
+        }
+        $resourceId = llama_place_map_resource_pin($db,$placeId,$userId,$input,$action === 'clear_resource_point');
+        llama_place_map_api_json([
+            'ok'=>true,'resource_id'=>$resourceId,
+            'resource_points'=>llama_place_map_resource_points($db,$placeId),
+        ]);
+    }
     if ($action === 'delete_site') {
         if (!$canDeleteSite) {
             llama_place_map_api_json([
