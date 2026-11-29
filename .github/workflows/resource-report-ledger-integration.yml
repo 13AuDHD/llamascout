@@ -21,6 +21,12 @@ on:
       - 'admin/resources.php'
       - 'admin/moderation.php'
       - 'app/admin-moderation.php'
+      - 'app/place-map-resources.php'
+      - 'app/place-map-features-endpoint.php'
+      - 'place-map-editor.php'
+      - 'js/place-map-editor.js'
+      - 'js/place-map-editor/feature-state.js'
+      - 'tools/migrations/20261128_resource_unmapped_pins.sql'
       - 'app/resource-report-projection.php'
       - 'resource.php'
       - 'resource-contribution.php'
@@ -75,6 +81,11 @@ jobs:
           php -l admin/resources.php
           php -l admin/moderation.php
           php -l app/admin-moderation.php
+          php -l app/place-map-resources.php
+          php -l app/place-map-features-endpoint.php
+          php -l place-map-editor.php
+          node --check js/place-map-editor.js
+          node --check js/place-map-editor/feature-state.js
           php -l app/admin-resources.php
           php -l app/resources.php
           php -l partials/resources/fields.php
