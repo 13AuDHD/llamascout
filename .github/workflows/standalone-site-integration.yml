@@ -12,6 +12,12 @@ on:
       - 'app/place-report/current-answer-store.php'
       - 'app/place-report/immutable-history.php'
       - 'add-site.php'
+      - 'add-place.php'
+      - 'app/place-drafts.php'
+      - 'account/saved-later.php'
+      - 'js/add-site-parent-search.js'
+      - 'js/add-site-submit.js'
+      - 'partials/place-report/site-identity-fields.php'
       - 'admin/site-submissions.php'
       - 'account/contributions.php'
   workflow_dispatch:
@@ -48,6 +54,13 @@ jobs:
         run: |
           php -l app/site-submissions.php
           php -l add-site.php
+          php -l add-place.php
+          php -l app/place-drafts.php
+          php -l account/saved-later.php
+          php -l partials/place-report/site-identity-fields.php
+          node --check js/add-site-parent-search.js
+          node --check js/add-site-submit.js
+          php tools/tests/standalone-site-submission.php
           php -l admin/site-submissions.php
           php -l account/contributions.php
           php -l tools/tests/standalone-site-mariadb.php
