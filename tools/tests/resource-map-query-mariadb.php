@@ -110,3 +110,35 @@ $assert(count($linkedRows)===1 && (int)$linkedRows[0]['id']===$laundryId,'Existi
 $assert($linkedRows[0]['parent_place_name']==='Mather Campground','Linked Facility inventory identifies parent');
 $assert(admin_resources_list($db,'Service filter laundromat')===[],'Linked inventory does not restore standalone listing');
 echo "PASS: Resource conversion, data preservation, removal and restore.\n";
+
+// The default unified Admin view explicitly requests both ownership types.
+$all = admin_resources_list($db,'Service filter','','','propane',false,null);
+$assert(count($all)===2 && count(array_unique(array_column($all,'id')))===2,'Unified inventory includes linked and standalone records exactly once');
+$assert(count(admin_resources_list($db,'Mather Campground','','','shower',false,null))===1,'Unified search matches Parent Place name and active Service');
+$db->exec("INSERT INTO places (id,latitude,longitude,status,name) VALUES (2,38,-108,'active','Second campground')");
+admin_resource_set_parent($db,9,$laundryId,2,1);
+$assert((int)$readResource($laundryId)['parent_place_id']===2,'Reassign existing Resource to another Place');
+$assert(count(array_filter(llama_place_facilities($db,1),static fn($row)=>(int)$row['id']===$laundryId))===0,'Resource leaves prior Parent Place');
+$assert(count(array_filter(llama_place_facilities($db,2),static fn($row)=>(int)$row['id']===$laundryId))===1,'Resource appears under new Parent Place');
+try { admin_resource_set_parent($db,9,$laundryId,0,1); throw new LogicException('Stale ownership accepted'); }
+catch (InvalidArgumentException $e) {}
+$assert((int)$readResource($laundryId)['parent_place_id']===2,'Stale relationship cannot overwrite current parent');
+$duplicateId=$insert('Service filter laundromat',37,-107,['laundry']);
+try { admin_resource_set_parent($db,9,$laundryId,0,2); throw new LogicException('Duplicate destination accepted'); }
+catch (InvalidArgumentException $e) {}
+$assert((int)$readResource($laundryId)['parent_place_id']===2,'Duplicate destination does not change ownership');
+$db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$duplicateId]);
+$db->prepare('DELETE FROM resources WHERE id=?')->execute([$duplicateId]);
+admin_resource_deactivate($db,9,$laundryId);
+$assert(count(admin_resources_list($db,'Service filter laundromat','','','',true,null))===1,'Linked archived Resource is discoverable');
+admin_resource_restore($db,9,$laundryId);
+$assert((int)$readResource($laundryId)['parent_place_id']===2,'Restoration retains Parent Place');
+admin_resource_set_parent($db,9,$laundryId,0,2);
+$detached=$readResource($laundryId);
+$assert($detached['parent_place_id']===null && $detached['slug']===$before['slug'],'Detach restores standalone identity');
+foreach (['id','latitude','longitude','notes','experience_json','source_provider','source_external_id','is_active'] as $field) {
+    $assert($detached[$field]===$before[$field],'Relationship changes preserve '.$field);
+}
+$assert((int)$db->query('SELECT COUNT(*) FROM resource_services WHERE resource_id='.$laundryId.' AND is_active=1')->fetchColumn()===3,'Services retained across reassignment and detach');
+$assert((int)$db->query('SELECT COUNT(*) FROM resource_images WHERE resource_id='.$laundryId)->fetchColumn()===1,'Gallery retained across reassignment and detach');
+echo "PASS: Unified Resource inventory, reparenting, stale and duplicate guards, linked archive restore and detach.\n";
