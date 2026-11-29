@@ -42,8 +42,8 @@
             touched.value = '0';
             coords.setCustomValidity('');
             hint.textContent = data?.coordinates_editable
-                ? 'Enter coordinates as latitude, longitude. This edits the existing Facility map point.'
-                : 'This Facility uses a mapped boundary. Use Edit Map to change its geometry.';
+                ? 'Enter coordinates as latitude, longitude. This edits the existing Resource map point.'
+                : 'This Resource uses a mapped boundary. Use Edit Map to change its geometry.';
             if (mapLink) {
                 const url = new URL(mapLink.href);
                 if (data?.id) url.searchParams.set('feature_id', String(data.id));
@@ -55,7 +55,7 @@
         const data = current();
         if (!isFacilityMode() || !data) return true;
         if (!name.value.trim()) {
-            name.setCustomValidity('Enter a Facility name.');
+            name.setCustomValidity('Enter a Resource name.');
             panel.hidden = false;
             name.reportValidity();
             return false;
@@ -104,7 +104,7 @@
             record.coordinates = coords.value;
             touched.value = '0';
         }
-        hint.textContent = 'Facility details saved.';
+        hint.textContent = 'Resource details saved.';
     });
     update();
 })();
