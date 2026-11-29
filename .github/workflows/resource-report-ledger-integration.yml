@@ -19,6 +19,8 @@ on:
       - 'app/resource-ledger-readiness.php'
       - 'admin/resource-ledger-readiness.php'
       - 'admin/resources.php'
+      - 'admin/moderation.php'
+      - 'app/admin-moderation.php'
       - 'app/resource-report-projection.php'
       - 'resource.php'
       - 'resource-contribution.php'
@@ -71,6 +73,8 @@ jobs:
           php -l app/resource-ledger-readiness.php
           php -l admin/resource-ledger-readiness.php
           php -l admin/resources.php
+          php -l admin/moderation.php
+          php -l app/admin-moderation.php
           php -l app/admin-resources.php
           php -l app/resources.php
           php -l partials/resources/fields.php
