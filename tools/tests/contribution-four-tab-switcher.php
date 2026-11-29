@@ -60,8 +60,9 @@ tabs_check(str_contains($facility, '/add-site.php'),
     'Linked Resource to Site navigation remains independent.');
 tabs_check(!str_contains($facility, 'data-contribution-mode'),
     'Resource must not render an embedded Place form.');
-tabs_check(!str_contains($admin, 'Resource</'),
-    'Admin switcher should keep its existing scope.');
+tabs_check(str_contains($admin, 'data-contribution-mode="area" aria-pressed="false">Resource</button>')
+    && !str_contains($admin, '>Facility<'),
+    'Existing Area report scope must display Resource without changing the scope key.');
 
 $intros = [
     'place' => [$place, 'Add a Place', 'Describe a Place'],
