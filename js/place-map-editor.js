@@ -1559,7 +1559,7 @@
                         );
 
                     if (feature.feature_type === 'facility_area') {
-                        layer.bindTooltip(String(feature.label || 'Facility Area'));
+                        layer.bindTooltip(String(feature.label || 'Resource Area'));
                     }
                     layer.on(
                         'click',
@@ -2072,7 +2072,7 @@
             featureState.resetEditor(true);
             if (savedId) featureState.selectFeature(savedId);
             setDirty(false);
-            setStatus('Facility Area point saved.');
+            setStatus('Resource Area point saved.');
         } catch (error) {
             setStatus(error.message || 'Area point could not be saved.', true);
         } finally {
