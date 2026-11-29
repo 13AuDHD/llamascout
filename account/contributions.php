@@ -201,16 +201,8 @@ if (llama_resource_submissions_ready($db)) {
     $statement = $db->prepare(
         "SELECT rs.id, rs.name, rs.status, rs.created_at AS submitted_at,
                 {$notesColumn} AS review_notes, r.slug,
-                CASE
-                    WHEN CAST(JSON_UNQUOTE(JSON_EXTRACT(rs.form_data, '$.parent_place_id')) AS UNSIGNED) > 0
-                    THEN CASE WHEN rs.target_resource_id IS NULL THEN 'new-facility' ELSE 'facility-update' END
-                    ELSE CASE WHEN rs.target_resource_id IS NULL THEN 'new-resource' ELSE 'resource-update' END
-                END AS kind,
-                CASE
-                    WHEN CAST(JSON_UNQUOTE(JSON_EXTRACT(rs.form_data, '$.parent_place_id')) AS UNSIGNED) > 0
-                    THEN CASE WHEN rs.target_resource_id IS NULL THEN 'New Facility' ELSE 'Facility Update' END
-                    ELSE CASE WHEN rs.target_resource_id IS NULL THEN 'New Resource' ELSE 'Resource Update' END
-                END AS label
+                CASE WHEN rs.target_resource_id IS NULL THEN 'new-resource' ELSE 'resource-update' END AS kind,
+                CASE WHEN rs.target_resource_id IS NULL THEN 'New Resource' ELSE 'Resource Update' END AS label
          FROM resource_submissions rs
          LEFT JOIN resources r ON r.id = COALESCE(rs.resource_id, rs.target_resource_id) AND r.is_active = 1
          WHERE rs.submitted_by = ?"
@@ -512,7 +504,7 @@ require dirname(__DIR__) . '/partials/header.php';
                                     'UTF-8'
                                 ) ?>"
                             >
-                                <?= $isFacility ? 'View Facility' : ($isResource ? 'View Resource' : 'View place') ?>
+                                <?= $isResource ? 'View Resource' : 'View place' ?>
                             </a>
 
                         <?php elseif (
@@ -529,7 +521,7 @@ require dirname(__DIR__) . '/partials/header.php';
                                     'UTF-8'
                                 ) ?>"
                             >
-                                <?= $isFacility ? 'View Facility' : ($isResource ? 'View Resource' : 'View place') ?>
+                                <?= $isResource ? 'View Resource' : 'View place' ?>
                             </a>
 
                         <?php endif; ?>
