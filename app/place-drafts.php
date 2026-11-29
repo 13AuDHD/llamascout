@@ -730,7 +730,11 @@ function llama_place_draft_save(PDO $db, int $userId, int $draftId, array $input
          * $stageHasManifest is true and snapshot_photos() deliberately clears
          * the permanent draft photo directory.
          */
-        if (!$stageHasManifest && $currentDraftPhotos) {
+        if ($isSiteDraft) {
+            // A standalone Site owns only the /site snapshot. Never clear the
+            // parent draft directory when there is no Place photo batch.
+            $savedPhotos = [];
+        } elseif (!$stageHasManifest && $currentDraftPhotos) {
             $savedPhotos = $currentDraftPhotos;
         } elseif (!$stageHasManifest && $submittedPhotos) {
             throw new RuntimeException(
