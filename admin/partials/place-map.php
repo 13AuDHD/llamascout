@@ -26,7 +26,7 @@ foreach ((array) ($adminPlaceFacilities ?? []) as $facility) {
     }
     $mapFacilities[] = [
         'id' => (int) ($facility['id'] ?? 0),
-        'label' => (string) ($facility['name'] ?? 'Facility'),
+        'label' => (string) ($facility['name'] ?? 'Resource'),
         'latitude' => (float) $facility['latitude'],
         'longitude' => (float) $facility['longitude'],
     ];
@@ -55,7 +55,7 @@ $mapLongitude =
             <p>Map</p>
             <h2>Place layout</h2>
             <span class="admin-place-muted">
-                Tap the Place boundary, a Facility, or a Site to edit that selection below.
+                Tap the Place boundary, a Resource, or a Site to edit that selection below.
             </span>
         </div>
 
@@ -104,7 +104,7 @@ $mapLongitude =
         <div
             class="admin-place-map"
             data-admin-place-map
-            aria-label="Place, Facility, and Site map"
+            aria-label="Place, Resource, and Site map"
         ></div>
     </div>
 
