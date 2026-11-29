@@ -1357,11 +1357,6 @@
                 if (resourceBusy || (dirty && !window.confirm('Discard the unsaved map changes?'))) return;
                 setDirty(false);
                 setMode('resource',{resourceId:row.id});
-                if (canEditResourcePins) {
-                    setResourcePoint(row.latitude,row.longitude);
-                    setDirty(false);
-                    syncResourceButtons();
-                }
             });
             resourceLayers.push(marker);
         }
@@ -1424,6 +1419,7 @@
                     ? mode
                     : 'place';
 
+            if (resourceBusy && nextMode !== editorMode) return;
             if (resourceMode() && nextMode !== 'resource') clearResourcePreview();
             editorMode =
                 nextMode;
@@ -1725,6 +1721,7 @@
             siteLayers =
                 [];
             renderResourceLayers();
+            if (fitAllAreasButton && resourcePoints.some(row=>row.has_coordinates)) fitAllAreasButton.disabled = false;
 
             campsites.forEach(
                 (site) => {
@@ -1851,6 +1848,7 @@
             removePointButton,
             useGpsPointButton,
 
+            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]),
             getFeatures:
                 () =>
                     features,
