@@ -93,6 +93,9 @@ if ($selectedPlaceId !== '' && $selectedPlaceId !== '0') {
         $selectedParentPlace = llama_site_parent_reference($db, $selectedPlaceId, $userId);
     } catch (InvalidArgumentException $exception) {
         $error = $exception->getMessage();
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception, 'site.parent_context', ['user_id'=>$userId]);
+        $error = 'Parent Place details are temporarily unavailable. You can still save this Site for later.';
     }
 }
 $siteFields = llama_site_submission_fields();
@@ -271,7 +274,7 @@ require __DIR__ . '/partials/header.php';
 
         <?php require __DIR__ . '/partials/place-report/form.php'; ?>
         <div class="contribution-actions add-place-submit-bar" data-scout-card-step="Review and submit">
-            <button class="contribution-submit" type="submit" <?= $ready ? '' : 'disabled' ?>>
+            <button class="contribution-submit" type="submit" name="submit_for_review" value="1" <?= $ready ? '' : 'disabled' ?>>
                 <?= llama_icon('send') ?> <?= $isNeedsChanges ? 'Resubmit Site for Review' : 'Submit Site for Review' ?>
             </button>
             <?php if (!$isNeedsChanges): ?>
