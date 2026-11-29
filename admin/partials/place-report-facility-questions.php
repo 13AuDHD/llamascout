@@ -36,10 +36,10 @@ $areaCampingFields = array_filter(
 <section class="contribution-area-panel admin-facility-questions"
          data-admin-facility-questions hidden>
     <?php foreach ([
-        ['fields' => $areaCampingFields, 'heading' => 'Facility Scout Report',
-         'description' => 'Answers describe this camping or parking Facility, not the entire Place.'],
-        ['fields' => $areaFacilityFields, 'heading' => 'Facility Experience',
-         'description' => 'Answers describe the selected Facility, not the entire Place.'],
+        ['fields' => $areaCampingFields, 'heading' => 'Resource Scout Report',
+         'description' => 'Answers describe this camping or parking Resource, not the entire Place.'],
+        ['fields' => $areaFacilityFields, 'heading' => 'Resource Experience',
+         'description' => 'Answers describe the selected Resource, not the entire Place.'],
     ] as $group): ?>
         <?php if (empty($group['fields'])) continue; ?>
         <div data-admin-area-question-group hidden>
