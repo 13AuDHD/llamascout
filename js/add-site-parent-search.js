@@ -82,8 +82,14 @@
         pending?.abort();
         ++requestNumber;
         selectedId.value = String(place.id);
-        loadContext(place.id);
         input.value = String(place.name);
+        if (place.context?.type) {
+            ++contextRequest;
+            contextPending = false;
+            setContext(place.context);
+        } else {
+            loadContext(place.id);
+        }
         input.setCustomValidity("");
         show(place.status === "pending" || place.status === "needs-changes"
             ? "Your Place is awaiting review. This Site can be submitted now, but cannot be published until its Parent Place is approved."
