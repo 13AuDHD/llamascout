@@ -1436,3 +1436,46 @@ $publishedPendingResource = llama_resource_review($db, 8, $pendingResourceSubmis
 $check((int) llama_resource_active_record($db,$publishedPendingResource)['parent_place_id'] === 42,
     'Approval resolves the original Place submission to its published Place ID.');
 echo "PASS: Pending Resource Parent Place ownership and approval dependency.\n";
+
+// Moderation dashboard uses the same primary profile photo for every
+// contribution made by the same account, including Resource updates.
+$db->exec('CREATE TABLE IF NOT EXISTS users (
+    id BIGINT UNSIGNED PRIMARY KEY, display_name VARCHAR(160), username VARCHAR(160)
+) ENGINE=InnoDB');
+$db->exec('CREATE TABLE IF NOT EXISTS community_profile_images (
+    id BIGINT UNSIGNED PRIMARY KEY, user_id BIGINT UNSIGNED, image_src VARCHAR(500), sort_order INT
+) ENGINE=InnoDB');
+$db->exec("INSERT INTO users (id,display_name,username) VALUES (7,'Scout Seven','scout-seven'),(99,'','scout-ninety-nine')");
+$db->exec("INSERT INTO community_profile_images (id,user_id,image_src,sort_order) VALUES
+    (1,7,'/uploads/profiles/secondary.jpg',2),
+    (2,7,'/uploads/profiles/primary.jpg',0),
+    (3,7,'/uploads/profiles/tied.jpg',0)");
+$db->exec("ALTER TABLE place_submissions ADD COLUMN role_at_submission VARCHAR(32) DEFAULT 'user',
+    ADD COLUMN submitted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    ADD COLUMN updated_at DATETIME NULL, ADD COLUMN reviewed_at DATETIME NULL, ADD COLUMN review_notes TEXT NULL");
+$db->exec("INSERT INTO place_submissions (id,user_id,place_name,status) VALUES (903,7,'Avatar Place','pending')");
+llama_resource_submit($db,7,$moderatedForm('Avatar Resource'));
+llama_resource_submit($db,99,$moderatedForm('Default Avatar Resource'));
+$avatarUpdateForm = $moderatedForm('Accessibility regression');
+llama_resource_submit($db,7,$avatarUpdateForm,$accessId,llama_resource_snapshot(llama_resource_active_record($db,$accessId)));
+$placeAvatarRow = array_values(array_filter(admin_moderation_new_places($db),static fn($row)=>$row['place_name']==='Avatar Place'))[0];
+$newAvatarRows = array_column(llama_resource_submission_queue($db,false),null,'place_name');
+$updateAvatarRows = array_column(llama_resource_submission_queue($db,true),null,'place_name');
+$check($placeAvatarRow['profile_image_src']==='/uploads/profiles/primary.jpg'
+    && $newAvatarRows['Avatar Resource']['profile_image_src']===$placeAvatarRow['profile_image_src']
+    && $updateAvatarRows['Accessibility regression']['profile_image_src']===$placeAvatarRow['profile_image_src'],
+    'Place, new Resource and Resource update select the same primary profile photo.');
+$check($newAvatarRows['Default Avatar Resource']['profile_image_src']===null,
+    'A Scout without a profile photo retains the existing default avatar fallback.');
+$db->exec('CREATE TABLE place_site_submissions (id INT PRIMARY KEY,status VARCHAR(32),created_at DATETIME)');
+$db->exec("INSERT INTO place_site_submissions VALUES
+    (1,'pending','2026-11-27 10:00:00'),(2,'pending','2026-11-28 10:00:00'),(3,'approved','2026-11-26 10:00:00')");
+$db->exec('CREATE TABLE place_area_submissions (id INT PRIMARY KEY,status VARCHAR(32),created_at DATETIME)');
+$db->exec("INSERT INTO place_area_submissions VALUES (1,'needs-changes','2026-11-25 10:00:00'),(2,'approved','2026-11-24 10:00:00')");
+$moderationStats=admin_moderation_stats($db);
+$check($moderationStats['new_sites']===2 && $moderationStats['oldest_site']==='2026-11-27 10:00:00'
+    && $moderationStats['legacy_areas']===1 && $moderationStats['oldest_legacy_area']==='2026-11-25 10:00:00',
+    'Moderation cards count real outstanding Site and legacy Area submissions and show their oldest dates.');
+$db->exec("UPDATE place_area_submissions SET status='approved'");
+$check(admin_moderation_stats($db)['legacy_areas']===0,'Completed legacy Areas no longer require a moderation card.');
+echo "PASS: Shared moderation avatars, Site counts and conditional legacy Area backlog.\n";
