@@ -43,8 +43,12 @@
             if (data.parent?.name) input.value = String(data.parent.name);
             input.setCustomValidity('');
             setContext(data.context);
-            show(data.parent?.status === 'pending' || data.parent?.status === 'needs-changes'
-                ? 'Parent Place awaiting review. You can submit this Site now.' : 'Parent Place selected.');
+            const awaitingReview = data.parent?.status
+                ? ['pending', 'needs-changes'].includes(data.parent.status)
+                : selectedId.value.startsWith('pending:');
+            show(awaitingReview
+                ? 'Your Place is awaiting review. This Site can be submitted now, but cannot be published until its Parent Place is approved.'
+                : 'Parent Place selected.');
         } catch (_) {
             if (seq !== contextRequest) return;
             show('Parent details could not be loaded. Your selection is retained; submitting will validate it on the server.');
