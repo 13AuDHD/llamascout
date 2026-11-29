@@ -10,7 +10,7 @@ $resourceStaffFields = $contributionResourceAdmin ?? false;
 $resourceFormIsFacility = !empty($contributionIsFacility)
     || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0
     || preg_match('/^pending:[1-9][0-9]*$/D', (string) ($form['parent_place_id'] ?? '')) === 1;
-$resourceFormLabel = $resourceStaffFields && $resourceFormIsFacility ? 'Facility' : 'Resource';
+$resourceFormLabel = 'Resource';
 $resourceEditorUrl = $resourceStaffFields
     ? 'https://admin.llamascout.com/resources.php'
     : 'https://llamascout.com/resource-contribution.php';
