@@ -312,8 +312,9 @@ if ($sourceDateRaw !== '') {
 if (!$inline) {
     require __DIR__ . '/partials/header.php';
 }
+$inlineViewer = $inline ? current_user() : null;
 $inlinePhotoPermissions = $inline
-    ? llama_place_photo_permissions($facilityParent, (int) (current_user()['id'] ?? 0))
+    ? llama_place_photo_permissions($facilityParent, (int) ($inlineViewer['id'] ?? 0))
     : ['can_open' => true, 'can_preview' => true];
 ?>
 
