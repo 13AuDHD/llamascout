@@ -7,7 +7,7 @@ $postFailed = !$resource || $form !== $resource;
 $facilityForm = !empty($contributionIsFacility)
     || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0;
 $unifiedRelationship = !$resourceStaffFields && !empty($unifiedResourceRelationship);
-$facilityLabel = $resourceStaffFields && $facilityForm ? 'Facility' : 'Resource';
+$facilityLabel = $resourceStaffFields && $facilityForm && empty($unifiedAdminResourceLabels) ? 'Facility' : 'Resource';
 $facilityParentId = $facilityForm
     ? max(0, (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0))
     : 0;
@@ -181,6 +181,9 @@ $datetimeLocal =
                             <label for="facility-parent-query">Parent Place *</label>
                             <?php if ($resourceStaffFields): ?>
                                 <strong><?= $e($facilityParentName ?: 'Unknown Place') ?> (#<?= $facilityParentId ?>)</strong>
+                                <?php if (!empty($unifiedAdminResourceLabels)): ?>
+                                    <input type="hidden" name="parent_place_id" value="<?= $facilityParentId ?>">
+                                <?php endif; ?>
                             <?php else: ?>
                             <input type="search" id="facility-parent-query"
                                 value="<?= $e($facilityParentName) ?>"
