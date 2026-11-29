@@ -37,16 +37,16 @@ $encode =
     hidden
 >
     <header>
-        <h3 id="admin-place-area-heading">Facilities</h3>
+        <h3 id="admin-place-area-heading">Resources</h3>
         <a class="admin-button is-muted" data-admin-add-facility
            href="/place.php?id=<?= (int) $placeId ?>&amp;mode=facility&amp;facility=new#place-report">
-            <?= llama_icon('plus') ?> Add Facility
+            <?= llama_icon('plus') ?> Add Resource
         </a>
 
     </header>
 
     <label for="admin-place-area-target">
-        Facility to edit
+        Resource to edit
     </label>
 
     <select
@@ -54,7 +54,7 @@ $encode =
         data-admin-area-selector
         data-admin-facility-selector
     >
-        <option value="new" <?= $creatingFacility ? 'selected' : '' ?>>+ New Facility</option>
+        <option value="new" <?= $creatingFacility ? 'selected' : '' ?>>+ New Resource</option>
         <?php foreach ($adminFacilityCatalog as $facility): ?>
             <option
                 value="<?= $encode(
@@ -68,13 +68,13 @@ $encode =
                 <?= $encode(
                     (string) (
                         $facility['label']
-                        ?? 'Unnamed Facility'
+                        ?? 'Unnamed Resource'
                     )
                 ) ?>
             </option>
         <?php endforeach; ?>
     </select>
-    <p class="admin-place-muted">Select an existing Facility to edit it, or add a new Facility here using its coordinates. No map editing required.</p>
+    <p class="admin-place-muted">Select an existing Resource to edit it, or add a new Resource here using its coordinates. No map editing required.</p>
 
     <input
         type="hidden"
