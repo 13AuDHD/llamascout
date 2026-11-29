@@ -615,9 +615,7 @@ foreach ($stayFeatures as $feature) {
 }
 
 
-$hasSupplementalStayOptions =
-    $stayAreas
-    || $stayMappedSites;
+$hasSupplementalStayOptions = (bool) $stayMappedSites;
 ?>
 
 
@@ -695,7 +693,7 @@ $hasSupplementalStayOptions =
     <div
         class="place-stay-options-list"
         data-stay-options-list
-        aria-label="Sites and Resources"
+        aria-label="Sites"
         <?= $hasSupplementalStayOptions ? '' : 'hidden' ?>
     >
         <?php foreach ($stayMappedSites as $site): ?>
