@@ -314,7 +314,7 @@ foreach ($stayFeatures as $feature) {
     $areaKind = match ($featureType) {
         'camping_area' => 'Camping area',
         'parking_area' => 'Parking area',
-        default => llama_place_facility_kind_options()[$facilityKind] ?? 'Facility',
+        default => llama_place_facility_kind_options()[$facilityKind] ?? 'Resource',
     };
 
     if ($name === '') {
@@ -642,7 +642,7 @@ $hasSupplementalStayOptions =
     <header class="place-overnight-options-heading">
         <div>
             <p class="eyebrow">
-                Sites and Facilities
+                Sites and Resources
             </p>
 
             <h2 id="place-overnight-options-heading">
@@ -650,7 +650,7 @@ $hasSupplementalStayOptions =
             </h2>
 
             <p class="place-stay-intro">
-                Select a Site or Facility to view its location, photos, and Scout Report.
+                Select a Site or Resource to view its location, photos, and Scout Report.
             </p>
         </div>
 
@@ -692,7 +692,7 @@ $hasSupplementalStayOptions =
     <div
         class="place-stay-options-list"
         data-stay-options-list
-        aria-label="Sites and Facilities"
+        aria-label="Sites and Resources"
         <?= $hasSupplementalStayOptions ? '' : 'hidden' ?>
     >
         <?php foreach ($stayMappedSites as $site): ?>

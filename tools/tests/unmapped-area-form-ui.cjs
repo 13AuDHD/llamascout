@@ -26,8 +26,8 @@ assert.match(resourcePage, /\$contributionIsFacility/,
     'The standalone contributor form must support Facilities');
 assert.match(sharedForm, /data-facility-parent-picker/,
     'Facility form must select a Parent Place');
-assert.match(sharedForm, /if \(!\$facilityForm\)/,
-    'Facility form must omit Resource address inputs');
+assert.match(sharedForm, /if \(!\$facilityForm \|\| \$unifiedRelationship\)/,
+    'Legacy linked editors omit duplicate address inputs; unified Resource forms retain optional addresses');
 assert.doesNotMatch(areaForm, /required.*(?:latitude|longitude|geometry|marker)/i,
     'Map coordinates must not be required in the Area form');
 assert.match(areaForm, /name="area_name"/);

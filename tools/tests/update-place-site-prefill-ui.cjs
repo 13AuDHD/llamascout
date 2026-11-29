@@ -66,7 +66,7 @@ const html = [
     '<nav data-contribution-picker>',
     '<button data-contribution-mode="place" type="button">Place</button>',
     '<button data-contribution-mode="site" type="button">Site</button>',
-    '<button data-contribution-mode="area" type="button">Facility</button>',
+    '<button data-contribution-mode="area" type="button">Resource</button>',
     '</nav>',
     '<form class="place-update-form">',
     '<section class="place-update-report-target">',
@@ -140,7 +140,7 @@ const html = [
                 },
                 inherited:{
                     type:{value:'developed-campground',from:'Place'},
-                    amenity_wifi:{value:'0',from:'Facility'},
+                    amenity_wifi:{value:'0',from:'Resource'},
                     overnight_camping_allowed:{value:'0',from:'Place'},
                     pets_allowed:{value:'0',from:'Place'}
                 },

@@ -18,7 +18,7 @@ function llama_place_map_feature_types(): array
         'place_boundary' => 'Place boundary',
         'camping_area' => 'Camping area',
         'parking_area' => 'Parking area',
-        'facility_area' => 'Facility / amenity',
+        'facility_area' => 'Resource / amenity',
         'camping_site' => 'Individual campsite',
     ];
 }
@@ -42,7 +42,7 @@ function llama_place_facility_kind_options(): array
         'firewood' => 'Firewood',
         'propane' => 'Propane',
         'recreation' => 'Recreation facility',
-        'other' => 'Other facility',
+        'other' => 'Other resource',
     ];
 }
 
@@ -411,7 +411,7 @@ function llama_place_map_feature_type_is_valid(string $type): bool
 function llama_place_map_feature_validate_point(array $geometry): array
 {
     if (strtolower((string) ($geometry['type'] ?? '')) !== 'point') {
-        throw new InvalidArgumentException('Facility Areas require Point geometry.');
+        throw new InvalidArgumentException('Resource markers require Point geometry.');
     }
     $coords = $geometry['coordinates'] ?? null;
     if (!is_array($coords) || count($coords) !== 2

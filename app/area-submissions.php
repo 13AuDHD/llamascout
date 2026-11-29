@@ -86,7 +86,7 @@ function llama_area_submission_prepare_bundle(array $input, bool $strictApproval
     $name = trim((string) ($input['area_name'] ?? ''));
     $kind = trim((string) ($input['area_facility_kind'] ?? $input['facility_kind'] ?? ''));
     if (!in_array($type, ['camping_area','parking_area','facility_area'], true)) {
-        throw new InvalidArgumentException('Choose Camping, Parking or Facility for this Area.');
+        throw new InvalidArgumentException('Choose Camping, Parking or Resource for this Area.');
     }
     if ($name === '' || mb_strlen($name) > 120) {
         throw new InvalidArgumentException('Give this Area a name of up to 120 characters.');
@@ -112,7 +112,7 @@ function llama_area_submission_prepare_bundle(array $input, bool $strictApproval
     foreach (array_unique(array_merge(array_keys($inputAnswers), array_keys($unknown))) as $key) {
         if (!is_string($key) || !isset($fields[$key])) {
             if ($strictApproval) {
-                throw new InvalidArgumentException('A pending Area answer no longer applies to the selected Area or Facility kind. Review the submission before approval.');
+                throw new InvalidArgumentException('A pending Area answer no longer applies to the selected Area or Resource kind. Review the submission before approval.');
             }
             continue;
         }

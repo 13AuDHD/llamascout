@@ -35,13 +35,13 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
             <button type="button" data-contribution-mode="site" aria-pressed="false">Site</button>
         <?php endif; ?>
         <?php if ($isAdminPlacePage): ?>
-            <button type="button" data-contribution-mode="facility" aria-pressed="false">Facility</button>
+            <button type="button" data-contribution-mode="facility" aria-pressed="false">Resource</button>
         <?php elseif ($isNewContribution): ?>
             <a href="/resource-contribution.php<?= !empty($draftId) ? '?return_draft=' . (int) $draftId : '' ?>"
                data-contribution-resource-link
                title="Add a standalone or Place-linked Resource">Resource</a>
         <?php else: ?>
-            <button type="button" data-contribution-mode="area" aria-pressed="false">Facility</button>
+            <button type="button" data-contribution-mode="area" aria-pressed="false">Resource</button>
         <?php endif; ?>
     <?php endif; ?>
 </div>

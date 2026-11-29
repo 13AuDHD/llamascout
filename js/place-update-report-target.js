@@ -68,8 +68,8 @@
 
     function showMode(mode) {
         if (targetPanel) targetPanel.hidden = mode === 'place' || !hasScopedTargets;
-        if (targetLabel) targetLabel.textContent = mode === 'area' ? 'Facility to update' : 'Site to update';
-        if (photoTitle) photoTitle.textContent = mode === 'site' ? 'Site photos' : mode === 'area' ? 'Facility photos' : 'Place photos';
+        if (targetLabel) targetLabel.textContent = mode === 'area' ? 'Resource to update' : 'Site to update';
+        if (photoTitle) photoTitle.textContent = mode === 'site' ? 'Site photos' : mode === 'area' ? 'Resource photos' : 'Place photos';
 
         for (const option of search.options) {
             const targetScope = labels.get(option.value)?.scope;
@@ -545,7 +545,7 @@
         if (Object.prototype.hasOwnProperty.call(context.direct, f.key)) {
             return {
                 value: context.direct[f.key],
-                from: `Recorded for this ${scope.value === 'area' ? 'Facility' : 'Site'}`
+                from: `Recorded for this ${scope.value === 'area' ? 'Resource' : 'Site'}`
             };
         }
 
@@ -809,7 +809,7 @@
 
         const scopedHeading = scopedFields.querySelector('[data-contribution-scoped-title]');
         if (scopedHeading) {
-            scopedHeading.textContent = t.scope === 'area' ? 'Facility details' : 'Site details';
+            scopedHeading.textContent = t.scope === 'area' ? 'Resource details' : 'Site details';
         }
 
         if (switched) {
@@ -834,7 +834,7 @@
         status.textContent = scoped
             ? (
                 initial.locked === true
-                    ? 'Revise the requested Facility or Site answers below. The reporting target cannot be changed for this revision.'
+                    ? 'Revise the requested Resource or Site answers below. The reporting target cannot be changed for this revision.'
                     : `Reporting: ${t.label}`
             )
             : 'Reporting: Entire Place';

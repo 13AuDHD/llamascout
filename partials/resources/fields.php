@@ -8,7 +8,7 @@ $parentReference = (string) ($form['parent_place_id'] ?? $resource['parent_place
 $pendingParentReference = preg_match('/^pending:[1-9][0-9]*$/D', $parentReference) === 1;
 $facilityForm = !empty($contributionIsFacility) || $pendingParentReference || (int) $parentReference > 0;
 $unifiedRelationship = !$resourceStaffFields && !empty($unifiedResourceRelationship);
-$facilityLabel = $resourceStaffFields && $facilityForm && empty($unifiedAdminResourceLabels) ? 'Facility' : 'Resource';
+$facilityLabel = 'Resource';
 $facilityParentId = $facilityForm
     ? max(0, (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0))
     : 0;

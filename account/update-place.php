@@ -192,7 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['scoped_report_context']
         $targetId = (int) ($_GET['target_id'] ?? 0);
 
         if ($scope === 'place') {
-            throw new InvalidArgumentException('Select a Facility or Site.');
+            throw new InvalidArgumentException('Select a Resource or Site.');
         }
 
         $currentModel =
@@ -256,7 +256,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['scoped_report_context']
 
                 'from' =>
                     (string) ($origin['scope'] ?? '') === 'area'
-                        ? 'Facility'
+                        ? 'Resource'
                         : 'Place',
             ];
         }
@@ -485,7 +485,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $requestedSource = (string) ($_GET['report_source'] ?? '');
     if ($requestedSource !== 'map_feature' || $requestedAreaId === false) {
         http_response_code(404);
-        exit('The requested Facility is invalid. Return to the Place page and select a Facility.');
+        exit('The requested Resource is invalid. Return to the Place page and select a Resource.');
     }
     try {
         $verifiedArea = llama_report_verified_target(
@@ -493,7 +493,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
     } catch (InvalidArgumentException) {
         http_response_code(404);
-        exit('This Facility is no longer available for the selected Place.');
+        exit('This Resource is no longer available for the selected Place.');
     }
     $reportTargetScope = 'area';
     $reportTargetSource = 'map_feature';
@@ -1228,7 +1228,7 @@ $e =
                             data-report-target-search
                             <?= $isScopedNeedsChanges ? 'disabled' : '' ?>
                         >
-                            <?php foreach (['place' => 'Entire Place', 'area' => 'Facilities', 'site' => 'Sites'] as $targetGroup => $targetGroupLabel): ?>
+                            <?php foreach (['place' => 'Entire Place', 'area' => 'Resources', 'site' => 'Sites'] as $targetGroup => $targetGroupLabel): ?>
                                 <?php
                                 $groupTargets = array_values(array_filter(
                                     $availableReportTargets,

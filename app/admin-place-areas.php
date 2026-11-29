@@ -118,7 +118,7 @@ function admin_place_plan_area_answers(array $target, array $model, array $answe
         }
         $answer = llama_place_report_submission_answer($fields[$key], $raw);
         if (!$answer['recorded']) {
-            throw new InvalidArgumentException('Clear the Facility override explicitly instead.');
+            throw new InvalidArgumentException('Clear the Resource override explicitly instead.');
         }
         $value = $answer['scoped_value'];
         if (array_key_exists($key, $direct) && llama_scoped_report_values_equal($direct[$key], $value)) {
@@ -136,7 +136,7 @@ function admin_place_plan_area_answers(array $target, array $model, array $answe
     foreach ($newKeys as $key) {
         if (!llama_place_report_question_applicable($input, $key)) {
             throw new InvalidArgumentException(($fields[$key]['label'] ?? $key)
-                . ' does not apply to the selected Facility. Review the parent answers.');
+                . ' does not apply to the selected Resource. Review the parent answers.');
         }
     }
     return $writes;

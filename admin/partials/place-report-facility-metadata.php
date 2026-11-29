@@ -13,12 +13,12 @@ declare(strict_types=1);
         <div class="contribution-section-body">
             <div class="contribution-grid">
                 <label class="contribution-field">
-                    <span>Facility name</span>
+                    <span>Resource name</span>
                     <input type="text" name="facility_name" maxlength="160"
                            data-admin-facility-name>
                 </label>
                 <label class="contribution-field" data-admin-facility-kind-wrap>
-                    <span>Facility type</span>
+                    <span>Resource type</span>
                     <select name="facility_kind" data-admin-facility-kind>
                         <option value="">Unspecified</option>
                         <?php foreach (llama_place_facility_kind_options() as $kind => $label): ?>
@@ -48,7 +48,7 @@ declare(strict_types=1);
                 <input type="hidden" name="facility_coordinates_changed" value="0"
                        data-admin-facility-coordinates-changed>
                 <p class="admin-place-muted contribution-field-wide" data-admin-facility-map-hint>
-                    Select a Facility to see its coordinates.
+                    Select a Resource to see its coordinates.
                 </p>
                 <a class="admin-button is-muted" data-admin-facility-map-link
                    href="https://llamascout.com/place-map-editor.php?slug=<?= rawurlencode((string) ($place['slug'] ?? '')) ?>&amp;from=admin"

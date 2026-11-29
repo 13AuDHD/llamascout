@@ -25,8 +25,8 @@ assert.match(facilityPage, /llama_resource_submit\(/,
     'Each Facility should submit through its own moderated contribution');
 assert.match(formPartial, /data-facility-parent-query/);
 assert.match(formPartial, /name="parent_place_id"/);
-assert.match(formPartial, /if \(!\$facilityForm\)/,
-    'Facility must not ask for a duplicate postal address');
+assert.match(formPartial, /if \(!\$facilityForm \|\| \$unifiedRelationship\)/,
+    'Legacy linked editors omit duplicate address inputs; unified Resource forms retain optional addresses');
 // The submission input allowlist is now derived from the canonical
 // Resource/Facility registry. Exercise the actual PHP parser instead of
 // requiring a duplicate hardcoded field name in the submission handler.

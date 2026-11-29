@@ -193,10 +193,10 @@
                     const row = Array.from(document.querySelectorAll('[data-stay-area-id]'))
                         .find((candidate) => candidate.dataset.stayAreaId === id);
                     if (areaContextName) {
-                        areaContextName.textContent = row?.dataset.stayAreaName || 'Selected Facility';
+                        areaContextName.textContent = row?.dataset.stayAreaName || 'Selected Resource';
                     }
                     if (areaContextStatus) {
-                        areaContextStatus.textContent = 'Loading this Facility’s Scout Report...';
+                        areaContextStatus.textContent = 'Loading this Resource’s Scout Report...';
                     }
                 }
             }
@@ -1422,7 +1422,7 @@
                     document.querySelectorAll('.scout-report-item[data-report-owner="area"]')
                 ).filter((card) => !card.hidden);
                 const addressed = applicable.filter((card) => !card.classList.contains('is-unanswered'));
-                areaStatus.textContent = `${addressed.length} of ${applicable.length} Facility questions addressed.`;
+                areaStatus.textContent = `${addressed.length} of ${applicable.length} Resource questions addressed.`;
             }
         }
 
@@ -1446,7 +1446,7 @@
             warnings:
                 site.report_pending === true ? {} : (site.report_warnings || {}),
             target:
-                targetScope === 'area' ? 'Facility' : 'Site',
+                targetScope === 'area' ? 'Resource' : 'Site',
         };
 
         window.LlamaScoutReportWarningsState =
@@ -1534,7 +1534,7 @@
         });
         if (!Number.isSafeInteger(areaId) || areaId < 1 || !hasCompleteAccess) {
             const status = document.querySelector('[data-area-report-status]');
-            if (status) status.textContent = 'Facility Scout Report answers require Complete Access.';
+            if (status) status.textContent = 'Resource Scout Report answers require Complete Access.';
             return;
         }
 
@@ -1557,7 +1557,7 @@
                 if (token === areaReportRequest) {
                     console.error('Llama Scout Area report error:', error);
                     const status = document.querySelector('[data-area-report-status]');
-                    if (status) status.textContent = 'The Facility report could not be loaded. Place answers are not shown instead.';
+                    if (status) status.textContent = 'The Resource report could not be loaded. Place answers are not shown instead.';
                 }
             });
     });

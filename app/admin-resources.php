@@ -314,13 +314,13 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input, in
     }
     if ($parentPlaceId > 0) {
         if (!llama_resource_parent_place_ready($db)) {
-            throw new RuntimeException('Install the Facility parent Place database migration first.');
+            throw new RuntimeException('Install the Resource Parent Place database migration first.');
         }
         $parent = $db->prepare('SELECT id FROM places WHERE id = ?
             AND status NOT IN ("removed", "archived") LIMIT 1');
         $parent->execute([$parentPlaceId]);
         if (!$parent->fetchColumn()) {
-            throw new InvalidArgumentException('Select an existing Parent Place for this Facility.');
+            throw new InvalidArgumentException('Select an existing Parent Place for this Resource.');
         }
     }
 

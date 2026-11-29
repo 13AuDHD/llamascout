@@ -275,7 +275,7 @@
 
     const oldIntro = section.querySelector('.place-stay-intro');
     if (oldIntro) {
-        oldIntro.textContent = 'Select this Place or explore Facilities and individual Sites.';
+        oldIntro.textContent = 'Select this Place or explore Resources and individual Sites.';
     }
     overview.addEventListener('click', () => placeView('card'));
     section.addEventListener('click', (event) => {
@@ -451,7 +451,7 @@
                 label,
                 () => selectArea(area, 'map'),
                 'purple',
-                'Facility'
+                'Resource'
             )
         );
 

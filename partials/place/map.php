@@ -228,7 +228,7 @@ $placeMapEditorUrl =
             $placeMapFeaturesApi
         ) ?>"
     >
-        <?php foreach (($placeFacilities ?? []) as $linkedFacility): ?>
+        <?php foreach (($placeMapHasExactCoordinates ? ($placeFacilities ?? []) : []) as $linkedFacility): ?>
             <?php if (empty($linkedFacility['has_coordinates'])) continue; ?>
             <?php
             $linkedFacilityId = (int) $linkedFacility['id'];
@@ -248,9 +248,9 @@ $placeMapEditorUrl =
                 <a class="place-explorer-map-card is-purple" href="/resource.php?slug=<?= rawurlencode((string) $linkedFacility['slug']) ?>">
                     <?php if ($linkedFacilityPhoto !== ''): ?><img src="<?= place_h($linkedFacilityPhoto) ?>" alt=""><?php endif; ?>
                     <span class="place-explorer-map-card-body">
-                        <span>Facility · <?= place_h((string) $linkedFacility['resource_type_label']) ?></span>
+                        <span>Resource · <?= place_h((string) $linkedFacility['resource_type_label']) ?></span>
                         <strong><?= place_h((string) $linkedFacility['name']) ?></strong>
-                        <span>View Facility details</span>
+                        <span>View Resource details</span>
                     </span>
                 </a>
             </template>
@@ -462,7 +462,7 @@ $placeMapEditorUrl =
             class="place-map-area-legend"
             data-place-map-area-legend
             hidden
-            aria-label="Facility map controls"
+            aria-label="Resource map controls"
         >
             <button
                 type="button"
@@ -483,7 +483,7 @@ $placeMapEditorUrl =
                 hidden
             >
                 <i aria-hidden="true"></i>
-                Facilities
+                Resources
             </button>
 
             <button
@@ -503,7 +503,7 @@ $placeMapEditorUrl =
                 data-fit-mapped-areas
                 hidden
             >
-                Fit Facilities
+                Fit Resources
             </button>
         </div>
     </div>

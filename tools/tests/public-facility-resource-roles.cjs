@@ -39,7 +39,7 @@ assert.match(mapJs, /resourceMarkerIcon\(/,
 assert.match(tabs, /'resource'\s*=>\s*\[\s*'description' => 'Describe a Resource[^']*either standalone or inside a Place/,
     'Unified Resource intro must cover both ownership options');
 assert.doesNotMatch(tabs, /<h2\b/, 'Shared intro boxes must not repeat the page heading');
-assert.match(facilityForm, /'facility_area' => 'Facility'/);
+assert.match(facilityForm, /'facility_area' => 'Resource'/);
 assert.doesNotMatch(facilityForm, /'camping_area'\s*=>/);
 assert.doesNotMatch(facilityForm, /'parking_area'\s*=>/);
 assert.match(facilityForm, /name="area_feature_type"/,
@@ -56,9 +56,24 @@ assert.match(fullPlaceMap, /feature\.feature_type !== 'camping_area'/);
 assert.match(fullPlaceMap, /feature\.feature_type !== 'parking_area'/);
 assert.match(facilityJs, /featureType !== 'facility_area'/);
 assert.match(facilityCardCss, /\[data-stay-area-kind="facility"\]/);
-assert.match(report, /Facility Scout Report/);
+assert.match(report, /Resource Scout Report/);
 assert.doesNotMatch(areaSelector, /Sites and Areas|Select a Site or Area/);
-assert.match(areaSelector, /Sites and Facilities/);
+assert.match(areaSelector, /Sites and Resources/);
+const linkedResourceCards = read('partials/place/facilities.php');
+const placeMap = read('partials/place/map.php');
+const resourcePage = read('resource.php');
+assert.match(linkedResourceCards, /Resources \(<\?= count\(\$placeFacilities\)/);
+assert.match(linkedResourceCards, /View Resource details/);
+assert.match(placeMap, /View Resource details/);
+assert.match(placeMap, /Fit Resources/);
+assert.match(placeMap, /\$placeMapHasExactCoordinates \? \(\$placeFacilities \?\? \[\]\) : \[\]/,
+    'Linked Resource point templates must not expose coordinates outside exact-coordinate access');
+assert.match(resourcePage, /Llama Scout Resource/);
+assert.match(resourcePage, /Update Resource/);
+assert.doesNotMatch(resourcePage, /\$isFacility \? 'Facility' : 'Resource'/,
+    'Both ownership types use the same public page label');
+assert.match(resourcePage, /\$isFacility \? ' is-facility' : ''/,
+    'Linked Resource keeps its existing purple styling class');
 
 assert.doesNotMatch(tabs, /data-contribution-facility-link/,
     'New contributions must not expose a separate Facility link');

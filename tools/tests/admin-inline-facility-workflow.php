@@ -24,7 +24,7 @@ $fields = $read('partials/resources/fields.php');
 $expect(str_contains($page, "? 'new'")
     && str_contains($page, "\$creatingFacility = \$selectedFacility === 'new'"),
     'No Facility catalog must select Add Facility instead of an empty state.');
-$expect(!str_contains($summary, 'No Facilities to edit')
+$expect(!str_contains($summary, 'No Resources to edit')
     && !str_contains($summary, 'data-contribution-area-empty')
     && str_contains($summary, "|| \$creatingFacility ? 'resource' : 'map_feature'"),
     'The empty-state map-editor dead end must be removed.');
@@ -32,12 +32,12 @@ $expect(str_contains($picker, 'data-admin-add-facility')
     && str_contains($picker, '<option value="new"')
     && !str_contains($picker, 'if (empty($adminFacilityCatalog))'),
     'Add Facility and the selector must exist with zero legacy Areas.');
-$expect(str_contains($editor, "\$creatingFacility ? 'Add Facility' : 'Edit Facility'")
+$expect(str_contains($editor, "\$creatingFacility ? 'Add Resource' : 'Edit Resource'")
     && str_contains($editor, "name=\"selected_facility_id\"")
     && str_contains($editor, "name=\"facility_resource_id\"")
     && str_contains($editor, "name=\"parent_place_id\"")
     && str_contains($editor, "'/partials/resources/fields.php'")
-    && str_contains($editor, "Create Facility' : 'Save Facility'"),
+    && str_contains($editor, "Create Resource' : 'Save Resource'"),
     'New Facilities must use the same form and save ownership as existing ones.');
 $expect(str_contains($save, '$resourceId = admin_resource_save(')
     && str_contains($save, '$resourceId > 0')

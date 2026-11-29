@@ -11,7 +11,7 @@ $escArea = static fn (mixed $value): string =>
 // Only actual Facilities can be added publicly. Keep legacy area
 // feature types in storage for administrative Site/loop management.
 $types = [
-    'facility_area' => 'Facility',
+    'facility_area' => 'Resource',
 ];
 $facilityKinds = llama_place_facility_kind_options();
 $selectedAreaType = (string) ($_POST['area_feature_type'] ?? 'facility_area');
@@ -51,7 +51,7 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
             <div class="contribution-section-body area-form-section-body">
                 <label class="area-bundle-toggle">
                     <input type="checkbox" data-area-bundle-new>
-                    Include this Facility in the new Place I'm adding
+                    Include this Resource in the new Place I'm adding
                 </label>
                 <p data-area-bundle-status role="status" aria-live="polite" hidden></p>
 
@@ -80,13 +80,13 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
                 </label>
                 <div class="area-create-identity">
                     <label class="contribution-field">
-                        <span>Facility name</span>
+                        <span>Resource name</span>
                         <input type="text" name="area_name" maxlength="120" required
                             placeholder="e.g. West Vault Toilets"
                             value="<?= $escArea($_POST['area_name'] ?? '') ?>">
                     </label>
                     <label class="contribution-field" hidden>
-                        <span>Facility record type</span>
+                        <span>Resource record type</span>
                         <select name="area_feature_type" required data-area-type>
                             <?php foreach ($types as $typeCode => $typeLabel): ?>
                                 <option value="<?= $escArea($typeCode) ?>"
@@ -97,7 +97,7 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
                         </select>
                     </label>
                     <label class="contribution-field" data-area-facility-selector>
-                        <span>What kind of Facility?</span>
+                        <span>What kind of Resource?</span>
                         <select name="area_facility_kind" data-area-facility-kind>
                             <option value="">Select facility</option>
                             <?php foreach ($facilityKinds as $kindCode => $kindLabel): ?>
@@ -119,7 +119,7 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
             <div class="contribution-section-body area-form-section-body">
                 <div class="area-location-fields">
                     <div class="contribution-field">
-                        <span>At the Facility right now?</span>
+                        <span>At the Resource right now?</span>
                         <button type="button" class="area-location-button" data-area-locate>
                             <?= llama_icon('current-location') ?> Locate me
                         </button>
@@ -138,8 +138,8 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
                 </div>
                 <p class="area-location-status" role="status" aria-live="polite"
                    data-area-location-status>
-                    At the Facility? Tap Locate me. Otherwise enter latitude, longitude and tap Search.
-                    You can leave this blank and map the Facility later.
+                    At the Resource? Tap Locate me. Otherwise enter latitude, longitude and tap Search.
+                    You can leave this blank and map the Resource later.
                 </p>
             </div>
         </details>
@@ -255,14 +255,14 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
         <div class="contribution-actions">
             <button type="submit" name="submit_area" value="1" class="contribution-submit"
                 data-area-submit-existing>
-                <?= llama_icon('send') ?> Submit Facility for Review
+                <?= llama_icon('send') ?> Submit Resource for Review
             </button>
             <button type="button" class="contribution-submit" data-area-attach-new hidden>
-                Add Facility to New Place Submission
+                Add Resource to New Place Submission
             </button>
             <button type="submit" form="add-place-main-form" class="contribution-submit"
                 data-area-submit-new hidden>
-                <?= llama_icon('send') ?> Submit Place + Facility for Review
+                <?= llama_icon('send') ?> Submit Place + Resource for Review
             </button>
             <a href="/map.php">Cancel</a>
         </div>

@@ -33,7 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!buttons.some(button => button.dataset.contributionMode === mode && !button.disabled)) return;
             if (mode === 'facility' && isNewPlace && activeMode !== 'facility'
                 && hasStagedPhotos()) {
-                window.alert('Save or remove staged Place and Site photos before switching to Facility.');
+                window.alert('Save or remove staged Place and Site photos before switching to Resource.');
                 return;
             }
             for (const button of buttons) {
@@ -56,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (adminAreaSection) adminAreaSection.hidden = mode !== 'facility';
             const reportHeading = report.querySelector('[data-admin-report-mode-heading]');
             if (reportHeading) reportHeading.textContent =
-                mode === 'facility' ? 'Edit Facility Report'
+                mode === 'facility' ? 'Edit Resource Report'
                 : mode === 'site' ? 'Edit Site Report' : 'Edit Place Report';
             if (shell.hasAttribute('data-contribution-split')) {
                 for (const group of groups) {
