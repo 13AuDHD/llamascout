@@ -486,10 +486,20 @@ if ($showInventory) {
     ], $resources);
 }
 
+$pendingResourceParent = [];
+$pendingResourceParentId = 0;
+$resourceParentBlocked = false;
 $adminFacilityForm = (int) ($resource['parent_place_id'] ?? 0) > 0;
 if ($resourceSubmission) {
     $submissionForm = json_decode((string) $resourceSubmission['form_data'], true);
-    $adminFacilityForm = (int) ($submissionForm['parent_place_id'] ?? 0) > 0;
+    $pendingResourceParentId = llama_resource_pending_parent_id($submissionForm['parent_place_id'] ?? null);
+    $adminFacilityForm = (int) ($submissionForm['parent_place_id'] ?? 0) > 0 || $pendingResourceParentId > 0;
+    if ($pendingResourceParentId > 0) {
+        $pendingResourceParent = llama_resource_pending_parent($db, $pendingResourceParentId, (int) $resourceSubmission['submitted_by']);
+        $resourceParentBlocked = ($pendingResourceParent['status'] ?? '') !== 'approved'
+            || (int) ($pendingResourceParent['place_id'] ?? 0) < 1;
+        $contributionParentPlaceName = (string) ($pendingResourceParent['place_name'] ?? 'Unavailable Parent Place');
+    }
 }
 $adminResourceLabel = 'Resource';
 $postedReviewMatches = !$resourceSubmission
@@ -501,6 +511,10 @@ $form = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $error !== '' && $poste
         ? array_replace($submittedResource, json_decode($resourceSubmission['form_data'], true, 512, JSON_THROW_ON_ERROR))
         : $resource);
 
+if ($pendingResourceParentId > 0) {
+    // Preserve the original typed reference in a review after validation errors.
+    $form['parent_place_id'] = $submissionForm['parent_place_id'];
+}
 $stats = admin_dashboard_stats($db);
 
 $adminNavCounts = [
@@ -600,6 +614,20 @@ $e =
             Resource submission #<?= (int) $resourceSubmission['id'] ?> from Member #<?= (int) $resourceSubmission['submitted_by'] ?>
             · <a href="<?= $resourceSubmission['target_resource_id'] ? '/updates.php' : '/submissions.php' ?>">Back to moderation queue</a>
         </p>
+    <?php endif; ?>
+    <?php if ($pendingResourceParentId > 0): ?>
+        <div class="admin-user-action-box">
+            <h3>Parent Place: <?= $e($contributionParentPlaceName) ?></h3>
+            <?php if ($resourceParentBlocked): ?>
+                <p>This Resource cannot be published until its Parent Place is approved. You may still request changes or reject this submission.</p>
+                <?php if (in_array($pendingResourceParent['status'] ?? '', ['pending','needs-changes'], true)): ?>
+                    <a class="admin-button is-muted" href="/moderate-submission.php?id=<?= $pendingResourceParentId ?>">Review Parent Place</a>
+                <?php endif; ?>
+            <?php else: ?>
+                <p>Parent Place approved. This Resource will be attached when published.</p>
+                <a class="admin-button is-muted" href="/place.php?id=<?= (int) $pendingResourceParent['place_id'] ?>">Manage Parent Place</a>
+            <?php endif; ?>
+        </div>
     <?php endif; ?>
     <?php if ($waitingForChanges): ?>
         <div class="admin-user-action-box">
@@ -763,6 +791,7 @@ $e =
             <button
                 class="admin-button"
                 type="submit"
+                <?= $resourceParentBlocked ? 'disabled' : '' ?>
             >
                 <?= $resourceSubmission ? 'Approve and Publish' : 'Save ' . $adminResourceLabel ?>
             </button>
