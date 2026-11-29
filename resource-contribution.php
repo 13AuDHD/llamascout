@@ -76,6 +76,12 @@ if ($posted) {
         if (!community_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
             throw new InvalidArgumentException('Your session expired. Reload the page and try again.');
         }
+        // Preserve the original reviewed photo evidence when a contributor
+        // resubmits a corrected Resource form after validation errors.
+        $contributionResourceInput = array_replace(
+            (array) ($contributionResourceInput ?? []),
+            llama_resource_submission_input($_POST)
+        );
         if ($unifiedResourceRelationship && !in_array($resourceParentChoice, ['yes', 'no'], true)) {
             throw new InvalidArgumentException('Choose whether this Resource belongs to a Place.');
         }
@@ -85,13 +91,9 @@ if ($posted) {
         }
         if (!$contributionIsFacility) {
             $_POST['parent_place_id'] = 0;
+            $contributionResourceInput['parent_place_id'] = 0;
         }
-        // Preserve the original reviewed photo evidence when a contributor
-        // resubmits a corrected Resource form after validation errors.
-        $contributionResourceInput = array_replace(
-            (array) ($contributionResourceInput ?? []),
-            llama_resource_submission_input($_POST)
-        );
+
         // Published photo IDs may be reordered by a contributor, but
         // the public gallery changes only after an Admin approves the update.
         $publishedOrderJson = trim((string) ($_POST['resource_published_photo_order'] ?? ''));
