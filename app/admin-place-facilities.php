@@ -22,7 +22,7 @@ function admin_place_facility_catalog(array $areas, array $facilities): array
         if ($id < 1) continue;
         $result[] = [
             'id' => 'map_feature:' . $id,
-            'label' => (string) ($area['label'] ?? ('Facility #' . $id)),
+            'label' => (string) ($area['label'] ?? ('Resource #' . $id)),
             'source' => 'map_feature',
             'source_id' => $id,
         ];
@@ -32,7 +32,7 @@ function admin_place_facility_catalog(array $areas, array $facilities): array
         if ($id < 1) continue;
         $result[] = [
             'id' => 'resource:' . $id,
-            'label' => (string) ($facility['name'] ?? ('Facility #' . $id)),
+            'label' => (string) ($facility['name'] ?? ('Resource #' . $id)),
             'source' => 'resource',
             'source_id' => $id,
         ];
@@ -83,17 +83,17 @@ function admin_place_save_map_facility(
         FOR UPDATE');
     $statement->execute([$featureId, $placeId]);
     $row = $statement->fetch(PDO::FETCH_ASSOC);
-    if (!$row) throw new InvalidArgumentException('The selected Facility no longer belongs to this Place.');
+    if (!$row) throw new InvalidArgumentException('The selected Resource no longer belongs to this Place.');
 
     $name = mb_substr(trim((string) ($input['facility_name'] ?? '')), 0, 160);
-    if ($name === '') throw new InvalidArgumentException('Enter a Facility name.');
+    if ($name === '') throw new InvalidArgumentException('Enter a Resource name.');
     $metadata = json_decode((string) ($row['metadata_json'] ?? 'null'), true);
     if (!is_array($metadata)) $metadata = [];
     $featureType = (string) $row['feature_type'];
     if ($featureType === 'facility_area') {
         $kind = trim((string) ($input['facility_kind'] ?? ''));
         if ($kind !== '' && !array_key_exists($kind, llama_place_facility_kind_options())) {
-            throw new InvalidArgumentException('Choose a valid Facility type.');
+            throw new InvalidArgumentException('Choose a valid Resource type.');
         }
         if ($kind !== '') $metadata['facility_kind'] = $kind;
         else unset($metadata['facility_kind']);
@@ -114,7 +114,7 @@ function admin_place_save_map_facility(
     $oldCoordinateWasChanged = (string) ($input['facility_coordinates_changed'] ?? '') === '1';
     if ($oldCoordinateWasChanged && !$isEditable) {
         throw new InvalidArgumentException(
-            'This Facility uses an Area boundary. Edit its location in Edit Map.'
+            'This Resource uses an Area boundary. Edit its location in Edit Map.'
         );
     }
     if ($oldCoordinateWasChanged) {
@@ -122,18 +122,18 @@ function admin_place_save_map_facility(
         if ($value === '') {
             // Point geometry is mandatory on an already-mapped Feature.
             throw new InvalidArgumentException(
-                'Enter Facility coordinates, or use Edit Map to remove its map point.'
+                'Enter Resource coordinates, or use Edit Map to remove its map point.'
             );
         }
         $parts = array_map('trim', explode(',', $value));
         if (count($parts) !== 2 || preg_match('/^[+-]?(?:\d+\.?\d*|\.\d+)$/D', $parts[0]) !== 1
             || preg_match('/^[+-]?(?:\d+\.?\d*|\.\d+)$/D', $parts[1]) !== 1) {
-            throw new InvalidArgumentException('Enter Facility coordinates as latitude, longitude.');
+            throw new InvalidArgumentException('Enter Resource coordinates as latitude, longitude.');
         }
         [$lat, $lng] = array_map('floatval', $parts);
         if (!is_finite($lat) || !is_finite($lng)
             || abs($lat) > 90 || abs($lng) > 180 || ($lat === 0.0 && $lng === 0.0)) {
-            throw new InvalidArgumentException('Enter valid Facility coordinates.');
+            throw new InvalidArgumentException('Enter valid Resource coordinates.');
         }
         $pointWkt = llama_place_map_feature_point_wkt([
             'type' => 'Point', 'coordinates' => [round($lng, 7), round($lat, 7)],
