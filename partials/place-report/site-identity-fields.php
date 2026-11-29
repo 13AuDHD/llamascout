@@ -14,11 +14,11 @@
         <label class="place-report-field-label" for="site-parent-place">Parent Place *</label>
         <input type="hidden" name="site_place_id" data-site-parent-id
             value="<?= $e($selectedParentPlace['id'] ?? '') ?>">
-        <input type="text" id="site-parent-place" data-site-parent-input
+        <input type="text" id="site-parent-place" name="site_parent_name" data-site-parent-input
             autocomplete="off" spellcheck="false" required
             role="combobox" aria-autocomplete="list" aria-haspopup="listbox"
             aria-controls="site-parent-place-results" aria-expanded="false"
-            value="<?= $e((string) ($selectedParentPlace['name'] ?? '')) ?>">
+            value="<?= $e((string) ($selectedParentPlace['name'] ?? $_POST['site_parent_name'] ?? '')) ?>">
         <small data-site-parent-status role="status" aria-live="polite"><?= $selectedParentPlace && in_array($selectedParentPlace['status'], ['pending', 'needs-changes'], true)
             ? 'Your Place is awaiting review. This Site can be submitted now, but cannot be published until its Parent Place is approved.'
             : 'Search published Places or your own submitted Places awaiting review.' ?></small>
