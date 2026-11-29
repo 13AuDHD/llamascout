@@ -59,6 +59,21 @@ assert.match(facilityCardCss, /\[data-stay-area-kind="facility"\]/);
 assert.match(report, /Resource Scout Report/);
 assert.doesNotMatch(areaSelector, /Sites and Areas|Select a Site or Area/);
 assert.match(areaSelector, /Sites and Resources/);
+const linkedResourceCards = read('partials/place/facilities.php');
+const placeMap = read('partials/place/map.php');
+const resourcePage = read('resource.php');
+assert.match(linkedResourceCards, /Resources \(<\?= count\(\$placeFacilities\)/);
+assert.match(linkedResourceCards, /View Resource details/);
+assert.match(placeMap, /View Resource details/);
+assert.match(placeMap, /Fit Resources/);
+assert.match(placeMap, /\$placeMapHasExactCoordinates \? \(\$placeFacilities \?\? \[\]\) : \[\]/,
+    'Linked Resource point templates must not expose coordinates outside exact-coordinate access');
+assert.match(resourcePage, /Llama Scout Resource/);
+assert.match(resourcePage, /Update Resource/);
+assert.doesNotMatch(resourcePage, /\$isFacility \? 'Facility' : 'Resource'/,
+    'Both ownership types use the same public page label');
+assert.match(resourcePage, /\$isFacility \? ' is-facility' : ''/,
+    'Linked Resource keeps its existing purple styling class');
 
 assert.doesNotMatch(tabs, /data-contribution-facility-link/,
     'New contributions must not expose a separate Facility link');
