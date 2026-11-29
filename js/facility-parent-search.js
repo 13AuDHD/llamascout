@@ -81,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const name = document.createElement('strong');
                     name.textContent = place.name;
                     const detail = document.createElement('span');
-                    detail.textContent = [place.location, '#' + place.id].filter(Boolean).join(' · ');
+                    detail.textContent = [place.location, place.status === 'pending' || place.status === 'needs-changes' ? 'Awaiting review' : '#' + place.id].filter(Boolean).join(' · ');
                     button.append(name, detail);
                     button.addEventListener('click', () => selection(place));
                     results.appendChild(button);
@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
         for (const choice of relationship) choice.addEventListener('change', syncRelationship);
         if (relationship.length) syncRelationship();
         form.addEventListener('submit', event => {
-            if (!isLinked() || Number(id.value) > 0) return;
+            if (!isLinked() || /^[1-9][0-9]*$|^pending:[1-9][0-9]*$/.test(id.value)) return;
             event.preventDefault();
             query.setCustomValidity('Choose a Parent Place from the search results.');
             query.reportValidity();
