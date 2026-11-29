@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/place-map-features.php';
 require_once __DIR__ . '/app/place-map.php';
+require_once __DIR__ . '/app/resources.php';
 
 require_verified_email();
 
@@ -106,7 +107,7 @@ require __DIR__ . '/partials/header.php';
             <p class="eyebrow">Edit Map</p>
             <h1>Place layout</h1>
             <p>
-                Draw the Place boundary, define Areas, and place Site markers
+                Draw the Place boundary and position Site and Resource pins
                 from one unified editor.
             </p>
         </div>
@@ -129,6 +130,7 @@ require __DIR__ . '/partials/header.php';
             <button type="button" data-finish-drawing disabled>Finish</button>
             <button type="button" data-undo-point disabled>Undo</button>
             <button type="button" data-site-map-pick hidden>Place Site pin</button>
+            <button type="button" data-resource-map-pick hidden>Place Resource pin</button>
         </div>
 
         <div
@@ -167,7 +169,7 @@ require __DIR__ . '/partials/header.php';
                 <h2>Edit selection</h2>
                 <p>
                     Choose Place boundaries, Area boundaries or facility points,
-                    and exact Site locations.
+                    and exact Site and Resource locations.
                 </p>
             </div>
 
@@ -178,8 +180,8 @@ require __DIR__ . '/partials/header.php';
                 <button type="button" data-map-mode-button="site">
                     Site
                 </button>
-                <button type="button" data-map-mode-button="area">
-                    Area
+                <button type="button" data-map-mode-button="resource">
+                    Resource
                 </button>
             </div>
         </div>
@@ -290,6 +292,36 @@ require __DIR__ . '/partials/header.php';
             </div>
             <p class="mapped-area-editor-help" data-facility-status role="status">Tap the map, or enter the GPS coordinates.</p>
         </section>
+        <div class="mapped-area-editor-site-point-panel" data-resource-point-panel hidden>
+            <div class="mapped-area-editor-object-fields">
+                <div class="mapped-area-editor-object-identity">
+                    <strong>Resource</strong>
+                    <p>Resources attached to this Place have purple pins. Select one to edit its location or add a new Resource.</p>
+                </div>
+                <label><span>Resource</span><select data-resource-point-target><option value="new">New Resource</option></select></label>
+            </div>
+            <div class="mapped-area-editor-object-fields" data-resource-point-new>
+                <label><span>Resource name</span><input type="text" maxlength="160" data-resource-point-name placeholder="e.g. Bathhouse A"></label>
+                <label><span>Resource type</span><select data-resource-point-type>
+                    <option value="">Choose type</option>
+                    <?php foreach (llama_resource_types() as $value => $label): ?>
+                        <option value="<?= htmlspecialchars($value, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option>
+                    <?php endforeach; ?>
+                </select></label>
+                <label><span>Service</span><select data-resource-point-service>
+                    <option value="">Choose Service</option>
+                    <?php foreach (llama_resource_service_types() as $value => $label): ?>
+                        <option value="<?= htmlspecialchars($value, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></option>
+                    <?php endforeach; ?>
+                </select></label>
+            </div>
+            <div class="mapped-area-editor-site-coordinates">
+                <label><span>Latitude</span><input type="text" inputmode="decimal" data-resource-point-latitude></label>
+                <label><span>Longitude</span><input type="text" inputmode="decimal" data-resource-point-longitude></label>
+            </div>
+            <p class="mapped-area-editor-help" data-resource-point-status role="status">Choose a Resource, then place its pin on the map or enter coordinates.</p>
+            <a data-resource-manage-link hidden>Manage Resource details</a>
+        </div>
         <div class="mapped-area-editor-site-point-panel" data-site-point-panel hidden>
             <div class="mapped-area-editor-object-fields">
                 <div class="mapped-area-editor-object-identity">
@@ -338,7 +370,7 @@ require __DIR__ . '/partials/header.php';
                 <div class="mapped-area-editor-tool-heading">
                     <div>
                         <h3>Device GPS</h3>
-                        <p>Collect boundary points or set the selected Site location.</p>
+                        <p>Collect boundary points or set the selected Site or Resource location.</p>
                     </div>
                     <span class="mapped-area-gps-state" data-gps-state>Off</span>
                 </div>
@@ -407,7 +439,7 @@ require __DIR__ . '/partials/header.php';
                 <div>
                     <h3>Mapped records</h3>
                     <p class="mapped-area-editor-card-subtitle">
-                        Select a Place boundary or Area to edit it. Site markers are selected in Site mode.
+                        Select a saved boundary or legacy map record here. Select Site and Resource pins on the map or in their respective tabs.
                     </p>
                 </div>
 
@@ -435,7 +467,10 @@ require __DIR__ . '/partials/header.php';
                 <button type="button" data-discard-site-point hidden>Discard unsaved pin</button>
                 <button type="button" class="is-danger" data-delete-site hidden>Delete Site permanently</button>
                 <button type="button" class="is-primary" data-save-site-point hidden>Save Site point</button>
-                <button type="button" class="is-primary" data-facility-save hidden>Save Area point</button>
+                <button type="button" class="is-primary" data-facility-save hidden>Save legacy point</button>
+                <button type="button" data-resource-point-discard hidden>Discard unsaved pin</button>
+                <button type="button" class="is-danger" data-resource-point-remove hidden>Remove Resource pin</button>
+                <button type="button" class="is-primary" data-resource-point-save hidden>Save Resource point</button>
             </div>
         </div>
     </section>
