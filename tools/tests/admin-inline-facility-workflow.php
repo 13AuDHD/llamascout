@@ -44,7 +44,8 @@ $expect(str_contains($save, '$resourceId = admin_resource_save(')
     && str_contains($save, "\$facilityData['parent_place_id'] = \$placeId")
     && str_contains($save, "if (!empty(\$existing))"),
     'Facility creation must use existing transactional save, server-owned Place and no empty gallery rewrite.');
-$expect(str_contains($fields, 'name="coordinates" required')
+$expect(str_contains($fields, 'name="coordinates"')
+    && str_contains($fields, "? '' : 'required'")
     && str_contains($fields, 'data-resource-locate')
     && str_contains($fields, '$unifiedRelationship = !$resourceStaffFields')
     && str_contains($fields, 'if (!$facilityForm || $unifiedRelationship)'),
