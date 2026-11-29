@@ -76,6 +76,11 @@ $draft =
         )
         : null;
 
+if (($draft['form_data']['_draft_kind'] ?? '') === 'site') {
+    header('Location: /add-site.php?draft=' . $draftId, true, 303);
+    exit;
+}
+
 if ($draftId > 0 && !$draft) {
     http_response_code(404);
     $error = 'That saved Place could not be found.';
