@@ -299,6 +299,7 @@ $pendingInsert->execute([4,7,'Pending revise campground','needs-changes',$pendin
 $choices = llama_site_parent_place_choices($db, 'Pending', 7);
 $ids = array_column($choices, 'id');
 $check($ids === ['pending:1','pending:4'], 'Search includes owned pending and needs-changes parents only.');
+$check(($choices[0]['context']['type'] ?? '') === 'developed-campground', 'Pending selection has applicability context without a second request.');
 $check(count(llama_site_parent_place_choices($db, 'Parent Place', 7)) === 1,
     'Published parent remains searchable.');
 $failure(static fn () => llama_site_parent_reference($db, 'pending:2', 7), 'Other member pending parent must be private.');
