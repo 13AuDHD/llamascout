@@ -562,7 +562,7 @@
             'Parking area',
 
         facility_area:
-            'Facility',
+            'Resource',
 
         camping_site:
             'Individual campsite'
@@ -806,7 +806,7 @@
             );
             if (feature.feature_type === 'facility_area' && feature.facility_kind) {
                 const kind = document.createElement('span');
-                kind.textContent = String(feature.facility_kind_label || 'Facility');
+                kind.textContent = String(feature.facility_kind_label || 'Resource');
                 wrapper.append(kind);
             }
 
