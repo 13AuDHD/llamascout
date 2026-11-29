@@ -572,8 +572,9 @@ function llama_place_draft_save(PDO $db, int $userId, int $draftId, array $input
         );
     }
 
-    $name = trim((string) ($formData['name'] ?? ''));
-    $name = $name !== '' ? mb_substr($name, 0, 200) : 'Untitled Place';
+    $isSiteDraft = ($formData['_draft_kind'] ?? '') === 'site';
+    $name = trim((string) ($formData[$isSiteDraft ? 'site_name' : 'name'] ?? ''));
+    $name = $name !== '' ? mb_substr($name, 0, 200) : ($isSiteDraft ? 'Untitled Site' : 'Untitled Place');
     $formJson = json_encode(
         $formData,
         JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
@@ -662,7 +663,10 @@ function llama_place_draft_save(PDO $db, int $userId, int $draftId, array $input
                 );
             }
             if (!$previousDraft) {
-                throw new RuntimeException('That saved Place could not be found.');
+                throw new RuntimeException('That saved draft could not be found.');
+            }
+            if ((($previousDraft['form_data']['_draft_kind'] ?? '') === 'site') !== $isSiteDraft) {
+                throw new InvalidArgumentException('This draft belongs to a different contribution type.');
             }
 
             $stmt = $db->prepare(
