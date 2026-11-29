@@ -36,8 +36,8 @@ assert.match(resourceDetail, /border-inline-start:\s*4px solid var\(--resource-a
 assert.match(mapJs, /resourceMarkerIcon\(/,
     'Existing service-specific marker icons must remain in use');
 
-assert.match(tabs, /'area'\s*=>\s*\[\s*'description' => 'Describe an on-site Facility/,
-    'Facility intro must come from the shared contribution switcher');
+assert.match(tabs, /'resource'\s*=>\s*\[\s*'description' => 'Describe a Resource[^']*either standalone or inside a Place/,
+    'Unified Resource intro must cover both ownership options');
 assert.doesNotMatch(tabs, /<h2\b/, 'Shared intro boxes must not repeat the page heading');
 assert.match(facilityForm, /'facility_area' => 'Facility'/);
 assert.doesNotMatch(facilityForm, /'camping_area'\s*=>/);
@@ -60,16 +60,18 @@ assert.match(report, /Facility Scout Report/);
 assert.doesNotMatch(areaSelector, /Sites and Areas|Select a Site or Area/);
 assert.match(areaSelector, /Sites and Facilities/);
 
-assert.match(tabs, /data-contribution-facility-link/,
-    'Visitor Facility now opens an independent contribution form');
+assert.doesNotMatch(tabs, /data-contribution-facility-link/,
+    'New contributions must not expose a separate Facility link');
 assert.doesNotMatch(addPlace, /require __DIR__ \. '\/partials\/place-report\/add-area-form\.php'/,
     'No bundled Facility form should remain inside Add Place');
 assert.match(tabs, /data-contribution-resource-link/);
 assert.match(tabs, /resource-contribution\.php/,
     'Resource tab continues to route to its dedicated submission form');
 assert.match(addPlace, /partials\/place-report\/contribution-tabs\.php/);
-assert.match(resources, /\$resourceLabel = \$contributionIsFacility \? 'Facility' : 'Resource'/,
-    'One Resource editor should label the Facility mode independently');
+assert.match(resources, /\$resourceLabel = 'Resource';/,
+    'Both ownership options must use the Resource label');
+assert.match(resources, /resource_parent_choice/);
+assert.match(read('partials/resources/fields.php'), /Does this Resource belong to a Place\?/);
 assert.doesNotMatch(resources,
     /if \(!\$posted && !\$isUpdate && !\$revision\)\s*\{\s*header\(/s,
     'The new Resource route must never loop back to the Place form');
