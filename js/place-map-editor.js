@@ -1353,7 +1353,8 @@
                 radius:selected?10:8,color:selected?'#fff':'#9765cb',weight:3,fillColor:'#9765cb',fillOpacity:.9,bubblingMouseEvents:false
             }).addTo(map);
             marker.bindTooltip(String(row.name));
-            marker.on('click', () => {
+            marker.on('click', (event) => {
+                if (handlePointPlacement(event)) return;
                 if (resourceBusy || (dirty && !window.confirm('Discard the unsaved map changes?'))) return;
                 setDirty(false);
                 setMode('resource',{resourceId:row.id});
@@ -1694,7 +1695,8 @@
                     }
                     layer.on(
                         'click',
-                        () => {
+                        (event) => {
+                            if (handlePointPlacement(event)) return;
                             if (resourceBusy) return;
                             featureState
                                 ?.chooseFeature(
@@ -1784,7 +1786,8 @@
 
                     marker.on(
                         'click',
-                        () => {
+                        (event) => {
+                            if (handlePointPlacement(event)) return;
                             if (resourceBusy) return;
                             if (
                                 dirty
@@ -2749,49 +2752,44 @@
             }
         };
 
+    // Map objects receive clicks before the map itself. An armed pin tool
+    // must consume that click before a saved boundary or marker changes modes.
+    const handlePointPlacement = (event) => {
+        if (editorMode === 'site' && sitePicking) {
+            L.DomEvent.stopPropagation(event);
+            sitePicking = false;
+            sitePickButton?.classList.remove('is-active');
+            setSitePoint(event.latlng.lat, event.latlng.lng);
+
+            if (sitePointStatus) {
+                sitePointStatus.textContent =
+                    'Site point selected. Save the Site point when it is correct.';
+            }
+            return true;
+        }
+
+        if (resourceMode() && resourcePicking) {
+            L.DomEvent.stopPropagation(event);
+            setResourcePoint(event.latlng.lat, event.latlng.lng);
+            return true;
+        }
+
+        if (facilityMode() && facilityPicking) {
+            L.DomEvent.stopPropagation(event);
+            facilityPicking = false;
+            facilityPickButton?.classList.remove('is-active');
+            setFacilityPoint(event.latlng.lat, event.latlng.lng);
+            return true;
+        }
+
+        return false;
+    };
+
     map.on(
         'click',
         (event) => {
-            if (
-                editorMode === 'site'
-            ) {
-                if (!sitePicking) {
-                    return;
-                }
-
-                sitePicking =
-                    false;
-
-                sitePickButton
-                    ?.classList
-                    .remove(
-                        'is-active'
-                    );
-
-                setSitePoint(
-                    event.latlng.lat,
-                    event.latlng.lng
-                );
-
-                if (sitePointStatus) {
-                    sitePointStatus.textContent =
-                        'Site point selected. Save the Site point when it is correct.';
-                }
-
-                return;
-            }
-
-            if (resourceMode()) {
-                if (resourcePicking) setResourcePoint(event.latlng.lat,event.latlng.lng);
-                return;
-            }
-            if (facilityMode()) {
-                if (!facilityPicking) return;
-                facilityPicking = false;
-                facilityPickButton?.classList.remove('is-active');
-                setFacilityPoint(event.latlng.lat, event.latlng.lng);
-                return;
-            }
+            if (handlePointPlacement(event)) return;
+            if (editorMode === 'site' || resourceMode() || facilityMode()) return;
             geometry.addManualPoint(event.latlng);
         }
     );
