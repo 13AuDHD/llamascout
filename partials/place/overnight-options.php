@@ -663,6 +663,9 @@ $hasSupplementalStayOptions =
         </a>
     </header>
 
+    <div data-explorer-tabs data-parent-slug="<?= place_h((string) $place['slug']) ?>" hidden></div>
+    <div data-explorer-panel="place" id="place-explorer-panel-place" hidden></div>
+    <div data-explorer-panel="sites" id="place-explorer-panel-sites">
     <div data-stay-browser-slot></div>
 
     <div
@@ -727,6 +730,12 @@ $hasSupplementalStayOptions =
             </button>
         <?php endforeach; ?>
 
+    </div>
+    </div>
+
+    <div data-explorer-panel="resources" id="place-explorer-panel-resources">
+    <?php require __DIR__ . '/facilities.php'; ?>
+    <div class="place-stay-options-list" data-explorer-legacy-resources aria-label="Mapped Resources" <?= $stayAreas ? '' : 'hidden' ?>>
         <?php foreach ($stayAreas as $area): ?>
             <button
                 type="button"
@@ -794,18 +803,18 @@ $hasSupplementalStayOptions =
 
     </div>
 
-    <?php require __DIR__ . '/facilities.php'; ?>
-
     <div
         class="place-area-photo-detail"
         data-stay-area-photo-detail
         hidden
     ></div>
+    <div data-explorer-resource-detail aria-live="polite" hidden></div>
+    </div>
 
 </section>
 
 <script
-    src="/js/place-overnight-options.js"
+    src="/js/place-overnight-options.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-overnight-options.js') ?>"
     defer
 ></script>
 
@@ -818,3 +827,5 @@ $hasSupplementalStayOptions =
     src="/js/place-campsite-detail-media.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-campsite-detail-media.js') ?>"
     defer
 ></script>
+
+<script src="/js/place-explorer-tabs.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-explorer-tabs.js') ?>" defer></script>
