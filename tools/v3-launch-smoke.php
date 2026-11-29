@@ -2091,7 +2091,7 @@ $check('Unified Place map editor contract', static function () use ($assert): vo
     $assert(is_string($endpoint), 'Unable to inspect map feature endpoint');
     $assert(is_string($script), 'Unable to inspect unified map editor script');
 
-    foreach (['place', 'area', 'site'] as $mode) {
+    foreach (['place', 'site', 'resource'] as $mode) {
         $assert(
             strpos($page, 'data-map-mode-button="' . $mode . '"') !== false,
             'Unified map editor is missing mode: ' . $mode
@@ -2102,6 +2102,32 @@ $check('Unified Place map editor contract', static function () use ($assert): vo
         strpos($page, 'data-site-point-panel') !== false
         && strpos($page, 'data-save-site-point') !== false,
         'Unified map editor is missing canonical Site point controls'
+    );
+
+    $assert(
+        strpos($page, 'data-map-mode-button="area"') === false,
+        'Legacy Area tab must not replace canonical Resource mode'
+    );
+
+    foreach (['data-resource-point-panel', 'data-resource-point-target', 'data-resource-map-pick',
+        'data-resource-point-latitude', 'data-resource-point-longitude', 'data-resource-point-save',
+        'data-resource-point-remove', 'data-resource-point-discard'] as $control) {
+        $assert(strpos($page, $control) !== false, 'Unified map editor is missing Resource control: ' . $control);
+    }
+
+    $assert(
+        strpos($endpoint, "'save_resource_point'") !== false
+        && strpos($endpoint, "'clear_resource_point'") !== false
+        && strpos($endpoint, 'llama_place_map_resource_pin(') !== false
+        && strpos($endpoint, 'llama_place_map_resource_points(') !== false,
+        'Map endpoint does not support canonical Resource point persistence and removal'
+    );
+
+    $assert(
+        strpos($script, "editorMode === 'resource'") !== false
+        && strpos($script, "'save_resource_point'") !== false
+        && strpos($script, "'clear_resource_point'") !== false,
+        'Resource mode is not wired to point persistence and removal'
     );
 
     $assert(
