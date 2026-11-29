@@ -14,7 +14,7 @@ const html = [
     '<nav data-contribution-picker>',
     '<button type="button" data-contribution-mode="place" aria-pressed="true">Place</button>',
     '<button type="button" data-contribution-mode="site" aria-pressed="false">Site</button>',
-    '<button type="button" data-contribution-mode="facility" aria-pressed="false">Facility</button>',
+    '<button type="button" data-contribution-mode="facility" aria-pressed="false">Resource</button>',
     '</nav>',
     '<form id="place-report" action="/place.php?id=42">',
     '<input name="place_id" value="42">',
