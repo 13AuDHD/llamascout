@@ -1300,6 +1300,10 @@
 .mapped-area-editor-mode-tabs button[data-map-mode-button="site"].is-active {
     --map-mode-color: #d97706;
 }
-.mapped-area-editor-mode-tabs button[data-map-mode-button="area"].is-active {
+.mapped-area-editor-mode-tabs button[data-map-mode-button="resource"].is-active {
     --map-mode-color: #9765cb;
 }
+
+.mapped-resource-drag-pin { background: transparent; border: 0; }
+.mapped-resource-drag-pin span { display:block; width:24px; height:24px; border:3px solid #fff; background:#9765cb; border-radius:50%; box-shadow:0 1px 5px #0008; cursor:grab; }
+[data-resource-point-panel][hidden], [data-resource-point-new][hidden] { display:none !important; }
