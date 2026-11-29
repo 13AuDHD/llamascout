@@ -706,6 +706,7 @@ if ($pageDescription === '') {
 
 $pageStyles = [
     'site/features/place-campsites.css',
+    'site/features/place-linked-facilities.css',
 ];
 
 $pageSocialImage =
@@ -764,8 +765,6 @@ require
         __DIR__
         . '/partials/place/facts-weather-amenities.php';
     ?>
-
-    <?php require __DIR__ . '/partials/place/facilities.php'; ?>
 
     <?php
     if ($canPreviewPlacePhotos && !$galleryImages) {
