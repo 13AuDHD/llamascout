@@ -3697,8 +3697,11 @@ $check('Guided Unknown labels cover both radio rendering paths', static function
 
 $check('Contribution intro boxes contain descriptions only', static function () use ($assert): void {
     $intro = file_get_contents(dirname(__DIR__) . '/partials/place-report/contribution-tabs.php');
-    $assert(!str_contains($intro, '<h2>') && substr_count($intro, "'description' =>") === 4,
-        'All four shared intro descriptions must remain without duplicate headings');
+    $assert(!str_contains($intro, '<h2>') && substr_count($intro, "'description' =>") === 3,
+        'All three shared intro descriptions must remain without duplicate headings');
+    $assert(str_contains($intro, 'either standalone or inside a Place')
+        && !str_contains($intro, 'Describe an on-site Facility'),
+        'The Resource description must cover both ownership options without a separate Facility intro');
 });
 
 $check('Ground elevation uses USGS then existing global fallback', static function () use ($assert): void {
