@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 // The standalone and embedded editors submit the same Resource/Facility fields.
 $postFailed = !$resource || $form !== $resource;
-$facilityForm = !empty($contributionIsFacility)
-    || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0;
+$parentReference = (string) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0);
+$pendingParentReference = preg_match('/^pending:[1-9][0-9]*$/D', $parentReference) === 1;
+$facilityForm = !empty($contributionIsFacility) || $pendingParentReference || (int) $parentReference > 0;
 $unifiedRelationship = !$resourceStaffFields && !empty($unifiedResourceRelationship);
 $facilityLabel = $resourceStaffFields && $facilityForm && empty($unifiedAdminResourceLabels) ? 'Facility' : 'Resource';
 $facilityParentId = $facilityForm
     ? max(0, (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0))
     : 0;
 $facilityParentName = (string) ($contributionParentPlaceName ?? '');
+$parentFormValue = $pendingParentReference ? $parentReference : (string) $facilityParentId;
 if ($facilityParentId > 0 && $facilityParentName === '') {
     $parentNameLookup = $db->prepare('SELECT name FROM places WHERE id = ? LIMIT 1');
     $parentNameLookup->execute([$facilityParentId]);
@@ -180,9 +182,9 @@ $datetimeLocal =
                             data-facility-parent-picker data-search-url="/api/facility-parent-places.php">
                             <label for="facility-parent-query">Parent Place *</label>
                             <?php if ($resourceStaffFields): ?>
-                                <strong><?= $e($facilityParentName ?: 'Unknown Place') ?> (#<?= $facilityParentId ?>)</strong>
+                                <strong><?= $e($facilityParentName ?: 'Unknown Place') ?><?= $pendingParentReference ? ' (submitted Place)' : ' (#' . $facilityParentId . ')' ?></strong>
                                 <?php if (!empty($unifiedAdminResourceLabels)): ?>
-                                    <input type="hidden" name="parent_place_id" value="<?= $facilityParentId ?>">
+                                    <input type="hidden" name="parent_place_id" value="<?= $e($parentFormValue) ?>">
                                 <?php endif; ?>
                             <?php else: ?>
                             <input type="search" id="facility-parent-query"
@@ -192,12 +194,12 @@ $datetimeLocal =
                                 aria-expanded="false" aria-controls="facility-parent-results"
                                 data-facility-parent-query>
                             <input type="hidden" name="parent_place_id"
-                                value="<?= $facilityParentId ?>" data-facility-parent-id>
+                                value="<?= $e($parentFormValue) ?>" data-facility-parent-id>
                             <div class="facility-parent-results" id="facility-parent-results"
                                 role="listbox" data-facility-parent-results hidden></div>
                             <?php endif; ?>
                             <p class="facility-parent-selected" data-facility-parent-selected
-                               <?= $facilityParentId > 0 && $facilityParentName !== '' ? '' : 'hidden' ?>>
+                               <?= ($facilityParentId > 0 || $pendingParentReference) && $facilityParentName !== '' ? '' : 'hidden' ?>>
                                 Selected: <strong><?= $e($facilityParentName) ?></strong>
                             </p>
                         </div>
