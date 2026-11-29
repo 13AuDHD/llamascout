@@ -203,6 +203,17 @@ if (
                 exit;
             }
 
+            if ($action === 'set_parent_place') {
+                $parent = filter_var($_POST['relationship_parent_place_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+                $expected = filter_var($_POST['relationship_expected_parent_id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+                if ($parent === false || $expected === false) {
+                    throw new InvalidArgumentException('Select a valid Parent Place relationship.');
+                }
+                admin_resource_set_parent($db, $actorUserId, $resourceId, $parent, $expected);
+                header('Location: /resources.php?id=' . $resourceId . '&parent_saved=1', true, 303);
+                exit;
+            }
+
             if ($action === 'convert_facility') {
                 admin_resource_convert_to_facility($db, $actorUserId, $resourceId, (int) ($_POST['conversion_parent_place_id'] ?? 0));
                 header('Location: /resources.php?id=' . $resourceId . '&converted=1', true, 303);
@@ -331,8 +342,8 @@ if (
     $notice = 'Resource removed from the active inventory. You can restore it from Archived Resources.';
 }
 
-if ($tablesReady && ($_GET['converted'] ?? '') === '1') {
-    $notice = 'Resource converted to a Facility. You are now editing the same record as a Facility.';
+if ($tablesReady && (($_GET['converted'] ?? '') === '1' || ($_GET['parent_saved'] ?? '') === '1')) {
+    $notice = 'Parent Place relationship saved. Existing Resource information has been retained.';
 }
 if ($tablesReady && ($_GET['restored'] ?? '') === '1') {
     $notice = 'Resource restored.';
@@ -422,21 +433,25 @@ if ($showInventory) {
         $filterValue = '';
     }
     $states = admin_resources_states($db);
-    $facilityInventory = ($_GET['facilities'] ?? '') === '1';
-    $archivedInventory = !$facilityInventory && ($_GET['archived'] ?? '') === '1';
-    $inventoryHiddenFields = $facilityInventory ? ['facilities' => '1'] : ($archivedInventory ? ['archived' => '1'] : []);
-    $inventoryUrl = $facilityInventory ? '/resources.php?facilities=1' : ($archivedInventory ? '/resources.php?archived=1' : '/resources.php');
-    $inventoryName = $facilityInventory ? 'Facility' : 'Resource';
-    if ($facilityInventory) {
-        $searchPlaceholder = 'Name, Parent Place, address, city, state, or ID';
-    }
-    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory, $facilityInventory);
+    $archivedInventory = ($_GET['archived'] ?? '') === '1';
+    $relationshipFilter = (string) ($_GET['relationship'] ?? (($_GET['facilities'] ?? '') === '1' ? 'linked' : ''));
+    if (!in_array($relationshipFilter, ['', 'standalone', 'linked'], true)) $relationshipFilter = '';
+    $inventoryHiddenFields = $archivedInventory ? ['archived' => '1'] : [];
+    $inventoryUrl = $archivedInventory ? '/resources.php?archived=1' : '/resources.php';
+    $inventoryExtraFilters = [[
+        'name' => 'relationship', 'label' => 'Parent Place', 'value' => $relationshipFilter,
+        'options' => ['' => 'All Resources', 'standalone' => 'Standalone Resources', 'linked' => 'Resources within Places'],
+    ]];
+    $searchPlaceholder = 'Name, Parent Place, address, city, state, or ID';
+    $ownership = match ($relationshipFilter) { 'linked' => true, 'standalone' => false, default => null };
+    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory, $ownership);
     $stockImage = $resources ? llama_contribution_photo_url($db) : '';
     $statuses = array_replace(llama_resource_statuses(), ['closed' => 'Unavailable']);
 
     $inventoryRows = array_map(static fn (array $row): array => [
         'id' => $row['id'],
         'name' => (string) $row['name'],
+        'resource_relationship' => (int) $row['parent_place_id'] > 0 ? 'linked' : 'standalone',
         'status' => !empty($row['is_active']) ? ($statuses[$row['status']] ?? 'Unknown') : 'Inactive',
         'status_tone' => empty($row['is_active']) ? 'red' : match ($row['status']) {
             'available' => 'green',
@@ -468,7 +483,7 @@ if ($resourceSubmission) {
     $submissionForm = json_decode((string) $resourceSubmission['form_data'], true);
     $adminFacilityForm = (int) ($submissionForm['parent_place_id'] ?? 0) > 0;
 }
-$adminResourceLabel = $adminFacilityForm ? 'Facility' : 'Resource';
+$adminResourceLabel = 'Resource';
 $postedReviewMatches = !$resourceSubmission
     || hash_equals(hash('sha256', $resourceSubmission['form_data']), (string) ($_POST['review_form'] ?? ''));
 $form = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $error !== '' && $postedReviewMatches
@@ -566,7 +581,7 @@ $e =
     <?php if ($editing && !$resourceSubmission && $adminFacilityForm): ?>
         <div class="admin-user-form-actions">
             <a class="admin-button" href="/place.php?id=<?= (int) $resource['parent_place_id'] ?>&amp;facility=resource%3A<?= (int) $resourceId ?>">Manage at Parent Place</a>
-            <a class="admin-button is-muted" href="/resources.php?facilities=1">All linked Facilities</a>
+            <a class="admin-button is-muted" href="/resources.php?relationship=linked">Resources within Places</a>
         </div>
     <?php endif; ?>
     <?php if ($returnPlaceId > 0): ?>
@@ -657,6 +672,7 @@ $e =
 
         <?php
         $resourceStaffFields = true;
+        $unifiedAdminResourceLabels = true;
         require dirname(__DIR__) . '/partials/resources/fields.php';
         if ($editing && !$resourceSubmission) {
             require dirname(__DIR__) . '/partials/resources/photo-uploader.php';
@@ -765,31 +781,54 @@ $e =
     <?php endif; ?>
     <?php endif; ?>
 
-    <?php if ($editing && !$resourceSubmission && !$adminFacilityForm && !empty($resource['is_active']) && llama_resource_parent_place_ready($db)): ?>
+    <?php if ($editing && !$resourceSubmission && !empty($resource['is_active']) && llama_resource_parent_place_ready($db)): ?>
+    <?php
+        $currentParentId = (int) ($resource['parent_place_id'] ?? 0);
+        $currentParentName = '';
+        if ($currentParentId > 0) {
+            $parentLookup = $db->prepare('SELECT name FROM places WHERE id = ?');
+            $parentLookup->execute([$currentParentId]);
+            $currentParentName = (string) ($parentLookup->fetchColumn() ?: 'Unknown Place');
+        }
+    ?>
     <section class="admin-user-action-box">
-        <h3>Convert to Facility</h3>
-        <p>Move this Resource into an existing Place. Its coordinates, services, photos and saved observations are preserved. Its public URL changes to a Facility URL.</p>
+        <h3>Parent Place</h3>
+        <p><?= $currentParentId > 0 ? 'Current Parent Place: ' . $e($currentParentName) : 'This is a standalone Resource.' ?></p>
+        <p>Attach, move or detach this Resource without losing its coordinates, Services, photographs or historical reports. Changing its Parent Place changes its public URL. Save any other edits first.</p>
         <form method="post" data-resource-conversion>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="resource_action" value="convert_facility">
+            <input type="hidden" name="resource_action" value="set_parent_place">
             <input type="hidden" name="resource_id" value="<?= (int) $resourceId ?>">
-            <label><span>Find Parent Place</span>
-                <input type="search" data-conversion-search autocomplete="off" placeholder="Search by Place name, city, or ID">
+            <input type="hidden" name="relationship_expected_parent_id" value="<?= $currentParentId ?>">
+            <label><span>Does this Resource belong to a Place?</span>
+                <select data-relationship-choice>
+                    <option value="yes" <?= $currentParentId > 0 ? 'selected' : '' ?>>Yes</option>
+                    <option value="no" <?= $currentParentId === 0 ? 'selected' : '' ?>>No, standalone Resource</option>
+                </select>
             </label>
-            <button class="admin-button is-muted" type="button" data-conversion-find>Search Places</button>
-            <label><span>Parent Place</span>
-                <select name="conversion_parent_place_id" data-conversion-select required>
-                    <option value="">Select a Place</option>
+            <div data-relationship-picker <?= $currentParentId === 0 ? 'hidden' : '' ?>>
+                <label><span>Find Parent Place</span>
+                    <input type="search" data-conversion-search autocomplete="off" placeholder="Search by Place name, city, or ID">
+                </label>
+                <button class="admin-button is-muted" type="button" data-conversion-find>Search Places</button>
+            </div>
+            <label data-relationship-parent-select <?= $currentParentId === 0 ? 'hidden' : '' ?>><span>Parent Place</span>
+                <select name="relationship_parent_place_id" data-conversion-select required>
+                    <?php if ($currentParentId > 0): ?>
+                        <option value="<?= $currentParentId ?>" selected><?= $e($currentParentName) ?></option>
+                    <?php else: ?>
+                        <option value="0" selected>Standalone Resource</option>
+                    <?php endif; ?>
                 </select>
             </label>
             <p data-conversion-status role="status" aria-live="polite"></p>
-            <button class="admin-button" type="submit" data-conversion-submit disabled>Convert to Facility</button>
+            <button class="admin-button" type="submit" data-conversion-submit disabled>Save Parent Place</button>
         </form>
     </section>
-    <script src="/js/admin-resource-conversion.js?v=1" defer></script>
+    <script src="/js/admin-resource-conversion.js?v=<?= (int) filemtime(__DIR__ . '/js/admin-resource-conversion.js') ?>" defer></script>
     <?php endif; ?>
 
-    <?php if ($editing && !$resourceSubmission && !$adminFacilityForm && empty($resource['is_active'])): ?>
+    <?php if ($editing && !$resourceSubmission && empty($resource['is_active'])): ?>
     <form class="admin-user-action-box" method="post">
         <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
         <input type="hidden" name="resource_action" value="restore">
@@ -826,7 +865,7 @@ $e =
             class="admin-button is-muted"
             type="submit"
         >
-            <?= $adminFacilityForm ? 'Deactivate Facility' : 'Remove Resource' ?>
+            Remove Resource
         </button>
     </form>
     <?php endif; ?>
@@ -839,7 +878,6 @@ $e =
 <?php if ($showInventory): ?>
     <div class="admin-user-form-actions">
         <a class="admin-button" href="/resource-address-enrichment.php">Missing Resource addresses</a>
-        <a class="admin-button is-muted" href="<?= $facilityInventory ? '/resources.php' : '/resources.php?facilities=1' ?>"><?= $facilityInventory ? 'Active Resources' : 'Linked Facilities' ?></a>
         <a class="admin-button is-muted" href="<?= $archivedInventory ? '/resources.php' : '/resources.php?archived=1' ?>"><?= $archivedInventory ? 'Active Resources' : 'Archived Resources' ?></a>
     </div>
     <?php if ($archivedInventory): ?><p>Archived Resources are hidden from the public map and active inventory. Open Manage to restore one.</p><?php endif; ?>
