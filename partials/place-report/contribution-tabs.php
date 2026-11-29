@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// The same contribution contribution navigation is shared by Add a Place
+// The same contribution navigation is shared by Add a Place
 // (three local panels plus the standalone Resource page) and Add a Resource.
 // The Resource editor is a separate form, never embedded in the Place form.
 $isResourcePage = !empty($contributionPickerResourcePage);
@@ -68,7 +68,7 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
     <?php foreach ($contributionIntros as $introKey => $intro): ?>
         <?php if ($isResourcePage
             ? $introKey === (!empty($contributionIsSite) ? 'site'
-                : (!empty($contributionIsFacility) ? 'area' : 'resource'))
+                : 'resource')
             : in_array($introKey, ['place', 'site'], true)): ?>
             <section class="contribution-type-intro" data-contribution-intro-mode="<?= $introKey ?>"
                 <?= $introKey !== $introMode ? 'hidden' : '' ?>>
