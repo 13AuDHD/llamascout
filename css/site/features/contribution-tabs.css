@@ -40,11 +40,11 @@
 }
 .contribution-scope-picker:has([data-contribution-resource-link]),
 .contribution-scope-picker[data-contribution-resource-page] {
-    width: min(100%, 480px);
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(100%, 360px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-/* Both pages share the exact same four-column segmented control. The first
+/* Both pages share the exact same three-column segmented control. The first
    page switches local panels; the Resource editor uses navigation links. */
 .contribution-scope-picker a,
 .contribution-scope-picker .contribution-current-resource {
