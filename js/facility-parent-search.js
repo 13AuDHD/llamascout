@@ -12,6 +12,24 @@ document.addEventListener('DOMContentLoaded', () => {
         let abort = null;
         let confirmedName = id.value ? query.value : '';
 
+        const relationship = form.querySelectorAll('[name="resource_parent_choice"]');
+        const isLinked = () => !relationship.length || form.querySelector('[name="resource_parent_choice"]:checked')?.value === 'yes';
+        const syncRelationship = () => {
+            const linked = isLinked();
+            picker.hidden = !linked;
+            query.disabled = !linked;
+            id.disabled = !linked;
+            if (!linked) {
+                query.setCustomValidity('');
+                clearTimeout(timer);
+                ++sequence;
+                abort?.abort();
+                close();
+            }
+            form.closest('[data-contribution-resource]')?.classList.toggle('resource-facility-theme', linked);
+            document.querySelector('[data-contribution-resource-page] .contribution-current-resource:not(.is-site)')?.classList.toggle('is-facility', linked);
+        };
+
         const close = () => {
             results.replaceChildren();
             results.hidden = true;
@@ -102,8 +120,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.setTimeout(close, 150);
             }
         });
+        for (const choice of relationship) choice.addEventListener('change', syncRelationship);
+        if (relationship.length) syncRelationship();
         form.addEventListener('submit', event => {
-            if (id.value) return;
+            if (!isLinked() || Number(id.value) > 0) return;
             event.preventDefault();
             query.setCustomValidity('Choose a Parent Place from the search results.');
             query.reportValidity();
