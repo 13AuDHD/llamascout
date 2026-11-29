@@ -394,7 +394,7 @@
             // editor visible for the selected Facility.
             if (areaShell?.dataset.adminFacilitySource === 'resource'
                 || isModernFacility(next)) {
-                if (dirty && selected && !window.confirm('Discard unsaved Facility answers?')) {
+                if (dirty && selected && !window.confirm('Discard unsaved Resource answers?')) {
                     selector.value = selected;
                     return;
                 }
@@ -421,7 +421,7 @@
                 dirty
                 && selected
                 && !window.confirm(
-                    'Discard unsaved Facility answers?'
+                    'Discard unsaved Resource answers?'
                 )
             ) {
                 selector.value =
