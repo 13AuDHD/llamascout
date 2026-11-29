@@ -13,7 +13,7 @@ $check = static function (bool $ok, string $why): void {
 };
 
 $expectedForm = [
-    'name', 'parent_place_id', 'resource_type', 'marker_service_type', 'status', 'coordinates',
+    'name', 'parent_place_id', 'resource_type', 'marker_service_type', 'status', 'access_policy', 'coordinates',
     'hours_mode', 'fixed_open_hour', 'fixed_close_hour', 'weekly_hours',
     'street_address', 'city', 'county', 'state_region', 'postal_code', 'country_code',
     'phone', 'website_url', 'services', 'notes', 'experience', 'experience_present',
@@ -22,7 +22,7 @@ $expectedLegacyDetails = [
     'name', 'resource_type', 'marker_service_type', 'status', 'notes',
     'latitude', 'longitude', 'street_address', 'city', 'county',
     'state_region', 'postal_code', 'country_code', 'phone', 'website_url',
-    'hours_mode', 'fixed_open_hour', 'fixed_close_hour', 'hours_text', 'weekly_hours',
+    'hours_mode', 'fixed_open_hour', 'fixed_close_hour', 'hours_text', 'weekly_hours', 'access_policy',
 ];
 $reconciliation = llama_resource_report_field_reconciliation();
 $base = $reconciliation['base_fields'];
@@ -30,7 +30,7 @@ $services = $reconciliation['service_fields'];
 $experience = $reconciliation['experience_fields'];
 
 $check(llama_resource_report_submittable_field_keys() === $expectedForm,
-    'Resource Add/Update allowlist must exactly match the original, approved form fields.');
+    'Resource Add/Update allowlist must exactly match the approved form fields including Resource accessibility.');
 $check(llama_resource_report_legacy_detail_keys() === $expectedLegacyDetails,
     'Resource read projection must preserve the exact existing legacy_details output.');
 $check(count($base) === count(array_unique(array_merge($expectedForm, $expectedLegacyDetails))),
