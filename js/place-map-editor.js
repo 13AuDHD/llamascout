@@ -1695,6 +1695,7 @@
                     layer.on(
                         'click',
                         () => {
+                            if (resourceBusy) return;
                             featureState
                                 ?.chooseFeature(
                                     Number(
@@ -1784,6 +1785,7 @@
                     marker.on(
                         'click',
                         () => {
+                            if (resourceBusy) return;
                             if (
                                 dirty
                                 && !window.confirm(
@@ -1848,7 +1850,6 @@
             removePointButton,
             useGpsPointButton,
 
-            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]),
             getFeatures:
                 () =>
                     features,
@@ -1957,6 +1958,7 @@
             deleteButton,
             moveAreaButton,
 
+            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]),
             getFeatures:
                 () =>
                     features,
@@ -2913,6 +2915,7 @@
             button.addEventListener(
                 'click',
                 () => {
+                    if (resourceBusy) return;
                     const nextMode =
                         String(
                             button.dataset
@@ -2949,6 +2952,10 @@
                         return;
                     }
 
+                    if (nextMode === 'resource') {
+                        setMode('resource',{resourceId:resourceTarget?.dataset.previous || resourcePoints[0]?.id || 'new'});
+                        return;
+                    }
                     featureState
                         .resetEditor(
                             true
@@ -2958,10 +2965,6 @@
                         nextMode
                     );
 
-                    if (nextMode === 'resource') {
-                        setMode('resource',{resourceId:resourcePoints[0]?.id || 'new'});
-                        return;
-                    }
                     if (nextMode === 'area') {
                         // Match Site selection: opening Areas chooses an
                         // existing Area rather than leaving the editor on a
