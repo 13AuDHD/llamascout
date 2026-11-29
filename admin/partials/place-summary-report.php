@@ -114,8 +114,8 @@ $placeReportSelectedSite = isset($placeReportSiteOptions[$requestedSite]) ? $req
             <p>Place Administration</p>
             <h2 data-admin-report-mode-heading>Edit Place Report</h2>
             <span class="admin-place-muted">
-                Place, Site and Facility share this Administration page. All existing
-                Area records appear as Facilities, retaining their original report answers.
+                Place, Site and Resource share this Administration page. All existing
+                Area records appear as Resources, retaining their original report answers.
             </span>
         </header>
 
