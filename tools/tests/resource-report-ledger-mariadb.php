@@ -1479,3 +1479,46 @@ $check($moderationStats['new_sites']===2 && $moderationStats['oldest_site']==='2
 $db->exec("UPDATE place_area_submissions SET status='approved'");
 $check(admin_moderation_stats($db)['legacy_areas']===0,'Completed legacy Areas no longer require a moderation card.');
 echo "PASS: Shared moderation avatars, Site counts and conditional legacy Area backlog.\n";
+
+// Real linked Resources are mapped directly, never through legacy Area rows.
+require_once $root . '/app/place-map-resources.php';
+$apply($root . '/tools/migrations/20261128_resource_unmapped_pins.sql');
+$resourcePinId = llama_place_map_resource_pin($db,42,8,[
+    'resource_id'=>0,'name'=>'Map editor bathhouse','resource_type'=>'restroom_facility',
+    'service_type'=>'toilet','latitude'=>'37.6','longitude'=>'-107.7'
+]);
+$pinBefore = llama_resource_active_record($db,$resourcePinId);
+$check((int)$pinBefore['parent_place_id']===42 && $pinBefore['services'][0]['service_type']==='toilet',
+    'New purple pin creates canonical Resource and chosen Service under the Place.');
+$check($pinBefore['access_policy']==='unknown','Map creation does not assume public access.');
+$pinInput=['resource_id'=>$resourcePinId,'expected_latitude'=>37.6,'expected_longitude'=>-107.7,
+    'latitude'=>37.61,'longitude'=>-107.71];
+$blocked=false;
+try { llama_place_map_resource_pin($db,999,8,$pinInput); } catch (InvalidArgumentException $e) { $blocked=true; }
+$check($blocked,'Resource pin changes cannot cross Place ownership.');
+llama_place_map_resource_pin($db,42,8,$pinInput);
+$blocked=false;
+try { llama_place_map_resource_pin($db,42,8,$pinInput,true); } catch (InvalidArgumentException $e) { $blocked=true; }
+$check($blocked,'Stale Resource location cannot be removed.');
+$pinInput['expected_latitude']=37.61;
+$pinInput['expected_longitude']=-107.71;
+llama_place_map_resource_pin($db,42,8,$pinInput,true);
+$unmapped=llama_resource_active_record($db,$resourcePinId);
+$check($unmapped['latitude']===null && $unmapped['longitude']===null && !$unmapped['has_coordinates']
+    && (int)$unmapped['parent_place_id']===42 && $unmapped['services']===$pinBefore['services'],
+    'Remove pin clears only coordinates and keeps the active Resource and Services.');
+$inventory=array_column(llama_place_map_resource_points($db,42),null,'id');
+$check(isset($inventory[$resourcePinId]) && !$inventory[$resourcePinId]['has_coordinates'],
+    'Unmapped Resource remains selectable in map editor.');
+$check(!isset(array_column(llama_place_map_resource_points($db,999),null,'id')[$resourcePinId]),
+    'Resource inventory is scoped to Parent Place.');
+$editUnmapped=$moderatedForm('Map editor bathhouse',42);
+$editUnmapped['coordinates']='';
+admin_resource_save($db,8,$resourcePinId,$editUnmapped);
+$check(llama_resource_active_record($db,$resourcePinId)['latitude']===null,'Other details can be edited without restoring the pin.');
+$pinInput['expected_latitude']=$pinInput['expected_longitude']=null;
+llama_place_map_resource_pin($db,42,8,$pinInput);
+$restoredPin=llama_resource_active_record($db,$resourcePinId);
+$check($restoredPin['has_coordinates'] && abs($restoredPin['latitude']-37.61)<0.0000001,
+    'Unmapped Resource can be mapped again using the same record.');
+echo "PASS: Canonical Resource map creation, scoped movement, stale guard, pin removal and remapping.\n";
