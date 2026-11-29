@@ -2210,11 +2210,36 @@ $check('Place-linked Resources use compact cards below the Site browser', static
         && strpos($cards, 'place-campsite-row-name') !== false
         && strpos($cards, 'place-campsite-row-summary') !== false
         && strpos($cards, '<img') === false
-        && strpos($cards, '/resource.php?slug=') !== false,
-        'Resource cards must reuse the compact Site layout and link to the full Resource without large photos');
+        && strpos($cards, 'data-explorer-resource=') !== false
+        && strpos($cards, '&amp;resource=') !== false,
+        'Resource cards must reuse the compact Site layout and select an inline Resource without large photos');
     $assert(strpos($page, 'site/features/place-linked-facilities.css') !== false
         && strpos($css, 'border-color: #9765cb') !== false,
         'Compact Resource cards must retain the purple Resource accent');
+});
+
+$check('Conditional Place explorer uses authorized inline Resources and independent panels', static function () use ($assert): void {
+    $root = dirname(__DIR__);
+    $stay = file_get_contents($root . '/partials/place/overnight-options.php');
+    $tabs = file_get_contents($root . '/js/place-explorer-tabs.js');
+    $resource = file_get_contents($root . '/resource.php');
+    $map = file_get_contents($root . '/partials/place/map.php');
+    $assert(is_string($stay) && is_string($tabs) && is_string($resource) && is_string($map),
+        'Unable to inspect Place explorer tab contract');
+    foreach (['place', 'sites', 'resources'] as $panel) {
+        $assert(strpos($stay, 'data-explorer-panel="' . $panel . '"') !== false,
+            'Missing explorer panel: ' . $panel);
+    }
+    $assert(strpos($tabs, 'catalogCount + mapped > 0') !== false
+        && strpos($tabs, 'countResources > 0') !== false
+        && strpos($tabs, 'data-explorer-tabs-report-hidden') !== false
+        && strpos($tabs, 'request?.abort()') !== false,
+        'Explorer tabs must be conditional and stale Resource loads must not replace the selected report');
+    $assert(strpos($resource, 'hash_equals((string) $facilityParent') !== false
+        && strpos($resource, "header('Location: /place.php?slug='") !== false
+        && strpos($resource, 'llama_resource_report_read(db(), $resource)') !== false
+        && strpos($map, 'data-explorer-resource=') !== false,
+        'Linked Resource details must use the authorized Parent Place and canonical Resource report');
 });
 
 $check('Public map Place and Area colors match unified editor', static function () use ($assert): void {
