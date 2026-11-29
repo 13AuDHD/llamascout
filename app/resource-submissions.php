@@ -103,6 +103,10 @@ function llama_resource_active_record(PDO $db, int $resourceId): array
 function llama_resource_snapshot(array $resource): string
 {
     unset($resource['images'], $resource['featured_image']);
+    // The additive migration must not invalidate older pending update hashes.
+    if (($resource['access_policy'] ?? 'unknown') === 'unknown') {
+        unset($resource['access_policy']);
+    }
     if (($resource['county'] ?? '') === '') {
         unset($resource['county']);
     }
