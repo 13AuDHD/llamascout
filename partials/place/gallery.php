@@ -86,7 +86,7 @@ if ($canPreviewPlacePhotos && $galleryImages):
     </section>
 <?php endif; ?>
 
-<?php if ($canOpenPlaceGallery && $galleryImages): ?>
+<?php if ($canOpenPlaceGallery && ($galleryImages || !empty($placeFacilities))): ?>
         <dialog class="place-gallery-lightbox" id="place-gallery-lightbox" aria-label="Photo viewer">
             <div class="place-gallery-lightbox-inner">
                 <div class="place-gallery-lightbox-top">
