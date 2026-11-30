@@ -125,6 +125,7 @@ if ($placeReportReadMode === 'scout-report') {
         'amenities' => 'toilet-paper',
         'operating' => 'clock',
         'pricing' => 'credit-card',
+        'fees' => 'credit-card',
         'road_conditions' => 'road',
         'vehicle_access' => 'car',
         'seasonal_access' => 'snowflake',
@@ -1112,7 +1113,9 @@ foreach (
             ARRAY_FILTER_USE_BOTH
         );
 
-    if (!$fields) {
+    $showPricingMatrix = $placeReportReadMode === 'scout-report'
+        && $sectionKey === 'fees' && empty($isDemoScoutReport) && !empty($place['id']);
+    if (!$fields && !$showPricingMatrix) {
         continue;
     }
 
@@ -1309,6 +1312,10 @@ foreach (
             ) ?>
         </h3>
 
+        <?php if ($showPricingMatrix): ?>
+            <?php require dirname(__DIR__) . '/place/pricing.php'; ?>
+        <?php endif; ?>
+
         <?php if ($placeReportReadMode === 'scout-report' && $sectionKey === 'nearest_services'): ?>
             <p class="scout-report-summary">
                 Mapped distances are straight-line estimates. <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a>
@@ -1396,9 +1403,6 @@ foreach (
                 );
                 ?>
             <?php endif; ?>
-
-        <?php elseif ($placeReportReadMode === 'scout-report' && $sectionKey === 'pricing' && empty($isDemoScoutReport)): ?>
-            <?php require dirname(__DIR__) . '/place/pricing.php'; ?>
 
         <?php elseif ($sectionKey === 'sensory'): ?>
             <?php foreach (
