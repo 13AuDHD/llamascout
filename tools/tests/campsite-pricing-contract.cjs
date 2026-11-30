@@ -123,3 +123,6 @@ has(publicPricing, 'Published schedules are not live quotes or availability.', '
 has(pricingCss, 'overflow-x:auto', 'Tables can scroll on narrow screens');
 has(mapBrowser, 'escapeHtml(place.pricing_summary)', 'Map displays escaped shared price summary');
 console.log('PASS: public pricing matrix placement, visibility, accessible tables and map summary');
+
+has(publicPricing, 'llama_camping_fee_enrich_map_places(db(), [$ratePlace])', 'Public fee status uses the same projection as map badges');
+console.log('PASS: consistent public and map camping fee status');
