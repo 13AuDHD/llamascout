@@ -1358,6 +1358,8 @@
                     geometry: {type: 'Point', coordinates: [
                         Number(template.dataset.longitude), Number(template.dataset.latitude)
                     ]},
+                    resource_type: template.dataset.resourceType,
+                    marker_service_type: template.dataset.markerService,
                     linkedFacilityTemplate: template
                 }));
             let legacy = [];
@@ -1423,13 +1425,9 @@
                             L.geoJSON(
                                 feature.geometry,
                                 {
-                                    pointToLayer: (_, latlng) => L.circleMarker(latlng, {
-                                        radius: 9,
-                                        color: '#9765cb',
-                                        weight: 3,
-                                        fillColor: '#9765cb',
-                                        fillOpacity: .88,
-                                        className: featureClass('facility_area')
+                                    pointToLayer: (_, latlng) => L.marker(latlng, {
+                                        icon: window.LlamaScoutMarkers.featureIcon(L, feature, markerRecord),
+                                        title: String(feature.label || ''),
                                     }),
                                     style: {
                                         className:

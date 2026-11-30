@@ -35,6 +35,8 @@ $resourceMapCoordinateStatus = llama_coordinate_status(
                 role="region" aria-label="<?= $resourceMapEscape('Map showing ' . $resourceMapName) ?>"
                 data-latitude="<?= $resourceMapEscape($resource['latitude']) ?>"
                 data-longitude="<?= $resourceMapEscape($resource['longitude']) ?>"
+                data-resource-type="<?= $resourceMapEscape($resource['resource_type'] ?? '') ?>"
+                data-marker-service="<?= $resourceMapEscape($resource['marker_service_type'] ?? '') ?>"
                 data-name="<?= $resourceMapEscape($resourceMapName) ?>"
                 data-initial-zoom="17"></div>
             <template data-resource-map-popup>
@@ -56,6 +58,8 @@ $resourceMapCoordinateStatus = llama_coordinate_status(
         <noscript><p class="place-map-note">Enable JavaScript to use the interactive map.</p></noscript>
         <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+        <link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/css/map-markers.css') ?>">
+        <script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>" defer></script>
         <script src="/js/resource-location-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/resource-location-map.js') ?>" defer></script>
     <?php endif; ?>
 </section>

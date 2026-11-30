@@ -412,6 +412,13 @@
         leaflet: L
     });
 
+    const sharedMarkers = window.LlamaScoutMarkers;
+    const placeRecord = {type:editor.dataset.placeType};
+    L.marker([latitude,longitude], {
+        icon:sharedMarkers.icon(L,'place',placeRecord),
+        interactive:false,keyboard:false,zIndexOffset:-100
+    }).addTo(map);
+
     const featureStyles = {
         place_boundary: {
             color:
@@ -1047,28 +1054,10 @@
                 return;
             }
 
-            sitePreviewMarker =
-                L.circleMarker(
-                    [nextLat, nextLng],
-                    {
-                        radius:
-                            8,
-
-                        color:
-                            '#f59e0b',
-
-                        weight:
-                            3,
-
-                        fillColor:
-                            '#f59e0b',
-
-                        fillOpacity:
-                            .88
-                    }
-                ).addTo(
-                    map
-                );
+            sitePreviewMarker = L.marker([nextLat,nextLng], {
+                icon:sharedMarkers.icon(L,'site',{}, {className:'llama-marker-shell is-map-preview'}),
+                interactive:false,keyboard:false
+            }).addTo(map);
 
             if (pan) {
                 map.setView(
@@ -1328,7 +1317,9 @@
         clearResourcePreview();
         // A draggable preview is distinct from the saved record's marker.
         resourcePreview = L.marker([lat,lng], {
-            draggable:true, icon:L.divIcon({className:'mapped-resource-drag-pin',html:'<span></span>',iconSize:[24,24],iconAnchor:[12,12]})
+            draggable:true, icon:sharedMarkers.icon(L,'attached',currentResource() || {
+                resource_type:resourceType.value,service_type:resourceService.value
+            },{className:'llama-marker-shell is-map-preview'}), zIndexOffset:1000
         }).addTo(map);
         resourcePreview.on('dragend', () => {
             const point=resourcePreview.getLatLng();
@@ -1349,8 +1340,9 @@
         for (const row of resourcePoints) {
             if (!row.has_coordinates || (resourceMode() && resourcePreview && currentResource()?.id === row.id)) continue;
             const selected = resourceMode() && currentResource()?.id === row.id;
-            const marker = L.circleMarker([row.latitude,row.longitude], {
-                radius:selected?10:8,color:selected?'#fff':'#9765cb',weight:3,fillColor:'#9765cb',fillOpacity:.9,bubblingMouseEvents:false
+            const marker = L.marker([row.latitude,row.longitude], {
+                icon:sharedMarkers.icon(L,'attached',row,{className:'llama-marker-shell'+(selected?' is-map-selected':'')}),
+                bubblingMouseEvents:false, zIndexOffset:selected?500:0
             }).addTo(map);
             marker.bindTooltip(String(row.name));
             marker.on('click', (event) => {
@@ -1377,11 +1369,10 @@
         facilityLat.value = lat.toFixed(7);
         facilityLng.value = lng.toFixed(7);
         clearFacilityPreview();
-        facilityPreview = L.circleMarker([lat, lng], {
-            radius: 9, color: '#9765cb', weight: 3,
-            fillColor: '#9765cb', fillOpacity: .88
+        facilityPreview = L.marker([lat, lng], {
+            icon:sharedMarkers.icon(L,'attached',{service_type:facilityKind?.value},{className:'llama-marker-shell is-map-preview'}),
+            interactive:false,keyboard:false,zIndexOffset:1000
         }).addTo(map);
-        facilityPreview.bringToFront();
         if (pan) map.setView([lat, lng], Math.max(17, map.getZoom()));
         setDirty(true);
         facilityStatus.textContent = 'Point selected. Save when ready.';
@@ -1665,9 +1656,9 @@
                         L.geoJSON(
                             feature.geometry,
                             {
-                                pointToLayer: (_, latlng) => L.circleMarker(latlng, {
-                                    radius: 9, color: '#9765cb', weight: 3,
-                                    fillColor: '#9765cb', fillOpacity: .88
+                                pointToLayer: (_, latlng) => L.marker(latlng, {
+                                    icon:sharedMarkers.featureIcon(L,feature,placeRecord),
+                                    bubblingMouseEvents:false
                                 }),
                                 style: {
                                     color:
@@ -1745,31 +1736,12 @@
                     const selected = editorMode === 'site'
                         && Number(siteTarget?.value || 0) === Number(site.id);
 
-                    const marker =
-                        L.circleMarker(
-                            [lat, lng],
-                            {
-                                radius:
-                                    selected ? 10 : 7,
-
-                                color:
-                                    selected ? '#fff' : '#f59e0b',
-
-                                weight:
-                                    selected ? 4 : 3,
-
-                                fillColor:
-                                    '#f59e0b',
-
-                                fillOpacity:
-                                    .9,
-
-                                bubblingMouseEvents:
-                                    false
-                            }
-                        ).addTo(
-                            map
-                        );
+                    const marker = L.marker([lat,lng], {
+                        icon:sharedMarkers.icon(L,'site',sharedMarkers.siteRecord(site), {
+                            className:'llama-marker-shell'+(selected?' is-map-selected':'')
+                        }),
+                        bubblingMouseEvents:false,zIndexOffset:selected?500:0
+                    }).addTo(map);
 
                     marker.bindTooltip(
                         String(
@@ -2846,7 +2818,12 @@
         syncResourceButtons();
         if (resourceLat.value.trim() && resourceLng.value.trim()) setResourcePoint(Number(resourceLat.value),Number(resourceLng.value));
     });
-    for (const field of [resourceName,resourceType,resourceService]) field?.addEventListener('input', () => {setDirty(true);syncResourceButtons();});
+    for (const field of [resourceName,resourceType,resourceService]) field?.addEventListener('input', () => {
+        setDirty(true);syncResourceButtons();
+        if (resourcePreview && !currentResource()) resourcePreview.setIcon(sharedMarkers.icon(L,'attached',{
+            resource_type:resourceType.value,service_type:resourceService.value
+        },{className:'llama-marker-shell is-map-preview'}));
+    });
     facilitySaveButton?.addEventListener('click', saveFacilityPoint);
     facilityNewButton?.addEventListener('click', () => {
         if (dirty && !window.confirm('Discard unsaved facility changes?')) return;

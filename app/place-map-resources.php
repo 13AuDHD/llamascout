@@ -6,7 +6,7 @@ require_once __DIR__ . '/admin-resources.php';
 function llama_place_map_resource_points(PDO $db, int $placeId): array
 {
     if (!llama_resource_parent_place_ready($db)) return [];
-    $stmt = $db->prepare('SELECT id, name, resource_type, latitude, longitude FROM resources
+    $stmt = $db->prepare('SELECT id, name, resource_type, marker_service_type, latitude, longitude FROM resources
         WHERE parent_place_id = ? AND is_active = 1 ORDER BY name, id');
     $stmt->execute([$placeId]);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
