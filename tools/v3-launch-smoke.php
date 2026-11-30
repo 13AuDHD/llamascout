@@ -2601,7 +2601,7 @@ $check('Site pills show only grounded booking evidence', static function () use 
         && strpos($map, "camping_area:\n                    resourceColor") !== false
         && strpos($map, "facility_area:\n                    resourceColor") !== false
         && strpos($map, "pointToLayer:") !== false
-        && strpos($map, "L.circleMarker(latLng") !== false,
+        && strpos($map, "sharedMarkers.featureIcon(L,feature,place)") !== false,
         'Admin Place boundary green, Area points/polygons purple contract failed');
     $assert(strpos($mapPanel, 'data-admin-site-location-form') === false
         && strpos($map, 'pickSiteLocation') === false,
