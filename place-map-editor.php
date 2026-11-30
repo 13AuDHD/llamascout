@@ -96,6 +96,7 @@ require __DIR__ . '/partials/header.php';
     data-mapped-area-editor
     data-place-slug="<?= htmlspecialchars((string) $place['slug'], ENT_QUOTES, 'UTF-8') ?>"
     data-place-name="<?= htmlspecialchars((string) $place['name'], ENT_QUOTES, 'UTF-8') ?>"
+    data-place-type="<?= htmlspecialchars((string) ($place['type'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
     data-place-latitude="<?= htmlspecialchars((string) $latitude, ENT_QUOTES, 'UTF-8') ?>"
     data-place-longitude="<?= htmlspecialchars((string) $longitude, ENT_QUOTES, 'UTF-8') ?>"
     data-csrf-token="<?= htmlspecialchars(community_csrf_token(), ENT_QUOTES, 'UTF-8') ?>"
@@ -477,6 +478,8 @@ require __DIR__ . '/partials/header.php';
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(__DIR__ . '/css/map-markers.css') ?>">
+<script src="/js/map-markers.js?v=<?= (int) filemtime(__DIR__ . '/js/map-markers.js') ?>"></script>
 <script src="/js/place-map-editor/feature-state.js"></script>
 <script src="/js/place-map-editor/geometry.js"></script>
 <script src="/js/place-map-editor/gps.js"></script>
