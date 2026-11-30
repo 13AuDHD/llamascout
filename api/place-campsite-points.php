@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/site-visibility.php';
+require_once dirname(__DIR__) . '/app/campsite-closure-display.php';
 require_once dirname(__DIR__) . '/app/place-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
 require_once dirname(__DIR__) . '/app/place-report/site-booking.php';
@@ -177,7 +178,10 @@ try {
     $siteIds = array_column($rows, 'id');
     $statuses = $seasonId ? llama_public_season_site_statuses($db, $placeId, $seasonId, $siteIds) : [];
     $methods = llama_public_site_booking_methods($db, $placeId, $seasonId, $siteIds);
-    $placeClosed = llama_public_place_verified_closed($db, $placeId);
+    // Closure metadata is added only to the already-authorized Site rows.
+    $rows = llama_campsite_closure_enrich($db, $placeId, $rows);
+    $placeClosure = llama_public_place_active_closure($db, $placeId);
+    $placeClosed = $placeClosure !== null;
 
     $points = [];
     foreach ($rows as $row) {
@@ -190,8 +194,18 @@ try {
         }
 
         $id = (int) $row['id'];
+        $siteClosed = !empty($row['is_closed']);
+        $closureStatus = $siteClosed
+            ? (string) ($row['operating_status'] ?? 'temporary')
+            : ($placeClosure['status'] ?? 'open');
+        // A non-seasonal Place-wide closure must not look merely seasonal.
+        if ($placeClosed && $placeClosure['status'] !== 'seasonal') {
+            $closureStatus = (string) $placeClosure['status'];
+        }
         $pointRates = [
-            'pricing_summary' => !$placeClosed && ($statuses[$id] ?? '') !== 'closed'
+            'is_closed' => $siteClosed || $placeClosed,
+            'operating_status' => $closureStatus,
+            'pricing_summary' => !$siteClosed && !$placeClosed && ($statuses[$id] ?? '') !== 'closed'
                 ? $row['pricing_summary'] : '',
             'seasonal_operating_status' => $statuses[$id] ?? null,
             'place_verified_closed' => $placeClosed,
