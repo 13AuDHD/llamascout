@@ -59,7 +59,7 @@
         seasonal: '<rect x="-4" y="-3" width="8" height="7" rx="1" fill="none" stroke="white" stroke-width="1.2"/><path d="M-4-1h8M-2-5v3M2-5v3" stroke="white" stroke-width="1.2"/>',
         featured: '<path d="M0-5 1.5-1.5 5-1.5 2.5 1 3.5 4.5 0 2.5-3.5 4.5-2.5 1-5-1.5-1.5-1.5Z" fill="white"/>',
         saved: '<path d="M-3-4h6v8L0 2-3 4Z" fill="white"/>',
-        affiliate: '<text x="0" y="3.2" text-anchor="middle" font-size="9" font-weight="bold" fill="white">A</text>',
+        affiliate: '<g transform="translate(-5 -5) scale(.416667)" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 12 4-7 4 2m12 5-4-7-5 2-5 5a2 2 0 0 0 3 3l3-3 6 5m-16-3 6 6a2 2 0 0 0 3 0l7-5m-6 0 3 3m-6-1 3 3"/></g>',
         paid: '<text x="0" y="3.4" text-anchor="middle" font-size="10" font-weight="bold" fill="white">$</text>',
         mixed: '<text x="0" y="2.3" text-anchor="middle" font-size="6.5" font-weight="bold" fill="white">$/F</text>',
     });
