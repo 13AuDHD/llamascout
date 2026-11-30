@@ -173,3 +173,14 @@ assert.match(read('account/index.php'), /\/map\.php\?saved=1#map-explorer/);
 assert.match(mapJs, /savedOnly && !isSavedPlace\(place\)/);
 assert.match(mapJs, /savedOnly \|\| requestId !== resourceRequestId/);
 assert.match(mapJs, /if \(savedOnly\) return; \/\/ Do not overwrite/);
+
+assert.match(read('map.php'), /data-map-filter-tab="places"/);
+assert.match(read('map.php'), /data-map-filter-tab="resources"/);
+assert.match(read('map.php'), /data-map-filter-tab="status"/);
+assert.match(read('map.php'), /Tap to show or hide/);
+assert.match(mapJs, /preferences\.matchesPlaceGroup\(place, placeFilters\)/);
+assert.match(mapJs, /preferences\.matchesStatus\(place, statusFilters\)/);
+assert.match(mapJs, /LlamaScoutMarkers\.statusIcon\(key\)/);
+assert.match(markerLibrary.statusIcon('featured'), /#226cd4/);
+assert.match(markerLibrary.statusIcon('seasonal'), /#be292e/);
+assert.equal(markerLibrary.statusIcon('constructor'), '');

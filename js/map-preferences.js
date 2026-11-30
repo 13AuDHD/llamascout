@@ -17,6 +17,63 @@
         firewood: ['firewood'],
         other: ['other', 'recycling', 'air', 'ice']
     });
+    const placeGroups = Object.freeze({
+        scout: {label:'Scout Select', type:'dispersed-camping', types:['dispersed-camping']},
+        campgrounds: {label:'Campgrounds', type:'developed-campground', types:['developed-campground','camping-area']},
+        rv: {label:'RV parks', type:'rv-park-resort', types:['rv-park-resort']},
+        parking: {label:'Parking', type:'public-parking', types:['public-parking','retail-parking','restaurant-parking','casino-parking','medical-office-parking','hospital-parking','church-parking','street-parking','other-parking']},
+        pull_off: {label:'Pull-offs', type:'vehicle-pulloff', types:['vehicle-pulloff']},
+        truck_stop: {label:'Truck stops', type:'truck-stop', types:['travel-center','truck-stop']},
+        rest_area: {label:'Rest areas', type:'rest-area', types:['rest-area']},
+        hosted: {label:'Hosted', type:'membership-host', types:['membership-host']},
+        private: {label:'Private property', type:'private-property', types:['private-property']},
+        fairgrounds: {label:'Fairgrounds', type:'fairgrounds', types:['fairgrounds']},
+        other: {label:'Other Places', type:'', types:[]},
+    });
+    // Status facets are OR within a facet, AND between nonempty facets.
+    // Empty individual facets impose no restriction; no selected statuses hides all Places.
+    const statusGroups = Object.freeze({
+        open:{label:'Open / not closed', facet:'closure', record:{}},
+        closed:{label:'Closed', facet:'closure', record:{is_closed:true}},
+        seasonal:{label:'Seasonally closed', facet:'closure', record:{is_closed:true,operating_status:'seasonal'}},
+        featured:{label:'Featured', facet:'highlight', record:{is_featured:true}},
+        affiliate:{label:'Affiliate', facet:'highlight', record:{map_partner:{relationship:'affiliate'}}},
+        standard:{label:'Not highlighted', facet:'highlight', record:{}},
+        paid:{label:'Paid camping', facet:'fee', record:{camping_fee_status:'paid'}},
+        mixed:{label:'Mixed fees', facet:'fee', record:{camping_fee_status:'mixed'}},
+        free:{label:'Free camping', facet:'fee', record:{}},
+        unknown:{label:'Fee unknown', facet:'fee', record:{}},
+    });
+    const placeKey = 'llama-map-place-filters-v1';
+    const statusKey = 'llama-map-status-filters-v1';
+    function cleanSelection(value, catalog) {
+        return Array.isArray(value)
+            ? [...new Set(value.filter(k => typeof k === 'string' && Object.hasOwn(catalog,k)))]
+            : Object.keys(catalog);
+    }
+    function placeGroup(place) {
+        const type = String(place?.type ?? '').trim().toLowerCase();
+        return Object.keys(placeGroups).find(k => placeGroups[k].types.includes(type)) || 'other';
+    }
+    function matchesPlaceGroup(place, selected) {
+        return cleanSelection(selected,placeGroups).includes(placeGroup(place));
+    }
+    function matchesStatus(place, selected) {
+        const keys = cleanSelection(selected,statusGroups);
+        if (!keys.length) return false;
+        const yes = value => value === true || value === 1 || value === '1';
+        const closed = yes(place?.is_closed);
+        const closure = !closed ? 'open' : place?.operating_status === 'seasonal' ? 'seasonal' : 'closed';
+        const highlights = [];
+        if (yes(place?.is_featured) || String(place?.status ?? '').toLowerCase() === 'featured') highlights.push('featured');
+        if (place?.map_partner?.relationship === 'affiliate') highlights.push('affiliate');
+        if (!highlights.length) highlights.push('standard');
+        const fee = ['paid','mixed','free'].includes(place?.camping_fee_status) ? place.camping_fee_status : 'unknown';
+        return Object.entries({closure:[closure],highlight:highlights,fee:[fee]}).every(([facet,values]) => {
+            const allowed = keys.filter(k => statusGroups[k].facet === facet);
+            return !allowed.length || values.some(value => allowed.includes(value));
+        });
+    }
     function read(storage, key) {
         try { return JSON.parse(storage.getItem(key)); } catch (_) { return null; }
     }
@@ -47,7 +104,11 @@
         return services.find(type => enabled.has(type)) || null;
     }
     const api = Object.freeze({
-        groups,
+        groups, placeGroups, statusGroups, placeGroup, matchesPlaceGroup, matchesStatus,
+        readPlaceFilters(storage) { return cleanSelection(read(storage,placeKey),placeGroups); },
+        savePlaceFilters(storage,value) { write(storage,placeKey,cleanSelection(value,placeGroups)); },
+        readStatusFilters(storage) { return cleanSelection(read(storage,statusKey),statusGroups); },
+        saveStatusFilters(storage,value) { write(storage,statusKey,cleanSelection(value,statusGroups)); },
         readView(storage) {
             const view = read(storage, viewKey);
             return validView(view) ? view : null;

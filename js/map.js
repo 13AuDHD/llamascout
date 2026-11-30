@@ -91,6 +91,17 @@
     try { storage = window.localStorage; } catch (_) { /* browser blocked storage */ }
     const savedView = preferences.readView(storage);
     let resourceFilters = preferences.readFilters(storage);
+    let placeFilters = preferences.readPlaceFilters(storage);
+    let statusFilters = preferences.readStatusFilters(storage);
+    const layerToolbar = document.querySelector('[data-map-layer-toolbar]');
+    let activeLayerGroup = 'places';
+    const layerCatalogs = {places: preferences.placeGroups, resources: preferences.groups, status: preferences.statusGroups};
+    const selectedLayerFilters = group => group === 'places' ? placeFilters : group === 'status' ? statusFilters : resourceFilters;
+    function syncOpenOnly() {
+        if (openOnlySwitch) openOnlySwitch.checked = statusFilters.includes('open')
+            && !statusFilters.includes('closed') && !statusFilters.includes('seasonal');
+    }
+    syncOpenOnly();
     const filterButtons = [...document.querySelectorAll('[data-resource-filter]')];
     const showAllResources = document.querySelector('[data-resource-show-all]');
     const hideAllResources = document.querySelector('[data-resource-hide-all]');
@@ -713,6 +724,8 @@
 
     const activeFilterCount = () => {
         let count = savedOnly ? 1 : 0;
+        if (placeFilters.length !== Object.keys(preferences.placeGroups).length) count++;
+        if (statusFilters.length !== Object.keys(preferences.statusGroups).length) count++;
 
         [
             controls.state,
@@ -795,6 +808,7 @@
 
     const matches = (place) => {
         if (savedOnly && !isSavedPlace(place)) return false;
+        if (!preferences.matchesPlaceGroup(place, placeFilters) || !preferences.matchesStatus(place, statusFilters)) return false;
         if (openOnlySwitch?.checked && isClosedPlace(place)) {
             return false;
         }
@@ -1679,7 +1693,12 @@
             }
         });
 
-        if (openOnlySwitch) openOnlySwitch.checked = false;
+        placeFilters = Object.keys(preferences.placeGroups);
+        statusFilters = Object.keys(preferences.statusGroups);
+        preferences.savePlaceFilters(storage, placeFilters);
+        preferences.saveStatusFilters(storage, statusFilters);
+        syncOpenOnly();
+        syncLayerToolbar();
         if (savedOnly) { setSavedOnly(false); return; }
         render(true);
         scheduleResourceLoad();
@@ -1708,6 +1727,7 @@
         }
         if (showAllResources) showAllResources.disabled = savedOnly || resourceFilters.length === Object.keys(preferences.groups).length;
         if (hideAllResources) hideAllResources.disabled = savedOnly || resourceFilters.length === 0;
+        syncLayerToolbar();
     }
 
     function clearResourceResults(message = '') {
@@ -1805,6 +1825,120 @@
         } catch (_) { /* keep the default map view */ }
     }
 
+    function syncLayerToolbar() {
+        if (!layerToolbar) return;
+        const selected = selectedLayerFilters(activeLayerGroup);
+        const count = layerToolbar.querySelector('[data-map-layer-count]');
+        if (count) count.textContent = activeLayerGroup === 'resources' && savedOnly
+            ? 'Paused in Saved mode' : selected.length + ' of ' + Object.keys(layerCatalogs[activeLayerGroup]).length + ' active';
+        for (const button of layerToolbar.querySelectorAll('[data-map-layer-chip]')) {
+            const [group, key] = button.dataset.mapLayerChip.split(':');
+            button.setAttribute('aria-pressed', String(selectedLayerFilters(group).includes(key)));
+        }
+        for (const button of layerToolbar.querySelectorAll('[data-map-show-all],[data-map-hide-all]')) {
+            const group = button.dataset.mapShowAll || button.dataset.mapHideAll;
+            const length = selectedLayerFilters(group).length;
+            button.disabled = button.hasAttribute('data-map-show-all')
+                ? length === Object.keys(layerCatalogs[group]).length : length === 0;
+        }
+    }
+
+    function setLayerFilters(group, next) {
+        if (group === 'resources') { setResourceFilters(next); return; }
+        if (group === 'places') {
+            placeFilters = next;
+            preferences.savePlaceFilters(storage, next);
+        } else {
+            statusFilters = next;
+            preferences.saveStatusFilters(storage, next);
+            syncOpenOnly();
+        }
+        syncLayerToolbar();
+        // Toggling a display layer should not move the map.
+        render(false);
+    }
+
+    function initLayerToolbar() {
+        if (!layerToolbar) return;
+        for (const group of ['places','status']) {
+            const track = layerToolbar.querySelector('[data-map-filter-track="' + group + '"]');
+            if (!track) continue;
+            for (const [key, entry] of Object.entries(layerCatalogs[group])) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'map-layer-chip';
+                button.dataset.mapLayerChip = group + ':' + key;
+                const icon = document.createElement('span');
+                icon.className = 'map-layer-chip-icon';
+                icon.setAttribute('aria-hidden','true');
+                // Use the exact shared marker symbols rather than a second icon catalog.
+                if (group === 'status' && ['free','unknown','open','standard'].includes(key)) {
+                    icon.textContent = {free:'$0',unknown:'?',open:'✓',standard:'•'}[key];
+                } else {
+                    icon.innerHTML = group === 'status'
+                        ? window.LlamaScoutMarkers.statusIcon(key)
+                        : window.LlamaScoutMarkers.svg('place', {type:entry.type});
+                }
+                const label = document.createElement('span');
+                label.textContent = entry.label;
+                button.append(icon,label);
+                button.addEventListener('click', () => {
+                    const current = selectedLayerFilters(group);
+                    setLayerFilters(group, current.includes(key) ? current.filter(k => k !== key) : [...current,key]);
+                });
+                track.append(button);
+            }
+        }
+        for (const button of layerToolbar.querySelectorAll('[data-map-filter-tab]')) {
+            button.addEventListener('click', () => {
+                activeLayerGroup = button.dataset.mapFilterTab;
+                for (const tab of layerToolbar.querySelectorAll('[data-map-filter-tab]')) {
+                    tab.setAttribute('aria-pressed',String(tab === button));
+                }
+                for (const panel of layerToolbar.querySelectorAll('[data-map-filter-panel]')) {
+                    panel.hidden = panel.dataset.mapFilterPanel !== activeLayerGroup;
+                }
+                const hint = layerToolbar.querySelector('[data-map-layer-hint]');
+                if (hint) hint.textContent = activeLayerGroup === 'status'
+                    ? 'Tap to filter · Match any selected status within each group (closure, highlight, fee) · Swipe for more'
+                    : 'Tap to show or hide · Swipe or use arrows for more';
+                syncLayerToolbar();
+                requestAnimationFrame(updateScrollArrows);
+            });
+        }
+        for (const button of layerToolbar.querySelectorAll('[data-map-show-all],[data-map-hide-all]')) {
+            button.addEventListener('click', () => {
+                const group = button.dataset.mapShowAll || button.dataset.mapHideAll;
+                setLayerFilters(group, button.hasAttribute('data-map-show-all') ? Object.keys(layerCatalogs[group]) : []);
+            });
+        }
+        function updateScrollArrows() {
+            for (const panel of layerToolbar.querySelectorAll('[data-map-filter-panel]:not([hidden])')) {
+                const track = panel.querySelector('[data-map-filter-track]');
+                if (!track) continue;
+                const previous = panel.querySelector('[data-map-scroll="-1"]');
+                const next = panel.querySelector('[data-map-scroll="1"]');
+                if (previous) previous.disabled = track.scrollLeft <= 1;
+                if (next) next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+            }
+        }
+        for (const track of layerToolbar.querySelectorAll('[data-map-filter-track]')) {
+            track.addEventListener('scroll', updateScrollArrows, {passive:true});
+        }
+        for (const arrow of layerToolbar.querySelectorAll('[data-map-scroll]')) {
+            arrow.addEventListener('click', () => {
+                const track = arrow.closest('[data-map-filter-panel]')?.querySelector('[data-map-filter-track]');
+                if (track) track.scrollBy({left:Number(arrow.dataset.mapScroll)*Math.max(100,track.clientWidth*.75),behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+            });
+        }
+        if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateScrollArrows).observe(layerToolbar);
+        window.addEventListener('resize', updateScrollArrows);
+        syncLayerToolbar();
+        requestAnimationFrame(updateScrollArrows);
+    }
+
+    initLayerToolbar();
+
     filterButtons.forEach(button => button.addEventListener('click', () => {
         const key = button.dataset.resourceFilter;
         setResourceFilters(resourceFilters.includes(key) ? resourceFilters.filter(value => value !== key) : [...resourceFilters,key]);
@@ -1817,6 +1951,7 @@
         controls.saved?.setAttribute('aria-pressed', String(savedOnly));
         syncResourceButtons();
         mapCard?.classList.toggle('is-saved-only', savedOnly);
+        layerToolbar?.classList.toggle('is-saved-only', savedOnly);
     }
 
     function setSavedOnly(enabled) {
@@ -1937,7 +2072,11 @@
     }
 
 
-    openOnlySwitch?.addEventListener('change', () => render(true));
+    openOnlySwitch?.addEventListener('change', () => {
+        const checked = openOnlySwitch.checked;
+        const rest = statusFilters.filter(k => !['open','closed','seasonal'].includes(k));
+        setLayerFilters('status', [...rest,'open',...(checked ? [] : ['closed','seasonal'])]);
+    });
     controls.toggle?.addEventListener('click', toggleFilters);
     controls.clear?.addEventListener('click', clearFilters);
     controls.fit?.addEventListener('click', fitVisiblePlaces);

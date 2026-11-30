@@ -125,13 +125,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                 </button>
 
 
-                <?php if ($mapUserId > 0): ?>
-                    <button id="map-saved-toggle" class="map-filter-toggle map-saved-toggle" type="button"
-                        aria-pressed="false" aria-controls="llama-map place-results">
-                        <i aria-hidden="true"><?= llama_icon('bookmark') ?></i>
-                        Saved
-                    </button>
-                <?php endif; ?>
+
 
                 <button
                     id="map-clear"
@@ -432,7 +426,32 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                             </span>
                         </div>
 
-                        <div class="map-resource-legend" role="group" aria-label="Resource map filters">
+                    </div>
+
+                    <section class="map-layer-toolbar" data-map-layer-toolbar aria-label="Map display filters">
+                        <div class="map-layer-heading">
+                            <strong>Show on map</strong>
+                            <span data-map-layer-count aria-live="polite"></span>
+                            <?php if ($mapUserId > 0): ?>
+                    <button id="map-saved-toggle" class="map-filter-toggle map-saved-toggle" type="button"
+                        aria-pressed="false" aria-controls="llama-map place-results">
+                        <i aria-hidden="true"><?= llama_icon('bookmark') ?></i>
+                        Saved
+                    </button>
+                <?php endif; ?>
+                        </div>
+                        <div class="map-layer-tabs" role="group" aria-label="Map filter categories">
+                            <button type="button" data-map-filter-tab="places" aria-pressed="true" aria-controls="map-layer-places">Places</button>
+                            <button type="button" data-map-filter-tab="resources" aria-pressed="false" aria-controls="map-layer-resources">Resources</button>
+                            <button type="button" data-map-filter-tab="status" aria-pressed="false" aria-controls="map-layer-status">Status</button>
+                        </div>
+                        <p class="map-layer-hint" data-map-layer-hint>Tap to show or hide · Swipe or use arrows for more</p>
+                        <?php foreach (['places', 'resources', 'status'] as $layerGroup): ?>
+                            <div class="map-layer-panel" id="map-layer-<?= $layerGroup ?>" data-map-filter-panel="<?= $layerGroup ?>" <?= $layerGroup !== 'places' ? 'hidden' : '' ?>>
+                                <div class="map-layer-scroll">
+                                    <button type="button" data-map-scroll="-1" aria-label="Scroll filters left" class="map-layer-arrow">&#8249;</button>
+                                    <?php if ($layerGroup === 'resources'): ?>
+                        <div class="map-resource-legend map-filter-track" data-map-filter-track="resources" role="group" aria-label="Resource map filters" tabindex="0">
                             <?php
                             $resourceFilters = [
                                 'water' => ['Water', 'water_fill', 'Water fill or mapped potable water; confirm drinking-water safety before use'],
@@ -454,10 +473,26 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                                     <span class="map-resource-legend-symbol"><i class="map-resource-legend-icon is-service-<?= htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') ?>" aria-hidden="true"></i></span><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?>
                                 </button>
                             <?php endforeach; ?>
+
+
+                        </div>
+                                    <?php else: ?>
+                                        <div class="map-filter-track" data-map-filter-track="<?= $layerGroup ?>" role="group" aria-label="<?= ucfirst($layerGroup) ?> map filters" tabindex="0"></div>
+                                    <?php endif; ?>
+                                    <button type="button" data-map-scroll="1" aria-label="Scroll filters right" class="map-layer-arrow">&#8250;</button>
+                                </div>
+                                <div class="map-layer-actions">
+                                    <?php if ($layerGroup === 'resources'): ?>
                             <button type="button" class="map-resource-legend-item map-resource-filter-action" data-resource-show-all>Show all</button>
                             <button type="button" class="map-resource-legend-item map-resource-filter-action" data-resource-hide-all>Hide all</button>
-                        </div>
-                    </div>
+                                    <?php else: ?>
+                                        <button type="button" data-map-show-all="<?= $layerGroup ?>">Show all</button>
+                                        <button type="button" data-map-hide-all="<?= $layerGroup ?>">Hide all</button>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </section>
 
                 </div>
 
@@ -542,7 +577,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="/js/map-preferences.js?v=20261127-2"></script>
+<script src="/js/map-preferences.js?v=<?= (int) filemtime(__DIR__ . '/js/map-preferences.js') ?>"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(__DIR__ . '/js/map-markers.js') ?>"></script>
 <script src="/js/map.js?v=<?= (int) filemtime(__DIR__ . '/js/map.js') ?>"></script>
 

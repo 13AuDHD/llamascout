@@ -112,6 +112,10 @@
         return '<g transform="translate('+x+' '+y+')"><circle r="6.5" fill="'+color+
             '" stroke="white" stroke-width="1"/>'+badgeGlyph[name]+'</g>';
     }
+    function statusIcon(name) {
+        if (!own(badgeGlyph, name)) return '';
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" aria-hidden="true">'+badge(name,8,8)+'</svg>';
+    }
     const pin = 'M24 3C14 3 6 11 6 21C6 32 24 45 24 45S42 32 42 21C42 11 34 3 24 3Z';
     // The silhouette is the approved favicon outline, not an invented llama.
     // Reuse the original artwork unchanged and add the status stroke separately.
@@ -157,5 +161,5 @@
             popupAnchor: [0,pinShape ? -size*40/48 : -size/2],
         });
     }
-    window.LlamaScoutMarkers = Object.freeze({colors, placeSymbols, services, placeSymbol, resourceService, status, statusLabels, siteRecord, partnerArtwork, svg, icon});
+    window.LlamaScoutMarkers = Object.freeze({colors, placeSymbols, services, placeSymbol, resourceService, status, statusLabels, siteRecord, partnerArtwork, statusIcon, svg, icon});
 })();
