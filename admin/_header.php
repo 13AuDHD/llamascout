@@ -572,7 +572,7 @@ function admin_shell_nav_class(string $key, string $active): string
             href="<?= moderation_e($adminUrl . '/campsite-pricing.php') ?>"
         >
             <i aria-hidden="true"><?= llama_icon('tag') ?></i>
-            <span>Campsite Pricing</span>
+            <span>Rates &amp; Closures</span>
         </a>
 
         <a

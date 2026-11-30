@@ -2434,11 +2434,13 @@ $check('Dedicated Campsite Pricing controls seasonal Site availability', static 
         && str_contains($service, 'rollBack()'),
         'Site availability must use canonical Site identity and atomic seasonal persistence');
     $assert(str_contains($controller, 'admin_cpr_save(')
-        && str_contains($controller, "['save', 'save-holidays', 'save-season', 'save-review', 'save-group']")
-        && str_contains($script, "action: 'save'")
-        && str_contains($script, "action: 'save-group'")
-        && str_contains($script, "action: 'save-holidays'"),
-        'One Campsite Pricing screen must save Site rates, matching Sites, and Place holidays');
+        && str_contains($controller, 'admin_cpr_save_profile('),
+        'Rates & Closures must retain Site rate saves and support Place pricing profiles');
+    foreach (['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile'] as $saveAction) {
+        $assert(str_contains($controller, "'" . $saveAction . "'")
+            && str_contains($script, "action: '" . $saveAction . "'"),
+            'Missing Rates & Closures save action: ' . $saveAction);
+    }
     $assert(str_contains($actions, 'Site availability is now managed in Campsite Pricing.')
         && str_contains($actions, 'Site availability and booking methods belong to Campsite Pricing.'),
         'Legacy Place Report forms must not overwrite dedicated Site availability');

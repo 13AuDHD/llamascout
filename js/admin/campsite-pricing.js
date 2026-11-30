@@ -8,6 +8,8 @@
     const endpoint = root.dataset.cprEndpoint || '/campsite-pricing.php';
     const state = {
         place: null,
+        profile: null,
+        profileSaving: false,
         sites: [],
         seasons: [],
         allSeasons: [],
@@ -86,6 +88,56 @@
         return dateLabel(start) + ' – ' + dateLabel(end) + (repeat ? ' · annually' : '');
     };
     const selected = () => state.drafts.get(String(state.seasonId)) || null;
+    const detailed = () => (state.profile?.profile?.mode || 'detailed') === 'detailed';
+    const profileUnits = ['night','week','month'];
+    const profileStatus = (message, error = false) => {
+        $('profile-status').textContent = message;
+        $('profile-status').dataset.error = error ? '1' : '0';
+    };
+    const readProfile = () => ({
+        mode: $('profile-mode').value,
+        fee_status: $('profile-fee').value || null,
+        ranges: Object.fromEntries(profileUnits.map(unit => [unit, Object.fromEntries(
+            ['min','max'].map(bound => {
+                const value = $('profile-' + unit + '-' + bound).value;
+                return [bound, value === '' ? null : Number(value)];
+            })
+        )])),
+        notes: $('profile-notes').value.trim(),
+        source_url: $('profile-url').value.trim(),
+        verified_on: $('profile-verified').value,
+    });
+    const profileDirty = () => Boolean(state.profile?.editable &&
+        JSON.stringify(readProfile()) !== JSON.stringify(state.profile.profile));
+    const syncProfile = () => {
+        $('profile').hidden = !state.place || !state.profile;
+        $('profile-fields').disabled = !state.profile?.editable || state.profileSaving || state.saving;
+        $('profile-ranges').hidden = $('profile-mode').value !== 'estimated';
+        $('profile-save').disabled = !profileDirty() || state.profileSaving || state.saving;
+        $('profile-cancel').disabled = !profileDirty() || state.profileSaving || state.saving;
+        $('exact-rates').hidden = !detailed();
+        $('rate-help').textContent = detailed() ? 'Set separate prices for weekday, weekend, and holiday stays in this season.'
+            : 'Exact rates are retained but inactive. Use these Site filters to edit seasonal availability.';
+    };
+    const renderProfile = () => {
+        const p = state.profile?.profile;
+        $('profile-mode').value = p?.mode || 'detailed';
+        $('profile-fee').value = p?.fee_status || '';
+        for (const unit of profileUnits) for (const bound of ['min','max']) {
+            $('profile-' + unit + '-' + bound).value = p?.ranges?.[unit]?.[bound] ?? '';
+        }
+        $('profile-notes').value = p?.notes || '';
+        $('profile-url').value = p?.source_url || '';
+        $('profile-verified').value = p?.verified_on || '';
+        profileStatus(state.profile && !state.profile.editable ? 'Existing pricing needs review before editing.' : '', Boolean(state.profile && !state.profile.editable));
+        syncProfile();
+    };
+    $('profile-fields').addEventListener('input', () => { syncProfile(); syncSaveButton(); });
+    $('profile-fields').addEventListener('change', () => { syncProfile(); syncSaveButton(); });
+    $('profile-cancel').addEventListener('click', () => { renderProfile(); syncSaveButton(); });
+    window.addEventListener('beforeunload', event => {
+        if (profileDirty() && !state.profileSaving) { event.preventDefault(); event.returnValue = ''; }
+    });
     const isMatching = () => $('site').value === 'matching';
     const matchingId = () => 'cpr-group-'
         + (state.matchingFilters.capacity || '') + '-'
@@ -147,7 +199,15 @@
     $('place-search').addEventListener('input', event => {
         const value = event.target.value.trim();
         if (state.place && value !== state.place.name) {
+            if (profileDirty() && !window.confirm('Discard unsaved Place pricing changes?')) {
+                event.target.value = state.place.name;
+                return;
+            }
             state.place = null;
+            state.profile = null;
+            ++state.placeRequest;
+            ++state.siteRequest;
+            renderProfile();
             resetSiteSelection();
             state.seasons = [];
             state.allSeasons = [];
@@ -190,7 +250,7 @@
             const before = state.baselines.get(id);
             if (!before || !/^\d+$/.test(String(id))) continue;
             const change = {season_id: Number(id)};
-            if (['weekday', 'weekend', 'holiday'].some(
+            if (detailed() && ['weekday', 'weekend', 'holiday'].some(
                 key => normalizedAmount(draft[key]) !== normalizedAmount(before[key])
             )) {
                 change.rates = {
@@ -199,7 +259,7 @@
                     holiday: draft.holiday,
                 };
             }
-            if (normalizedAmount(draft.vehicle) !== normalizedAmount(before.vehicle)) {
+            if (detailed() && normalizedAmount(draft.vehicle) !== normalizedAmount(before.vehicle)) {
                 change.vehicle = draft.vehicle;
             }
             if (draft.availability !== before.availability
@@ -211,14 +271,14 @@
         return changes;
     };
     const syncSaveButton = () => {
-        $('save').disabled = state.saving || (
+        $('save').disabled = state.saving || state.profileSaving || profileDirty() || (
             isMatching()
                 ? (!state.groupVersion || state.matchingCount < 1 || !state.seasonId)
                 : (!state.sitePayload?.version || Boolean(state.sitePayload.rate_conflict))
         ) || changesForSave().length === 0;
     };
     const setEditorEnabled = enabled => {
-        $('status-field').disabled = !enabled || state.saving;
+        $('status-field').disabled = !enabled || state.saving || state.profileSaving;
         ['start','end'].forEach(id => {
             $(id).disabled = !enabled;
             $(id).readOnly = true;
@@ -226,7 +286,7 @@
         });
         root.querySelectorAll('[data-cpr-rate]').forEach(input => {
             const supported = ['weekday', 'weekend', 'holiday', 'vehicle'].includes(input.dataset.cprRate);
-            input.disabled = !enabled || !supported || state.saving;
+            input.disabled = !enabled || !supported || state.saving || state.profileSaving || !detailed();
             if (!supported) {
                 input.title = 'Group surcharge will be connected after the base and vehicle rates.';
             } else {
@@ -240,12 +300,13 @@
                     ? 'Select a matching filter. Tap again to include all values.'
                     : 'Site facts are read from its existing record.';
             });
-        $('copy-season').disabled = !enabled || state.saving || state.seasons.length < 2;
+        $('copy-season').disabled = !enabled || state.saving || state.profileSaving || !detailed() || state.seasons.length < 2;
         $('edit-season').disabled = !state.place || !state.seasonId || state.saving;
         $('add-season').disabled = !state.place || state.saving;
         $('manage-seasons').disabled = !state.place || !state.allSeasons.length || state.saving;
         $('manage-holidays').disabled = state.saving ||
             !(state.sitePayload?.version || (isMatching() && state.groupVersion));
+        syncProfile();
         syncSaveButton();
     };
     const resetSiteSelection = () => {
@@ -276,6 +337,11 @@
         renderEditor();
     };
     const loadPlace = async item => {
+        if (!state.saving && !state.profileSaving && profileDirty()
+            && !window.confirm('Discard unsaved Place pricing changes?')) return;
+        state.place = null;
+        state.profile = null;
+        renderProfile();
         clearResults();
         ++state.searchRequest;
         const request = ++state.placeRequest;
@@ -287,6 +353,8 @@
             const data = await api({ajax: 'place', place_id: item.id});
             if (request !== state.placeRequest) return;
             state.place = data.place;
+            state.profile = data.pricing_profile || null;
+            renderProfile();
             state.sites = data.sites || [];
             state.seasons = data.seasons || [];
             state.allSeasons = data.all_seasons || [];
@@ -327,14 +395,17 @@
             renderSeasons();
             renderEditor();
             status(state.sites.length
-                ? 'Select a Site to load its actual pricing and seasons.'
-                : 'This Place has no Sites. Add a Site from its Admin Place page.');
+                ? 'Place pricing can be saved above. Select a Site to manage its seasons.'
+                : 'Place pricing is available above. No individual Sites are required.');
             const url = new URL(window.location.href);
             url.searchParams.set('place_id', data.place.id);
             url.searchParams.delete('site_id');
             window.history.replaceState(null, '', url);
         } catch (error) {
             if (request !== state.placeRequest) return;
+            state.place = null;
+            state.profile = null;
+            renderProfile();
             resetSiteSelection();
             status(error.message, true);
         }
@@ -522,6 +593,11 @@
         const availability = draft.availability
             ? titleCase(draft.availability)
             : (isMatching() ? 'Existing Site statuses unchanged' : 'Status not set');
+        if (!detailed()) {
+            $('preview').textContent = season.name + ': ' + availability + ' · Place-wide ' +
+                (state.profile.profile.mode === 'estimated' ? 'estimated pricing' : 'contact for pricing');
+            return;
+        }
         $('preview').textContent = season.name + ': ' + availability +
             '  ·  Weekday ' + money(draft.weekday) +
             '  ·  Weekend ' + money(draft.weekend) +
@@ -1229,7 +1305,65 @@
         }
     });
 
+    $('profile-save').addEventListener('click', async () => {
+        if (!state.place || !state.profile?.editable || state.profileSaving || state.saving || !profileDirty()) return;
+        if (changesForSave().length) {
+            profileStatus('Save or cancel pending Site changes before saving Place pricing.', true);
+            return;
+        }
+        const profile = readProfile();
+        for (const unit of profileUnits) for (const bound of ['min','max']) {
+            const field = $('profile-' + unit + '-' + bound);
+            if (!field.validity.valid) { profileStatus('Enter valid amounts or leave them blank.', true); return; }
+        }
+        for (const unit of profileUnits) {
+            const {min,max} = profile.ranges[unit];
+            if (min !== null && max !== null && min > max) {
+                profileStatus('Minimum cannot exceed maximum for ' + unit + ' pricing.', true); return;
+            }
+        }
+        if (!$('profile-url').validity.valid) { profileStatus('Enter a valid source URL.', true); return; }
+        const placeBefore = {...state.place};
+        const choice = $('site').value;
+        const filters = {...state.matchingFilters};
+        const chosenSeason = state.seasonId;
+        state.profileSaving = true;
+        $('place-search').disabled = true;
+        $('site').disabled = true;
+        setEditorEnabled(Boolean(selected()));
+        profileStatus('Saving Place pricing...');
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                headers: {'Content-Type':'application/json', Accept:'application/json'},
+                body: JSON.stringify({action: 'save-profile', csrf_token: $('csrf').value,
+                    place_id: placeBefore.id, profile_version: state.profile.version, profile}),
+            });
+            const data = await response.json();
+            if (!response.ok || data.success !== true) throw new Error(data.message || 'Place pricing was not saved.');
+            // Refresh all rate revision tokens after the shared document changes.
+            await loadPlace(placeBefore);
+            if (!state.profile) throw new Error('Saved, but could not reload. Refresh this page before editing again.');
+            if (choice && Array.from($('site').options).some(option => option.value === choice)) {
+                state.matchingFilters = filters;
+                $('site').value = choice;
+                await loadSelectedSite();
+                if (chosenSeason) state.seasonId = chosenSeason;
+                renderSeasons();
+                renderEditor();
+            }
+            profileStatus('Place pricing saved.');
+        } catch (error) {
+            profileStatus(error.message, true);
+        } finally {
+            state.profileSaving = false;
+            $('place-search').disabled = false;
+            $('site').disabled = !state.sites.length;
+            setEditorEnabled(Boolean(selected()));
+        }
+    });
     $('save').addEventListener('click', async () => {
+        if (state.profileSaving || profileDirty()) return;
         const changes = changesForSave();
         if (isMatching()) {
             if (changes.length && !state.saving) {

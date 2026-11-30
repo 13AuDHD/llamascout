@@ -12,6 +12,53 @@ require_once __DIR__ . '/place-report/season-answers.php';
  * M4 seasonal Site answers. No additional pricing tables or Site identities.
  * It intentionally does NOT define real-time booking availability.
  */
+function admin_cpr_profile_snapshot(PDO $db, int $placeId): array
+{
+    $document = llama_pricing_document($db, ['id' => $placeId]);
+    $profile = $document['profile'];
+    return ['profile' => $profile, 'editable' => empty($document['invalid']),
+        'version' => hash('sha256', json_encode($profile, JSON_THROW_ON_ERROR))];
+}
+
+/** Update only the informational profile, under the same Place lock as Site rates. */
+function admin_cpr_save_profile(PDO $db, int $placeId, int $actorId, string $version, array $raw): array
+{
+    if ($placeId < 1 || $actorId < 1 || strlen($version) !== 64 || $db->inTransaction()) {
+        throw new InvalidArgumentException('Choose a valid Place and pricing profile.');
+    }
+    $profile = llama_pricing_profile($raw);
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $doc = llama_pricing_document($db, ['id' => $placeId]);
+        if (!empty($doc['invalid'])) throw new InvalidArgumentException('Existing pricing needs review before saving.');
+        if (!hash_equals(hash('sha256', json_encode($doc['profile'], JSON_THROW_ON_ERROR)), $version)) {
+            throw new RuntimeException('Pricing information changed in another tab. Reload before saving.', 409);
+        }
+        if ($profile !== $doc['profile']) {
+            $doc['profile'] = $profile;
+            $doc = llama_pricing_validate($doc);
+            $json = json_encode($doc, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $existing = $db->prepare('SELECT place_id FROM place_rules WHERE place_id = ? FOR UPDATE');
+            $existing->execute([$placeId]);
+            if ($existing->fetchColumn()) {
+                $db->prepare('UPDATE place_rules SET rate_cards_json = ? WHERE place_id = ?')->execute([$json, $placeId]);
+            } else {
+                $db->prepare('INSERT INTO place_rules (place_id, rate_cards_json) VALUES (?, ?)')->execute([$placeId, $json]);
+            }
+            admin_users_audit($db, $actorId, null, 'place.pricing_profile_updated',
+                'Updated informational camping pricing.', ['place_id' => $placeId, 'mode' => $profile['mode'], 'fee_status' => $profile['fee_status']]);
+        }
+        $db->commit();
+        return ['success' => true, 'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId)];
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+}
+
 function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
 {
     $stmt = $db->prepare('SELECT id FROM places WHERE id = ? LIMIT 1');
@@ -461,6 +508,10 @@ function admin_cpr_save(
                 throw new InvalidArgumentException('Pricing refers to a missing or duplicate Place season.');
             }
             $change = ['season_id' => $id];
+            if (($before['document']['profile']['mode'] ?? 'detailed') !== 'detailed'
+                && (array_key_exists('rates', $item) || array_key_exists('vehicle', $item))) {
+                throw new InvalidArgumentException('Switch to Detailed pricing before editing exact rates.');
+            }
             if (array_key_exists('rates', $item)) {
                 if (!is_array($item['rates'])
                     || array_keys($item['rates']) !== ['weekday','weekend','holiday']) {
@@ -1168,9 +1219,11 @@ function admin_cpr_save_rate_group(
                 break;
             }
         }
+        // In non-detailed modes availability edits must not touch dormant rate rows.
+        $editRates = ($doc['profile']['mode'] ?? 'detailed') === 'detailed';
         // Updating an existing rule with blank amounts clears those prices.
         // A status-only edit never creates an empty nightly rate row.
-        if ($hasNightRate || $index !== null) {
+        if ($editRates && ($hasNightRate || $index !== null)) {
             if ($index === null) {
                 $doc['rows'][] = [
                     'id' => $id,
@@ -1223,7 +1276,7 @@ function admin_cpr_save_rate_group(
                 $doc['rows'] = array_values($doc['rows']);
             }
         }
-        $doc = admin_cpr_merge_vehicle(
+        if ($editRates) $doc = admin_cpr_merge_vehicle(
             $doc, 'cpr-vehicle-' . $id, $match,
             ucfirst($category ?: 'All Sites'), [
                 ['season_id' => $seasonId, 'vehicle' => $rates['vehicle']],
