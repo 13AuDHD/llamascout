@@ -222,3 +222,9 @@ assert.match(read('js/resource-location-map.js'), /LlamaScoutMarkers\.icon\(L, '
 assert.match(read('js/map-contribute.js'), /LlamaScoutMarkers\.featureIcon\(L,feature,placeRecord\),interactive:false/);
 assert.match(read('js/admin/place-map.js'), /sharedMarkers\.icon\(L,'attached',facility\)/);
 assert.match(read('js/admin/place-map.js'), /pin\.getElement\(\)\?\.classList\.toggle\('is-map-selected'/);
+
+const affiliateIcon = markerLibrary.statusIcon('affiliate');
+assert.match(affiliateIcon, /#a47b09/);
+assert.match(affiliateIcon, /stroke-linecap="round"/);
+assert.doesNotMatch(affiliateIcon, />A<\/text>/);
+assert.match(markerLibrary.svg('place', {type:'rv-park-resort',map_partner:{relationship:'affiliate'}}), /#a47b09/);
