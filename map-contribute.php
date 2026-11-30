@@ -43,6 +43,7 @@ require __DIR__ . '/partials/header.php';
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <section class="map-contribute" id="map-contribute" data-slug="<?= map_contribute_h($slug) ?>"
     data-lat="<?= map_contribute_h((string) $latitude) ?>" data-lng="<?= map_contribute_h((string) $longitude) ?>"
+    data-place-type="<?= map_contribute_h((string) ($place['type'] ?? '')) ?>"
     data-csrf="<?= map_contribute_h(community_csrf_token()) ?>">
     <header>
         <p class="eyebrow">Scout mapping</p>
@@ -96,5 +97,7 @@ require __DIR__ . '/partials/header.php';
 </section>
 <script type="application/json" id="map-contribute-features"><?= json_encode($features, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="/js/map-contribute.js"></script>
+<link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(__DIR__ . '/css/map-markers.css') ?>">
+<script src="/js/map-markers.js?v=<?= (int) filemtime(__DIR__ . '/js/map-markers.js') ?>"></script>
+<script src="/js/map-contribute.js?v=<?= (int) filemtime(__DIR__ . '/js/map-contribute.js') ?>"></script>
 <?php require __DIR__ . '/partials/footer.php'; ?>
