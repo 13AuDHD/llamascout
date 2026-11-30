@@ -131,3 +131,7 @@ assert.match(markerLibrary.svg('site'), /<circle/);
 assert.ok(read('map.php').indexOf('/js/map-markers.js') < read('map.php').indexOf('/js/map.js'));
 assert.match(mapJs, /LlamaScoutMarkers\.icon\(L, 'place'/);
 assert.match(mapJs, /LlamaScoutMarkers\.icon\(L, 'resource'/);
+
+assert.match(markerLibrary.svg('place', {type: 'dispersed-camping'}), /href="\/favicon\.svg"/);
+assert.doesNotMatch(markerLibrary.svg('place', {type: 'developed-campground'}), /favicon\.svg/);
+assert.ok(markerLibrary.svg('place', {type: 'dispersed-camping', is_closed: true}).includes('stroke="#ef4444"'));
