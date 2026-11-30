@@ -67,7 +67,10 @@
     const initialLatitude = Number(place.latitude);
     const initialLongitude = Number(place.longitude);
     const hasInitialLocation =
-        Number.isFinite(initialLatitude)
+        place.latitude != null && place.longitude != null
+        && String(place.latitude).trim() !== '' && String(place.longitude).trim() !== ''
+        && (initialLatitude !== 0 || initialLongitude !== 0)
+        && Number.isFinite(initialLatitude)
         && Number.isFinite(initialLongitude)
         && initialLatitude >= -90
         && initialLatitude <= 90
@@ -325,6 +328,14 @@
 
     const allBounds =
         L.latLngBounds([]);
+    const sharedMarkers = window.LlamaScoutMarkers;
+    if (hasInitialLocation) {
+        const parentPin = L.marker([initialLatitude,initialLongitude], {
+            icon:sharedMarkers.icon(L,'place',place),bubblingMouseEvents:false,zIndexOffset:-100
+        }).addTo(map);
+        parentPin.on('click',()=>window.LlamaPlaceContext?.selectPlace());
+        allBounds.extend([initialLatitude,initialLongitude]);
+    }
 
     features.forEach(
         (feature) => {
@@ -364,10 +375,10 @@
 
                         // Facility points use the same purple identity as
                         // Area polygons, not Leaflet's default blue map pin.
-                        pointToLayer: (_, latLng) => L.circleMarker(latLng, {
+                        pointToLayer: (_, latLng) => L.marker(latLng, {
                             pane: paneFor(type),
-                            radius: 8,
-                            ...styleFor(type, false),
+                            icon: sharedMarkers.featureIcon(L,feature,place),
+                            bubblingMouseEvents:false
                         }),
 
                         bubblingMouseEvents:
@@ -433,14 +444,9 @@
             || !Number.isFinite(lat) || !Number.isFinite(lng)
             || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
 
-        const marker = L.circleMarker([lat, lng], {
+        const marker = L.marker([lat, lng], {
             pane: 'llama-area',
-            radius: 8,
-            color: resourceColor,
-            fillColor: resourceColor,
-            weight: 2,
-            opacity: 1,
-            fillOpacity: .85,
+            icon:sharedMarkers.icon(L,'attached',facility),
             bubblingMouseEvents: false
         }).addTo(map);
         const tooltip = document.createElement('span');
@@ -460,11 +466,9 @@
     const sitePins = new Map();
     for (const site of config.sites ?? []) {
         const point = [site.latitude, site.longitude];
-        const pin = L.circleMarker(point, {
+        const pin = L.marker(point, {
             pane: paneFor('camping_site'),
-            radius: 7,
-            ...styleFor('camping_site'),
-            fillOpacity: .9,
+            icon:sharedMarkers.icon(L,'site',sharedMarkers.siteRecord(site)),
             bubblingMouseEvents: false
         }).addTo(map);
         const tooltip = document.createElement('span');
@@ -502,11 +506,8 @@
                 }
             );
             for (const [id, pin] of sitePins) {
-                pin.setStyle({
-                    ...styleFor('camping_site', id === selectedSite),
-                    fillOpacity: .9
-                });
-                pin.setRadius(id === selectedSite ? 9 : 7);
+                pin.getElement()?.classList.toggle('is-map-selected',id === selectedSite);
+                pin.setZIndexOffset(id === selectedSite ? 500 : 0);
             }
         };
 
