@@ -131,3 +131,16 @@ assert.match(markerLibrary.svg('site'), /<circle/);
 assert.ok(read('map.php').indexOf('/js/map-markers.js') < read('map.php').indexOf('/js/map.js'));
 assert.match(mapJs, /LlamaScoutMarkers\.icon\(L, 'place'/);
 assert.match(mapJs, /LlamaScoutMarkers\.icon\(L, 'resource'/);
+
+assert.match(markerLibrary.svg('place', {type: 'dispersed-camping'}), /href="\/favicon\.svg"/);
+assert.doesNotMatch(markerLibrary.svg('place', {type: 'developed-campground'}), /favicon\.svg/);
+assert.ok(markerLibrary.svg('place', {type: 'dispersed-camping', is_closed: true}).includes('stroke="#ef4444"'));
+
+const scoutPin = markerLibrary.svg('place', {type: 'dispersed-camping', is_featured: true});
+assert.match(scoutPin, /href="\/favicon\.svg"/);
+assert.match(scoutPin, /stroke="#4294ff"/);
+assert.match(markerLibrary.svg('place', {type:'dispersed-camping', is_closed:true, operating_status:'seasonal'}), /stroke="#ef4444"/);
+assert.doesNotMatch(markerLibrary.svg('place', {type:'developed-campground'}), /href="\/favicon\.svg"/);
+assert.match(markerLibrary.svg('place', {type:'fairgrounds'}), /href="\/assets\/icons\/ferris-wheel\.svg"/);
+assert.match(read('assets/icons/ferris-wheel.svg'), /fill="currentColor"/);
+assert.match(mapJs, /iconUrl && !isClosedPlace\(place\) && place\.type !== 'dispersed-camping'/);
