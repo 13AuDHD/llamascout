@@ -56,10 +56,12 @@ try {
     $places = llama_camping_fee_enrich_map_places(db(), $places);
     $places = llama_map_partner_branding(db(), $places);
     $places = llama_closure_enrich_map_places(db(), $places);
+    $places = llama_saved_enrich_map_places(db(), $places, $viewerUserId);
     echo json_encode([
         'ok' => true,
         'count' => count($places),
         'member_map_access' => $hasMemberMapAccess,
+        'saved_places_available' => $viewerUserId > 0,
         'contributor_place_access' => $hasContributorPlaceAccess,
         'coordinate_precision' => 'stored',
         'max_zoom' => 20,
