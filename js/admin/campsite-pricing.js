@@ -250,9 +250,9 @@
         JSON.stringify(readProfile()) !== JSON.stringify(state.profile.profile));
     const syncProfile = () => {
         $('profile').hidden = !state.place || !state.profile;
-        $('profile-fields').disabled = !state.profile?.editable || state.profileSaving || state.saving;
+        $('profile-fields').disabled = !state.profile?.editable || state.profileSaving || state.reportSaving || state.saving;
         $('profile-ranges').hidden = $('profile-mode').value !== 'estimated';
-        $('profile-save').disabled = !profileDirty() || state.profileSaving || state.saving;
+        $('profile-save').disabled = !profileDirty() || state.profileSaving || state.reportSaving || state.saving;
         $('profile-cancel').disabled = !profileDirty() || state.profileSaving || state.saving;
         $('exact-rates').hidden = !detailed();
         $('rate-help').textContent = detailed() ? 'Set separate prices for weekday, weekend, and holiday stays in this season.'
@@ -411,7 +411,7 @@
         return changes;
     };
     const syncSaveButton = () => {
-        $('save').disabled = state.saving || state.profileSaving || profileDirty() || (
+        $('save').disabled = state.saving || state.profileSaving || state.reportSaving || profileDirty() || (
             isMatching()
                 ? (!state.groupVersion || state.matchingCount < 1 || !state.seasonId)
                 : (!state.sitePayload?.version || Boolean(state.sitePayload.rate_conflict))
@@ -1463,6 +1463,8 @@
         }
         state.reportSaving = true;
         $('place-search').disabled = true;
+        syncProfile();
+        syncSaveButton();
         syncReportFacts();
         reportStatus('Saving shared Scout Report answers...');
         try {
@@ -1483,6 +1485,8 @@
         } finally {
             state.reportSaving = false;
             $('place-search').disabled = false;
+            syncProfile();
+            syncSaveButton();
             syncReportFacts();
         }
     });
