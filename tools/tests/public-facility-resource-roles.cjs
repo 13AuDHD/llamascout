@@ -154,3 +154,9 @@ assert.match(fullPlaceMap, /LlamaScoutMarkers\.icon\(L, 'place', markerRecord/);
 assert.match(read('partials/place/map.php'), /data-place-marker=/);
 assert.match(read('partials/place/map.php'), /llama_closure_enrich_map_places/);
 assert.ok(read('partials/place/map.php').indexOf('/js/map-markers.js') < read('partials/place/map.php').indexOf('/js/place-map.js'));
+
+assert.equal(markerLibrary.siteRecord({seasonal_operating_status:'closed'}).operating_status, 'seasonal');
+assert.equal(markerLibrary.siteRecord({is_closed:true, operating_status:'temporary', seasonal_operating_status:'closed'}).operating_status, 'temporary');
+assert.match(markerLibrary.svg('site', markerLibrary.siteRecord({is_closed:true, operating_status:'temporary'})), /stroke="#ef4444"/);
+assert.match(read('js/place-campsite-points.js'), /LlamaScoutMarkers\.icon\(L, 'site'/);
+assert.ok(read('api/place-campsite-points.php').indexOf('llama_site_can_read(') < read('api/place-campsite-points.php').indexOf('llama_campsite_closure_enrich('));
