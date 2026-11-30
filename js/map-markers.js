@@ -48,7 +48,7 @@
     const truthy = value => value === true || value === 1 || value === '1';
     const placeSymbol = type => own(placeSymbols, key(type)) ? placeSymbols[key(type)] : 'generic';
     const resourceService = (resource, preferred) => {
-        for (const candidate of [preferred, resource?.marker_service_type,
+        for (const candidate of [preferred, resource?.marker_service_type, resource?.service_type,
             resource?.services?.[0]?.service_type, resourceTypes[key(resource?.resource_type)]]) {
             if (own(services, key(candidate))) return key(candidate);
         }
@@ -153,13 +153,24 @@
     function icon(leaflet, kind, record = {}, options = {}) {
         const size = kind === 'place' ? 48 : kind === 'resource' ? 36 : kind === 'attached' ? 26 : status(record).left ? 32 : 24;
         const pinShape = kind === 'place' || kind === 'resource';
+        const sharedHost = ['admin.llamascout.com','account.llamascout.com'].includes(window.location?.hostname) ? 'https://llamascout.com' : '';
         return leaflet.divIcon({
             className: options.className || 'llama-marker-shell',
-            html: svg(kind, record, options.service),
+            html: svg(kind, record, options.service).replaceAll('href="/', 'href="'+sharedHost+'/'),
             iconSize: [size,size],
             iconAnchor: [size/2,pinShape ? size*45/48 : size/2],
             popupAnchor: [0,pinShape ? -size*40/48 : -size/2],
         });
     }
-    window.LlamaScoutMarkers = Object.freeze({colors, placeSymbols, services, placeSymbol, resourceService, status, statusLabels, siteRecord, partnerArtwork, statusIcon, svg, icon});
+    function featureIcon(leaflet, feature, place = {}, options = {}) {
+        const type = key(feature?.feature_type);
+        if (type === 'place_boundary') return icon(leaflet,'place',place,options);
+        if (type === 'camping_site') return icon(leaflet,'site',siteRecord(feature),options);
+        const resource = {
+            resource_type: feature?.resource_type || feature?.metadata?.resource_type,
+            marker_service_type: feature?.marker_service_type || feature?.service_type || feature?.metadata?.service_type || feature?.metadata?.facility_kind,
+        };
+        return icon(leaflet,'attached',resource,options);
+    }
+    window.LlamaScoutMarkers = Object.freeze({colors, placeSymbols, services, placeSymbol, resourceService, status, statusLabels, siteRecord, partnerArtwork, statusIcon, svg, icon, featureIcon});
 })();
