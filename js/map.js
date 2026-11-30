@@ -677,29 +677,6 @@
             ? `/assets/icons/${icon}.svg` : '';
     };
 
-    const mapMarkerClass = (place) => {
-        const feeStatus = campingFeeStatus(place);
-
-        if (isClosedPlace(place)) {
-            return ' is-closed';
-        }
-
-        if (isFeaturedPlace(place)) {
-            return ' is-featured';
-        }
-
-        if (feeStatus === 'paid') {
-            return ' is-paid';
-        }
-
-        if (feeStatus === 'mixed') {
-            return ' is-mixed';
-        }
-
-        return '';
-    };
-
-
     const markerIcon = (place) => {
         const partner = activePartner(place);
         const iconUrl = brandedMarkerUrl(partner);
@@ -712,19 +689,8 @@
                 popupAnchor: [0, -42]
             });
         }
-        return L.divIcon({
+        return window.LlamaScoutMarkers.icon(L, 'place', place, {
             className: 'map-place-marker-shell',
-            html: `
-                <span
-                    class="map-place-marker${
-                        mapMarkerClass(place)
-                    }"
-                    aria-hidden="true"
-                ></span>
-            `,
-iconSize: [36, 46],
-iconAnchor: [18, 44],
-popupAnchor: [0, -42]
         });
     };
 
@@ -1117,14 +1083,9 @@ popupAnchor: [0, -42]
 
 
     const resourceMarkerIcon = (resource) =>
-        L.divIcon({
-            className:
-                'map-resource-marker-shell',
-            html:
-                `<span class="map-resource-marker ${resourceTypeClass(resource)} ${resourceMarkerServiceClass(resource)}" aria-hidden="true"></span>`,
-            iconSize: [36, 36],
-            iconAnchor: [18, 18],
-            popupAnchor: [0, -20]
+        window.LlamaScoutMarkers.icon(L, 'resource', resource, {
+            className: 'map-resource-marker-shell',
+            service: preferences.matchingService(resource, resourceFilters),
         });
 
 
@@ -1623,6 +1584,9 @@ popupAnchor: [0, -42]
             if (prior && JSON.stringify(prior.resource) === JSON.stringify(resource)) {
                 // Keep the same marker and popup when it is still in view.
                 marker = prior.marker;
+                // A service filter can change the symbol without changing the Resource row.
+                const nextIcon = resourceMarkerIcon(resource);
+                if (marker.options.icon.options.html !== nextIcon.options.html) marker.setIcon(nextIcon);
                 const position = marker.getLatLng();
                 if (position.lat !== coords[0] || position.lng !== coords[1]) marker.setLatLng(coords);
                 previous.delete(resource.id);
