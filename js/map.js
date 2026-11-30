@@ -21,6 +21,7 @@
         status: document.getElementById('map-status'),
         precision: document.getElementById('map-location-precision'),
         results: document.getElementById('place-results'),
+        placeSummary: document.getElementById('place-results-summary'),
         placeSection: document.getElementById('place-results-section'),
         resourceResults: document.getElementById('resource-results'),
         resourceSection: document.getElementById('resource-results-section'),
@@ -78,6 +79,8 @@
     let visibleResources = [];
     let markers = [];
     let markerByPlace = new Map();
+    let placeClusterMarkers = new Map();
+    let placeMode = 'pins';
     let markerByResource = new Map();
     let memberMapAccess = initialMemberAccess;
     let selectedLayer = 'auto';
@@ -87,6 +90,7 @@
 
     const MAP_MAX_ZOOM = 20;
     const preferences = window.LlamaMapPreferences;
+    const placeClusters = window.LlamaPlaceClusters;
     let storage = null;
     try { storage = window.localStorage; } catch (_) { /* browser blocked storage */ }
     const savedView = preferences.readView(storage);
@@ -698,29 +702,13 @@
 
     // Null/blank coordinates must not become 0,0 through Number().
     // The server returns stored coordinates only for visible Places.
-    const placeCoordinates = (place) => {
-        const pair = (latitude, longitude) => {
-            if (latitude === null || latitude === undefined ||
-                longitude === null || longitude === undefined ||
-                String(latitude).trim() === '' ||
-                String(longitude).trim() === '') {
-                return null;
-            }
+    const placeCoordinates = placeClusters.coordinates;
 
-            const lat = Number(latitude);
-            const lng = Number(longitude);
-
-            if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
-                lat < -90 || lat > 90 || lng < -180 || lng > 180 ||
-                (lat === 0 && lng === 0)) {
-                return null;
-            }
-
-            return [lat, lng];
-        };
-
-        return pair(place.latitude, place.longitude);
+    const viewportBounds = (padding = 0) => {
+        const bounds = map.getBounds().pad(padding);
+        return [bounds.getSouth(),bounds.getWest(),bounds.getNorth(),bounds.getEast()];
     };
+    const mapPoint = point => [point[0],placeClusters.unwrapNear(point[1],map.getCenter().lng)];
 
     const activeFilterCount = () => {
         let count = savedOnly ? 1 : 0;
@@ -867,23 +855,12 @@
     };
 
 
-    const clearMarkers = () => {
-        markers.forEach((marker) => {
-            map.removeLayer(marker);
-        });
-
-        markers = [];
-        markerByPlace.clear();
-        markerByResource.clear();
-        clusterMarkers = [];
-    };
-
-
     const fitVisiblePlaces = () => {
         const bounds = [
             ...filteredPlaces
                 .map(placeCoordinates)
-                .filter(Boolean),
+                .filter(Boolean)
+                .map(mapPoint),
             ...filteredResources
                 .map(resourceCoordinates)
                 .filter(Boolean)
@@ -1468,19 +1445,8 @@
     };
 
     const placesInsideMap = () => {
-        const bounds = map.getBounds();
-
-        return filteredPlaces.filter((place) => {
-            const coordinates = placeCoordinates(place);
-
-            if (!coordinates) {
-                return false;
-            }
-
-            return bounds.contains(
-                L.latLng(coordinates[0], coordinates[1])
-            );
-        });
+        const bounds = viewportBounds();
+        return filteredPlaces.filter(place => placeClusters.within(placeCoordinates(place),bounds));
     };
 
 
@@ -1494,7 +1460,7 @@
         if (controls.results) {
             controls.results.innerHTML = '';
 
-            visiblePlaces.forEach((place) => {
+            visiblePlaces.slice(0,placeClusters.CARD_LIMIT).forEach((place) => {
                 controls.results.appendChild(
                     renderCard(
                         place,
@@ -1502,6 +1468,14 @@
                     )
                 );
             });
+        }
+
+        if (controls.placeSummary) {
+            const grouped = placeMode !== 'pins';
+            const limited = visiblePlaces.length > placeClusters.CARD_LIMIT;
+            controls.placeSummary.hidden = !visiblePlaces.length || (!grouped && !limited);
+            controls.placeSummary.textContent = (limited ? 'Showing ' + placeClusters.CARD_LIMIT + ' of ' + visiblePlaces.length.toLocaleString() + ' Places. ' : '')
+                + (grouped ? 'Select a green numbered group to zoom in.' : 'Zoom in or narrow your filters for more specific results.');
         }
 
         if (controls.resourceResults) {
@@ -1532,7 +1506,7 @@
 
         if (controls.status) {
             controls.status.textContent =
-                savedOnly ? `${visiblePlaces.length} saved Place${visiblePlaces.length === 1 ? '' : 's'} shown` : `${visiblePlaces.length} Place${visiblePlaces.length === 1 ? '' : 's'} · ${resourceMode === 'clusters' ? resourceCount : visibleResources.length} Resources${resourceMode === 'clusters' ? ' grouped' : ' shown'}` + (resourceStatus ? ' · ' + resourceStatus : '');
+                savedOnly ? `${visiblePlaces.length} saved Place${visiblePlaces.length === 1 ? '' : 's'} in view${placeMode !== 'pins' ? ' · grouped' : ''}` : `${visiblePlaces.length} Place${visiblePlaces.length === 1 ? '' : 's'} in view${placeMode !== 'pins' ? ' · grouped' : ''} · ${resourceMode === 'clusters' ? resourceCount : visibleResources.length} Resources${resourceMode === 'clusters' ? ' grouped' : ' shown'}` + (resourceStatus ? ' · ' + resourceStatus : '');
         }
 
         if (controls.empty) {
@@ -1631,44 +1605,92 @@
         }
     }
 
-    const render = (fitMap = false) => {
-        filteredPlaces =
-            places.filter(matches);
+    function zoomToPlaceCluster(cluster, mode) {
+        const minimum = placeClusters.nextZoom(mode,map.getZoom());
+        const [south,west,north,east] = cluster.bounds;
+        const center = mapPoint(cluster.center);
+        const shift = 360 * Math.round((center[1] - (west+east)/2)/360);
+        if (south === north && west === east) {
+            map.setView(center,minimum,{animate:false});
+            return;
+        }
+        const maxZoom = mode === 'states' ? placeClusters.REGION_MAX_ZOOM
+            : mode === 'regions' ? 15 : 20;
+        map.fitBounds([[south,west+shift],[north,east+shift]],{padding:[44,44],maxZoom,animate:false});
+        if (map.getZoom()<minimum) map.setView(center,minimum,{animate:false});
+    }
 
-        filteredResources =
-            resources.filter(resourceMatches);
+    function renderPlaceMarkers() {
+        const padded = viewportBounds(.2);
+        const plan = placeClusters.plan(filteredPlaces,map.getZoom(),padded);
+        placeMode = plan.mode;
 
-        clearMarkers();
-
-        filteredPlaces.forEach((place) => {
-            const coordinates = placeCoordinates(place);
-
-            if (!coordinates) {
-                return;
+        // Keep individual markers/popups stable while panning within a local view.
+        const wantedPins = new Set(plan.pins.map(entry=>entry.place));
+        for (const [place,marker] of markerByPlace) {
+            if (!wantedPins.has(place)) {
+                map.removeLayer(marker);
+                markerByPlace.delete(place);
             }
-
-            const marker = L.marker(
-                coordinates,
-                {
-                    icon: markerIcon(place)
-                }
-            );
-
+        }
+        for (const {place,point} of plan.pins) {
+            const coords = mapPoint(point);
+            const prior = markerByPlace.get(place);
+            if (prior) {
+                const previous = prior.getLatLng();
+                if (previous.lat !== coords[0] || previous.lng !== coords[1]) prior.setLatLng(coords);
+                continue;
+            }
+            const marker = L.marker(coords,{icon:markerIcon(place)});
             marker.bindPopup(popupHtml(place));
             marker.addTo(map);
-
-            markers.push(marker);
-            markerByPlace.set(place, marker);
-        });
-
-        renderResourceMarkers();
-
-        updateFilterCount();
-
-        if (fitMap) {
-            fitVisiblePlaces();
+            markerByPlace.set(place,marker);
         }
 
+        // State groups are complete; regional groups use stable world-pixel cells.
+        // Only instantiate regional clusters near the viewport, not across the country.
+        const wantedClusters = new Set();
+        for (const cluster of plan.clusters) {
+            if (plan.mode !== 'states' && !placeClusters.within(cluster.center,padded)
+                && !cluster.entries.some(entry=>placeClusters.within(entry.point,padded))) continue;
+            const coords = mapPoint(cluster.center);
+            const signature = JSON.stringify([plan.mode,cluster.count,coords,cluster.bounds]);
+            const key = plan.mode+':'+cluster.key;
+            wantedClusters.add(key);
+            const previous = placeClusterMarkers.get(key);
+            if (previous?.signature === signature) continue;
+            if (previous) map.removeLayer(previous.marker);
+            const count = cluster.count.toLocaleString();
+            const title = cluster.state ? cluster.state+' · '+count+' Places; zoom in' : count+' Places; zoom in';
+            const marker = L.marker(coords,{
+                icon:L.divIcon({
+                    className:'map-place-marker-shell map-place-cluster-shell',
+                    html:'<span class="map-place-cluster'+(cluster.state?' is-state':'')+'">'
+                        +(cluster.state?'<span class="map-place-cluster-state">'+escapeHtml(cluster.state)+'</span>':'')
+                        +'<span>'+escapeHtml(count)+'</span></span>',
+                    iconSize:cluster.state?[54,54]:[44,44],
+                    iconAnchor:cluster.state?[27,27]:[22,22],
+                }),
+                title,keyboard:true,riseOnHover:true,
+            }).addTo(map);
+            marker.on('click',()=>zoomToPlaceCluster(cluster,plan.mode));
+            placeClusterMarkers.set(key,{marker,signature});
+        }
+        for (const [key,entry] of placeClusterMarkers) {
+            if (!wantedClusters.has(key)) {
+                map.removeLayer(entry.marker);
+                placeClusterMarkers.delete(key);
+            }
+        }
+    }
+
+    const render = (fitMap = false) => {
+        filteredPlaces = places.filter(matches);
+        filteredResources = resources.filter(resourceMatches);
+        renderPlaceMarkers();
+        renderResourceMarkers();
+        updateFilterCount();
+        if (fitMap) fitVisiblePlaces();
         renderViewportCards();
     };
 
@@ -2023,7 +2045,7 @@
                 }
             }
 
-            places = data.places;
+            places = placeClusters.uniquePlaces(data.places);
             if (data.saved_places_available !== true) {
                 savedOnly = false;
                 if (controls.saved) controls.saved.hidden = true;
@@ -2107,6 +2129,7 @@
 
     map.on('moveend', () => {
         if (!placesLoaded) return;
+        renderPlaceMarkers();
         renderViewportCards();
         scheduleResourceLoad(false);
     });
