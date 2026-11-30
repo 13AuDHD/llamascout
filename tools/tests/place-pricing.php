@@ -201,3 +201,28 @@ check(llama_pricing_range_label(['min'=>24,'max'=>null]) === 'From $24', 'Minimu
 check(llama_pricing_range_label(['min'=>null,'max'=>100]) === 'Up to $100', 'Maximum only');
 check(llama_pricing_range_label(['min'=>null,'max'=>null]) === '', 'No invented estimated amount');
 echo "PASS: public schedule matrix, privacy, seasonal dates, units and estimated range labels\n";
+
+
+// Exact extended-stay amounts must not disappear from discovery or be
+// compared with nightly amounts without respecting their stay units.
+$extended = llama_pricing_empty();
+$extended['rows'] = [['unit'=>'week','price'=>175], ['unit'=>'month','price'=>500]];
+$extended = llama_pricing_validate($extended);
+check(llama_pricing_place_overview($extended) === ['label'=>'From: $175 / week','status'=>'paid'], 'Weekly rate establishes paid without inventing nightly prices');
+$extended['rows'][] = ['unit'=>'night','price'=>35];
+$extended = llama_pricing_validate($extended);
+check(llama_pricing_place_overview($extended) === ['label'=>'From: $35 / night','status'=>'paid'], 'Nightly label has priority, never compare unrelated stay units');
+$extended['rows'][0]['price'] = 0.0;
+check(llama_pricing_place_overview($extended)['status'] === 'mixed', 'Free and paid lodging options can occur in different stay units');
+$scopedWeekly = llama_pricing_empty();
+$scopedWeekly['rows'][] = ['unit'=>'week','match'=>['site_ids'=>[2]],'price'=>150];
+$scopedWeekly = llama_pricing_validate($scopedWeekly);
+check(llama_pricing_place_overview($scopedWeekly)['status'] === 'unknown', 'Scoped weekly rates require an authorized Site');
+check(llama_pricing_place_overview($scopedWeekly,[llama_pricing_for_site($scopedWeekly,$site,null,'week')]) === ['label'=>'From: $150 / week','status'=>'paid'], 'Authorized Site weekly price retains its unit');
+$weeklyOnly = llama_pricing_empty();
+$weeklyOnly['rows'][] = ['unit'=>'week','weekend_price'=>175];
+$mapInsert->execute([7,json_encode(llama_pricing_validate($weeklyOnly)),null]);
+$weeklyMap = llama_camping_fee_enrich_map_places($mapDb,[['id'=>7]])[0];
+check($weeklyMap['camping_fee_status'] === 'paid' && $weeklyMap['pricing_summary'] === 'From: $175 / week', 'Map uses exact extended-stay prices');
+check($mapResult[3]['camping_fee_status'] === 'paid' && $mapResult[3]['pricing_summary'] === 'Paid camping · Rates not published', 'Imported evidence is retained without inventing a price');
+echo "PASS: all lodging units and shared fee status consistency\n";
