@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -41,7 +41,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-group') {
+        if ($input['action'] === 'save-profile') {
+            if (!is_array($input['profile'] ?? null) || array_is_list($input['profile'])) {
+                throw new InvalidArgumentException('Invalid pricing profile.');
+            }
+            $result = admin_cpr_save_profile($db, (int) ($input['place_id'] ?? 0), $actorId,
+                (string) ($input['profile_version'] ?? ''), $input['profile']);
+        } elseif ($input['action'] === 'save-group') {
             $result = admin_cpr_save_rate_group(
                 $db,
                 (int) ($input['place_id'] ?? 0),
@@ -198,6 +204,7 @@ if (isset($_GET['ajax'])) {
             $respond([
                 'ok' => true,
                 'place' => $place,
+                'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId),
                 'sites' => $sites,
                 'review_queue_ready' => admin_cpr_reviews_ready($db),
                 'paid_sites' => admin_cpr_paid_site_queue(
@@ -299,7 +306,7 @@ if (isset($_GET['ajax'])) {
     }
 }
 
-$adminPageTitle = 'Campsite Pricing';
+$adminPageTitle = 'Rates & Closures';
 $adminPageEyebrow = 'Place Administration';
 $adminActiveNav = 'campsite_pricing';
 
@@ -308,7 +315,7 @@ require __DIR__ . '/_header.php';
 <div class="cpr" id="cpr" data-cpr-endpoint="/campsite-pricing.php">
     <input type="hidden" id="cpr-csrf"
            value="<?= htmlspecialchars(moderation_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
-    <p class="cpr-intro">Search for a Place, then select a Site to manage seasonal availability and rates.</p>
+    <p class="cpr-intro">Search for a Place to manage its pricing information. Select a Site only when editing individual or matching Site rates and seasonal availability.</p>
 
     <div class="cpr-card cpr-search-panel">
         <div class="cpr-search-row">
@@ -337,6 +344,45 @@ require __DIR__ . '/_header.php';
             </div>
         </div>
     </div>
+
+    <section class="cpr-card cpr-profile" id="cpr-profile" hidden>
+        <h2><?= llama_icon('tag') ?> Place pricing</h2>
+        <p>Choose how camping prices are reported for this Place. Existing exact rates are retained when switching methods.</p>
+        <fieldset id="cpr-profile-fields" disabled>
+            <label>Camping fee classification
+                <select id="cpr-profile-fee">
+                    <option value="">Automatic (use existing evidence)</option>
+                    <option value="free">Free</option><option value="paid">Paid</option>
+                    <option value="mixed">Mixed free and paid</option><option value="unknown">Unknown</option>
+                </select>
+            </label>
+            <label>Pricing method
+                <select id="cpr-profile-mode">
+                    <option value="detailed">Detailed</option>
+                    <option value="estimated">Estimated</option>
+                    <option value="contact">Contact for pricing</option>
+                </select>
+            </label>
+            <div id="cpr-profile-ranges" hidden>
+                <p>Enter any known minimum or maximum. Leave unknown amounts blank. Rates are estimates, not booking quotes.</p>
+                <?php foreach (['night'=>'Nightly','week'=>'Weekly','month'=>'Monthly'] as $unit => $label): ?>
+                    <div class="cpr-profile-range">
+                        <strong><?= $label ?></strong>
+                        <label>From ($)<input id="cpr-profile-<?= $unit ?>-min" type="number" min="0" max="999999.99" step="0.01" inputmode="decimal" placeholder="Unknown"></label>
+                        <label>To ($)<input id="cpr-profile-<?= $unit ?>-max" type="number" min="0" max="999999.99" step="0.01" inputmode="decimal" placeholder="Unknown"></label>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+            <label>Pricing notes<textarea id="cpr-profile-notes" rows="3" maxlength="2000" placeholder="Rates vary by Site, season or length of stay."></textarea></label>
+            <label>Pricing source or official website<input id="cpr-profile-url" type="url" placeholder="https://"></label>
+            <label>Last verified<input id="cpr-profile-verified" type="date"></label>
+            <div class="cpr-profile-actions">
+                <button type="button" class="cpr-ghost" id="cpr-profile-cancel">Discard changes</button>
+                <button type="button" class="cpr-save" id="cpr-profile-save" disabled>Save Place pricing</button>
+            </div>
+        </fieldset>
+        <p id="cpr-profile-status" role="status"></p>
+    </section>
 
     <div class="cpr-editor-layout" id="cpr-editor-layout">
         <aside class="cpr-card cpr-seasons">
@@ -377,7 +423,7 @@ require __DIR__ . '/_header.php';
 
                 <div class="cpr-rate-panel">
                     <h3 id="cpr-rates-title">Rates for selected Site</h3>
-                    <p>Set separate prices for weekday, weekend, and holiday stays in this season.</p>
+                    <p id="cpr-rate-help">Set separate prices for weekday, weekend, and holiday stays in this season.</p>
                     <div class="cpr-rate-types">
                         <span>Site / Rate Type</span>
                         <div class="cpr-segments" role="group" aria-label="Site capacity">
@@ -395,7 +441,7 @@ require __DIR__ . '/_header.php';
                             <button type="button" data-utility="full" aria-pressed="false">Hookups</button>
                         </div>
                     </div>
-                    <div class="cpr-rate-rows">
+                    <div class="cpr-rate-rows" id="cpr-exact-rates">
                         <?php foreach ([
                             ['weekday', 'calendar', 'Weekday Rate', 'Typically Sunday through Thursday'],
                             ['weekend', 'calendar', 'Weekend Rate', 'Typically Friday and Saturday'],
