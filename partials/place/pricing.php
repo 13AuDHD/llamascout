@@ -2,6 +2,13 @@
 // Only show rates whose selectors can be published at Place level.
 require_once dirname(__DIR__, 2) . '/app/place-pricing.php';
 $rateDoc = llama_pricing_document(db(), $placeReportSource ?? $place);
+// Hide dormant exact rows when another informational pricing mode is selected.
+// The full duration matrix follows in the public presentation stage.
+if (($rateDoc['profile']['mode'] ?? 'detailed') !== 'detailed') {
+    $overview = llama_pricing_place_overview($rateDoc);
+    if ($overview['label'] !== '') echo '<p>' . $e($overview['label']) . '</p>';
+    return;
+}
 $rateSeasons = array_column($publicReportSeasons ?? [], null, 'id');
 $rateGroups = ['base' => ['name' => '', 'cards' => []]];
 $ratePublicSites = null;
