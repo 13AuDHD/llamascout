@@ -104,3 +104,30 @@ assert.match(resources, /account\.llamascout\.com\/contributions\.php\?submitted
     'New Resource should return to contributor submissions');
 
 console.log('PASS: standalone Resource pins, legacy Area markers and independently submitted Parent-linked Facilities');
+
+
+const markerWindow = {};
+require('node:vm').runInNewContext(read('js/map-markers.js'), {window: markerWindow});
+const markerLibrary = markerWindow.LlamaScoutMarkers;
+for (const type of Object.keys(markerLibrary.placeSymbols)) {
+    assert.notEqual(markerLibrary.placeSymbol(type), 'generic', type);
+    assert.match(markerLibrary.svg('place', {type}), /<svg/);
+}
+for (const service of Object.keys(markerLibrary.services)) {
+    assert.ok(markerLibrary.svg('resource', {}, service).includes('/assets/icons/' + markerLibrary.services[service] + '.svg'));
+}
+assert.equal(markerLibrary.placeSymbol('constructor'), 'generic');
+assert.equal(markerLibrary.placeSymbol('unknown-category'), 'generic');
+const combined = markerLibrary.status({is_closed: true, operating_status: 'seasonal', is_featured: true, is_saved: true, camping_fee_status: 'paid', map_partner: {relationship: 'affiliate'}});
+assert.equal(combined.outline, '#ef4444');
+assert.equal(combined.left, 'seasonal');
+assert.equal(Array.from(combined.right).join(','), 'saved,featured');
+assert.equal(markerLibrary.status({is_closed: true}).left, 'closed');
+assert.equal(markerLibrary.status({is_featured: true}).outline, '#4294ff');
+assert.equal(markerLibrary.status({camping_fee_status: 'unknown'}).right.length, 0);
+assert.equal(markerLibrary.status({camping_fee_status: 'mixed'}).right[0], 'mixed');
+assert.match(markerLibrary.svg('attached'), /<rect/);
+assert.match(markerLibrary.svg('site'), /<circle/);
+assert.ok(read('map.php').indexOf('/js/map-markers.js') < read('map.php').indexOf('/js/map.js'));
+assert.match(mapJs, /LlamaScoutMarkers\.icon\(L, 'place'/);
+assert.match(mapJs, /LlamaScoutMarkers\.icon\(L, 'resource'/);
