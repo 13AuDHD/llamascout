@@ -19,7 +19,18 @@ if ($rateMode === 'detailed' && array_filter($rateDoc['rows'], 'llama_pricing_ro
     }
 }
 $rateGroups = llama_pricing_public_matrix($rateDoc, $publicReportSeasons ?? [], $ratePublicSites);
+// Use the same evidence and active/public Site resolution as the map badge.
+// If an optional evidence source fails, retain the local authorized schedule.
 $rateStatus = llama_pricing_place_overview($rateDoc)['status'];
+try {
+    require_once dirname(__DIR__, 2) . '/app/camping-fee-map.php';
+    $rateMapProjection = llama_camping_fee_enrich_map_places(db(), [$ratePlace]);
+    $rateStatus = $rateMapProjection[0]['camping_fee_status'] ?? $rateStatus;
+} catch (Throwable $error) {
+    if (function_exists('llama_log_caught_exception')) {
+        llama_log_caught_exception($error, 'scout-report.pricing-status');
+    }
+}
 $rateRanges = [];
 foreach (['night'=>'Nightly', 'week'=>'Weekly', 'month'=>'Monthly'] as $unit => $heading) {
     $range = llama_pricing_range_label($rateProfile['ranges'][$unit]);
