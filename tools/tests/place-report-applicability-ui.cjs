@@ -309,14 +309,17 @@ async function testAdminSiteEditing(overrides = null) {
             control: {zoom: () => ({addTo() {}})},
             tileLayer: () => ({addTo() {}, bringToBack() {}}),
             latLngBounds: () => ({extend: point => points.push(point), isValid: () => points.length > 0}),
-            circleMarker: point => {
+            divIcon: options => ({options}),
+            marker: (point, options) => {
                 const pin = {
                     addTo: () => pin,
                     bindTooltip() {},
                     on: (event, handler) => { pin[event] = handler; },
                     getLatLng: () => point,
-                    setStyle() {},
-                    setRadius() {},
+                    options,
+                    getElement: () => pin.element,
+                    element: w.document.createElement('div'),
+                    setZIndexOffset() {},
                 };
                 pins.push(pin);
                 return pin;
@@ -330,6 +333,7 @@ async function testAdminSiteEditing(overrides = null) {
             return {ok: true, text: async () => '{"success":true}'};
         };
         w.eval(source);
+        w.eval(fs.readFileSync(path.resolve(__dirname, '../../js/map-markers.js'), 'utf8'));
         for (const script of ['place-report-save.js', 'place-map.js', 'place-context.js']) {
             w.eval(fs.readFileSync(path.resolve(__dirname, '../../js/admin', script), 'utf8'));
         }
@@ -343,6 +347,7 @@ async function testAdminSiteEditing(overrides = null) {
         const picker = get('[data-admin-campsite-selector]');
         assert.equal(get('[data-admin-site-picker]').hidden, false, 'The Site picker is independent of questions and Place type');
         assert.equal(pins.length, 1, 'A saved Site point renders without any map feature geometry');
+        assert.match(pins[0].options.icon.options.html, /#d78218/, 'Site marker retains the shared orange identity');
         if (overrides) {
             assert.equal(picker.value, site.id, 'Opening a direct Site link keeps the Site selected');
             assert.equal(input('tent_pad').value, '0', 'Direct Site links load existing answers');
