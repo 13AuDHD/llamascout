@@ -522,36 +522,54 @@ function llama_pricing_contact_overview(array $doc): array
     return ['label' => $status === 'free' ? 'Free' : 'Contact for pricing', 'status' => $status];
 }
 
+/** Base accommodation units, in display priority. Vehicle fees are never lodging. */
+function llama_pricing_overnight_units(): array
+{
+    return ['night', 'week', 'month', 'stay', 'season', 'person_night'];
+}
+
 /** Without public Site results, only use the Place's general rates. */
 function llama_pricing_place_overview(array $doc, ?array $sitePrices = null): array
 {
     if (($doc['profile']['mode'] ?? 'detailed') === 'estimated') return llama_pricing_estimated_overview($doc);
     if (($doc['profile']['mode'] ?? 'detailed') === 'contact') return llama_pricing_contact_overview($doc);
     $explicit = llama_pricing_profile_status($doc);
+    $units = llama_pricing_overnight_units();
     if ($sitePrices === null) {
         $sitePrices = [];
         foreach ($doc['rows'] as $row) {
-            if (($row['unit'] ?? 'night') !== 'night' || llama_pricing_row_targets_sites($row)) continue;
-            $sitePrices[] = llama_pricing_row_price($doc, $row, null);
+            $unit = $row['unit'] ?? 'night';
+            if (!in_array($unit, $units, true) || llama_pricing_row_targets_sites($row)) continue;
+            $sitePrices[] = llama_pricing_row_price($doc, $row, null) + ['unit' => $unit];
         }
     }
 
-    $values = [];
+    $byUnit = [];
+    $hasFree = false;
+    $hasPaid = false;
     foreach ($sitePrices as $price) {
-        if ($price['state'] !== 'priced') continue;
-        $values[] = $price['minimum'];
-        $values[] = $price['maximum'];
+        $unit = $price['unit'] ?? 'night';
+        if (($price['state'] ?? '') !== 'priced' || !in_array($unit, $units, true)) continue;
+        $min = $price['minimum'] ?? $price['amount'] ?? null;
+        $max = $price['maximum'] ?? $price['amount'] ?? null;
+        if ($min === null || $max === null) continue;
+        $byUnit[$unit][] = (float) $min;
+        $hasFree = $hasFree || (float) $min === 0.0;
+        $hasPaid = $hasPaid || (float) $max > 0.0;
     }
-    if (!$values) return ['label' => '', 'status' => $explicit ?? 'unknown'];
+    if (!$byUnit) return ['label' => '', 'status' => $explicit ?? 'unknown'];
 
-    $minimum = (float) min($values);
-    $maximum = (float) max($values);
-    if ($maximum === 0.0) return ['label' => 'Free', 'status' => $explicit ?? 'free'];
-
-    return [
-        'label' => 'From: ' . llama_pricing_money($minimum) . ' / night',
-        'status' => $explicit ?? ($minimum === 0.0 ? 'mixed' : 'paid'),
-    ];
+    $status = $explicit ?? ($hasPaid ? ($hasFree ? 'mixed' : 'paid') : 'free');
+    if (!$hasPaid && $status === 'free') return ['label' => 'Free', 'status' => $status];
+    foreach ($units as $unit) {
+        if (!isset($byUnit[$unit])) continue;
+        $suffix = $unit === 'person_night' ? 'person / night' : $unit;
+        // Never compare amounts in different stay units or convert them
+        // into hypothetical nightly prices.
+        return ['label' => 'From: ' . llama_pricing_money(min($byUnit[$unit])) . ' / ' . $suffix,
+            'status' => $status];
+    }
+    return ['label' => '', 'status' => $status];
 }
 
 function llama_pricing_place_summary(array $doc): string
@@ -576,7 +594,8 @@ function llama_pricing_public_place_overview(PDO $db, array $place, array $doc):
         unset($row);
     }
     foreach ($doc['rows'] as $row) {
-        if (($row['unit'] ?? 'night') !== 'night' || !llama_pricing_row_targets_sites($row)
+        if (!in_array($row['unit'] ?? 'night', llama_pricing_overnight_units(), true)
+            || !llama_pricing_row_targets_sites($row)
             || llama_pricing_row_price($doc, $row, null)['state'] !== 'priced') continue;
 
         require_once __DIR__ . '/place-campsites.php';
@@ -592,8 +611,17 @@ function llama_pricing_public_place_overview(PDO $db, array $place, array $doc):
         );
         if (!$sites) break;
 
-        $pricedSites = llama_pricing_enrich_sites($db, $place, $sites, $doc);
-        return llama_pricing_place_overview($doc, array_column($pricedSites, 'pricing'));
+        $contexts = llama_pricing_effective_site_contexts($db, $placeId, $sites, $doc);
+        $usedUnits = array_unique(array_map(static fn ($rate) => $rate['unit'] ?? 'night', $doc['rows']));
+        $prices = [];
+        foreach ($sites as $site) {
+            $context = $contexts[(int) ($site['id'] ?? 0)] ?? $site;
+            foreach (llama_pricing_overnight_units() as $unit) {
+                if (!in_array($unit, $usedUnits, true)) continue;
+                $prices[] = llama_pricing_for_site($doc, $context, null, $unit);
+            }
+        }
+        return llama_pricing_place_overview($doc, $prices);
     }
 
     return llama_pricing_place_overview($doc);
