@@ -179,22 +179,8 @@
     });
 
     const setSiteSummary = () => {
-        const site = state.site;
-        const place = state.place;
-        $('site-title').textContent = isMatching()
-            ? 'Matching Sites' : (site ? site.label : (place ? 'Select a Site' : 'Choose a Site'));
-        $('site-subtitle').textContent = isMatching()
-            ? 'Select one or more Site attributes below to match pricing and availability.'
-            : (site ? [place?.name, titleCase(site.type)].filter(Boolean).join(' · ')
-            : (place ? 'Choose a Site above to edit its pricing.' : 'Select a Place and Site above to see its details.'));
-        $('max-people').textContent = site?.max_people ?? '—';
-        $('max-vehicles').textContent = site?.max_vehicles ?? '—';
-        $('layout').textContent = site?.layout ? titleCase(site.layout) : '—';
-        $('hookups').textContent = site?.electric
-            ? titleCase(site.electric)
-            : (site?.hookups ? titleCase(site.hookups) : '—');
         $('rates-title').textContent = isMatching()
-            ? 'Rates for matching Sites' : 'Rates for ' + (site?.label || 'selected Site');
+            ? 'Rates for matching Sites' : 'Rates for ' + (state.site?.label || 'selected Site');
     };
     const normalizedAmount = value => value == null || value === ''
         ? '' : Number(value).toFixed(2);
@@ -1307,20 +1293,6 @@
             $('site').disabled = !state.sites.length;
             setEditorEnabled(Boolean(selected()));
         }
-    });
-    root.querySelectorAll('[data-cpr-view]').forEach(button => {
-        button.addEventListener('click', () => {
-            if (button.dataset.cprView === 'pricing') return;
-            if (!state.place || !state.site) {
-                status('Choose a Place and Site first.');
-                return;
-            }
-            const fragment = button.dataset.cprView === 'photos' ? '#photos' : '#place-report';
-            const url = '/place.php?id=' + encodeURIComponent(state.place.id) +
-                '&report_scope=site&report_source=campsite_record&report_target=' +
-                encodeURIComponent(state.site.id) + fragment;
-            window.location.href = url;
-        });
     });
     // Existing Admin Place links can open the new pricing editor preselected.
     const params = new URLSearchParams(window.location.search);

@@ -70,3 +70,9 @@ assert.ok(!approved.includes("'pricing' => ['Campsite Rates', ['place_rate_cards
     'Retired pricing JSON must not appear as an approved Scout Report question');
 
 console.log('PASS: dedicated Campsite Pricing controller, assets, authorization, canonical storage, and seasonal controls');
+
+assert.doesNotMatch(controller, /class="cpr-card cpr-site-banner"/);
+assert.doesNotMatch(controller, /data-cpr-view=/);
+assert.doesNotMatch(browser, /\$\('site-title'\)|\$\('site-subtitle'\)|\$\('max-people'\)|\$\('max-vehicles'\)/);
+has(browser, "$('rates-title').textContent = isMatching()", 'Selected Site rates heading remains dynamic');
+has(controller, 'id="cpr-matching-count"', 'Matching Site count remains in the selection panel');
