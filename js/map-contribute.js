@@ -19,9 +19,17 @@
         maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
     const refLayer = L.featureGroup().addTo(map);
+    const placeRecord = {type:root.dataset.placeType};
+    // Noninteractive reference markers must not intercept perimeter clicks.
+    L.marker([Number(root.dataset.lat),Number(root.dataset.lng)], {
+        icon:window.LlamaScoutMarkers.icon(L,'place',placeRecord), interactive:false,keyboard:false
+    }).addTo(refLayer);
     for (const feature of existing) {
         if (!feature.geometry) continue;
         L.geoJSON(feature.geometry, {
+            pointToLayer:(_,latlng)=>L.marker(latlng,{
+                icon:window.LlamaScoutMarkers.featureIcon(L,feature,placeRecord),interactive:false,keyboard:false
+            }),
             style: { color: feature.feature_type === 'camping_site' ? '#e88b17'
                 : feature.feature_type === 'parking_area' ? '#3275d5' : '#279e59',
                 weight: 2, fillOpacity: 0.05 }, interactive: false
