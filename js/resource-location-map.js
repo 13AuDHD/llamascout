@@ -41,12 +41,9 @@
     const marker = L.marker(coordinates, {
         title: element.dataset.name || 'Resource',
         alt: element.dataset.name || 'Resource',
-        icon: L.divIcon({
-            className: 'place-map-marker-shell',
-            html: '<span class="place-map-marker resource-location-marker" aria-hidden="true"></span>',
-            iconSize: [36, 46],
-            iconAnchor: [18, 44],
-            popupAnchor: [0, -42],
+        icon: window.LlamaScoutMarkers.icon(L, 'resource', {
+            resource_type: element.dataset.resourceType,
+            marker_service_type: element.dataset.markerService,
         }),
     }).addTo(map);
     marker.bindPopup(popup.content.firstElementChild.cloneNode(true), {
