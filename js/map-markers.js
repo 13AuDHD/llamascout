@@ -73,7 +73,7 @@
     function status(place) {
         const closed = truthy(place?.is_closed);
         const featured = key(place?.status) === 'featured' || truthy(place?.is_featured);
-        // The saved flag is supplied only by a future authorized viewer projection.
+        // The saved flag is viewer-specific and comes from the authorized map projection.
         const saved = truthy(place?.is_saved);
         const affiliate = key(place?.map_partner?.relationship) === 'affiliate';
         const fee = key(place?.camping_fee_status);
