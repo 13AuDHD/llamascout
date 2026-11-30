@@ -168,7 +168,7 @@
         if (type === 'camping_site') return icon(leaflet,'site',siteRecord(feature),options);
         const resource = {
             resource_type: feature?.resource_type || feature?.metadata?.resource_type,
-            marker_service_type: feature?.marker_service_type || feature?.service_type || feature?.metadata?.service_type || feature?.metadata?.facility_kind,
+            marker_service_type: feature?.marker_service_type || feature?.service_type || feature?.metadata?.service_type || feature?.facility_kind || feature?.metadata?.facility_kind,
         };
         return icon(leaflet,'attached',resource,options);
     }
