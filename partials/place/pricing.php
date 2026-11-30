@@ -1,133 +1,109 @@
 <?php
-// Only show rates whose selectors can be published at Place level.
+// Read-only informational schedule. The surrounding Scout Report is already
+// authorized; individual Site selectors retain the stricter public policy.
 require_once dirname(__DIR__, 2) . '/app/place-pricing.php';
-$rateDoc = llama_pricing_document(db(), $placeReportSource ?? $place);
-// Hide dormant exact rows when another informational pricing mode is selected.
-// The full duration matrix follows in the public presentation stage.
-if (($rateDoc['profile']['mode'] ?? 'detailed') !== 'detailed') {
-    $overview = llama_pricing_place_overview($rateDoc);
-    if ($overview['label'] !== '') echo '<p>' . $e($overview['label']) . '</p>';
-    return;
-}
-$rateSeasons = array_column($publicReportSeasons ?? [], null, 'id');
-$rateGroups = ['base' => ['name' => '', 'cards' => []]];
-$ratePublicSites = null;
-foreach ($rateDoc['rows'] as $rate) {
-    if (!empty($rate['needs_review'])) continue;
-    $match = $rate['match'] ?? [];
-    $scope = '';
-    if (llama_pricing_row_targets_sites($rate)) {
-        if (empty($match['site_ids']) || !empty($match['area_ids'])
-            || !empty($match['feature_ids']) || !empty($match['legacy_site'])) continue;
-
-        if ($ratePublicSites === null) {
-            require_once dirname(__DIR__, 2) . '/app/place-campsites.php';
-            $ratePlace = $placeReportSource ?? $place;
-            $ratePlaceId = (int) $ratePlace['id'];
-            $restricted = llama_site_restricted_visibility_ids(db(), $ratePlaceId);
-            $ratePublicSites = [];
-            foreach (llama_place_campsites(db(), $ratePlaceId) as $site) {
-                if (llama_site_is_public($ratePlace, $site, $restricted)) {
-                    $ratePublicSites[(int) $site['id']] = $site['display_name'];
-                }
-            }
+$ratePlace = $placeReportSource ?? $place;
+$rateDoc = llama_pricing_document(db(), $ratePlace);
+if (!empty($rateDoc['invalid'])) return;
+$rateProfile = $rateDoc['profile'];
+$rateMode = $rateProfile['mode'];
+$ratePublicSites = [];
+if ($rateMode === 'detailed' && array_filter($rateDoc['rows'], 'llama_pricing_row_targets_sites')) {
+    require_once dirname(__DIR__, 2) . '/app/place-campsites.php';
+    $ratePlaceId = (int) $ratePlace['id'];
+    $restricted = llama_site_restricted_visibility_ids(db(), $ratePlaceId);
+    foreach (llama_place_campsites(db(), $ratePlaceId) as $site) {
+        if (llama_site_is_public($ratePlace, $site, $restricted)) {
+            $ratePublicSites[(int) $site['id']] = (string) $site['display_name'];
         }
-        if (array_diff($match['site_ids'], array_keys($ratePublicSites))) continue;
-        $scope = count($match['site_ids']) <= 3
-            ? implode(', ', array_intersect_key($ratePublicSites, array_flip($match['site_ids'])))
-            : count($match['site_ids']) . ' selected Sites';
-    }
-    $category = ucfirst((string) ($match['category'] ?? ''));
-    $conditions = array_filter([
-        $category,
-        match ($match['hookups'] ?? '') {
-            'none' => 'No hookups', 'electric' => 'Electric', 'full' => 'Full hookups', default => '',
-        },
-        ucwords(str_replace('_', ' ', (string) ($match['layout'] ?? ''))),
-        $match['raw_type'] ?? '',
-        $match['loop'] ?? '',
-    ]);
-    $label = (string) ($rate['name'] ?? '');
-    if ($label === '' || strcasecmp($label, 'Place base price') === 0 || strcasecmp($label, 'Camping') === 0) {
-        $label = implode(' · ', $conditions) ?: 'Base Price';
-    }
-    // The extra vehicle charge is a surcharge per additional vehicle,
-    // not part of a Site's nightly base rate.
-    if (($rate['unit'] ?? '') === 'vehicle_night'
-        && stripos($label, 'Extra vehicle') === false) {
-        $label .= ' · Extra vehicle';
-    }
-    $rateGroups['base']['cards'][] = [$label, $rate, $rate['unit'], $rate['holiday_prices'] ?? [], $scope];
-    foreach ($rate['seasons'] ?? [] as $period) {
-        if (isset($period['season_id'])) {
-            $season = $rateSeasons[$period['season_id']] ?? null;
-            if ($season === null) continue;
-            $key = 'season:' . $period['season_id'];
-            $heading = $season['name'];
-        } else {
-            $key = 'legacy:' . json_encode([$period['name'], $period['start'], $period['end'], $period['recurring']]);
-            $heading = ($period['name'] ?: 'Season') . ' · ' . $period['start'] . ' to ' . $period['end'];
-        }
-        $rateGroups[$key]['name'] = $heading;
-        $rateGroups[$key]['cards'][] = [$label, $period, $rate['unit'], [], $scope];
     }
 }
-
-$renderedRates = false;
-$showWeekendNights = false;
-foreach ($rateGroups as $groupKey => $group):
-    $cards = [];
-    foreach ($group['cards'] as [$label, $prices, $unit, $events, $scope]) {
-        $values = [];
-        foreach (['price' => 'Weekday', 'weekend_price' => 'Weekend', 'holiday_price' => 'Holiday'] as $key => $dayType) {
-            if (($prices[$key] ?? null) !== null) {
-                $values[$dayType] = llama_pricing_label(['state' => 'priced', 'amount' => $prices[$key]], $unit);
-            }
-        }
-        foreach ($rateDoc['holidays'] as $event) {
-            if (($events[$event['id']] ?? null) !== null) {
-                $values[$event['name'] ?: 'Holiday / event'] = llama_pricing_label(
-                    ['state' => 'priced', 'amount' => $events[$event['id']]], $unit
-                );
-            }
-        }
-        if (isset($values['Weekend'])) $showWeekendNights = true;
-        if ($values) $cards[] = [$label, $values, $scope, $unit];
-    }
-    if (!$cards) continue;
-    $renderedRates = true;
-    ?>
-    <div class="scout-report-subsection">
-        <?php if ($group['name'] !== ''): ?>
-            <h4><?= $e($group['name']) ?></h4>
-        <?php elseif (count($rateGroups) > 1): ?>
-            <h4>Base schedule</h4>
+$rateGroups = llama_pricing_public_matrix($rateDoc, $publicReportSeasons ?? [], $ratePublicSites);
+$rateStatus = llama_pricing_place_overview($rateDoc)['status'];
+$rateRanges = [];
+foreach (['night'=>'Nightly', 'week'=>'Weekly', 'month'=>'Monthly'] as $unit => $heading) {
+    $range = llama_pricing_range_label($rateProfile['ranges'][$unit]);
+    if ($range !== '') $rateRanges[$heading] = $range;
+}
+if ($rateMode === 'detailed' && !$rateGroups && $rateStatus === 'unknown'
+    && !$rateProfile['notes'] && !$rateProfile['source_url']) return;
+$unitLabels = ['night'=>'Per night','week'=>'Per week','month'=>'Per month','stay'=>'Per stay',
+    'season'=>'Per season','person_night'=>'Per person / night','vehicle_night'=>'Per extra vehicle / night'];
+$rateCell = static fn ($value) => $value === null ? 'Not published' : llama_pricing_money((float) $value);
+$rateDayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+$rateHasWeekend = false;
+?>
+<div class="scout-pricing-matrix" data-place-pricing>
+    <h4><?= $e(match ($rateMode) {
+        'estimated'=>'Estimated camping rates', 'contact'=>'Camping rates', default=>'Published camping rates',
+    }) ?></h4>
+    <?php if ($rateStatus !== 'unknown'): ?>
+        <p><strong><?= $e(match ($rateStatus) {
+            'free'=>'Free camping', 'paid'=>'Paid camping', 'mixed'=>'Free and paid camping options',
+        }) ?></strong></p>
+    <?php endif; ?>
+    <?php if ($rateMode === 'estimated'): ?>
+        <?php if ($rateRanges): ?>
+            <div class="pricing-scroll" tabindex="0" role="region" aria-label="Estimated camping rates">
+                <table aria-label="Estimated camping rates in US dollars">
+                    <thead><tr><th scope="col">Stay duration</th><th scope="col">Estimated price (USD)</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($rateRanges as $heading => $range): ?>
+                        <tr><th scope="row"><?= $e($heading) ?></th><td><?= $e($range) ?></td></tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <p>Estimated amounts have not been published.</p>
         <?php endif; ?>
-        <div class="scout-report-grid">
-            <?php foreach ($cards as [$label, $values, $scope, $unit]): ?>
-                <article class="scout-report-item scout-report-value-item">
-                    <div class="scout-report-value-content">
-                        <span><?= $e($label) ?></span>
-                        <?php if ($scope !== ''): ?>
-                            <small><?= $e($scope) ?></small>
-                        <?php endif; ?>
-                        <?php foreach ($values as $dayType => $amount): ?>
-                            <?php $dayLabel = $unit === 'vehicle_night' && $dayType === 'Weekday'
-                                ? 'Per extra vehicle' : $dayType; ?>
-                            <strong><?= $e(
-                                count($values) === 1 && $dayLabel === 'Weekday'
-                                    ? $amount : $dayLabel . ' · ' . $amount
-                            ) ?></strong>
+        <p class="pricing-caption">Rates are approximate and may vary by Site, season and length of stay. Confirm with the property.</p>
+    <?php elseif ($rateMode === 'contact'): ?>
+        <?php if ($rateStatus !== 'free'): ?><p>Contact the property for current rates.</p><?php endif; ?>
+    <?php else: ?>
+        <?php foreach ($rateGroups as $group): ?>
+            <div>
+                <h4><?= $e($group['name']) ?></h4>
+                <?php if ($group['dates'] !== ''): ?><p class="pricing-caption"><?= $e($group['dates']) ?></p><?php endif; ?>
+                <div class="pricing-scroll" tabindex="0" role="region" aria-label="<?= $e($group['name'] . ' pricing') ?>">
+                    <table aria-label="<?= $e($group['name'] . ' published rates in US dollars') ?>">
+                        <thead><tr><th scope="col">Site / rate</th><th scope="col">Weekday</th><th scope="col">Weekend</th><th scope="col">Holiday</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($group['rows'] as $rate): ?>
+                            <?php $rateHasWeekend = $rateHasWeekend || $rate['amounts']['weekend_price'] !== null; ?>
+                            <tr>
+                                <th scope="row"><?= $e($rate['label']) ?>
+                                    <small class="pricing-row-detail"><?= $e($unitLabels[$rate['unit']] ?? $rate['unit']) ?></small>
+                                    <?php if ($rate['scope'] !== ''): ?><small class="pricing-row-detail"><?= $e($rate['scope']) ?></small><?php endif; ?>
+                                    <?php if ($rate['notes'] !== ''): ?><small class="pricing-row-detail"><?= $e($rate['notes']) ?></small><?php endif; ?>
+                                    <?php if ($rate['source_url'] !== ''): ?><a class="pricing-row-detail" href="<?= $e($rate['source_url']) ?>" target="_blank" rel="noopener noreferrer">Rate source</a><?php endif; ?>
+                                    <?php if ($rate['verified_on'] !== ''): ?><small class="pricing-row-detail">Verified <?= $e($rate['verified_on']) ?></small><?php endif; ?>
+                                </th>
+                                <?php foreach ($rate['amounts'] as $amount): ?>
+                                    <td<?= $amount === null ? ' class="pricing-missing"' : '' ?>><?= $e($rateCell($amount)) ?></td>
+                                <?php endforeach; ?>
+                            </tr>
+                            <?php foreach ($rate['events'] as $event): ?>
+                                <tr><th scope="row" class="pricing-event"><?= $e($event['name']) ?><small class="pricing-row-detail"><?= $e($rate['label'] . ' · ' . $event['dates']) ?></small></th>
+                                    <td colspan="3"><?= $e($rateCell($event['amount'])) ?> <small>event rate</small></td></tr>
+                            <?php endforeach; ?>
                         <?php endforeach; ?>
-                    </div>
-                </article>
-            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        <?php endforeach; ?>
+        <?php if (!$rateGroups && $rateStatus !== 'free'): ?><p>Exact rates have not been published.</p><?php endif; ?>
+        <?php if ($rateHasWeekend): ?>
+            <p class="pricing-caption">Weekend nights: <?= $e(implode(', ', array_map(static fn ($day) => $rateDayNames[$day], $rateDoc['weekend_days'])) ?: 'None') ?></p>
+        <?php endif; ?>
+        <?php if ($rateGroups): ?><p class="pricing-caption">All amounts in USD. Unpublished cells may inherit another applicable rate; they do not mean free. Published schedules are not live quotes or availability.</p><?php endif; ?>
+    <?php endif; ?>
+    <?php if ($rateProfile['notes'] !== ''): ?><p class="pricing-profile-notes"><?= $e($rateProfile['notes']) ?></p><?php endif; ?>
+    <?php if ($rateProfile['source_url'] !== '' || $rateProfile['verified_on'] !== ''): ?>
+        <div class="pricing-profile-meta">
+            <?php if ($rateProfile['source_url'] !== ''): ?><a href="<?= $e($rateProfile['source_url']) ?>" target="_blank" rel="noopener noreferrer">Official pricing / source</a><?php endif; ?>
+            <?php if ($rateProfile['verified_on'] !== ''): ?><span>Last verified <?= $e($rateProfile['verified_on']) ?></span><?php endif; ?>
         </div>
-    </div>
-<?php endforeach; ?>
-<?php if ($showWeekendNights): ?>
-    <?php $dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; ?>
-    <p>Weekend nights: <?= $e(implode(', ', array_map(static fn ($day) => $dayNames[$day], $rateDoc['weekend_days'])) ?: 'None') ?></p>
-<?php elseif (!$renderedRates): ?>
-    <p>No campsite rates have been published in Campsite Pricing.</p>
-<?php endif; ?>
+    <?php endif; ?>
+</div>

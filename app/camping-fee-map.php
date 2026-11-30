@@ -391,10 +391,17 @@ function llama_camping_fee_enrich_map_places(PDO $db, array $places): array
         }
     }
     foreach ($places as &$place) {
-        $place['pricing_summary'] = $labels[(int) ($place['id'] ?? 0)] ?? '';
-
-        $place['camping_fee_status'] =
-            $statuses[(int) ($place['id'] ?? 0)] ?? 'unknown';
+        $id = (int) ($place['id'] ?? 0);
+        $place['camping_fee_status'] = $statuses[$id] ?? 'unknown';
+        $place['pricing_summary'] = $labels[$id] ?? '';
+        if ($place['pricing_summary'] === '') {
+            $place['pricing_summary'] = match ($place['camping_fee_status']) {
+                'paid' => 'Paid camping · Rates not published',
+                'mixed' => 'Free and paid camping options',
+                'free' => 'Free camping',
+                default => '',
+            };
+        }
     }
     unset($place);
 

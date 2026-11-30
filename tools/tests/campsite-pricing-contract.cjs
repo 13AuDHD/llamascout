@@ -106,3 +106,20 @@ has(browser, "report_version:state.reportFacts.version", 'Browser supplies stale
 has(browser, "key === 'discounts_available' ? 'report-discounts' : 'report-reservations'", 'Discount options render from the shared catalog');
 has(browser, "String(state.reportPlaceId) === String(placeId) && reportDirty()", 'Same Place reload preserves unsaved report edits');
 console.log('PASS: canonical Place discounts and reservation facts, shared writer, and revision protection');
+
+const publicReport = read('partials/place-report/read-only.php');
+const publicPricing = read('partials/place/pricing.php');
+const mapBrowser = read('js/map.js');
+const pricingCss = read('css/site/features/place-report-form.css');
+has(publicReport, "$sectionKey === 'fees' && empty($isDemoScoutReport)", 'Use actual canonical Fees and Reservations group');
+has(publicReport, "require dirname(__DIR__) . '/place/pricing.php'", 'Include pricing matrix before existing canonical answers');
+has(publicPricing, 'llama_site_is_public($ratePlace, $site, $restricted)', 'Keep public Site pricing visibility');
+has(publicPricing, 'llama_pricing_public_matrix(', 'Use shared public pricing projection');
+has(publicPricing, 'Estimated price (USD)', 'Clearly distinguish estimates');
+has(publicPricing, 'Contact the property for current rates.', 'Contact-only presentation');
+has(publicPricing, "$value === null ? 'Not published'", 'Missing cells never become zero');
+has(publicPricing, 'scope="col">Weekday', 'Detailed schedule uses semantic table');
+has(publicPricing, 'Published schedules are not live quotes or availability.', 'Never imply transactional pricing');
+has(pricingCss, 'overflow-x:auto', 'Tables can scroll on narrow screens');
+has(mapBrowser, 'escapeHtml(place.pricing_summary)', 'Map displays escaped shared price summary');
+console.log('PASS: public pricing matrix placement, visibility, accessible tables and map summary');

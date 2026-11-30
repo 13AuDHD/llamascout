@@ -167,3 +167,37 @@ check($mapStatuses === [1 => 'paid', 2 => 'unknown', 3 => 'paid', 4 => 'paid', 5
 check($mapResult[0]['pricing_summary'] === 'Contact for pricing', 'Map contact pricing contains no invented amount');
 check($mapResult[2]['pricing_summary'] === 'Estimated: $24 to $100 / night', 'Map clearly labels estimates');
 echo "PASS: map fee classification integration\n";
+
+
+// Public schedule is a read-only projection, not a transactional quote.
+$matrixDoc = llama_pricing_empty();
+$matrixDoc['holidays'][] = ['id'=>'event','name'=>'Holiday weekend','start'=>'2027-07-02','end'=>'2027-07-05'];
+$matrixDoc['rows'] = [
+    ['name'=>'Single','price'=>0,'weekend_price'=>24,'holiday_prices'=>['event'=>35],
+        'seasons'=>[['season_id'=>7,'price'=>30],['season_id'=>8,'price'=>99]]],
+    ['name'=>'Public Site rate','match'=>['site_ids'=>[2]],'price'=>42],
+    ['name'=>'Restricted Site rate','match'=>['site_ids'=>[3]],'price'=>123],
+    ['name'=>'Mixed visibility rate','match'=>['site_ids'=>[2,3]],'price'=>124],
+    ['name'=>'Legacy feature','match'=>['feature_ids'=>[2]],'price'=>125],
+    ['name'=>'Unreviewed','price'=>126,'needs_review'=>true],
+    ['name'=>'Extra vehicle','unit'=>'vehicle_night','price'=>8],
+    ['name'=>'Monthly','unit'=>'month','price'=>400],
+];
+$matrixDoc = llama_pricing_validate($matrixDoc);
+$activeSeasons = [['id'=>7,'name'=>'Summer','is_recurring'=>1,'start_mmdd'=>'06-01','end_mmdd'=>'08-31']];
+$matrix = llama_pricing_public_matrix($matrixDoc,$activeSeasons,[2=>'Site 2']);
+check(array_keys($matrix) === ['base','season:7'], 'Only active named seasons and base schedule are published');
+check(count($matrix['base']['rows']) === 4, 'Exclude private/mixed visibility, unresolved selectors and unreviewed rows');
+check($matrix['base']['rows'][0]['amounts'] === ['price'=>0.0,'weekend_price'=>24.0,'holiday_price'=>null], 'Preserve zero and unpublished cells distinctly');
+check($matrix['base']['rows'][0]['events'][0]['amount'] === 35.0, 'Event override is separately labeled');
+check($matrix['base']['rows'][1]['scope'] === 'Site 2', 'Only public Site names appear');
+check($matrix['base']['rows'][2]['unit'] === 'vehicle_night', 'Extra vehicle charge retains independent unit');
+check($matrix['base']['rows'][3]['unit'] === 'month', 'Monthly prices retain actual stay unit');
+check($matrix['season:7']['dates'] === '06-01 to 08-31', 'Season dates are preserved');
+check(llama_pricing_public_matrix($estimated,$activeSeasons,[2=>'Site 2']) === [], 'Estimates do not publish dormant exact rows');
+check(llama_pricing_public_matrix($contact,$activeSeasons,[2=>'Site 2']) === [], 'Contact does not publish dormant exact rows');
+check(llama_pricing_range_label(['min'=>24,'max'=>100]) === '$24 to $100', 'Estimated range');
+check(llama_pricing_range_label(['min'=>24,'max'=>null]) === 'From $24', 'Minimum only');
+check(llama_pricing_range_label(['min'=>null,'max'=>100]) === 'Up to $100', 'Maximum only');
+check(llama_pricing_range_label(['min'=>null,'max'=>null]) === '', 'No invented estimated amount');
+echo "PASS: public schedule matrix, privacy, seasonal dates, units and estimated range labels\n";

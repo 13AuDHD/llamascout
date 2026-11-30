@@ -928,6 +928,7 @@
                     </span>
 
                     <strong>${escapeHtml(place.name)}</strong>
+                    ${place.pricing_summary ? `<span class="map-popup-location">${escapeHtml(place.pricing_summary)}</span>` : ''}
                     ${window.LlamaScoutMarkers.statusLabels(place).length
                         ? '<span class="map-popup-location llama-marker-status-labels">' + escapeHtml(window.LlamaScoutMarkers.statusLabels(place).join(' · ')) + '</span>'
                         : ''}
