@@ -527,6 +527,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                             Places
                         </h3>
 
+                        <p id="place-results-summary" class="map-results-summary" hidden></p>
                         <div
                             id="place-results"
                             class="map-place-results"
@@ -578,6 +579,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/js/map-preferences.js?v=<?= (int) filemtime(__DIR__ . '/js/map-preferences.js') ?>"></script>
+<script src="/js/map-place-clusters.js?v=<?= (int) filemtime(__DIR__ . '/js/map-place-clusters.js') ?>"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(__DIR__ . '/js/map-markers.js') ?>"></script>
 <script src="/js/map.js?v=<?= (int) filemtime(__DIR__ . '/js/map.js') ?>"></script>
 
