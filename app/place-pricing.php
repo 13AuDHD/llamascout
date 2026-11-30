@@ -397,6 +397,102 @@ function llama_pricing_row_targets_sites(array $row): bool
         || !empty($match['area_ids']) || !empty($match['legacy_site']);
 }
 
+/** A published schedule, not a date-specific quote. Null means no published amount. */
+function llama_pricing_range_label(array $range): string
+{
+    $min = $range['min'] ?? null;
+    $max = $range['max'] ?? null;
+    if ($min === null && $max === null) return '';
+    if ($min === null) return 'Up to ' . llama_pricing_money((float) $max);
+    if ($max === null) return 'From ' . llama_pricing_money((float) $min);
+    return llama_pricing_money((float) $min)
+        . ((float) $min === (float) $max ? '' : ' to ' . llama_pricing_money((float) $max));
+}
+
+/**
+ * Public schedule projection: explicit Site selectors are disclosed only when
+ * every selected Site is independently public. Never expose internal selectors
+ * or unresolved imported rules. Named seasons must be active public seasons.
+ */
+function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSiteNames): array
+{
+    if (!empty($doc['invalid']) || ($doc['profile']['mode'] ?? 'detailed') !== 'detailed') return [];
+    $groups = [];
+    $seasonIndex = array_column($seasons, null, 'id');
+    $append = static function (string $key, string $heading, string $dates, array $rate, array $prices,
+        string $label, string $scope, array $events = []) use (&$groups): void {
+        $cells = [];
+        foreach (['price','weekend_price','holiday_price'] as $column) {
+            $cells[$column] = $prices[$column] ?? null;
+        }
+        if (!array_filter($cells, static fn ($v) => $v !== null) && !$events) return;
+        $groups[$key] ??= ['name'=>$heading, 'dates'=>$dates, 'rows'=>[]];
+        $groups[$key]['rows'][] = ['label'=>$label, 'scope'=>$scope,
+            'unit'=>$rate['unit'] ?? 'night', 'amounts'=>$cells, 'events'=>$events,
+            'notes'=>$rate['notes'] ?? '', 'source_url'=>$rate['source_url'] ?? '',
+            'verified_on'=>$rate['verified_on'] ?? ''];
+    };
+    foreach ($doc['rows'] ?? [] as $rate) {
+        if (!empty($rate['needs_review'])) continue;
+        $match = $rate['match'] ?? [];
+        $scope = '';
+        if (llama_pricing_row_targets_sites($rate)) {
+            $ids = $match['site_ids'] ?? [];
+            if (!$ids || !empty($match['area_ids']) || !empty($match['feature_ids'])
+                || !empty($match['legacy_site']) || array_diff($ids, array_keys($publicSiteNames))) continue;
+            $scope = count($ids) <= 3
+                ? implode(', ', array_intersect_key($publicSiteNames, array_flip($ids)))
+                : count($ids) . ' selected Sites';
+        }
+        $conditions = array_filter([
+            ucfirst((string) ($match['category'] ?? '')),
+            match ($match['hookups'] ?? '') {
+                'none'=>'No hookups', 'electric'=>'Electric', 'full'=>'Full hookups', default=>'',
+            },
+            ucwords(str_replace('_', ' ', (string) ($match['layout'] ?? ''))),
+            $match['raw_type'] ?? '', $match['loop'] ?? '', $match['legacy_category'] ?? '',
+        ]);
+        $label = trim((string) ($rate['name'] ?? ''));
+        if ($label === '' || in_array(strtolower($label), ['place base price','camping'], true)) {
+            $label = implode(' · ', $conditions) ?: 'All Sites';
+        }
+        if (($rate['unit'] ?? '') === 'vehicle_night' && stripos($label, 'Extra vehicle') === false) {
+            $label .= ' · Extra vehicle';
+        }
+        $events = [];
+        foreach ($doc['holidays'] ?? [] as $event) {
+            $amount = $rate['holiday_prices'][$event['id']] ?? null;
+            if ($amount !== null) $events[] = ['name'=>$event['name'] ?: 'Holiday / event',
+                'dates'=>$event['start'] . ' to ' . $event['end'], 'amount'=>$amount];
+        }
+        $append('base', 'Base schedule', '', $rate, $rate, $label, $scope, $events);
+        foreach ($rate['seasons'] ?? [] as $period) {
+            if (isset($period['season_id'])) {
+                $season = $seasonIndex[$period['season_id']] ?? null;
+                if (!$season) continue;
+                $key = 'season:' . $period['season_id'];
+                $heading = (string) $season['name'];
+                $from = !empty($season['is_recurring']) ? ($season['start_mmdd'] ?? '') : ($season['starts_on'] ?? $season['start_mmdd'] ?? '');
+                $to = !empty($season['is_recurring']) ? ($season['end_mmdd'] ?? '') : ($season['ends_on'] ?? $season['end_mmdd'] ?? '');
+                $dates = $from && $to ? $from . ' to ' . $to : '';
+            } else {
+                $key = 'legacy:' . json_encode([$period['name'], $period['start'], $period['end'], $period['recurring']]);
+                $heading = $period['name'] ?: 'Season';
+                $dates = $period['start'] . ' to ' . $period['end'];
+            }
+            $append($key, $heading, $dates, $rate, $period, $label, $scope);
+        }
+    }
+    // Always display the base schedule first, then the existing season order.
+    $ordered = [];
+    if (isset($groups['base'])) $ordered['base'] = $groups['base'];
+    foreach ($seasons as $season) {
+        $key = 'season:' . $season['id'];
+        if (isset($groups[$key])) $ordered[$key] = $groups[$key];
+    }
+    return $ordered + $groups;
+}
+
 /** Estimated amounts are descriptive ranges, never exact Site prices. */
 function llama_pricing_estimated_overview(array $doc): array
 {
@@ -410,9 +506,7 @@ function llama_pricing_estimated_overview(array $doc): array
         // A zero lower bound alone is not confirmation that every stay is free.
         $free = $free || $min === 0.0 || $max === 0.0;
         if ($label === '') {
-            $amount = $min === null ? 'Up to ' . llama_pricing_money($max)
-                : ($max === null ? 'From ' . llama_pricing_money($min)
-                : llama_pricing_money($min) . ($min === $max ? '' : ' to ' . llama_pricing_money($max)));
+            $amount = llama_pricing_range_label($range);
             $label = 'Estimated: ' . $amount . ' / ' . $unit;
         }
     }
