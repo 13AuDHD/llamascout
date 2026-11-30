@@ -54,12 +54,9 @@ function admin_cpr_report_snapshot(PDO $db, int $placeId): array
         'version' => hash('sha256', json_encode([$answers, $fields], JSON_THROW_ON_ERROR))];
 }
 
-/** Save a strict partial Place report through its existing canonical publisher. */
-function admin_cpr_save_report_facts(PDO $db, int $placeId, int $actorId, string $version, array $changes): array
+/** Convert only whitelisted observations into the existing Admin Place form input. */
+function admin_cpr_report_input(array $changes): array
 {
-    if ($placeId < 1 || $actorId < 1 || strlen($version) !== 64 || !$changes || $db->inTransaction()) {
-        throw new InvalidArgumentException('Choose a valid Place and changed report answers.');
-    }
     $fields = admin_cpr_report_fields();
     $input = ['_report_touched' => []];
     foreach ($changes as $key => $change) {
@@ -79,6 +76,16 @@ function admin_cpr_save_report_facts(PDO $db, int $placeId, int $actorId, string
         $input[$key] = $raw;
         $input['_report_touched'][$key] = '1';
     }
+    return $input;
+}
+
+/** Save a strict partial Place report through its existing canonical publisher. */
+function admin_cpr_save_report_facts(PDO $db, int $placeId, int $actorId, string $version, array $changes): array
+{
+    if ($placeId < 1 || $actorId < 1 || strlen($version) !== 64 || !$changes || $db->inTransaction()) {
+        throw new InvalidArgumentException('Choose a valid Place and changed report answers.');
+    }
+    $input = admin_cpr_report_input($changes);
     $db->beginTransaction();
     try {
         $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
