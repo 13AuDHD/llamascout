@@ -1875,8 +1875,9 @@
                 if (group === 'status' && ['free','unknown','open','standard'].includes(key)) {
                     icon.textContent = {free:'$0',unknown:'?',open:'✓',standard:'•'}[key];
                 } else {
-                    icon.innerHTML = window.LlamaScoutMarkers.svg('place', group === 'places'
-                        ? {type:entry.type} : entry.record);
+                    icon.innerHTML = group === 'status'
+                        ? window.LlamaScoutMarkers.statusIcon(key)
+                        : window.LlamaScoutMarkers.svg('place', {type:entry.type});
                 }
                 const label = document.createElement('span');
                 label.textContent = entry.label;
@@ -1899,7 +1900,7 @@
                 }
                 const hint = layerToolbar.querySelector('[data-map-layer-hint]');
                 if (hint) hint.textContent = activeLayerGroup === 'status'
-                    ? 'Tap to filter · Selected statuses combine by closure, highlight and fee · Swipe for more'
+                    ? 'Tap to filter · Match any selected status within each group (closure, highlight, fee) · Swipe for more'
                     : 'Tap to show or hide · Swipe or use arrows for more';
                 syncLayerToolbar();
                 requestAnimationFrame(updateScrollArrows);
