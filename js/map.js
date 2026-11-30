@@ -680,7 +680,7 @@
     const markerIcon = (place) => {
         const partner = activePartner(place);
         const iconUrl = brandedMarkerUrl(partner);
-        if (iconUrl && !isClosedPlace(place)) {
+        if (iconUrl && !isClosedPlace(place) && place.type !== 'dispersed-camping') {
             return L.divIcon({
                 className: 'map-place-marker-shell map-partner-marker-shell',
                 html: `<img class="map-partner-marker-image" src="${escapeHtml(iconUrl)}" alt="" aria-hidden="true">`,
