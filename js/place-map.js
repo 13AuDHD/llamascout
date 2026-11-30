@@ -479,32 +479,15 @@
             );
     }
 
-    const marker =
-        L.marker(
-            [
-                latitude,
-                longitude
-            ],
-            {
-                icon:
-                    L.divIcon({
-                        className:
-                            'place-map-marker-shell',
-
-                        html:
-                            '<span class="place-map-marker" aria-hidden="true"></span>',
-
-                        iconSize:
-                            [36, 46],
-
-                        iconAnchor:
-                            [18, 44],
-
-                        popupAnchor:
-                            [0, -42]
-                    })
-            }
-        );
+    let markerRecord = {};
+    try {
+        markerRecord = JSON.parse(mapElement.dataset.placeMarker || '{}');
+    } catch (_) { /* Invalid marker metadata falls back to the generic Place pin. */ }
+    const marker = L.marker([latitude, longitude], {
+        icon: window.LlamaScoutMarkers.icon(L, 'place', markerRecord, {
+            className: 'place-map-marker-shell',
+        })
+    });
 
     const popup =
         document.createElement(
@@ -527,7 +510,7 @@
             'span'
         );
 
-    detail.textContent = 'Stored Place location';
+    detail.textContent = ['Stored Place location', ...window.LlamaScoutMarkers.statusLabels(markerRecord)].join(' · ');
 
     popup.append(
         strong,

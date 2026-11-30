@@ -179,8 +179,9 @@
             top.appendChild(accessible);
         }
         content.appendChild(top);
-        const status = site.place_verified_closed || site.seasonal_operating_status === 'closed'
-            ? 'Closed' : { first_come: 'FCFS', reservable: 'Reservable' }[site.reservation_method];
+        const status = window.LlamaScoutMarkers.statusLabels(
+            window.LlamaScoutMarkers.siteRecord(site)
+        )[0] || { first_come: 'FCFS', reservable: 'Reservable' }[site.reservation_method];
         if (status) {
             const label = document.createElement('p');
             label.className = 'place-map-site-popup-meta';
@@ -339,11 +340,13 @@
 
                 const rawName = String(site.name || id).trim();
                 const name = /^site\b/i.test(rawName) ? rawName : `Site ${rawName}`;
-                const point = L.circleMarker([latitude, longitude], {
-                    radius: 7,
-                    className: 'place-map-feature place-map-feature--camping-site',
+                const point = L.marker([latitude, longitude], {
+                    icon: window.LlamaScoutMarkers.icon(L, 'site', window.LlamaScoutMarkers.siteRecord(site), {
+                        className: 'llama-marker-shell llama-site-marker',
+                    }),
                     pane: 'markerPane',
                     keyboard: true,
+                    title: name,
                 });
 
                 const popupContent = buildPopup(site, id, name);

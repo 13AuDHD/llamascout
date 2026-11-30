@@ -1616,7 +1616,3 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
     }
 }
 
-/* Shared SVG map marker renderer; retain existing fallback/card symbols. */
-.llama-marker-svg { display: block; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0,0,0,.38)); }
-.llama-marker-service-icon { filter: brightness(0) invert(1); }
-.llama-marker-shell { background: transparent; border: 0; }

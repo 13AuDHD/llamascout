@@ -58,6 +58,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
 >
 
+<link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(__DIR__ . '/css/map-markers.css') ?>">
 <?php if ($hasMapMemberAccess): ?>
     <link
         rel="stylesheet"

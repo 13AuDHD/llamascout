@@ -670,29 +670,10 @@
         sheet.insertRule(`.map-place-card.map-partner-${id} { --map-partner-primary: ${primary}; --map-partner-accent: ${accent}; }`, sheet.cssRules.length);
     };
 
-    const brandedMarkerUrl = (partner) => {
-        if (!partner?.show_map_markers) return '';
-        const icon = String(partner.marker_icon || '');
-        return /^[a-z0-9][a-z0-9-]{0,79}$/.test(icon)
-            ? `/assets/icons/${icon}.svg` : '';
-    };
-
-    const markerIcon = (place) => {
-        const partner = activePartner(place);
-        const iconUrl = brandedMarkerUrl(partner);
-        if (iconUrl && !isClosedPlace(place) && place.type !== 'dispersed-camping') {
-            return L.divIcon({
-                className: 'map-place-marker-shell map-partner-marker-shell',
-                html: `<img class="map-partner-marker-image" src="${escapeHtml(iconUrl)}" alt="" aria-hidden="true">`,
-                iconSize: [36, 46],
-                iconAnchor: [18, 44],
-                popupAnchor: [0, -42]
-            });
-        }
-        return window.LlamaScoutMarkers.icon(L, 'place', place, {
+    const markerIcon = (place) =>
+        window.LlamaScoutMarkers.icon(L, 'place', place, {
             className: 'map-place-marker-shell',
         });
-    };
 
 
     // Null/blank coordinates must not become 0,0 through Number().
@@ -946,6 +927,9 @@
                     </span>
 
                     <strong>${escapeHtml(place.name)}</strong>
+                    ${window.LlamaScoutMarkers.statusLabels(place).length
+                        ? '<span class="map-popup-location llama-marker-status-labels">' + escapeHtml(window.LlamaScoutMarkers.statusLabels(place).join(' · ')) + '</span>'
+                        : ''}
 
                     ${
                         location
@@ -1379,7 +1363,7 @@
                     <span class="map-result-card-badges">
                         ${
                             isClosedPlace(place)
-                                ? '<span class="map-featured-badge map-closed-badge"><span class="map-closed-badge-icon" aria-hidden="true"></span> Closed</span>'
+                                ? '<span class="map-featured-badge map-closed-badge"><span class="map-closed-badge-icon" aria-hidden="true"></span> ' + (place.operating_status === 'seasonal' ? 'Seasonally closed' : 'Closed') + '</span>'
                                 : ''
                         }
                         ${
@@ -1397,7 +1381,7 @@
                         }
                         ${
                             paid
-                                ? '<span class="map-featured-badge map-paid-badge"><span class="map-paid-symbol" aria-hidden="true">$</span> Paid</span>'
+                                ? '<span class="map-featured-badge map-paid-badge"><span class="map-paid-symbol" aria-hidden="true">$</span> ' + (campingFeeStatus(place) === 'mixed' ? 'Mixed fees' : 'Paid') + '</span>'
                                 : ''
                         }
                     </span>

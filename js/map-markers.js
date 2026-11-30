@@ -63,6 +63,13 @@
         paid: '<text x="0" y="3.4" text-anchor="middle" font-size="10" font-weight="bold" fill="white">$</text>',
         mixed: '<text x="0" y="2.3" text-anchor="middle" font-size="6.5" font-weight="bold" fill="white">$/F</text>',
     });
+    function partnerArtwork(place) {
+        const partner = place?.map_partner;
+        if (key(place?.type) === 'dispersed-camping' || truthy(place?.is_closed)
+            || !truthy(partner?.show_map_markers) || !(Number(partner?.id) > 0)) return '';
+        const icon = String(partner?.marker_icon ?? '');
+        return /^[a-z0-9][a-z0-9-]{0,79}$/.test(icon) ? '/assets/icons/' + icon + '.svg' : '';
+    }
     function status(place) {
         const closed = truthy(place?.is_closed);
         const featured = key(place?.status) === 'featured' || truthy(place?.is_featured);
@@ -76,6 +83,27 @@
             right: [saved && 'saved', featured && 'featured', affiliate && 'affiliate',
                 (fee === 'paid' || fee === 'mixed') && fee].filter(Boolean).slice(0, 2),
         };
+    }
+    function siteRecord(site) {
+        const verified = truthy(site?.is_closed) || truthy(site?.place_verified_closed);
+        const scheduled = key(site?.seasonal_operating_status) === 'closed';
+        return {
+            is_closed: verified || scheduled,
+            operating_status: verified ? (key(site?.operating_status) || 'temporary')
+                : scheduled ? 'seasonal' : 'open',
+        };
+    }
+    function statusLabels(place) {
+        const state = status(place);
+        const labels = [];
+        if (state.left) labels.push(state.left === 'seasonal' ? 'Seasonally closed' : 'Closed');
+        if (truthy(place?.is_saved)) labels.push('Saved');
+        if (key(place?.status) === 'featured' || truthy(place?.is_featured)) labels.push('Featured');
+        if (key(place?.map_partner?.relationship) === 'affiliate') labels.push('Affiliate');
+        const fee = key(place?.camping_fee_status);
+        if (fee === 'paid') labels.push('Paid camping');
+        if (fee === 'mixed') labels.push('Free and paid camping');
+        return labels;
     }
     function badge(name, x, y) {
         const color = ['closed','seasonal'].includes(name) ? colors.closed
@@ -98,25 +126,28 @@
         const isPlace = kind === 'place';
         const isSite = kind === 'site';
         const attached = kind === 'attached';
-        const s = isPlace ? status(record) : {outline:'#fff',left:'',right:[]};
+        const s = isPlace || isSite ? status(record) : {outline:'#fff',left:'',right:[]};
         const color = isPlace ? (key(record.type) === 'dispersed-camping' ? colors.scout : colors.place)
             : isSite ? colors.site : attached ? colors.attached : colors.resource;
         const shape = isSite ? '<circle cx="24" cy="24" r="15"'
             : attached ? '<rect x="5" y="5" width="38" height="38" rx="9"'
             : '<path d="'+pin+'"';
         const stroke = s.outline === '#fff' ? 2 : 3;
-        const center = isSite ? '' : isPlace
+        const partner = isPlace ? partnerArtwork(record) : '';
+        const center = isSite ? '' : partner
+            ? '<image x="11" y="8" width="26" height="26" href="'+partner+'"/>'
+            : isPlace
             ? '<g transform="translate(11 8)" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">'+glyphs[placeSymbol(record.type)]+'</g>'
             : '<image class="llama-marker-service-icon" x="13" y="'+(attached?13:10)+'" width="22" height="22" href="/assets/icons/'+services[resourceService(record, preferred)]+'.svg"/>';
         const artwork = isPlace && key(record.type) === 'dispersed-camping'
             ? scoutArtwork(s.outline, stroke)
             : shape+' fill="'+color+'" stroke="'+s.outline+'" stroke-width="'+stroke+'"/>'+center;
         return '<svg class="llama-marker-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true" focusable="false">'
-            +artwork+(s.left?badge(s.left,7,8):'')
+            +artwork+(s.left?badge(s.left,isSite?10:7,isSite?11:8):'')
             +s.right.map((name,i)=>badge(name,41,8+i*14)).join('')+'</svg>';
     }
     function icon(leaflet, kind, record = {}, options = {}) {
-        const size = kind === 'place' ? 48 : kind === 'resource' ? 36 : kind === 'attached' ? 26 : 20;
+        const size = kind === 'place' ? 48 : kind === 'resource' ? 36 : kind === 'attached' ? 26 : status(record).left ? 32 : 24;
         const pinShape = kind === 'place' || kind === 'resource';
         return leaflet.divIcon({
             className: options.className || 'llama-marker-shell',
@@ -126,5 +157,5 @@
             popupAnchor: [0,pinShape ? -size*40/48 : -size/2],
         });
     }
-    window.LlamaScoutMarkers = Object.freeze({colors, placeSymbols, services, placeSymbol, resourceService, status, svg, icon});
+    window.LlamaScoutMarkers = Object.freeze({colors, placeSymbols, services, placeSymbol, resourceService, status, statusLabels, siteRecord, partnerArtwork, svg, icon});
 })();

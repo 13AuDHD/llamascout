@@ -47,6 +47,28 @@ if (
     return;
 }
 
+// The Place lookup and coordinate visibility check above have already run.
+$placeMarker = [
+    'id' => (int) ($place['id'] ?? 0),
+    'type' => (string) ($place['type'] ?? ''),
+    'status' => (string) ($place['status'] ?? ''),
+];
+require_once dirname(__DIR__, 2) . '/app/camping-fee-map.php';
+require_once dirname(__DIR__, 2) . '/app/map-partner-branding.php';
+require_once dirname(__DIR__, 2) . '/app/closure-map-status.php';
+foreach (['llama_camping_fee_enrich_map_places', 'llama_map_partner_branding', 'llama_closure_enrich_map_places'] as $enrichMarker) {
+    try {
+        // Use the authorized Place for enrichment; publish only marker metadata below.
+        $placeMarker = $enrichMarker(db(), [array_merge($place, $placeMarker)])[0];
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception, 'place.map.marker', ['place_id' => (int) ($place['id'] ?? 0)]);
+    }
+}
+$placeMarker = array_intersect_key($placeMarker, array_flip([
+    'type', 'status', 'is_featured', 'is_closed', 'operating_status',
+    'camping_fee_status', 'map_partner',
+]));
+
 $placeMapHasLayerAccess =
     !empty(
         $hasCompleteAccess
@@ -157,6 +179,7 @@ $placeMapEditorUrl =
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
 >
 
+<link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/css/map-markers.css') ?>">
 <link rel="stylesheet" href="/css/site/features/place-map-site-popup.css">
 <link rel="stylesheet" href="/css/site/features/place-explorer.css">
 
@@ -448,6 +471,7 @@ $placeMapEditorUrl =
                     ?? 'Place'
                 )
             ) ?>"
+            data-place-marker="<?= place_h(json_encode($placeMarker, JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}') ?>"
             data-place-max-zoom="<?= $placeMapMaxZoom ?>"
             data-place-exact="<?= $placeMapHasExactCoordinates ? '1' : '0' ?>"
             aria-label="Map showing <?= place_h(
@@ -517,6 +541,7 @@ $placeMapEditorUrl =
 </section>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>"></script>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>
 
 <!--

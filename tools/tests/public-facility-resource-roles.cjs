@@ -143,4 +143,20 @@ assert.match(markerLibrary.svg('place', {type:'dispersed-camping', is_closed:tru
 assert.doesNotMatch(markerLibrary.svg('place', {type:'developed-campground'}), /href="\/favicon\.svg"/);
 assert.match(markerLibrary.svg('place', {type:'fairgrounds'}), /href="\/assets\/icons\/ferris-wheel\.svg"/);
 assert.match(read('assets/icons/ferris-wheel.svg'), /fill="currentColor"/);
-assert.match(mapJs, /iconUrl && !isClosedPlace\(place\) && place\.type !== 'dispersed-camping'/);
+const branded = {type:'rv-park-resort', is_featured:true, camping_fee_status:'paid', map_partner:{id:1, show_map_markers:true, marker_icon:'example-partner', relationship:'affiliate'}};
+assert.match(markerLibrary.svg('place', branded), /href="\/assets\/icons\/example-partner\.svg"/);
+assert.match(markerLibrary.svg('place', branded), /stroke="#4294ff"/);
+assert.doesNotMatch(markerLibrary.svg('place', {...branded, is_closed:true}), /example-partner\.svg/);
+assert.doesNotMatch(markerLibrary.svg('place', {...branded, type:'dispersed-camping'}), /example-partner\.svg/);
+assert.doesNotMatch(markerLibrary.svg('place', {...branded, map_partner:{...branded.map_partner, marker_icon:'../evil'}}), /evil/);
+assert.equal(Array.from(markerLibrary.statusLabels(branded)).join(','), 'Featured,Affiliate,Paid camping');
+assert.match(fullPlaceMap, /LlamaScoutMarkers\.icon\(L, 'place', markerRecord/);
+assert.match(read('partials/place/map.php'), /data-place-marker=/);
+assert.match(read('partials/place/map.php'), /llama_closure_enrich_map_places/);
+assert.ok(read('partials/place/map.php').indexOf('/js/map-markers.js') < read('partials/place/map.php').indexOf('/js/place-map.js'));
+
+assert.equal(markerLibrary.siteRecord({seasonal_operating_status:'closed'}).operating_status, 'seasonal');
+assert.equal(markerLibrary.siteRecord({is_closed:true, operating_status:'temporary', seasonal_operating_status:'closed'}).operating_status, 'temporary');
+assert.match(markerLibrary.svg('site', markerLibrary.siteRecord({is_closed:true, operating_status:'temporary'})), /stroke="#ef4444"/);
+assert.match(read('js/place-campsite-points.js'), /LlamaScoutMarkers\.icon\(L, 'site'/);
+assert.ok(read('api/place-campsite-points.php').indexOf('llama_site_can_read(') < read('api/place-campsite-points.php').indexOf('llama_campsite_closure_enrich('));
