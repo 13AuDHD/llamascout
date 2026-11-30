@@ -85,6 +85,15 @@
             '" stroke="white" stroke-width="1"/>'+badgeGlyph[name]+'</g>';
     }
     const pin = 'M24 3C14 3 6 11 6 21C6 32 24 45 24 45S42 32 42 21C42 11 34 3 24 3Z';
+    // The silhouette is the approved favicon outline, not an invented llama.
+    // Reuse the original artwork unchanged and add the status stroke separately.
+    const scoutOutline = "M6070 11703 c-946 -53 -1894 -429 -2622 -1039 -115 -95 -351 -328 -462 -454 -575 -652 -945 -1465 -1077 -2365 -26 -175 -36 -580 -20 -771 71 -855 448 -1667 1359 -2929 481 -666 1173 -1521 1732 -2140 184 -203 641 -666 852 -862 320 -298 351 -322 400 -310 31 8 196 158 548 498 588 569 1161 1195 1745 1909 81 99 275 342 390 490 44 57 118 151 164 209 159 202 456 611 618 851 611 904 845 1423 944 2090 26 175 36 545 20 742 -35 424 -157 915 -327 1316 -151 355 -398 781 -602 1037 -31 39 -72 90 -91 115 -134 171 -374 418 -577 591 -560 480 -1211 792 -1975 948 -299 61 -715 91 -1019 74z";
+    function scoutArtwork(outline, stroke) {
+        return '<svg x="4" y="1" width="40" height="44" viewBox="150 65 950 1135" preserveAspectRatio="xMidYMid meet" overflow="visible">'
+            + '<image href="/favicon.svg" width="1254" height="1254"/>'
+            + '<path d="'+scoutOutline+'" transform="translate(0 1254) scale(.1 -.1)" fill="none" stroke="'+outline+'" stroke-width="'+stroke+'" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>'
+            + '</svg>';
+    }
     function svg(kind, record = {}, preferred) {
         const isPlace = kind === 'place';
         const isSite = kind === 'site';
@@ -99,9 +108,11 @@
         const center = isSite ? '' : isPlace
             ? '<g transform="translate(11 8)" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">'+glyphs[placeSymbol(record.type)]+'</g>'
             : '<image class="llama-marker-service-icon" x="13" y="'+(attached?13:10)+'" width="22" height="22" href="/assets/icons/'+services[resourceService(record, preferred)]+'.svg"/>';
+        const artwork = isPlace && key(record.type) === 'dispersed-camping'
+            ? scoutArtwork(s.outline, stroke)
+            : shape+' fill="'+color+'" stroke="'+s.outline+'" stroke-width="'+stroke+'"/>'+center;
         return '<svg class="llama-marker-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true" focusable="false">'
-            +shape+' fill="'+color+'" stroke="'+s.outline+'" stroke-width="'+stroke+'"/>'
-            +center+(s.left?badge(s.left,7,8):'')
+            +artwork+(s.left?badge(s.left,7,8):'')
             +s.right.map((name,i)=>badge(name,41,8+i*14)).join('')+'</svg>';
     }
     function icon(leaflet, kind, record = {}, options = {}) {
