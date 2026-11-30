@@ -139,3 +139,31 @@ bad(fn() => llama_pricing_profile(['ranges' => ['night' => ['min' => -1]]]), 'Re
 bad(fn() => llama_pricing_profile(['source_url' => 'javascript:alert(1)']), 'Reject unsafe URL');
 bad(fn() => llama_pricing_profile(['verified_on' => '2026-02-30']), 'Reject invalid verification date');
 echo "PASS: backward-compatible informational pricing profiles, paid classification and dormant Site rates\n";
+
+// Exercise actual map output against a small database. These are Place-wide
+// rows, so no Site identities are required or exposed by this classifier.
+require_once dirname(__DIR__, 2) . '/app/camping-fee-map.php';
+$mapDb = new PDO('sqlite::memory:');
+$mapDb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$mapDb->exec('CREATE TABLE place_rules (place_id INTEGER PRIMARY KEY, rate_cards_json TEXT, fee REAL)');
+$mapDb->exec('CREATE TABLE place_camping_fee_evidence (id INTEGER PRIMARY KEY, place_id INTEGER, place_campsite_id INTEGER, status TEXT, verified_on TEXT)');
+$mapDb->exec('CREATE TABLE place_usfs_enrichment (place_id INTEGER, fee_charged TEXT, fee_description TEXT, camping_fee_candidate TEXT, camping_rate_candidate REAL)');
+$mapDb->exec('CREATE TABLE place_facility_facts (place_id INTEGER, fee_description TEXT, source_provider TEXT)');
+$mapDb->exec('CREATE TABLE place_operating_seasons (id INTEGER PRIMARY KEY)');
+$mapInsert = $mapDb->prepare('INSERT INTO place_rules VALUES (?, ?, ?)');
+$paidContact = $contact; $paidContact['profile']['fee_status'] = 'paid';
+$mapInsert->execute([1, json_encode($paidContact), 0]);
+$mapInsert->execute([2, json_encode($contact), 20]);
+$mapInsert->execute([3, json_encode($estimated), 0]);
+$mapInsert->execute([4, json_encode(llama_pricing_empty()), null]);
+$weekendOnly = llama_pricing_empty();
+$weekendOnly['rows'][] = ['unit' => 'night', 'weekend_price' => 30];
+$mapInsert->execute([5, json_encode(llama_pricing_validate($weekendOnly)), null]);
+$mapInsert->execute([6, json_encode(llama_pricing_validate($vehicleOnly)), null]);
+$mapDb->exec("INSERT INTO place_camping_fee_evidence VALUES (1, 2, NULL, 'paid', '2026-11-30'), (2, 4, NULL, 'paid', '2026-11-30')");
+$mapResult = llama_camping_fee_enrich_map_places($mapDb, array_map(static fn ($id) => ['id' => $id], range(1, 6)));
+$mapStatuses = array_column($mapResult, 'camping_fee_status', 'id');
+check($mapStatuses === [1 => 'paid', 2 => 'unknown', 3 => 'paid', 4 => 'paid', 5 => 'paid', 6 => 'unknown'], 'Map classification respects explicit choices, estimates, external evidence, weekend rates and excludes vehicle surcharges');
+check($mapResult[0]['pricing_summary'] === 'Contact for pricing', 'Map contact pricing contains no invented amount');
+check($mapResult[2]['pricing_summary'] === 'Estimated: $24 to $100 / night', 'Map clearly labels estimates');
+echo "PASS: map fee classification integration\n";
