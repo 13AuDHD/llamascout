@@ -27,6 +27,8 @@ foreach ((array) ($adminPlaceFacilities ?? []) as $facility) {
     $mapFacilities[] = [
         'id' => (int) ($facility['id'] ?? 0),
         'label' => (string) ($facility['name'] ?? 'Resource'),
+        'resource_type' => (string) ($facility['resource_type'] ?? ''),
+        'marker_service_type' => (string) ($facility['marker_service_type'] ?? ''),
         'latitude' => (float) $facility['latitude'],
         'longitude' => (float) $facility['longitude'],
     ];
@@ -127,6 +129,8 @@ $mapLongitude =
                 'id' => $placeId,
                 'slug' => (string) ($place['slug'] ?? ''),
                 'name' => (string) ($place['name'] ?? ''),
+                'type' => (string) ($place['type'] ?? ''),
+                'status' => (string) ($place['status'] ?? ''),
                 'latitude' => $mapLatitude,
                 'longitude' => $mapLongitude,
             ],
