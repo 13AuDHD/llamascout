@@ -1315,3 +1315,25 @@ input[type="checkbox"] {
     line-height: 1.4;
     overflow-wrap: anywhere;
 }
+
+/* Informational pricing is Place-wide, never a selected Site's booking quote. */
+.scout-report[data-active-report-scope="site"] .scout-pricing-matrix,
+.scout-report[data-active-report-scope="area"] .scout-pricing-matrix,
+.scout-report[data-active-report-scope="resource"] .scout-pricing-matrix { display:none !important; }
+.scout-pricing-matrix { display:grid; gap:12px; min-width:0; margin:8px 0 16px; }
+.scout-pricing-matrix h4,.scout-pricing-matrix p { margin:0; }
+.scout-pricing-matrix .pricing-caption { color:var(--text-muted); font-size:.85rem; }
+.scout-pricing-matrix .pricing-scroll { overflow-x:auto; max-width:100%; border:1px solid var(--border); border-radius:10px; }
+.scout-pricing-matrix table { width:100%; border-collapse:collapse; font-size:.9rem; text-align:left; }
+.scout-pricing-matrix th,.scout-pricing-matrix td { padding:10px 12px; vertical-align:top; border-bottom:1px solid var(--border); }
+.scout-pricing-matrix thead th { background:var(--surface); color:var(--text); font-weight:750; white-space:nowrap; }
+.scout-pricing-matrix tbody th { font-weight:650; min-width:135px; }
+.scout-pricing-matrix tbody tr:last-child > * { border-bottom:0; }
+.scout-pricing-matrix td { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.scout-pricing-matrix .pricing-row-detail { display:block; color:var(--text-muted); font-size:.8rem; font-weight:400; overflow-wrap:anywhere; }
+.scout-pricing-matrix .pricing-event { padding-left:20px; font-weight:500; }
+.scout-pricing-matrix .pricing-missing { color:var(--text-muted); font-weight:400; }
+.scout-pricing-matrix .pricing-profile-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; font-size:.85rem; }
+.scout-pricing-matrix .pricing-profile-notes { white-space:pre-line; overflow-wrap:anywhere; }
+.scout-pricing-matrix .pricing-scroll:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+@media(max-width:600px) { .scout-pricing-matrix th,.scout-pricing-matrix td { padding:8px; } }
