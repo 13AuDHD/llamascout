@@ -338,27 +338,6 @@ require __DIR__ . '/_header.php';
         </div>
     </div>
 
-    <div class="cpr-card cpr-site-banner" id="cpr-site-banner">
-        <div class="cpr-site-identity">
-            <div class="cpr-site-icon" aria-hidden="true"><?= llama_icon('tent') ?></div>
-            <div><strong id="cpr-site-title">Choose a Site</strong>
-                <span id="cpr-site-subtitle">Select a Place and Site above to see its details.</span>
-            </div>
-        </div>
-        <div class="cpr-site-stat"><?= llama_icon('users') ?><span>Max People<strong id="cpr-max-people">—</strong></span></div>
-        <div class="cpr-site-stat"><?= llama_icon('car') ?><span>Max Vehicles<strong id="cpr-max-vehicles">—</strong></span></div>
-        <div class="cpr-site-stat"><?= llama_icon('arrows-left-right') ?><span>Site Type<strong id="cpr-layout">—</strong></span></div>
-        <div class="cpr-site-stat"><?= llama_icon('bolt') ?><span>Hookups<strong id="cpr-hookups">—</strong></span></div>
-    </div>
-
-    <div class="cpr-view-tabs" role="group" aria-label="Site pricing views">
-        <button type="button" class="is-selected" aria-pressed="true" data-cpr-view="pricing">
-            <?= llama_icon('tag') ?> Pricing &amp; Seasons
-        </button>
-        <button type="button" data-cpr-view="details"><?= llama_icon('info-circle') ?> Site Details</button>
-        <button type="button" data-cpr-view="photos"><?= llama_icon('photo') ?> Photos</button>
-    </div>
-
     <div class="cpr-editor-layout" id="cpr-editor-layout">
         <aside class="cpr-card cpr-seasons">
             <h2><?= llama_icon('calendar') ?> Seasons</h2>
