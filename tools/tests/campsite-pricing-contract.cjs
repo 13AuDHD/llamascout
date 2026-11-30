@@ -76,3 +76,19 @@ assert.doesNotMatch(controller, /data-cpr-view=/);
 assert.doesNotMatch(browser, /\$\('site-title'\)|\$\('site-subtitle'\)|\$\('max-people'\)|\$\('max-vehicles'\)/);
 has(browser, "$('rates-title').textContent = isMatching()", 'Selected Site rates heading remains dynamic');
 has(controller, 'id="cpr-matching-count"', 'Matching Site count remains in the selection panel');
+
+has(controller, "'save-profile'", 'Profile save is routed through authenticated CSRF-checked controller');
+has(controller, 'admin_cpr_save_profile(', 'Profile save uses canonical writer');
+has(controller, "'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId)", 'Place load includes profile without a Site');
+for (const id of ['profile-mode','profile-fee','profile-fields','profile-save','profile-notes','profile-url','profile-verified','profile-ranges','exact-rates']) {
+    has(controller, 'id="cpr-' + id + '"', 'Missing pricing profile control ' + id);
+}
+has(browser, "action: 'save-profile'", 'Browser sends profile save');
+has(browser, "profile_version: state.profile.version", 'Profile save sends concurrency token');
+has(browser, "$('exact-rates').hidden = !detailed()", 'Non-detailed modes hide exact prices');
+has(browser, "if (detailed() && ['weekday', 'weekend', 'holiday'].some(", 'Only Detailed sends edited nightly amounts');
+has(service, "$doc['profile'] = $profile", 'Only update the profile on the latest locked rate document');
+has(service, "hash_equals(hash('sha256', json_encode($doc['profile'], JSON_THROW_ON_ERROR)), $version)", 'Reject stale profile saves');
+has(service, "if ($editRates && ($hasNightRate || $index !== null))", 'Matching availability cannot modify dormant rates');
+has(service, "if ($editRates) $doc = admin_cpr_merge_vehicle(", 'Matching availability cannot modify dormant vehicle fees');
+console.log('PASS: Place pricing profile, separate revision token, and dormant rate protection');
