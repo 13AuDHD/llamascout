@@ -683,3 +683,12 @@
 .cpr-profile-range strong { padding-bottom:12px; font-size:.88rem; }
 .cpr-profile-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
 .cpr-profile-status[data-error="1"],#cpr-profile-status[data-error="1"] { color:#ff9c9c; }
+
+/* Shared report questions: selectable pills use the existing green treatment. */
+.cpr-report-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:12px; }
+.cpr-report-question { display:grid; gap:8px; padding:12px; border:1px solid var(--cpr-border); border-radius:10px; min-width:0; }
+.cpr-report-question .cpr-segments { flex-wrap:wrap; }
+.cpr-report-question .cpr-segments button { border:1px solid var(--cpr-border); border-radius:8px; margin:2px; padding:8px 11px; }
+.cpr-report-question .cpr-segments button[aria-pressed="true"] { background:var(--cpr-green-tint); border-color:var(--cpr-green-edge); color:var(--cpr-ink); }
+.cpr-report-question small { color:var(--cpr-muted); }
+#cpr-report-status[data-error="1"] { color:#ff9c9c; }
