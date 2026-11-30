@@ -26,7 +26,7 @@
         parking: '<path d="M9 22V4h7a5.5 5.5 0 0 1 0 11H9"/>',
         pulloff: '<path d="M5 23V3m7 0v5m0 15v-5c0-5 4-8 9-8h3m-4-4 4 4-4 4"/>',
         host: '<path d="M2 12 13 3l11 9M5 10v12h16V10M10 22v-8h6v8"/>',
-        fair: '<path d="M3 22h20M6 22V9h14v13M4 9l9-6 9 6M13 9v13"/>',
+        fair: '<image class="llama-marker-service-icon" x="0" y="0" width="26" height="26" href="/assets/icons/ferris-wheel.svg"/>',
         rest: '<path d="M3 7h15v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V7Zm15 2h3a3 3 0 0 1 0 6h-3M2 23h21"/>',
         generic: '<circle cx="13" cy="13" r="4" fill="white" stroke="none"/>',
     });
