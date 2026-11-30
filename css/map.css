@@ -1660,3 +1660,5 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
 .map-layer-toolbar.is-saved-only [data-map-filter-panel="resources"] .map-filter-track { opacity:.5; }
 @media (max-width: 900px) { .map-map-column .llama-map { height:430px; min-height:0; } }
 @media (max-width:680px) { .map-layer-toolbar { padding:9px; } .map-card .map-count-badge { bottom:12px; } .map-layer-chip,.map-layer-toolbar .map-resource-legend-item { min-width:72px; } }
+
+.map-map-column { min-width:0; }
