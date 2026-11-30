@@ -184,3 +184,13 @@ assert.match(mapJs, /LlamaScoutMarkers\.statusIcon\(key\)/);
 assert.match(markerLibrary.statusIcon('featured'), /#226cd4/);
 assert.match(markerLibrary.statusIcon('seasonal'), /#be292e/);
 assert.equal(markerLibrary.statusIcon('constructor'), '');
+
+assert.ok(read('map.php').indexOf('/js/map-place-clusters.js') < read('map.php').indexOf('/js/map.js'));
+assert.match(mapJs, /filteredPlaces = places\.filter\(matches\)/);
+assert.match(mapJs, /placeClusters\.plan\(filteredPlaces,map\.getZoom\(\),padded\)/);
+assert.match(mapJs, /places = placeClusters\.uniquePlaces\(data\.places\)/);
+assert.match(mapJs, /visiblePlaces\.slice\(0,placeClusters\.CARD_LIMIT\)/);
+assert.match(mapJs, /map\.on\('moveend', \(\) => \{\s*if \(!placesLoaded\) return;\s*renderPlaceMarkers\(\)/);
+assert.match(read('map.php'), /id="place-results-summary"/);
+assert.match(resourceMap, /\.map-place-cluster\s*\{/);
+assert.match(read('api/places.php'), /places_map\(true, \$viewerUserId > 0 \? \$viewerUserId : null\)/);
