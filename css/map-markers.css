@@ -5,3 +5,6 @@
 .llama-marker-shell { background: transparent; border: 0; }
 
 .llama-site-marker.is-explorer-selected .llama-marker-svg { filter: drop-shadow(0 0 3px #ffab40) drop-shadow(0 0 3px #ffab40); }
+
+.llama-marker-shell.is-map-selected .llama-marker-svg { filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 4px #1e293b); }
+.llama-marker-shell.is-map-preview .llama-marker-svg { filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 5px #1e293b); }
