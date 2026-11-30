@@ -413,3 +413,7 @@
         right: 10px;
     }
 }
+
+/* Match the shared point shapes in the existing detail-map legend. */
+.place-map-area-legend-item.is-facility-area i { border-radius: 3px; background:#9765cb; }
+.place-map-area-legend-item.is-camping-site i { border-radius:50%; background:#d78218; }
