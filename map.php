@@ -125,6 +125,14 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                 </button>
 
 
+                <?php if ($mapUserId > 0): ?>
+                    <button id="map-saved-toggle" class="map-filter-toggle map-saved-toggle" type="button"
+                        aria-pressed="false" aria-controls="llama-map place-results">
+                        <i aria-hidden="true"><?= llama_icon('bookmark') ?></i>
+                        Saved
+                    </button>
+                <?php endif; ?>
+
                 <button
                     id="map-clear"
                     class="map-clear"
