@@ -2436,7 +2436,7 @@ $check('Dedicated Campsite Pricing controls seasonal Site availability', static 
     $assert(str_contains($controller, 'admin_cpr_save(')
         && str_contains($controller, 'admin_cpr_save_profile('),
         'Rates & Closures must retain Site rate saves and support Place pricing profiles');
-    foreach (['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile'] as $saveAction) {
+    foreach (['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts'] as $saveAction) {
         $assert(str_contains($controller, "'" . $saveAction . "'")
             && str_contains($script, "action: '" . $saveAction . "'"),
             'Missing Rates & Closures save action: ' . $saveAction);
@@ -2447,6 +2447,44 @@ $check('Dedicated Campsite Pricing controls seasonal Site availability', static 
     $assert(!str_contains($controller, 'place-season-builder.js')
         && !str_contains($controller, 'place-report-season-answers.php'),
         'Retired seasonal editor must not be loaded from Campsite Pricing');
+});
+
+$check('Rates & Closures shares approved Place discounts and reservation answers', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/admin-campsite-pricing.php';
+    $fields = admin_cpr_report_fields();
+    $discount = $fields['discounts_available'] ?? null;
+    $assert(is_array($discount) && $discount['type'] === 'multiselect'
+        && !empty($discount['options']), 'Use the approved discounts catalog');
+    $assert($discount === llama_report_question('discounts_available'), 'Discount options must be identical in both editors');
+    foreach (['reservation_required','reservation_url','reservation_fee','membership_required'] as $key) {
+        $assert(isset($fields[$key]), 'Expected approved Place fact missing: ' . $key);
+    }
+    $choice = (string) array_key_first($discount['options']);
+    $input = admin_cpr_report_input([
+        'discounts_available' => ['state'=>'answered','value'=>[$choice]],
+        'reservation_required' => ['state'=>'answered','value'=>false],
+    ]);
+    $assert($input['discounts_available'] === [$choice] && $input['reservation_required'] === false,
+        'Preserve approved discount choices and explicit No');
+    $assert(!isset($input['membership_fee']), 'Omitted answers must remain untouched');
+    $empty = admin_cpr_report_input(['discounts_available'=>['state'=>'answered','value'=>[]]]);
+    $assert($empty['discounts_available'] === [] && isset($empty['_report_touched']['discounts_available']),
+        'Explicit empty list must not become unanswered');
+    $clear = admin_cpr_report_input(['discounts_available'=>['state'=>'unanswered','value'=>null]]);
+    $assert($clear['discounts_available'] === llama_place_report_unanswered_token(), 'Preserve clear state');
+    if (!empty($discount['allow_unknown'])) {
+        $unknown = admin_cpr_report_input(['discounts_available'=>['state'=>'unknown','value'=>null]]);
+        $assert($unknown['discounts_available'] === llama_place_report_unknown_token(), 'Preserve Unknown');
+    }
+    foreach ([
+        ['discounts_available'=>['state'=>'answered','value'=>['__invalid_discount__']]],
+        ['name'=>['state'=>'answered','value'=>'Not authorized']],
+        ['reservation_url'=>['state'=>'answered','value'=>'javascript:alert(1)']],
+    ] as $invalid) {
+        $rejected = false;
+        try { admin_cpr_report_input($invalid); } catch (InvalidArgumentException) { $rejected = true; }
+        $assert($rejected, 'Reject noncanonical or unauthorized report changes');
+    }
 });
 
 $check('Public seasonal answers preserve Site-specific rules and Unknown', static function () use ($assert): void {
