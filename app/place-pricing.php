@@ -5,7 +5,8 @@ declare(strict_types=1);
 /** One published rate card, shared by reports, Site readers and discovery. */
 function llama_pricing_empty(): array
 {
-    return ['version' => 2, 'currency' => 'USD', 'weekend_days' => [5, 6], 'holidays' => [], 'rows' => []];
+    return ['version' => 2, 'currency' => 'USD', 'weekend_days' => [5, 6], 'holidays' => [], 'rows' => [],
+        'profile' => llama_pricing_profile([])];
 }
 
 function llama_pricing_amount(mixed $value): ?float
@@ -41,6 +42,61 @@ function llama_pricing_in_period(array $period, string $date): bool
     return $a <= $b ? ($day >= $a && $day <= $b) : ($day >= $a || $day <= $b);
 }
 
+/**
+ * Informational pricing only. A future transactional rate plan must have its
+ * own inventory, booking rules, quote and payment lifecycle.
+ * Null fee_status means infer from evidence; explicit unknown is distinct.
+ */
+function llama_pricing_profile(mixed $raw): array
+{
+    if (!is_array($raw) || ($raw !== [] && array_is_list($raw))) {
+        throw new InvalidArgumentException('Invalid pricing profile.');
+    }
+    $mode = $raw['mode'] ?? 'detailed';
+    if (!in_array($mode, ['detailed', 'estimated', 'contact'], true)) {
+        throw new InvalidArgumentException('Invalid informational pricing method.');
+    }
+    $status = $raw['fee_status'] ?? null;
+    if ($status !== null && !in_array($status, ['free', 'paid', 'mixed', 'unknown'], true)) {
+        throw new InvalidArgumentException('Invalid camping fee classification.');
+    }
+    $ranges = $raw['ranges'] ?? [];
+    if (!is_array($ranges) || array_diff(array_keys($ranges), ['night', 'week', 'month'])) {
+        throw new InvalidArgumentException('Invalid estimated stay duration.');
+    }
+    $clean = [];
+    foreach (['night', 'week', 'month'] as $unit) {
+        $range = $ranges[$unit] ?? [];
+        if (!is_array($range) || array_diff(array_keys($range), ['min', 'max'])) {
+            throw new InvalidArgumentException('Invalid estimated price range.');
+        }
+        $min = llama_pricing_amount($range['min'] ?? null);
+        $max = llama_pricing_amount($range['max'] ?? null);
+        if ($min !== null && $max !== null && $min > $max) {
+            throw new InvalidArgumentException('Minimum price cannot exceed maximum price.');
+        }
+        $clean[$unit] = ['min' => $min, 'max' => $max];
+    }
+    $notes = $raw['notes'] ?? '';
+    $url = $raw['source_url'] ?? '';
+    $verified = $raw['verified_on'] ?? '';
+    if (!is_string($notes) || !is_string($url) || !is_string($verified)) {
+        throw new InvalidArgumentException('Invalid pricing notes, source or verification date.');
+    }
+    $url = trim($url);
+    if ($url !== '' && (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http','https'], true))) {
+        throw new InvalidArgumentException('Invalid price source URL.');
+    }
+    return ['mode' => $mode, 'fee_status' => $status, 'ranges' => $clean,
+        'notes' => mb_substr(trim($notes), 0, 2000), 'source_url' => $url,
+        'verified_on' => $verified === '' ? '' : llama_pricing_date($verified)];
+}
+
+function llama_pricing_profile_status(array $doc): ?string
+{
+    return $doc['profile']['fee_status'] ?? null;
+}
+
 /** Strict on every write path; never coerce bad numbers into Free. */
 function llama_pricing_validate(mixed $raw): array
 {
@@ -57,6 +113,7 @@ function llama_pricing_validate(mixed $raw): array
         throw new InvalidArgumentException('Unsupported rate card version or currency.');
     }
     $doc = llama_pricing_empty();
+    $doc['profile'] = llama_pricing_profile($raw['profile'] ?? []);
     $days = $raw['weekend_days'] ?? [5, 6];
     if (!is_array($days) || !array_is_list($days) || count($days) > 7) throw new InvalidArgumentException('Invalid weekend nights.');
     foreach ($days as $day) {
@@ -340,9 +397,43 @@ function llama_pricing_row_targets_sites(array $row): bool
         || !empty($match['area_ids']) || !empty($match['legacy_site']);
 }
 
+/** Estimated amounts are descriptive ranges, never exact Site prices. */
+function llama_pricing_estimated_overview(array $doc): array
+{
+    $profile = $doc['profile'] ?? llama_pricing_profile([]);
+    $paid = false; $free = false; $label = '';
+    foreach (['night', 'week', 'month'] as $unit) {
+        $range = $profile['ranges'][$unit] ?? [];
+        $min = $range['min'] ?? null; $max = $range['max'] ?? null;
+        if ($min === null && $max === null) continue;
+        $paid = $paid || ($min !== null && $min > 0) || ($max !== null && $max > 0);
+        // A zero lower bound alone is not confirmation that every stay is free.
+        $free = $free || $min === 0.0 || $max === 0.0;
+        if ($label === '') {
+            $amount = $min === null ? 'Up to ' . llama_pricing_money($max)
+                : ($max === null ? 'From ' . llama_pricing_money($min)
+                : llama_pricing_money($min) . ($min === $max ? '' : ' to ' . llama_pricing_money($max)));
+            $label = 'Estimated: ' . $amount . ' / ' . $unit;
+        }
+    }
+    $status = $paid ? ($free ? 'mixed' : 'paid') : 'unknown';
+    // Explicit fee classification can confirm free camping; estimates alone
+    // with zero bounds do not assert that the Place is free.
+    return ['label' => $label, 'status' => $profile['fee_status'] ?? $status];
+}
+
+function llama_pricing_contact_overview(array $doc): array
+{
+    $status = llama_pricing_profile_status($doc) ?? 'unknown';
+    return ['label' => $status === 'free' ? 'Free' : 'Contact for pricing', 'status' => $status];
+}
+
 /** Without public Site results, only use the Place's general rates. */
 function llama_pricing_place_overview(array $doc, ?array $sitePrices = null): array
 {
+    if (($doc['profile']['mode'] ?? 'detailed') === 'estimated') return llama_pricing_estimated_overview($doc);
+    if (($doc['profile']['mode'] ?? 'detailed') === 'contact') return llama_pricing_contact_overview($doc);
+    $explicit = llama_pricing_profile_status($doc);
     if ($sitePrices === null) {
         $sitePrices = [];
         foreach ($doc['rows'] as $row) {
@@ -357,15 +448,15 @@ function llama_pricing_place_overview(array $doc, ?array $sitePrices = null): ar
         $values[] = $price['minimum'];
         $values[] = $price['maximum'];
     }
-    if (!$values) return ['label' => '', 'status' => 'unknown'];
+    if (!$values) return ['label' => '', 'status' => $explicit ?? 'unknown'];
 
     $minimum = (float) min($values);
     $maximum = (float) max($values);
-    if ($maximum === 0.0) return ['label' => 'Free', 'status' => 'free'];
+    if ($maximum === 0.0) return ['label' => 'Free', 'status' => $explicit ?? 'free'];
 
     return [
         'label' => 'From: ' . llama_pricing_money($minimum) . ' / night',
-        'status' => $minimum === 0.0 ? 'mixed' : 'paid',
+        'status' => $explicit ?? ($minimum === 0.0 ? 'mixed' : 'paid'),
     ];
 }
 
@@ -377,6 +468,7 @@ function llama_pricing_place_summary(array $doc): string
 /** Resolve Site-targeted rates only against Sites anyone can see. */
 function llama_pricing_public_place_overview(PDO $db, array $place, array $doc): array
 {
+    if (($doc['profile']['mode'] ?? 'detailed') !== 'detailed') return llama_pricing_place_overview($doc);
     $linked = array_filter($doc['rows'], static fn ($row) => array_column($row['seasons'] ?? [], 'season_id'));
     if ($linked) {
         require_once __DIR__ . '/place-report/season-definitions.php';
@@ -495,6 +587,16 @@ function llama_pricing_effective_site_contexts(
 function llama_pricing_enrich_sites(PDO $db, array $place, array $sites, ?array $doc = null, ?string $date = null): array
 {
     $doc ??= llama_pricing_document($db, $place);
+    if (($doc['profile']['mode'] ?? 'detailed') !== 'detailed') {
+        // Preserve dormant exact rate rows, but never publish them as current
+        // Site prices when the Place uses estimates or contact-only pricing.
+        foreach ($sites as &$site) {
+            $site['pricing'] = ['state' => 'unknown', 'amount' => null, 'label' => 'Price unknown'];
+            $site['pricing_summary'] = '';
+        }
+        unset($site);
+        return $sites;
+    }
     $contexts = llama_pricing_effective_site_contexts(
         $db, (int) $place['id'], $sites, $doc
     );
