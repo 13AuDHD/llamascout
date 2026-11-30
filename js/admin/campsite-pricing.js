@@ -10,6 +10,10 @@
         place: null,
         profile: null,
         profileSaving: false,
+        reportFacts: null,
+        reportDraft: {},
+        reportPlaceId: null,
+        reportSaving: false,
         sites: [],
         seasons: [],
         allSeasons: [],
@@ -90,6 +94,141 @@
     const selected = () => state.drafts.get(String(state.seasonId)) || null;
     const detailed = () => (state.profile?.profile?.mode || 'detailed') === 'detailed';
     const profileUnits = ['night','week','month'];
+    const reportStatus = (message, error = false) => {
+        $('report-status').textContent = message;
+        $('report-status').dataset.error = error ? '1' : '0';
+    };
+    const reportChanges = () => Object.fromEntries(Object.entries(state.reportDraft).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(state.reportFacts?.answers?.[key])
+    ));
+    const reportDirty = () => Object.keys(reportChanges()).length > 0;
+    const cloneAnswers = answers => JSON.parse(JSON.stringify(answers || {}));
+    const syncReportFacts = () => {
+        $('report-facts').hidden = !state.place || !state.reportFacts;
+        $('report-fields').disabled = !state.reportFacts || state.reportSaving || state.saving || state.profileSaving;
+        $('report-save').disabled = !reportDirty() || state.reportSaving || state.saving || state.profileSaving;
+        $('report-cancel').disabled = !reportDirty() || state.reportSaving;
+    };
+    const clearReportFacts = () => {
+        state.reportFacts = null;
+        state.reportDraft = {};
+        state.reportPlaceId = null;
+        reportStatus('');
+        syncReportFacts();
+    };
+    const renderReportFacts = () => {
+        $('report-discounts').replaceChildren();
+        $('report-reservations').replaceChildren();
+        if (!state.reportFacts) { syncReportFacts(); return; }
+        const element = (tag, text, className) => {
+            const node = document.createElement(tag);
+            if (text != null) node.textContent = text;
+            if (className) node.className = className;
+            return node;
+        };
+        for (const [key, field] of Object.entries(state.reportFacts.fields || {})) {
+            const card = element('div', null, 'cpr-report-question');
+            const label = element('strong', field.label);
+            const labelId = 'cpr-report-label-' + key;
+            label.id = labelId;
+            card.append(label);
+            if (!field.applicable) card.append(element('small', 'Currently not applicable. The Scout Report rules also apply when saving here.'));
+            const answer = state.reportDraft[key] || {state:'unanswered', value:null};
+            const stateSelect = element('select');
+            stateSelect.setAttribute('aria-label', field.label + ' answer state');
+            for (const [value, name] of [['unanswered','Not answered'], ['answered','Answered'], ['unknown','Unknown']]) {
+                if (value === 'unknown' && !field.allow_unknown) continue;
+                const option = element('option', name);
+                option.value = value;
+                stateSelect.append(option);
+            }
+            stateSelect.value = answer.state;
+            card.append(stateSelect);
+            const update = value => {
+                state.reportDraft[key] = value;
+                stateSelect.value = value.state;
+                reportStatus('Unsaved Scout Report changes.');
+                syncReportFacts();
+            };
+            let syncValue;
+            if (field.type === 'multiselect' || ['tri','checkbox','select','permission','rating'].includes(field.type)) {
+                const multi = field.type === 'multiselect';
+                const options = ['tri','checkbox'].includes(field.type) ? {'1':'Yes','0':'No'} : (field.options || {});
+                const pills = element('div', null, 'cpr-segments');
+                pills.setAttribute('role','group');
+                pills.setAttribute('aria-labelledby',labelId);
+                for (const [value, name] of Object.entries(options)) {
+                    const button = element('button', String(name));
+                    button.type = 'button';
+                    button.dataset.reportOption = value;
+                    button.addEventListener('click', () => {
+                        const existing = state.reportDraft[key];
+                        if (multi) {
+                            const values = existing?.state === 'answered' && Array.isArray(existing.value) ? [...existing.value] : [];
+                            const index = values.indexOf(value);
+                            if (index < 0) values.push(value); else values.splice(index, 1);
+                            update({state:'answered',value:values});
+                        } else {
+                            update({state:'answered',value:['tri','checkbox'].includes(field.type) ? value === '1' : value});
+                        }
+                        syncValue();
+                    });
+                    pills.append(button);
+                }
+                syncValue = () => {
+                    const value = state.reportDraft[key];
+                    for (const button of pills.querySelectorAll('button')) {
+                        const token = button.dataset.reportOption;
+                        const current = typeof value?.value === 'boolean' ? (value.value ? '1':'0') : String(value?.value ?? '');
+                        const on = value?.state === 'answered' && (multi ? Array.isArray(value.value) && value.value.includes(token) : current === token);
+                        button.classList.toggle('is-selected', on);
+                        button.setAttribute('aria-pressed', String(on));
+                    }
+                };
+                card.append(pills);
+                if (multi) card.append(element('small','An answered empty selection means no discounts selected; use Not answered or Unknown when appropriate.'));
+            } else {
+                const input = element(field.type === 'textarea' ? 'textarea' : 'input');
+                if (input.tagName === 'INPUT') input.type = ['number','url','date','time','email'].includes(field.type) ? field.type : 'text';
+                if (field.min != null) input.min = field.min;
+                if (field.max != null) input.max = field.max;
+                if (field.step != null) input.step = field.step;
+                if (field.maxlength != null) input.maxLength = Number(field.maxlength);
+                input.setAttribute('aria-labelledby', labelId);
+                input.addEventListener('input', () => update(input.value === '' ? {state:'unanswered',value:null} :
+                    {state:'answered',value:field.type === 'number' ? Number(input.value) : input.value}));
+                syncValue = () => { input.value = state.reportDraft[key]?.state === 'answered' ? state.reportDraft[key].value ?? '' : ''; };
+                card.append(input);
+            }
+            stateSelect.addEventListener('change', () => {
+                const prior = state.reportDraft[key];
+                const next = stateSelect.value;
+                update({state:next,value:next === 'answered' ? (prior?.state === 'answered' ? prior.value : field.type === 'multiselect' ? [] : null) : null});
+                syncValue();
+            });
+            syncValue();
+            $(key === 'discounts_available' ? 'report-discounts' : 'report-reservations').append(card);
+        }
+        syncReportFacts();
+    };
+    const acceptReportFacts = (snapshot, placeId) => {
+        // Internal same-Place reloads must not erase an unrelated draft or its
+        // original stale-write token. A different Place gets a fresh snapshot.
+        if (String(state.reportPlaceId) === String(placeId) && reportDirty()) {
+            syncReportFacts();
+            return;
+        }
+        state.reportPlaceId = placeId;
+        state.reportFacts = snapshot || null;
+        state.reportDraft = cloneAnswers(snapshot?.answers);
+        reportStatus('');
+        renderReportFacts();
+    };
+    $('report-cancel').addEventListener('click', () => {
+        state.reportDraft = cloneAnswers(state.reportFacts?.answers);
+        reportStatus('');
+        renderReportFacts();
+    });
     const profileStatus = (message, error = false) => {
         $('profile-status').textContent = message;
         $('profile-status').dataset.error = error ? '1' : '0';
@@ -111,9 +250,9 @@
         JSON.stringify(readProfile()) !== JSON.stringify(state.profile.profile));
     const syncProfile = () => {
         $('profile').hidden = !state.place || !state.profile;
-        $('profile-fields').disabled = !state.profile?.editable || state.profileSaving || state.saving;
+        $('profile-fields').disabled = !state.profile?.editable || state.profileSaving || state.reportSaving || state.saving;
         $('profile-ranges').hidden = $('profile-mode').value !== 'estimated';
-        $('profile-save').disabled = !profileDirty() || state.profileSaving || state.saving;
+        $('profile-save').disabled = !profileDirty() || state.profileSaving || state.reportSaving || state.saving;
         $('profile-cancel').disabled = !profileDirty() || state.profileSaving || state.saving;
         $('exact-rates').hidden = !detailed();
         $('rate-help').textContent = detailed() ? 'Set separate prices for weekday, weekend, and holiday stays in this season.'
@@ -136,7 +275,7 @@
     $('profile-fields').addEventListener('change', () => { syncProfile(); syncSaveButton(); });
     $('profile-cancel').addEventListener('click', () => { renderProfile(); syncSaveButton(); });
     window.addEventListener('beforeunload', event => {
-        if (profileDirty() && !state.profileSaving) { event.preventDefault(); event.returnValue = ''; }
+        if ((profileDirty() && !state.profileSaving) || (reportDirty() && !state.reportSaving)) { event.preventDefault(); event.returnValue = ''; }
     });
     const isMatching = () => $('site').value === 'matching';
     const matchingId = () => 'cpr-group-'
@@ -199,12 +338,13 @@
     $('place-search').addEventListener('input', event => {
         const value = event.target.value.trim();
         if (state.place && value !== state.place.name) {
-            if (profileDirty() && !window.confirm('Discard unsaved Place pricing changes?')) {
+            if ((profileDirty() || reportDirty()) && !window.confirm('Discard unsaved Place pricing or Scout Report changes?')) {
                 event.target.value = state.place.name;
                 return;
             }
             state.place = null;
             state.profile = null;
+            clearReportFacts();
             ++state.placeRequest;
             ++state.siteRequest;
             renderProfile();
@@ -271,7 +411,7 @@
         return changes;
     };
     const syncSaveButton = () => {
-        $('save').disabled = state.saving || state.profileSaving || profileDirty() || (
+        $('save').disabled = state.saving || state.profileSaving || state.reportSaving || profileDirty() || (
             isMatching()
                 ? (!state.groupVersion || state.matchingCount < 1 || !state.seasonId)
                 : (!state.sitePayload?.version || Boolean(state.sitePayload.rate_conflict))
@@ -307,6 +447,7 @@
         $('manage-holidays').disabled = state.saving ||
             !(state.sitePayload?.version || (isMatching() && state.groupVersion));
         syncProfile();
+        syncReportFacts();
         syncSaveButton();
     };
     const resetSiteSelection = () => {
@@ -339,6 +480,10 @@
     const loadPlace = async item => {
         if (!state.saving && !state.profileSaving && profileDirty()
             && !window.confirm('Discard unsaved Place pricing changes?')) return;
+        if (String(state.reportPlaceId) !== String(item.id)) {
+            if (reportDirty() && !window.confirm('Discard unsaved Scout Report changes?')) return;
+            clearReportFacts();
+        }
         state.place = null;
         state.profile = null;
         renderProfile();
@@ -355,6 +500,7 @@
             state.place = data.place;
             state.profile = data.pricing_profile || null;
             renderProfile();
+            acceptReportFacts(data.report_facts, data.place.id);
             state.sites = data.sites || [];
             state.seasons = data.seasons || [];
             state.allSeasons = data.all_seasons || [];
@@ -406,6 +552,7 @@
             state.place = null;
             state.profile = null;
             renderProfile();
+            syncReportFacts();
             resetSiteSelection();
             status(error.message, true);
         }
@@ -1305,8 +1452,46 @@
         }
     });
 
+    $('report-save').addEventListener('click', async () => {
+        if (!state.place || !state.reportFacts || !reportDirty() || state.reportSaving || state.profileSaving || state.saving) return;
+        const changes = reportChanges();
+        for (const [key, answer] of Object.entries(changes)) {
+            if (answer.state === 'answered' && (answer.value === null || answer.value === '')) {
+                reportStatus('Choose an answer for ' + state.reportFacts.fields[key].label + '.', true);
+                return;
+            }
+        }
+        state.reportSaving = true;
+        $('place-search').disabled = true;
+        syncProfile();
+        syncSaveButton();
+        syncReportFacts();
+        reportStatus('Saving shared Scout Report answers...');
+        try {
+            const response = await fetch(endpoint, {
+                method:'POST', credentials:'same-origin', cache:'no-store',
+                headers:{'Content-Type':'application/json', Accept:'application/json'},
+                body:JSON.stringify({action: 'save-report-facts', csrf_token: $('csrf').value,
+                    place_id:state.place.id, report_version:state.reportFacts.version, changes}),
+            });
+            const data = await response.json();
+            if (!response.ok || data.success !== true || !data.report_facts) throw new Error(data.message || 'Scout Report answers were not saved.');
+            state.reportFacts = data.report_facts;
+            state.reportDraft = cloneAnswers(data.report_facts.answers);
+            renderReportFacts();
+            reportStatus('Saved. These answers are now shared with Edit Place and the Scout Report.');
+        } catch (error) {
+            reportStatus(error.message, true);
+        } finally {
+            state.reportSaving = false;
+            $('place-search').disabled = false;
+            syncProfile();
+            syncSaveButton();
+            syncReportFacts();
+        }
+    });
     $('profile-save').addEventListener('click', async () => {
-        if (!state.place || !state.profile?.editable || state.profileSaving || state.saving || !profileDirty()) return;
+        if (!state.place || !state.profile?.editable || state.profileSaving || state.reportSaving || state.saving || !profileDirty()) return;
         if (changesForSave().length) {
             profileStatus('Save or cancel pending Site changes before saving Place pricing.', true);
             return;
@@ -1363,7 +1548,7 @@
         }
     });
     $('save').addEventListener('click', async () => {
-        if (state.profileSaving || profileDirty()) return;
+        if (state.profileSaving || state.reportSaving || profileDirty()) return;
         const changes = changesForSave();
         if (isMatching()) {
             if (changes.length && !state.saving) {

@@ -55,7 +55,7 @@ $placeReportSelectedSite = isset($placeReportSiteOptions[$requestedSite]) ? $req
 
 <nav class="admin-place-section-nav">
     <a href="#place-report">Scout Report</a>
-    <a href="/campsite-pricing.php?place_id=<?= (int) $placeId ?>">Campsite Pricing</a>
+    <a href="/campsite-pricing.php?place_id=<?= (int) $placeId ?>">Rates &amp; Closures</a>
     <a href="#photos">Photos</a>
     <a href="#notes">Notes</a>
     <a href="#verification">Verification</a>

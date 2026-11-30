@@ -92,3 +92,17 @@ has(service, "hash_equals(hash('sha256', json_encode($doc['profile'], JSON_THROW
 has(service, "if ($editRates && ($hasNightRate || $index !== null))", 'Matching availability cannot modify dormant rates');
 has(service, "if ($editRates) $doc = admin_cpr_merge_vehicle(", 'Matching availability cannot modify dormant vehicle fees');
 console.log('PASS: Place pricing profile, separate revision token, and dormant rate protection');
+
+has(controller, "'save-report-facts'", 'Report facts use the authorized pricing controller');
+has(controller, 'admin_cpr_save_report_facts(', 'Shared answer save route');
+has(controller, "'report_facts' => admin_cpr_report_snapshot($db, $placeId)", 'Place load includes shared report answers');
+has(service, "llama_report_question($key)", 'Read the canonical question catalog');
+has(service, "llama_place_report_current_place_answers($db, $placeId)", 'Read canonical current answers');
+has(service, "admin_place_save_shared_report($db, $actorId, $placeId, $input)", 'Reuse the existing Admin Place publisher');
+has(service, "hash_equals($before['version'], $version)", 'Reject conflicting Scout Report edits');
+has(service, "llama_place_report_submission_answer($fields[$key], $raw)", 'Validate approved answers');
+has(browser, "action: 'save-report-facts'", 'Browser saves the shared answers');
+has(browser, "report_version:state.reportFacts.version", 'Browser supplies stale-write token');
+has(browser, "key === 'discounts_available' ? 'report-discounts' : 'report-reservations'", 'Discount options render from the shared catalog');
+has(browser, "String(state.reportPlaceId) === String(placeId) && reportDirty()", 'Same Place reload preserves unsaved report edits');
+console.log('PASS: canonical Place discounts and reservation facts, shared writer, and revision protection');

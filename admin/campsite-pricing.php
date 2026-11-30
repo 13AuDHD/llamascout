@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -41,7 +41,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-profile') {
+        if ($input['action'] === 'save-report-facts') {
+            if (!is_array($input['changes'] ?? null) || array_is_list($input['changes'])) {
+                throw new InvalidArgumentException('Invalid Scout Report changes.');
+            }
+            $result = admin_cpr_save_report_facts($db, (int) ($input['place_id'] ?? 0), $actorId,
+                (string) ($input['report_version'] ?? ''), $input['changes']);
+        } elseif ($input['action'] === 'save-profile') {
             if (!is_array($input['profile'] ?? null) || array_is_list($input['profile'])) {
                 throw new InvalidArgumentException('Invalid pricing profile.');
             }
@@ -205,6 +211,7 @@ if (isset($_GET['ajax'])) {
                 'ok' => true,
                 'place' => $place,
                 'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId),
+                'report_facts' => admin_cpr_report_snapshot($db, $placeId),
                 'sites' => $sites,
                 'review_queue_ready' => admin_cpr_reviews_ready($db),
                 'paid_sites' => admin_cpr_paid_site_queue(
@@ -382,6 +389,22 @@ require __DIR__ . '/_header.php';
             </div>
         </fieldset>
         <p id="cpr-profile-status" role="status"></p>
+    </section>
+
+    <section class="cpr-card cpr-profile" id="cpr-report-facts" hidden>
+        <h2><?= llama_icon('tag') ?> Discounts &amp; Reservations</h2>
+        <p>These answers are shared with the Place Scout Report. Site-specific overrides remain independent.</p>
+        <fieldset id="cpr-report-fields" disabled>
+            <h3>Discounts</h3>
+            <div id="cpr-report-discounts"></div>
+            <h3>Reservations &amp; membership</h3>
+            <div id="cpr-report-reservations" class="cpr-report-grid"></div>
+            <div class="cpr-profile-actions">
+                <button type="button" class="cpr-ghost" id="cpr-report-cancel">Discard changes</button>
+                <button type="button" class="cpr-save" id="cpr-report-save" disabled>Save Scout Report answers</button>
+            </div>
+        </fieldset>
+        <p id="cpr-report-status" role="status"></p>
     </section>
 
     <div class="cpr-editor-layout" id="cpr-editor-layout">

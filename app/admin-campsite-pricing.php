@@ -6,12 +6,107 @@ require_once __DIR__ . '/admin-users.php';
 require_once __DIR__ . '/place-campsites.php';
 require_once __DIR__ . '/place-pricing.php';
 require_once __DIR__ . '/place-report/season-answers.php';
+require_once __DIR__ . '/admin-place-report.php';
 
 /**
  * Single Site editor adapter for the existing Place pricing v2 document and
  * M4 seasonal Site answers. No additional pricing tables or Site identities.
  * It intentionally does NOT define real-time booking availability.
  */
+/** Only existing approved Place-level questions; never create a second discount store. */
+function admin_cpr_report_fields(): array
+{
+    $keys = ['discounts_available', 'reservation_required', 'reservation_url', 'reservation_fee',
+        'membership_required', 'membership_url', 'membership_fee',
+        'check_in_required', 'check_in_begins', 'check_out_required', 'checkout_ends'];
+    $fields = [];
+    foreach ($keys as $key) {
+        $field = llama_report_question($key);
+        if (is_array($field) && in_array('place', (array) ($field['report_scopes'] ?? []), true)
+            && empty($field['derived'])) $fields[$key] = $field;
+    }
+    return $fields;
+}
+
+/** Use the same current-answer reader as Edit Place and the public Scout Report. */
+function admin_cpr_report_snapshot(PDO $db, int $placeId): array
+{
+    $current = llama_place_report_current_place_answers($db, $placeId);
+    $effective = [];
+    foreach ($current as $key => $answer) {
+        $field = llama_report_question($key);
+        if ($field) $effective[$key] = llama_place_report_answer_form_value($field,
+            $answer['value'] ?? null, ($answer['state'] ?? '') === 'unknown');
+    }
+    $fields = []; $answers = [];
+    foreach (admin_cpr_report_fields() as $key => $field) {
+        $answer = $current[$key] ?? [];
+        $answers[$key] = ['state' => $answer['state'] ?? 'unanswered', 'value' => $answer['value'] ?? null];
+        $fields[$key] = [
+            'label' => (string) $field['label'], 'type' => (string) $field['type'],
+            'options' => (object) ($field['options'] ?? []), 'allow_unknown' => !empty($field['allow_unknown']),
+            'applicable' => llama_place_report_question_applicable($effective, $key),
+            'min' => $field['min'] ?? null, 'max' => $field['max'] ?? null,
+            'step' => $field['step'] ?? null, 'maxlength' => $field['maxlength'] ?? null,
+        ];
+    }
+    return ['fields' => $fields, 'answers' => $answers,
+        'version' => hash('sha256', json_encode([$answers, $fields], JSON_THROW_ON_ERROR))];
+}
+
+/** Convert only whitelisted observations into the existing Admin Place form input. */
+function admin_cpr_report_input(array $changes): array
+{
+    $fields = admin_cpr_report_fields();
+    $input = ['_report_touched' => []];
+    foreach ($changes as $key => $change) {
+        if (!isset($fields[$key]) || !is_array($change)
+            || !in_array($change['state'] ?? null, ['answered','unknown','unanswered'], true)) {
+            throw new InvalidArgumentException('Invalid pricing or reservation question.');
+        }
+        $raw = match ($change['state']) {
+            'unknown' => llama_place_report_unknown_token(),
+            'unanswered' => llama_place_report_unanswered_token(),
+            default => $change['value'] ?? null,
+        };
+        $parsed = llama_place_report_submission_answer($fields[$key], $raw);
+        if ($parsed['state'] !== $change['state']) {
+            throw new InvalidArgumentException('Choose a valid answer or mark it unanswered.');
+        }
+        $input[$key] = $raw;
+        $input['_report_touched'][$key] = '1';
+    }
+    return $input;
+}
+
+/** Save a strict partial Place report through its existing canonical publisher. */
+function admin_cpr_save_report_facts(PDO $db, int $placeId, int $actorId, string $version, array $changes): array
+{
+    if ($placeId < 1 || $actorId < 1 || strlen($version) !== 64 || !$changes || $db->inTransaction()) {
+        throw new InvalidArgumentException('Choose a valid Place and changed report answers.');
+    }
+    $input = admin_cpr_report_input($changes);
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $before = admin_cpr_report_snapshot($db, $placeId);
+        if (!hash_equals($before['version'], $version)) {
+            throw new RuntimeException('Scout Report answers changed in another editor. Reload before saving.', 409);
+        }
+        // The existing Admin Place writer validates prospective applicability,
+        // preserves other answers and publishes both canonical/legacy projections.
+        admin_place_save_shared_report($db, $actorId, $placeId, $input);
+        $after = admin_cpr_report_snapshot($db, $placeId);
+        $db->commit();
+        return ['success' => true, 'report_facts' => $after];
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+}
+
 function admin_cpr_profile_snapshot(PDO $db, int $placeId): array
 {
     $document = llama_pricing_document($db, ['id' => $placeId]);
