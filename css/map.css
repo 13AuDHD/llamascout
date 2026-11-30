@@ -1616,3 +1616,12 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
     }
 }
 
+
+/* Personal Saved Places filter; normal Resource preferences remain intact. */
+.map-saved-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.map-saved-toggle[hidden] { display: none; }
+.map-saved-toggle[aria-pressed="true"] { background: #226cd4; border-color: #226cd4; color: #fff; }
+.map-card.is-saved-only .map-resource-legend { opacity: .5; }
+.map-card.is-saved-only .map-resource-legend button { cursor: default; }
+.map-saved-badge { background: #226cd4; color: #fff; }
+.map-saved-badge-icon { display:inline-block; width: .75em; height: .85em; background: currentColor; clip-path: polygon(0 0,100% 0,100% 100%,50% 70%,0 100%); }
