@@ -82,6 +82,26 @@ function remove_saved_place_record_for_user(int $userId, int $savedId): void
     $stmt->execute([$savedId, $userId]);
 }
 
+/**
+ * Add a personal bookmark flag to already-authorized map rows only.
+ * Never create a map row from a saved record or include another user's saves.
+ */
+function llama_saved_enrich_map_places(PDO $db, array $places, int $userId): array
+{
+    if ($userId < 1 || !$places) {
+        return $places;
+    }
+
+    $stmt = $db->prepare('SELECT place_id FROM user_saved_places WHERE user_id = ? AND place_id IS NOT NULL');
+    $stmt->execute([$userId]);
+    $saved = array_fill_keys(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)), true);
+    foreach ($places as &$place) {
+        $place['is_saved'] = isset($saved[(int) ($place['id'] ?? 0)]);
+    }
+    unset($place);
+    return $places;
+}
+
 function saved_places_for_user(int $userId): array
 {
     $stmt = db()->prepare(

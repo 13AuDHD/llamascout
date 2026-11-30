@@ -160,3 +160,16 @@ assert.equal(markerLibrary.siteRecord({is_closed:true, operating_status:'tempora
 assert.match(markerLibrary.svg('site', markerLibrary.siteRecord({is_closed:true, operating_status:'temporary'})), /stroke="#ef4444"/);
 assert.match(read('js/place-campsite-points.js'), /LlamaScoutMarkers\.icon\(L, 'site'/);
 assert.ok(read('api/place-campsite-points.php').indexOf('llama_site_can_read(') < read('api/place-campsite-points.php').indexOf('llama_campsite_closure_enrich('));
+
+assert.equal(markerLibrary.status({is_saved:true}).outline, '#4294ff');
+assert.equal(Array.from(markerLibrary.status({is_saved:true,is_featured:true}).right).join(','), 'saved,featured');
+assert.equal(markerLibrary.status({is_saved:true,is_closed:true}).outline, '#ef4444');
+const savedApi = read('api/places.php');
+assert.ok(savedApi.indexOf('places_map(true,') < savedApi.indexOf('llama_saved_enrich_map_places('));
+assert.match(savedApi, /llama_saved_enrich_map_places\(db\(\), \$places, \$viewerUserId\)/);
+assert.match(read('app/saved-places.php'), /SELECT place_id FROM user_saved_places WHERE user_id = \?/);
+assert.match(read('partials/place/map.php'), /\$placeMarker\['is_saved'\] = !empty\(\$isSaved\)/);
+assert.match(read('account/index.php'), /\/map\.php\?saved=1#map-explorer/);
+assert.match(mapJs, /savedOnly && !isSavedPlace\(place\)/);
+assert.match(mapJs, /savedOnly \|\| requestId !== resourceRequestId/);
+assert.match(mapJs, /if \(savedOnly\) return; \/\/ Do not overwrite/);

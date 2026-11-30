@@ -505,9 +505,15 @@ require dirname(__DIR__) . '/partials/header.php';
                 <h2 id="saved-places-heading">Saved places</h2>
             </div>
 
-            <span class="account-section-count">
-                <?= count($savedPlaces) ?>
-            </span>
+            <div class="saved-places-heading-actions">
+                <?php if ($savedPlaces): ?>
+                    <a class="place-save-button" href="<?= htmlspecialchars($siteUrl . '/map.php?saved=1#map-explorer', ENT_QUOTES, 'UTF-8') ?>">
+                        <i aria-hidden="true"><?= llama_icon('map') ?></i>
+                        View on map
+                    </a>
+                <?php endif; ?>
+                <span class="account-section-count"><?= count($savedPlaces) ?></span>
+            </div>
         </div>
 
         <?php if (!$savedPlaces): ?>

@@ -68,6 +68,7 @@ $placeMarker = array_intersect_key($placeMarker, array_flip([
     'type', 'status', 'is_featured', 'is_closed', 'operating_status',
     'camping_fee_status', 'map_partner',
 ]));
+$placeMarker['is_saved'] = !empty($isSaved);
 
 $placeMapHasLayerAccess =
     !empty(

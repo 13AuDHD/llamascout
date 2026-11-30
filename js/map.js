@@ -12,6 +12,7 @@
 
     const controls = {
         search: document.getElementById('map-search'),
+        saved: document.getElementById('map-saved-toggle'),
         toggle: document.getElementById('map-filter-toggle'),
         panel: document.getElementById('map-filter-panel'),
         count: document.getElementById('map-filter-count'),
@@ -63,6 +64,12 @@
         dump_station: 'Dump station'
     };
 
+    const savedRequested = new URLSearchParams(window.location.search).get('saved') === '1';
+    let savedOnly = !!controls.saved && savedRequested;
+    let normalView = null;
+    const isSavedPlace = place => place?.is_saved === true;
+    controls.saved?.setAttribute('aria-pressed', String(savedOnly));
+
     let places = [];
     let filteredPlaces = [];
     let visiblePlaces = [];
@@ -105,6 +112,7 @@
     }).setView(savedView ? [savedView.lat, savedView.lng] : [37.3, -107.4], savedView ? savedView.zoom : 7);
 
     function rememberView() {
+        if (savedOnly) return; // Do not overwrite the normal exploration viewport.
         const center = map.getCenter();
         preferences.saveView(storage, {lat: center.lat, lng: center.lng, zoom: map.getZoom()});
     }
@@ -619,6 +627,7 @@
 
 
     const resourceMatches = (resource) => {
+        if (savedOnly) return false;
         if (!preferences.matchingService(resource, resourceFilters)) return false;
         return true; // Search is applied by the viewport query before its result cap.
     };
@@ -703,7 +712,7 @@
     };
 
     const activeFilterCount = () => {
-        let count = 0;
+        let count = savedOnly ? 1 : 0;
 
         [
             controls.state,
@@ -785,6 +794,7 @@
 
 
     const matches = (place) => {
+        if (savedOnly && !isSavedPlace(place)) return false;
         if (openOnlySwitch?.checked && isClosedPlace(place)) {
             return false;
         }
@@ -1374,7 +1384,10 @@
                                    </span>`
                                 : ''
                         }
-                        ${
+                        ${isSavedPlace(place)
+                            ? '<span class="map-featured-badge map-saved-badge"><span aria-hidden="true" class="map-saved-badge-icon"></span> Saved</span>'
+                            : ''}
+                        ${ 
                             affiliate
                                 ? '<span class="map-featured-badge map-affiliate-badge">Affiliate</span>'
                                 : ''
@@ -1505,7 +1518,7 @@
 
         if (controls.status) {
             controls.status.textContent =
-                `${visiblePlaces.length} Place${visiblePlaces.length === 1 ? '' : 's'} · ${resourceMode === 'clusters' ? resourceCount : visibleResources.length} Resources${resourceMode === 'clusters' ? ' grouped' : ' shown'}` + (resourceStatus ? ' · ' + resourceStatus : '');
+                savedOnly ? `${visiblePlaces.length} saved Place${visiblePlaces.length === 1 ? '' : 's'} shown` : `${visiblePlaces.length} Place${visiblePlaces.length === 1 ? '' : 's'} · ${resourceMode === 'clusters' ? resourceCount : visibleResources.length} Resources${resourceMode === 'clusters' ? ' grouped' : ' shown'}` + (resourceStatus ? ' · ' + resourceStatus : '');
         }
 
         if (controls.empty) {
@@ -1530,17 +1543,17 @@
                 if (filteredCount === 0) {
                     if (heading) {
                         heading.textContent =
-                            'No Places or Resources match.';
+                            savedOnly ? 'No saved Places match.' : 'No Places or Resources match.';
                     }
 
                     if (paragraph) {
                         paragraph.textContent =
-                            'Try changing the search or clearing Place filters.';
+                            savedOnly ? 'Save a Place or adjust your search and filters. Only Places you can access appear here.' : 'Try changing the search or clearing Place filters.';
                     }
                 } else {
                     if (heading) {
                         heading.textContent =
-                            'No Places or Resources in this map area.';
+                            savedOnly ? 'No saved Places in this map area.' : 'No Places or Resources in this map area.';
                     }
 
                     if (paragraph) {
@@ -1586,7 +1599,7 @@
         discarded.forEach(marker => map.removeLayer(marker));
         markers = markers.filter(marker => !discarded.has(marker));
 
-        for (const cluster of resourceClusters) {
+        for (const cluster of savedOnly ? [] : resourceClusters) {
             const coords = resourceCoordinates(cluster);
             if (!coords || !Number.isSafeInteger(cluster.count) || cluster.count < 1) continue;
             const marker = L.marker(coords, {
@@ -1667,6 +1680,7 @@
         });
 
         if (openOnlySwitch) openOnlySwitch.checked = false;
+        if (savedOnly) { setSavedOnly(false); return; }
         render(true);
         scheduleResourceLoad();
     };
@@ -1690,9 +1704,10 @@
     function syncResourceButtons() {
         for (const button of filterButtons) {
             button.setAttribute('aria-pressed', resourceFilters.includes(button.dataset.resourceFilter) ? 'true' : 'false');
+            button.disabled = savedOnly;
         }
-        if (showAllResources) showAllResources.disabled = resourceFilters.length === Object.keys(preferences.groups).length;
-        if (hideAllResources) hideAllResources.disabled = resourceFilters.length === 0;
+        if (showAllResources) showAllResources.disabled = savedOnly || resourceFilters.length === Object.keys(preferences.groups).length;
+        if (hideAllResources) hideAllResources.disabled = savedOnly || resourceFilters.length === 0;
     }
 
     function clearResourceResults(message = '') {
@@ -1712,7 +1727,7 @@
         resourceRequest?.abort();
         resourceRequest = null;
         if (!placesLoaded) return;
-        if (!resourceFilters.length) { clearResourceResults(); return; }
+        if (savedOnly || !resourceFilters.length) { clearResourceResults(); return; }
         if (map.getZoom() < 7) { clearResourceResults('Zoom in to see Resources'); return; }
         if (clear || (map.getZoom() < 10) !== (resourceMode === 'clusters')) {
             clearResourceResults('Loading Resources…');
@@ -1724,7 +1739,7 @@
     }
 
     async function loadEnabledResources(requestId) {
-        if (requestId !== resourceRequestId || !resourceFilters.length || map.getZoom() < 7) return;
+        if (savedOnly || requestId !== resourceRequestId || !resourceFilters.length || map.getZoom() < 7) return;
         const bounds = map.getBounds();
         const params = new URLSearchParams({
             south: Math.max(-90,bounds.getSouth()).toFixed(7),
@@ -1765,6 +1780,7 @@
     }
 
     function setResourceFilters(next) {
+        if (savedOnly) return;
         resourceFilters = next;
         preferences.saveFilters(storage, next);
         syncResourceButtons();
@@ -1774,12 +1790,12 @@
     // Never prompt for device location automatically, and never replace a
     // remembered map or a viewport the visitor already interacted with.
     async function locateInitially() {
-        if (savedView || viewTouched || !navigator.permissions?.query || !navigator.geolocation) return;
+        if (savedOnly || savedView || viewTouched || !navigator.permissions?.query || !navigator.geolocation) return;
         try {
             const permission = await navigator.permissions.query({name:'geolocation'});
-            if (permission.state !== 'granted' || viewTouched) return;
+            if (permission.state !== 'granted' || viewTouched || savedOnly) return;
             navigator.geolocation.getCurrentPosition(position => {
-                if (viewTouched) return;
+                if (viewTouched || savedOnly) return;
                 const lat = Number(position.coords.latitude);
                 const lng = Number(position.coords.longitude);
                 if (Number.isFinite(lat) && Math.abs(lat) <= 85.051129 && Number.isFinite(lng) && Math.abs(lng) <= 180) {
@@ -1796,6 +1812,38 @@
     showAllResources?.addEventListener('click', () => setResourceFilters(Object.keys(preferences.groups)));
     hideAllResources?.addEventListener('click', () => setResourceFilters([]));
     syncResourceButtons();
+
+    function syncSavedMode() {
+        controls.saved?.setAttribute('aria-pressed', String(savedOnly));
+        syncResourceButtons();
+        mapCard?.classList.toggle('is-saved-only', savedOnly);
+    }
+
+    function setSavedOnly(enabled) {
+        if (!controls.saved || !placesLoaded || savedOnly === enabled) return;
+        if (enabled) {
+            const center = map.getCenter();
+            normalView = {lat: center.lat, lng: center.lng, zoom: map.getZoom()};
+        }
+        savedOnly = enabled;
+        viewTouched = true;
+        // Keep the URL shareable without ever including a viewer's saved IDs.
+        const url = new URL(window.location.href);
+        if (savedOnly) url.searchParams.set('saved', '1');
+        else url.searchParams.delete('saved');
+        window.history.replaceState(window.history.state, '', url);
+        syncSavedMode();
+        scheduleResourceLoad();
+        render(savedOnly);
+        if (!savedOnly && normalView) {
+            map.setView([normalView.lat, normalView.lng], normalView.zoom, {animate:false});
+            normalView = null;
+            renderViewportCards();
+        }
+    }
+
+    controls.saved?.addEventListener('click', () => setSavedOnly(!savedOnly));
+    syncSavedMode();
 
     async function loadPlaces() {
         if (controls.status) {
@@ -1841,12 +1889,22 @@
             }
 
             places = data.places;
+            if (data.saved_places_available !== true) {
+                savedOnly = false;
+                if (controls.saved) controls.saved.hidden = true;
+            }
+            syncSavedMode();
+            if (savedOnly) {
+                const center = map.getCenter();
+                normalView = {lat:center.lat, lng:center.lng, zoom:map.getZoom()};
+                viewTouched = true;
+            }
 
             populateFilters();
             placesLoaded = true;
             // Loading the dataset must not fit the entire country over a
             // remembered viewport or over a pan made during the request.
-            render(false);
+            render(savedOnly);
             scheduleResourceLoad();
             locateInitially();
 
