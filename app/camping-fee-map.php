@@ -66,6 +66,7 @@ function llama_camping_fee_map_statuses(PDO $db, array $placeIds): array
     )));
 
     $result = array_fill_keys($placeIds, 'unknown');
+    $profileOverrides = [];
 
     if ($placeIds === []) {
         return $result;
@@ -129,16 +130,8 @@ function llama_camping_fee_map_statuses(PDO $db, array $placeIds): array
      * working safely until the rate_cards_json migration has been installed.
      */
     foreach (array_chunk($placeIds, 400) as $chunk) {
-        $unknownIds = array_values(array_filter(
-            $chunk,
-            static fn (int $id): bool => ($result[$id] ?? 'unknown') === 'unknown'
-        ));
-
-        if ($unknownIds === []) {
-            continue;
-        }
-
-        $placeholders = implode(', ', array_fill(0, count($unknownIds), '?'));
+        // Explicit pricing profiles take precedence even over a legacy scalar fee.
+        $placeholders = implode(', ', array_fill(0, count($chunk), '?'));
 
         try {
             $stmt = $db->prepare(
@@ -148,11 +141,11 @@ function llama_camping_fee_map_statuses(PDO $db, array $placeIds): array
                    AND rate_cards_json IS NOT NULL
                    AND rate_cards_json <> ''"
             );
-            $stmt->execute($unknownIds);
+            $stmt->execute($chunk);
 
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $id = (int) ($row['place_id'] ?? 0);
-                if ($id < 1 || ($result[$id] ?? 'unknown') !== 'unknown') {
+                if ($id < 1) {
                     continue;
                 }
 
@@ -164,7 +157,21 @@ function llama_camping_fee_map_statuses(PDO $db, array $placeIds): array
                 if (!is_array($rateCards)) {
                     continue;
                 }
+                if (($rateCards['version'] ?? null) === 2) {
+                    $doc = llama_pricing_decode($rateCards);
+                    if (!empty($doc['invalid'])) continue;
+                    $explicit = llama_pricing_profile_status($doc);
+                    if ($explicit !== null) $profileOverrides[$id] = $explicit;
+                    elseif (($doc['profile']['mode'] ?? 'detailed') === 'estimated') {
+                        $inferred = llama_pricing_estimated_overview($doc)['status'];
+                        if ($inferred !== 'unknown') $profileOverrides[$id] = $inferred;
+                    }
+                    // Detailed Site-targeted prices require the authorized public
+                    // Site resolver in llama_camping_fee_enrich_map_places().
+                    continue;
+                }
 
+                if (($result[$id] ?? 'unknown') !== 'unknown') continue;
                 $hasPaidRate = false;
                 $hasFreeRate = false;
 
@@ -173,8 +180,10 @@ function llama_camping_fee_map_statuses(PDO $db, array $placeIds): array
                         continue;
                     }
 
+                    if (!in_array($rateCard['unit'] ?? 'night', ['night', 'week', 'month', 'stay', 'season', 'person_night'], true)
+                        || !empty($rateCard['needs_review']) || llama_pricing_row_targets_sites($rateCard)) continue;
                     $price = $rateCard['price'] ?? null;
-                    if ($price === null || $price === '' || !is_numeric($price)) {
+                    if ($price === null || $price === '' || !is_numeric($price) || !is_finite((float) $price) || (float) $price < 0) {
                         continue;
                     }
 
@@ -241,7 +250,7 @@ SQL;
             if ($code !== '1146' && $code !== '42S02') {
                 throw $exception;
             }
-            return $result;
+            return array_replace($result, $profileOverrides);
         }
     }
 
@@ -341,7 +350,7 @@ SQL;
         }
     }
 
-    return $result;
+    return array_replace($result, $profileOverrides);
 }
 
 /** Enrich existing map rows without exposing the underlying audit evidence. */
@@ -367,10 +376,14 @@ function llama_camping_fee_enrich_map_places(PDO $db, array $places): array
                 $id = (int) $row['place_id'];
                 $overview = llama_pricing_public_place_overview($db, $placesById[$id], $doc);
                 $labels[$id] = $overview['label'];
-                // A saved v2 card supersedes the obsolete scalar fee status.
+                // Explicit Place-level classification is authoritative, including
+                // an intentional Unknown. Otherwise use resolved public prices;
+                // a blank schedule must not erase valid external fee evidence.
                 $raw = json_decode((string) ($row['rate_cards_json'] ?? ''), true);
-                if (is_array($raw) && ($raw['version'] ?? null) === 2) {
-                    $statuses[$id] = $overview['status'];
+                if (is_array($raw) && ($raw['version'] ?? null) === 2 && empty($doc['invalid'])) {
+                    $explicit = llama_pricing_profile_status($doc);
+                    if ($explicit !== null) $statuses[$id] = $explicit;
+                    elseif ($overview['status'] !== 'unknown') $statuses[$id] = $overview['status'];
                 }
             }
         } catch (PDOException $e) {
