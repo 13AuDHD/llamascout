@@ -13,15 +13,16 @@ declare(strict_types=1);
         $adminSiteSharedGroups = llama_report_group_selected_questions($adminSiteSharedFields);
         ?>
         <?php if ($adminSiteSharedFields): ?>
-            <fieldset class="admin-site-policy-panel" data-admin-site-shared-questions hidden disabled>
-                <legend class="admin-site-policy-legend">Site rules and policies</legend>
-                <p class="admin-place-muted">These answers apply to the selected Site or Sites. Existing Place
-                   policies appear as inherited values until you change them.</p>
+            <fieldset class="admin-site-policy-panel" data-admin-site-shared-questions hidden disabled aria-label="Site rules and policies">
                 <?php foreach ($adminSiteSharedGroups as $groupKey => $group): ?>
                     <?php if (empty($group['fields'])) continue; ?>
-                    <details class="contribution-section admin-site-policy-group" data-admin-site-policy-group
+                    <details class="contribution-section" data-admin-site-policy-group
                         data-report-subsection="<?= $e((string) $groupKey) ?>">
-                        <summary><span><?= $e($group['label']) ?></span></summary>
+                        <summary>
+                            <span><?= $e($group['label']) ?></span>
+                            <span class="place-report-section-progress" data-section-completion-percent
+                                aria-label="Subsection completion"></span>
+                        </summary>
                         <div class="contribution-section-body">
                             <div class="contribution-grid">
                             <?php foreach ($group['fields'] as $siteField): ?>
