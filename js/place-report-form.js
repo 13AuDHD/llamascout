@@ -1530,8 +1530,10 @@ const siteOnlyKeys = new Set();
 const adminSiteConfig = form.querySelector('[data-admin-place-campsites]');
 if (adminSiteConfig) {
 try {
-const {site_field_keys = [], place_field_keys = []} = JSON.parse(adminSiteConfig.textContent);
-const placeKeys = new Set(place_field_keys);
+const {site_field_keys = [], place_field_keys = [], site_shared_field_keys = []} = JSON.parse(adminSiteConfig.textContent);
+// A shared policy has two namespaced controls. Its ordinary Place
+// control must not be hidden as though it were a Site-only question.
+const placeKeys = new Set([...place_field_keys, ...site_shared_field_keys]);
 site_field_keys.forEach(key => {
 if (!placeKeys.has(key)) siteOnlyKeys.add(key);
 });
