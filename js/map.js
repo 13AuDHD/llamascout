@@ -1506,6 +1506,12 @@
                 savedOnly ? `${visiblePlaces.length} saved Place${visiblePlaces.length === 1 ? '' : 's'} in view${placeMode !== 'pins' ? ' · grouped' : ''}` : `${visiblePlaces.length} Place${visiblePlaces.length === 1 ? '' : 's'} in view${placeMode !== 'pins' ? ' · grouped' : ''} · ${resourceMode === 'clusters' ? resourceCount : visibleResources.length} Resources${resourceMode === 'clusters' ? ' grouped' : ' shown'}` + (resourceStatus ? ' · ' + resourceStatus : '');
         }
 
+        const resourceNotice = layerToolbar?.querySelector('[data-map-resource-notice]');
+        if (resourceNotice) {
+            resourceNotice.textContent = resourceStatus;
+            resourceNotice.hidden = !resourceStatus;
+        }
+
         if (controls.empty) {
             const heading =
                 controls.empty.querySelector('h3');
@@ -1923,7 +1929,7 @@
             if (!mapCard || !bar) return;
             mapCard.style.setProperty('--map-display-height', mapCard.clientHeight + 'px');
             const open = panels.find(panel => !panel.hidden);
-            const offset = bar.offsetHeight + (open ? open.offsetHeight + 7 : 0) + 24;
+            const offset = bar.offsetHeight + (open ? open.offsetHeight + 7 : 0) + 20;
             mapCard.style.setProperty('--map-display-controls-offset', offset + 'px');
         }
         function setOpenGroup(group) {
