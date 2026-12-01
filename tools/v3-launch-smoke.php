@@ -3533,7 +3533,10 @@ $check('Owner matrix Facility and Resource definitions rows 295–374 remain cor
     $serviceKeys = [
         'service_water_type', 'service_water_key_required', 'service_water_key_type',
         'service_water_fill_points', 'service_shower_minutes', 'service_toilet_stalls',
-        'service_toilet_urinals', 'service_laundry_machine_types', 'service_fuel_grades',
+        'service_toilet_urinals', 'service_laundry_machine_types',
+        // Owner-approved Laundry additions, December 1, 2026.
+        'service_laundry_last_load', 'service_laundry_wifi',
+        'service_laundry_bill_changer', 'service_laundry_staff', 'service_fuel_grades',
         'service_fuel_pumps', 'service_fuel_pay_at_pump', 'service_ice_types',
         'service_ice_bag_sizes', 'service_ice_self_serve', 'service_dump_hose_provided',
         'service_propane_method', 'service_propane_staff', 'service_ev_connectors',
@@ -3542,7 +3545,7 @@ $check('Owner matrix Facility and Resource definitions rows 295–374 remain cor
         'service_groceries_refrigerated', 'service_access_notes',
     ];
     $definitions = llama_resource_service_question_definitions();
-    $assert(array_keys($definitions) === $serviceKeys, 'Approved Resource-only question inventory differs from workbook');
+    $assert(array_keys($definitions) === $serviceKeys, 'Resource-only question inventory differs from workbook and approved additions');
     $manifest = llama_resource_experience_manifest();
     $seen = [];
     foreach ($manifest as $service => $groups) {

@@ -19,8 +19,8 @@ $schema = llama_resource_history_candidate_schema();
 $assert(count($definitions) >= 20
     && array_keys($definitions) === array_keys($candidates),
     'Every original service-only definition must appear exactly once in the candidate registry.');
-$assert(count($occurrences) === 118,
-    'The audited Experience inventory must keep all 118 Service/group/question occurrences.');
+$assert(count($occurrences) === 122,
+    'The audited Experience inventory must retain 118 original occurrences plus four approved Laundry questions.');
 $assert(strlen($schema['schema_version']) === 64
     && hash('sha256', $schema['definition_json']) === $schema['schema_version']
     && $schema['write_approved'] === false,
@@ -30,8 +30,12 @@ $assert($schema === llama_resource_history_candidate_schema(),
 $assert($schema['definition']['approval_status'] === 'existing_resource_questions_approved_writer_not_enabled'
     && $schema['write_approved'] === false,
     'Approving existing Resource questions must NOT activate immutable writes.');
-$assert(count($candidates) === 26,
-    'Exactly the original 26 Resource-only questions must remain present and approved.');
+$assert(count($candidates) === 30,
+    'The original 26 Resource-only questions and four approved Laundry additions must remain present and approved.');
+foreach (['service_laundry_last_load', 'service_laundry_wifi', 'service_laundry_bill_changer', 'service_laundry_staff'] as $key) {
+    $assert(isset($candidates[$key], $occurrences['laundry/general/' . $key]),
+        'Approved Laundry question must have its own canonical history path: ' . $key);
+}
 
 foreach ($candidates as $key => $candidate) {
     $assert($candidate['key'] === $key
