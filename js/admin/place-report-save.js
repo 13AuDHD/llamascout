@@ -542,7 +542,7 @@
 
     const showSiteSharedControls = (mode) => {
         if (!siteSharedPanel) return;
-        const active = mode === 'site';
+        const active = mode === 'site' && Boolean(form.querySelector('[data-admin-campsite-selector]')?.value);
         siteSharedPanel.hidden = !active;
         siteSharedPanel.disabled = !active;
     };
@@ -550,6 +550,7 @@
         showSiteSharedControls(String(event.detail?.mode || ''))
     );
     showSiteSharedControls(activeReportMode());
+    form.addEventListener('llama:campsite-selected', () => showSiteSharedControls(activeReportMode()));
 
     const campsiteUnknown =
         String(
@@ -762,7 +763,7 @@
             value === null
             || value === undefined
                 ? ''
-                : String(value);
+                : (typeof value === 'boolean' ? (value ? '1' : '0') : String(value));
 
         const radioControls =
             controls.filter(
@@ -914,7 +915,13 @@
             if (Array.isArray(left) && Array.isArray(right)) {
                 return JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
             }
-            return left === right;
+            // Boolean answers from the catalog are rendered as radio values
+            // "1"/"0". Compare those representations without turning an
+            // unchanged inherited answer into a Site-owned override.
+            const normalize = value => typeof value === 'boolean'
+                ? (value ? '1' : '0')
+                : value;
+            return normalize(left) === normalize(right);
         };
 
     const siteAreaOverrides =
@@ -1020,16 +1027,16 @@
     // A selected Site's effective dependencies are not the parent Place's
     // editable controls. The nearest recorded Area answers and Site controls
     // take precedence; a recorded No/Unknown must never fall back to Yes.
-    // The bulk editor intentionally retains its separate consensus behavior.
+    // Bulk editing uses the visible consensus or pending edit, never a
+    // hidden parent Place control. Mixed/unanswered parents remain unanswered.
     form.llamaAdminSiteContextValue = key => {
-        if (activeCampsiteId === '' || editingAllSites || activeReportMode() !== 'site') return undefined;
-        const site = selectedCampsite();
-        if (!site) return undefined;
+        if (activeReportMode() !== 'site' || (!activeCampsiteId && !editingAllSites)) return undefined;
         if (campsiteFieldKeys.includes(key) && controlsFor(key).length) {
             const values = currentCampsiteFormValues();
             return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : '';
         }
-        const areaValues = siteAreaOverrides(site);
+        const site = editingAllSites ? null : selectedCampsite();
+        const areaValues = site ? siteAreaOverrides(site) : {};
         if (Object.prototype.hasOwnProperty.call(areaValues, key)) return areaValues[key];
         const parent = campsiteConfig.place_context;
         if (parent && Object.prototype.hasOwnProperty.call(parent, key)) return parent[key];

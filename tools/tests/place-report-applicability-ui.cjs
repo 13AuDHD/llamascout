@@ -241,9 +241,9 @@ async function testAdminSiteEditing(overrides = null) {
     const site = {id: 'campsite_record:5', site_id: 5, label: 'Site 5', imported_values: {tent_pad: '1'}, override_values: overrides};
     const catalog = {
         sites: [site],
-        site_field_keys: ['tent_pad', 'tent_pad_width_feet', 'independent_site_question', 'pets_allowed', 'dogs_required_to_be_leashed', 'site_wifi_rating', ...Object.keys(siteLists)],
-        site_shared_field_keys: ['pets_allowed', 'dogs_required_to_be_leashed'],
-        place_shared_answers: {pets_allowed:'1'},
+        site_field_keys: ['tent_pad', 'tent_pad_width_feet', 'independent_site_question', 'pets_allowed', 'dogs_required_to_be_leashed', 'place_quiet_hours', 'place_quiet_hours_begin', 'place_quiet_hours_end', 'site_wifi_rating', ...Object.keys(siteLists)],
+        site_shared_field_keys: ['pets_allowed', 'dogs_required_to_be_leashed', 'place_quiet_hours', 'place_quiet_hours_begin', 'place_quiet_hours_end'],
+        place_shared_answers: {pets_allowed:'1', place_quiet_hours:true},
         place_context: {type:'developed-campground', amenity_wifi:'1'},
         place_field_keys: ['generator_restrictions'],
     };
@@ -252,6 +252,8 @@ async function testAdminSiteEditing(overrides = null) {
         fields: [...config.fields, ...Object.keys(siteLists).map(key => ({key, type: 'multiselect'})),
             {key:'pets_allowed', type:'tri', applicable_if:[]},
             {key:'dogs_required_to_be_leashed', type:'tri', applicable_if:[{field:'pets_allowed',operator:'equals',value:'1'}]},
+            {key:'place_quiet_hours',type:'tri',applicable_if:[]},
+            ...['place_quiet_hours_begin','place_quiet_hours_end'].map(key=>({key,type:'select',applicable_if:[{field:'place_quiet_hours',operator:'equals',value:'1'}]})),
             {key:'amenity_wifi', type:'tri', applicable_if:[{field:'type',operator:'in',value:['developed-campground']}]},
             {key:'site_wifi_rating', type:'tri', applicable_if:[{field:'amenity_wifi',operator:'equals',value:'1'}]},
         ],
@@ -283,10 +285,15 @@ async function testAdminSiteEditing(overrides = null) {
         + '<input type="checkbox" role="switch" data-admin-overwrite-site-answers></label>'
         + keys.map(fieldHtml).join('') + listFields + fieldHtml('site_wifi_rating')
         + '</details>' + fieldHtml('pets_allowed') + fieldHtml('amenity_wifi')
-        + '<fieldset data-admin-site-shared-questions>'
+        + fieldHtml('place_quiet_hours')
+        + '<fieldset class="admin-site-policy-panel" data-admin-site-shared-questions hidden disabled><details class="contribution-section" data-admin-site-policy-group data-report-subsection="place_rules"><summary>Rules and Restrictions</summary><div class="contribution-section-body"><div class="contribution-grid">'
         + fieldHtml('pets_allowed').replace('name="pets_allowed"', 'name="admin_site_pets_allowed"')
         + fieldHtml('dogs_required_to_be_leashed').replace('name="dogs_required_to_be_leashed"', 'name="admin_site_dogs_required_to_be_leashed"')
-        + '</fieldset><button type="button" data-place-report-admin-save>Save Place Report</button></form>',
+        + '<div data-report-field="place_quiet_hours"><input type="hidden" name="admin_site_place_quiet_hours" value="__LLAMA_UNANSWERED__" data-place-report-hidden="admin_site_place_quiet_hours">'
+        + ['__LLAMA_UNKNOWN__','1','0'].map(value=>'<input type="radio" name="admin_site_place_quiet_hours" value="'+value+'">').join('')
+        + '<button type="button" data-place-report-clear="admin_site_place_quiet_hours">Clear</button></div>'
+        + ['place_quiet_hours_begin','place_quiet_hours_end'].map(key=>fieldHtml(key).replace('name="'+key+'"','name="admin_site_'+key+'"')).join('')
+        + '</div></div></details></fieldset><button type="button" data-place-report-admin-save>Save Place Report</button></form>',
         {url: 'https://admin.llamascout.com/place.php?id=17', runScripts: 'outside-only'}
     );
     const w = admin.window;
@@ -371,6 +378,23 @@ async function testAdminSiteEditing(overrides = null) {
         assert.equal(question('independent_site_question').hidden, false, 'Bulk editing reveals Site questions');
         assert.equal(overwritePanel.hidden, false);
         assert.equal(overwrite.checked, false, 'Existing answers are protected by default');
+        const sharedPanel = get('[data-admin-site-shared-questions]');
+        const quietYes = get('[name="admin_site_place_quiet_hours"][value="1"]');
+        const quietNo = get('[name="admin_site_place_quiet_hours"][value="0"]');
+        const quietChild = key => get('[name="admin_site_'+key+'"]').closest('[data-report-field]');
+        assert.equal(sharedPanel.hidden,false,'All Sites enables the shared policy accordion');
+        assert.equal(input('pets_allowed').value,'__LLAMA_UNANSWERED__','Separate Place input remains unanswered');
+        assert.equal(input('admin_site_dogs_required_to_be_leashed').closest('[data-report-field]').hidden,false,'Consensus pets Yes reveals leash even when Place control is blank');
+        assert.equal(quietYes.checked,true,'Inherited boolean Yes is loaded into the real radio control');
+        for (const key of ['place_quiet_hours_begin','place_quiet_hours_end']) assert.equal(quietChild(key).hidden,false,'Bulk quiet hours Yes reveals child '+key);
+        quietNo.click();
+        for (const key of ['place_quiet_hours_begin','place_quiet_hours_end']) assert.equal(quietChild(key).hidden,true,'Bulk quiet hours No hides child '+key);
+        quietYes.click();
+        assert.equal(quietChild('place_quiet_hours_begin').hidden,false,'Bulk Yes restores child');
+        update(picker,'');
+        assert.equal(sharedPanel.hidden,true,'Clearing Site target hides shared policy controls');
+        assert.equal(question('pets_allowed').hidden,false,'Place policy does not become Site-only');
+        update(picker,'all-sites');
         update(input('tent_pad'), '1');
         get('[data-place-report-admin-save]').click();
         assert.equal(saved.has('selected_campsite_id'), false, 'All Sites is not a Site ID');
@@ -396,6 +420,12 @@ async function testAdminSiteEditing(overrides = null) {
         const leashQuestion = leash.closest('[data-report-field]');
         assert.equal(sitePets.value,'1','Site uses inherited pets policy');
         assert.equal(leashQuestion.hidden,false,'Site inherited Yes reveals leash policy');
+        assert.equal(quietYes.checked,true,'Individual Site restores inherited quiet hours');
+        assert.equal(quietChild('place_quiet_hours_end').hidden,false,'Individual Site shows quiet hours child');
+        quietNo.click();
+        assert.equal(quietChild('place_quiet_hours_end').hidden,true,'Individual No hides quiet hours child');
+        quietYes.click();
+        assert.equal(quietChild('place_quiet_hours_end').hidden,false,'Individual Yes restores quiet hours child');
         assert.equal(question('site_wifi_rating').hidden,false,'Published WiFi context reveals Site rating');
         update(sitePets,'0');
         assert.equal(leashQuestion.hidden,true,'Site No hides child independently of Place control');

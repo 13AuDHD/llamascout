@@ -13,15 +13,17 @@ declare(strict_types=1);
         $adminSiteSharedGroups = llama_report_group_selected_questions($adminSiteSharedFields);
         ?>
         <?php if ($adminSiteSharedFields): ?>
-            <fieldset data-admin-site-shared-questions hidden disabled>
-                <legend>Site rules and policies</legend>
-                <p>These answers apply only to the selected Site. Existing Place
+            <fieldset class="admin-site-policy-panel" data-admin-site-shared-questions hidden disabled>
+                <legend class="admin-site-policy-legend">Site rules and policies</legend>
+                <p class="admin-place-muted">These answers apply to the selected Site or Sites. Existing Place
                    policies appear as inherited values until you change them.</p>
-                <?php foreach ($adminSiteSharedGroups as $group): ?>
+                <?php foreach ($adminSiteSharedGroups as $groupKey => $group): ?>
                     <?php if (empty($group['fields'])) continue; ?>
-                    <section class="admin-site-policy-group" data-admin-site-policy-group>
-                        <h3><?= $e($group['label']) ?></h3>
+                    <details class="contribution-section admin-site-policy-group" data-admin-site-policy-group
+                        data-report-subsection="<?= $e((string) $groupKey) ?>">
+                        <summary><span><?= $e($group['label']) ?></span></summary>
                         <div class="contribution-section-body">
+                            <div class="contribution-grid">
                             <?php foreach ($group['fields'] as $siteField): ?>
                                 <?php
                                 // In the same HTML form, equal radio names
@@ -45,8 +47,9 @@ declare(strict_types=1);
                                 echo $siteControlHtml;
                                 ?>
                             <?php endforeach; ?>
+                            </div>
                         </div>
-                    </section>
+                    </details>
                 <?php endforeach; ?>
             </fieldset>
         <?php endif; ?>
