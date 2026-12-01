@@ -50,10 +50,20 @@ $experienceValues = is_array($form['experience'] ?? null)
                                         </div>
                                     </fieldset>
                                 <?php else: ?>
-                                    <label class="contribution-field resource-experience-question">
-                                        <span><?= $e($question['label']) ?></span>
+                                    <?php $help = (string) ($question['help'] ?? ''); ?>
+                                    <?php $controlId = 'resource-experience-' . $serviceType . '-' . $groupKey . '-' . $key; ?>
+                                    <div class="contribution-field resource-experience-question">
+                                        <div class="resource-experience-question-heading">
+                                            <label for="<?= $e($controlId) ?>"><?= $e($question['label']) ?></label>
+                                            <?php if ($help !== ''): ?>
+                                                <details class="resource-experience-help">
+                                                    <summary aria-label="Help for <?= $e($question['label']) ?>"><?= llama_icon('info-circle') ?></summary>
+                                                    <span class="resource-experience-help-text"><?= $e($help) ?></span>
+                                                </details>
+                                            <?php endif; ?>
+                                        </div>
                                         <?php if (in_array($type, ['select', 'tri', 'rating'], true)): ?>
-                                            <select name="<?= $e($name) ?>">
+                                            <select id="<?= $e($controlId) ?>" name="<?= $e($name) ?>">
                                                 <option value="">Unanswered</option>
                                                 <?php
                                                 $options = $type === 'tri'
@@ -69,9 +79,9 @@ $experienceValues = is_array($form['experience'] ?? null)
                                                 <?php endforeach; ?>
                                             </select>
                                         <?php elseif ($type === 'textarea'): ?>
-                                            <textarea name="<?= $e($name) ?>" rows="3" maxlength="1000"><?= $e($value ?? '') ?></textarea>
+                                            <textarea id="<?= $e($controlId) ?>" name="<?= $e($name) ?>" rows="3" maxlength="1000"><?= $e($value ?? '') ?></textarea>
                                         <?php else: ?>
-                                            <input type="<?= $type === 'number' ? 'number' : 'text' ?>"
+                                            <input id="<?= $e($controlId) ?>" type="<?= $type === 'number' ? 'number' : 'text' ?>"
                                                 name="<?= $e($name) ?>"
                                                 value="<?= $e($value ?? '') ?>"
                                                 <?= $type === 'number' ? 'min="0" step="' . $e(in_array($key, [
@@ -79,7 +89,7 @@ $experienceValues = is_array($form['experience'] ?? null)
                                                     'facility_dump_fee', 'service_air_cost',
                                                 ], true) ? '0.01' : '1') . '"' : 'maxlength="255"' ?>>
                                         <?php endif; ?>
-                                    </label>
+                                    </div>
                                 <?php endif; ?>
                             <?php endforeach; ?>
                         </div>
