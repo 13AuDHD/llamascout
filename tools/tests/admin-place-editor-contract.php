@@ -56,6 +56,14 @@ $assert(str_contains($adminSummary, "place-report-site-shared-questions.php")
     && str_contains($adminSiteRules, 'admin_site_')
     && str_contains($adminSiteRules, "llama_report_questions_for_scope('site', true)"),
     'Admin Site shared policy controls must render inside Site section and remain separate from Place fields.');
+$assert(str_contains($adminSiteRules, '<details class="contribution-section"')
+    && str_contains($adminSiteRules, 'class="contribution-grid"')
+    && str_contains($adminSiteRules, 'data-section-completion-percent')
+    && !str_contains($adminSiteRules, '<legend')
+    && !str_contains($adminSiteRules, 'class="admin-place-muted"')
+    && !str_contains($css, '.admin-site-policy-panel > .contribution-section')
+    && str_contains($css, '.admin-site-policy-panel[hidden]'),
+    'Site policy accordion must use ordinary subsection markup without a visible wrapper heading, helper or custom border; hidden target protection remains.');
 $assert(str_contains($tabs, 'contribution-current-resource is-site')
     && str_contains($tabsCss, '.contribution-current-resource.is-site[aria-current="page"]')
     && str_contains($tabsCss, '--mode-color: var(--place-accent)')
