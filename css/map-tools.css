@@ -328,3 +328,30 @@
 .map-overlay-leaflet-popup .leaflet-popup-close-button {
     display: none;
 }
+
+/* The second tool bar is anchored to the bottom and opens toward the map. */
+.map-tools-control.map-layer-toolbar {
+    top: auto;
+    bottom: 22px;
+}
+.map-layer-toolbar .map-layer-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.map-layer-toolbar .map-layer-tabs.has-saved {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.map-layer-toolbar .map-tools-panel {
+    top: auto;
+    bottom: calc(100% + 7px);
+    max-height: min(300px, max(120px, calc(var(--map-display-height, 520px) - 250px)));
+    overscroll-behavior: contain;
+}
+.map-layer-toolbar .map-saved-toggle[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--surface) 74%, var(--text) 8%);
+    border-color: var(--border);
+    color: var(--text);
+}
+@media (max-width: 520px) {
+    .map-tools-control.map-layer-toolbar { bottom: 20px; }
+    .map-layer-toolbar .map-saved-toggle i { display: none; }
+}

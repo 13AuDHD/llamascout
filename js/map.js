@@ -19,7 +19,6 @@
         clear: document.getElementById('map-clear'),
         fit: document.getElementById('map-fit-results'),
         status: document.getElementById('map-status'),
-        precision: document.getElementById('map-location-precision'),
         results: document.getElementById('place-results'),
         placeSummary: document.getElementById('place-results-summary'),
         placeSection: document.getElementById('place-results-section'),
@@ -98,7 +97,7 @@
     let placeFilters = preferences.readPlaceFilters(storage);
     let statusFilters = preferences.readStatusFilters(storage);
     const layerToolbar = document.querySelector('[data-map-layer-toolbar]');
-    let activeLayerGroup = 'places';
+    let activeLayerGroup = null;
     const layerCatalogs = {places: preferences.placeGroups, resources: preferences.groups, status: preferences.statusGroups};
     const selectedLayerFilters = group => group === 'places' ? placeFilters : group === 'status' ? statusFilters : resourceFilters;
     function syncOpenOnly() {
@@ -145,7 +144,7 @@
     });
 
     /*
-     * Keep the map controls together in the lower-right corner.
+     * Keep the map controls together above the floating display panel.
      * The locate control is added after zoom so Leaflet stacks it above
      * the zoom buttons in a bottom-positioned control corner.
      */
@@ -454,9 +453,6 @@
 
         map.setMaxZoom(MAP_MAX_ZOOM);
 
-        if (controls.precision) {
-            controls.precision.textContent = 'Stored Place locations';
-        }
 
         if (controls.layerControl) {
             controls.layerControl.hidden = !memberMapAccess;
@@ -1510,6 +1506,12 @@
                 savedOnly ? `${visiblePlaces.length} saved Place${visiblePlaces.length === 1 ? '' : 's'} in view${placeMode !== 'pins' ? ' · grouped' : ''}` : `${visiblePlaces.length} Place${visiblePlaces.length === 1 ? '' : 's'} in view${placeMode !== 'pins' ? ' · grouped' : ''} · ${resourceMode === 'clusters' ? resourceCount : visibleResources.length} Resources${resourceMode === 'clusters' ? ' grouped' : ' shown'}` + (resourceStatus ? ' · ' + resourceStatus : '');
         }
 
+        const resourceNotice = layerToolbar?.querySelector('[data-map-resource-notice]');
+        if (resourceNotice) {
+            resourceNotice.textContent = resourceStatus;
+            resourceNotice.hidden = !resourceStatus;
+        }
+
         if (controls.empty) {
             const heading =
                 controls.empty.querySelector('h3');
@@ -1850,10 +1852,18 @@
 
     function syncLayerToolbar() {
         if (!layerToolbar) return;
-        const selected = selectedLayerFilters(activeLayerGroup);
-        const count = layerToolbar.querySelector('[data-map-layer-count]');
-        if (count) count.textContent = activeLayerGroup === 'resources' && savedOnly
-            ? 'Paused in Saved mode' : selected.length + ' of ' + Object.keys(layerCatalogs[activeLayerGroup]).length + ' active';
+        for (const tab of layerToolbar.querySelectorAll('[data-map-filter-tab]')) {
+            const group = tab.dataset.mapFilterTab;
+            const count = tab.querySelector('[data-map-layer-count]');
+            const enabled = group === 'resources' && savedOnly ? 0 : selectedLayerFilters(group).length;
+            if (count) {
+                count.textContent = String(enabled);
+                count.hidden = enabled === 0;
+            }
+            tab.classList.toggle('has-active', enabled > 0);
+        }
+        const paused = layerToolbar.querySelector('[data-map-resource-paused]');
+        if (paused) paused.hidden = !savedOnly;
         for (const button of layerToolbar.querySelectorAll('[data-map-layer-chip]')) {
             const [group, key] = button.dataset.mapLayerChip.split(':');
             button.setAttribute('aria-pressed', String(selectedLayerFilters(group).includes(key)));
@@ -1889,7 +1899,7 @@
             for (const [key, entry] of Object.entries(layerCatalogs[group])) {
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'map-layer-chip';
+                button.className = 'map-layer-chip map-display-option';
                 button.dataset.mapLayerChip = group + ':' + key;
                 const icon = document.createElement('span');
                 icon.className = 'map-layer-chip-icon';
@@ -1912,52 +1922,56 @@
                 track.append(button);
             }
         }
-        for (const button of layerToolbar.querySelectorAll('[data-map-filter-tab]')) {
+        const tabs = [...layerToolbar.querySelectorAll('[data-map-filter-tab]')];
+        const panels = [...layerToolbar.querySelectorAll('[data-map-filter-panel]')];
+        const bar = layerToolbar.querySelector('.map-tools-bar');
+        function positionMapControls() {
+            if (!mapCard || !bar) return;
+            mapCard.style.setProperty('--map-display-height', mapCard.clientHeight + 'px');
+            const open = panels.find(panel => !panel.hidden);
+            const offset = bar.offsetHeight + (open ? open.offsetHeight + 7 : 0) + 20;
+            mapCard.style.setProperty('--map-display-controls-offset', offset + 'px');
+        }
+        function setOpenGroup(group) {
+            activeLayerGroup = group;
+            for (const tab of tabs) {
+                const open = tab.dataset.mapFilterTab === group;
+                tab.setAttribute('aria-expanded', String(open));
+                tab.classList.toggle('is-open', open);
+            }
+            for (const panel of panels) panel.hidden = panel.dataset.mapFilterPanel !== group;
+            positionMapControls();
+        }
+        for (const button of tabs) {
             button.addEventListener('click', () => {
-                activeLayerGroup = button.dataset.mapFilterTab;
-                for (const tab of layerToolbar.querySelectorAll('[data-map-filter-tab]')) {
-                    tab.setAttribute('aria-pressed',String(tab === button));
-                }
-                for (const panel of layerToolbar.querySelectorAll('[data-map-filter-panel]')) {
-                    panel.hidden = panel.dataset.mapFilterPanel !== activeLayerGroup;
-                }
-                const hint = layerToolbar.querySelector('[data-map-layer-hint]');
-                if (hint) hint.textContent = activeLayerGroup === 'status'
-                    ? 'Tap to filter · Match any selected status within each group (closure, highlight, fee) · Swipe for more'
-                    : 'Tap to show or hide · Swipe or use arrows for more';
-                syncLayerToolbar();
-                requestAnimationFrame(updateScrollArrows);
+                const group = button.dataset.mapFilterTab;
+                setOpenGroup(activeLayerGroup === group ? null : group);
             });
         }
+        document.addEventListener('click', event => {
+            if (activeLayerGroup && !layerToolbar.contains(event.target)) setOpenGroup(null);
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || !activeLayerGroup) return;
+            const trigger = tabs.find(tab => tab.dataset.mapFilterTab === activeLayerGroup);
+            setOpenGroup(null);
+            trigger?.focus();
+        });
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(positionMapControls);
+            if (mapCard) observer.observe(mapCard);
+            if (bar) observer.observe(bar);
+            panels.forEach(panel => observer.observe(panel));
+        }
+        window.addEventListener('resize', positionMapControls);
+        positionMapControls();
         for (const button of layerToolbar.querySelectorAll('[data-map-show-all],[data-map-hide-all]')) {
             button.addEventListener('click', () => {
                 const group = button.dataset.mapShowAll || button.dataset.mapHideAll;
                 setLayerFilters(group, button.hasAttribute('data-map-show-all') ? Object.keys(layerCatalogs[group]) : []);
             });
         }
-        function updateScrollArrows() {
-            for (const panel of layerToolbar.querySelectorAll('[data-map-filter-panel]:not([hidden])')) {
-                const track = panel.querySelector('[data-map-filter-track]');
-                if (!track) continue;
-                const previous = panel.querySelector('[data-map-scroll="-1"]');
-                const next = panel.querySelector('[data-map-scroll="1"]');
-                if (previous) previous.disabled = track.scrollLeft <= 1;
-                if (next) next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
-            }
-        }
-        for (const track of layerToolbar.querySelectorAll('[data-map-filter-track]')) {
-            track.addEventListener('scroll', updateScrollArrows, {passive:true});
-        }
-        for (const arrow of layerToolbar.querySelectorAll('[data-map-scroll]')) {
-            arrow.addEventListener('click', () => {
-                const track = arrow.closest('[data-map-filter-panel]')?.querySelector('[data-map-filter-track]');
-                if (track) track.scrollBy({left:Number(arrow.dataset.mapScroll)*Math.max(100,track.clientWidth*.75),behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-            });
-        }
-        if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateScrollArrows).observe(layerToolbar);
-        window.addEventListener('resize', updateScrollArrows);
         syncLayerToolbar();
-        requestAnimationFrame(updateScrollArrows);
     }
 
     initLayerToolbar();
