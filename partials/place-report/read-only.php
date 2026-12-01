@@ -1314,6 +1314,7 @@ foreach (
 
         <?php if ($showPricingMatrix): ?>
             <?php require dirname(__DIR__) . '/place/pricing.php'; ?>
+            <?php require dirname(__DIR__) . '/place/reservation-methods.php'; ?>
         <?php endif; ?>
 
         <?php if ($placeReportReadMode === 'scout-report' && $sectionKey === 'nearest_services'): ?>
