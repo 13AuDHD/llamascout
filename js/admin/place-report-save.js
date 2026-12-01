@@ -915,7 +915,13 @@
             if (Array.isArray(left) && Array.isArray(right)) {
                 return JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
             }
-            return left === right;
+            // Boolean answers from the catalog are rendered as radio values
+            // "1"/"0". Compare those representations without turning an
+            // unchanged inherited answer into a Site-owned override.
+            const normalize = value => typeof value === 'boolean'
+                ? (value ? '1' : '0')
+                : value;
+            return normalize(left) === normalize(right);
         };
 
     const siteAreaOverrides =
