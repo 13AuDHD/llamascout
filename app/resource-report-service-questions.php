@@ -3,18 +3,25 @@
 declare(strict_types=1);
 
 /**
- * Original Resource-only Experience question definitions, moved unchanged
- * from the shared Resource Experience renderer.
+ * Approved Resource-only Experience question definitions, including
+ * owner-requested additions for laundry.
  *
  * This is the approved source of truth for the EXISTING Resource and linked
  * Facility Experience form. The owner reaffirmed approval of all 26 original
  * questions on 2026-11-18 (Issue #179). This approval does NOT introduce
  * these keys into Place/Site/Area forms or activate an immutable writer.
  *
- * @return array<string,array{0:string,1:string,2?:array<string,string>}>
+ * @return array<string,array{0:string,1:string,2?:array<string,string>,3?:string}>
  */
 function llama_resource_service_question_definitions(): array
 {
+    $lastLoadTimes = [];
+    for ($minutes = 0; $minutes < 1440; $minutes += 15) {
+        $hour = intdiv($minutes, 60);
+        $minute = $minutes % 60;
+        $lastLoadTimes[sprintf('%02d:%02d', $hour, $minute)] =
+            sprintf('%d:%02d %s', $hour % 12 ?: 12, $minute, $hour < 12 ? 'AM' : 'PM');
+    }
     return [
         'service_water_type' => ['Water classification', 'select', [
             'potable' => 'Potable (safe to drink)', 'non_potable' => 'Non-potable',
@@ -33,6 +40,10 @@ function llama_resource_service_question_definitions(): array
             'front' => 'Front-loading', 'top' => 'Top-loading',
             'oversized' => 'Oversized / commercial',
         ]],
+        'service_laundry_last_load' => ['Last load time', 'select', $lastLoadTimes],
+        'service_laundry_wifi' => ['WiFi available?', 'tri'],
+        'service_laundry_bill_changer' => ['Bill changer available?', 'tri', [], 'A device that converts cash into another accepted form of payment'],
+        'service_laundry_staff' => ['Staff on duty?', 'tri'],
         'service_fuel_grades' => ['Fuel grades available', 'multiselect', [
             '85' => '85', '87' => '87', '88' => '88', '89' => '89',
             '91' => '91', '93' => '93', 'diesel' => 'Diesel',
