@@ -699,3 +699,6 @@
 .cpr-bulk-sites button[aria-pressed="true"] { background:var(--cpr-green-tint); border-color:var(--cpr-green-edge); }
 .cpr-bulk-sites small { color:var(--cpr-muted); font-size:.78rem; }
 #cpr-bulk-status[data-error="1"] { color:#ff9c9c; }
+
+.cpr-bulk-rates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px; padding-top:12px; border-top:1px solid var(--cpr-border); }
+.cpr-bulk-rates h3,.cpr-bulk-rates p { grid-column:1/-1; }

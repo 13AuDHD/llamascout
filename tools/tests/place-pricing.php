@@ -247,3 +247,37 @@ check(!isset($snapshot[99]), 'Omit any Site not supplied by authorized caller');
 check($snapshot[4]['answer']['value'] === 'first_come', 'Operating closure wins for display without changing the stored method');
 check(llama_season_site_reservation_snapshot($availabilityDb,1,2,[]) === [], 'No authorized Sites produces no counts');
 echo "PASS: seasonal reservation-method snapshot, restricted ID exclusion and unknown state\n";
+
+
+require_once dirname(__DIR__, 2) . '/app/admin-campsite-pricing.php';
+check(admin_cpr_bulk_rate_patch(['weekday'=>'','weekend'=>'0','holiday'=>null,'vehicle'=>'5.25'])
+    === ['weekend'=>0.0,'vehicle'=>5.25], 'Bulk patch distinguishes blanks and explicit zero');
+bad(fn() => admin_cpr_bulk_rate_patch(['weekday'=>'-1']), 'Bulk negative rates rejected');
+bad(fn() => admin_cpr_bulk_rate_patch(['unexpected'=>15]), 'Unknown bulk price keys rejected');
+check(admin_cpr_bulk_nightly_rates(['weekday'=>15.0,'weekend'=>20.0,'holiday'=>25.0],['weekend'=>23.0])
+    === ['weekday'=>15.0,'weekend'=>23.0,'holiday'=>25.0], 'Only edited field changes');
+check(admin_cpr_bulk_nightly_rates(['weekday'=>18.0,'weekend'=>null,'holiday'=>null],['weekday'=>23.0])
+    === ['weekday'=>23.0,'weekend'=>18.0,'holiday'=>18.0], 'Preserve original weekday fallback for untouched rates');
+check(admin_cpr_bulk_nightly_rates([],['weekday'=>23.0])
+    === ['weekday'=>23.0,'weekend'=>null,'holiday'=>null], 'New nightly rate retains unknown optional day overrides');
+$bulkDoc = llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['id'=>'general','name'=>'General','price'=>15,'weekend_price'=>18,'holiday_price'=>20],
+    ['id'=>'other-site','name'=>'Other Site','match'=>['site_ids'=>[5]],'seasons'=>[['season_id'=>7,'price'=>30]]],
+]]);
+$untouched = $bulkDoc['rows'];
+$siteTwo = ['id'=>2,'site_name'=>'Site 02'];
+$siteThree = ['id'=>3,'site_name'=>'Site 03'];
+$bulkDoc = admin_cpr_merge_rates($bulkDoc,2,$siteTwo,[['season_id'=>7,'rates'=>admin_cpr_bulk_nightly_rates(
+    ['weekday'=>15.0,'weekend'=>18.0,'holiday'=>20.0],['weekday'=>23.0])]]);
+$bulkDoc = admin_cpr_merge_rates($bulkDoc,3,$siteThree,[['season_id'=>7,'rates'=>admin_cpr_bulk_nightly_rates(
+    ['weekday'=>12.0,'weekend'=>14.0,'holiday'=>16.0],['weekday'=>23.0])]]);
+check(array_slice($bulkDoc['rows'],0,2) === $untouched, 'Shared rates and nonselected Site rows remain unchanged');
+check($bulkDoc['rows'][2]['seasons'][0]['weekend_price'] === 18.0
+    && $bulkDoc['rows'][3]['seasons'][0]['weekend_price'] === 14.0,
+    'Selected Sites keep different unedited prices');
+$prior = $bulkDoc;
+$bulkDoc = admin_cpr_merge_rates($bulkDoc,2,$siteTwo,[['season_id'=>8,'rates'=>['weekday'=>0.0,'weekend'=>null,'holiday'=>null]]]);
+check($bulkDoc['rows'][2]['seasons'][0] === $prior['rows'][2]['seasons'][0], 'Other seasons unchanged');
+check($bulkDoc['rows'][2]['seasons'][1]['price'] === 0.0, 'Explicit free rate preserved');
+check($bulkDoc['rows'][3] === $prior['rows'][3], 'Other selected Site remains unchanged in later single-Site edit');
+echo "PASS: selected Site partial bulk rate patch, explicit zero, preserved individual baselines and seasons\n";

@@ -44,7 +44,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         if ($input['action'] === 'save-bulk-availability') {
             $result = admin_cpr_save_bulk_availability($db, (int) ($input['place_id'] ?? 0),
                 (int) ($input['season_id'] ?? 0), $actorId, $input['site_ids'] ?? null,
-                (string) ($input['availability'] ?? ''), (string) ($input['availability_version'] ?? ''));
+                (string) ($input['availability'] ?? ''), (string) ($input['availability_version'] ?? ''),
+                $input['rates'] ?? [], (string) ($input['rate_version'] ?? ''));
         } elseif ($input['action'] === 'save-report-facts') {
             if (!is_array($input['changes'] ?? null) || array_is_list($input['changes'])) {
                 throw new InvalidArgumentException('Invalid Scout Report changes.');
@@ -363,7 +364,7 @@ require __DIR__ . '/_header.php';
 
     <section class="cpr-card cpr-profile" id="cpr-bulk-panel" hidden>
         <h2><?= llama_icon('calendar') ?> Select Multiple Sites</h2>
-        <p>Choose specific Sites regardless of their size, hookups or location. Update seasonal availability without changing any rates.</p>
+        <p>Choose specific Sites regardless of their size, hookups or location. Update prices, seasonal availability, or both.</p>
         <fieldset id="cpr-bulk-fields" disabled>
             <label>Operating season<select id="cpr-bulk-season"></select></label>
             <div class="cpr-bulk-actions">
@@ -374,13 +375,24 @@ require __DIR__ . '/_header.php';
             <div id="cpr-bulk-sites" class="cpr-bulk-sites" role="group" aria-label="Select specific Sites"></div>
             <label>Availability for selected Sites
                 <select id="cpr-bulk-method">
-                    <option value="">Choose availability</option>
+                    <option value="">Leave unchanged</option>
                     <option value="reservable">Reservable</option>
                     <option value="fcfs">First-come, first-served</option>
                     <option value="available">Available (not reservable)</option>
                     <option value="unavailable">Unavailable (seasonal closure)</option>
                 </select>
             </label>
+            <div id="cpr-bulk-rates" class="cpr-bulk-rates">
+                <h3>Rates for selected Sites</h3>
+                <p>Blank fields keep each Site's existing price. Enter 0 for free camping (or no extra vehicle fee).</p>
+                <?php foreach (['weekday'=>'Weekday Rate','weekend'=>'Weekend Rate','holiday'=>'Holiday Rate','vehicle'=>'Extra Vehicle Fee'] as $key => $label): ?>
+                    <label><?= $label ?> ($ / night)
+                        <input id="cpr-bulk-rate-<?= $key ?>" type="number" min="0" max="999999.99" step="0.01"
+                            inputmode="decimal" placeholder="Leave unchanged">
+                    </label>
+                <?php endforeach; ?>
+            </div>
+            <p id="cpr-bulk-rate-help" hidden>Save Detailed as the Place pricing method to edit exact rates.</p>
             <button type="button" class="cpr-save" id="cpr-bulk-save" disabled>Save selected Sites</button>
         </fieldset>
         <p id="cpr-bulk-status" role="status"></p>

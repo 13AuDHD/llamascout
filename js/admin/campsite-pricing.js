@@ -278,11 +278,18 @@
     $('profile-fields').addEventListener('change', () => { syncProfile(); syncSaveButton(); });
     $('profile-cancel').addEventListener('click', () => { renderProfile(); syncSaveButton(); });
     window.addEventListener('beforeunload', event => {
-        if ((profileDirty() && !state.profileSaving) || (reportDirty() && !state.reportSaving)) { event.preventDefault(); event.returnValue = ''; }
+        if ((profileDirty() && !state.profileSaving) || (reportDirty() && !state.reportSaving) || (bulkDirty() && !state.saving)) { event.preventDefault(); event.returnValue = ''; }
     });
     const isMatching = () => $('site').value === 'matching';
     const isMultiple = () => $('site').value === 'multiple';
     const bulkLabels = {reservable:'Reservable',fcfs:'First-come, first-served',available:'Available (not reservable)',unavailable:'Seasonally unavailable',unknown:'Not reported'};
+    const bulkRateKeys = ['weekday','weekend','holiday','vehicle'];
+    const bulkRatePatch = () => Object.fromEntries(bulkRateKeys
+        .map(key => [key,$('bulk-rate-' + key).value])
+        .filter(([,value]) => value !== ''));
+    const bulkDirty = () => Boolean(state.bulkIds.size &&
+        ($('bulk-method').value || Object.keys(bulkRatePatch()).length));
+    const clearBulkRates = () => { for (const key of bulkRateKeys) $('bulk-rate-' + key).value = ''; };
     const bulkMessage = (message, error = false) => {
         $('bulk-status').textContent = message;
         $('bulk-status').dataset.error = error ? '1' : '0';
@@ -296,7 +303,12 @@
         $('bulk-count').textContent = state.bulkIds.size + ' Sites selected (250 max per batch)';
         $('bulk-all').disabled = !state.bulk || Object.keys(state.bulk.statuses).length > 250;
         $('bulk-none').disabled = !state.bulkIds.size;
-        $('bulk-save').disabled = busy || !state.bulk?.version || !state.bulkIds.size || !$('bulk-method').value;
+        const editable = Boolean(state.bulk?.rates_editable && detailed());
+        $('bulk-rates').hidden = !editable;
+        $('bulk-rate-help').hidden = editable || !state.bulk;
+        for (const key of bulkRateKeys) $('bulk-rate-' + key).disabled = !editable || busy;
+        $('bulk-save').disabled = busy || !state.bulk?.version || !state.bulkIds.size
+            || (!$('bulk-method').value && !(editable && Object.keys(bulkRatePatch()).length));
     };
     const renderBulkSites = () => {
         $('bulk-sites').replaceChildren();
@@ -329,6 +341,7 @@
         state.bulk = null;
         state.bulkIds.clear();
         $('bulk-method').value = '';
+        clearBulkRates();
         bulkMessage('');
         renderBulkSites();
     };
@@ -361,10 +374,11 @@
             bulkMessage('Add an operating season in Seasons below first.');
             return;
         }
-        loadBulk();
+        return loadBulk();
     };
     $('bulk-season').addEventListener('change',loadBulk);
     $('bulk-method').addEventListener('change',syncBulk);
+    for (const key of bulkRateKeys) $('bulk-rate-' + key).addEventListener('input',syncBulk);
     $('bulk-all').addEventListener('click',() => {
         if (!state.bulk || Object.keys(state.bulk.statuses).length > 250) return;
         state.bulkIds = new Set(Object.keys(state.bulk.statuses));
@@ -377,8 +391,25 @@
         if (!state.place || !isMultiple() || !state.bulk?.version || !state.bulkIds.size
             || state.saving || state.profileSaving || state.reportSaving) return;
         const method = $('bulk-method').value;
-        if (!method || !window.confirm('Set ' + state.bulkIds.size + ' selected Sites to ' + bulkLabels[method]
-            + ' for this season? Existing prices and other seasons will not change.')) return;
+        const rates = state.bulk.rates_editable && detailed() ? bulkRatePatch() : {};
+        if (!method && !Object.keys(rates).length) return;
+        for (const key of Object.keys(rates)) {
+            const field = $('bulk-rate-' + key);
+            if (!field.validity.valid || !Number.isFinite(Number(rates[key]))) {
+                bulkMessage('Enter valid nonnegative prices or leave fields blank.',true);
+                return;
+            }
+        }
+        if (profileDirty()) {
+            bulkMessage('Save or discard pending Place pricing changes before saving selected Sites.',true);
+            return;
+        }
+        const edits = [method ? 'availability: ' + bulkLabels[method] : '',
+            Object.keys(rates).length ? 'entered prices' : ''].filter(Boolean).join(' and ');
+        if (!window.confirm('Update ' + edits + ' for ' + state.bulkIds.size
+            + ' selected Sites in this season? Blank fields and other seasons stay unchanged.')) return;
+        const placeBefore = {...state.place};
+        const seasonBefore = $('bulk-season').value;
         state.saving = true;
         $('place-search').disabled = true;
         $('site').disabled = true;
@@ -390,15 +421,26 @@
                 headers:{'Content-Type':'application/json',Accept:'application/json'},
                 body:JSON.stringify({action: 'save-bulk-availability',csrf_token:$('csrf').value,
                     place_id:state.place.id,season_id:Number($('bulk-season').value),
-                    site_ids:Array.from(state.bulkIds,Number),availability:method,availability_version:state.bulk.version})
+                    site_ids:Array.from(state.bulkIds,Number),availability:method,availability_version:state.bulk.version,
+                    rates,rate_version:state.bulk.rate_version})
             });
             const data = await response.json();
             if (!response.ok || data.success !== true || !data.availability) throw new Error(data.message || 'Selected Sites were not saved.');
-            state.bulk = data.availability;
+            // Refresh shared rate groups, review queue and other editor revisions.
+            // The save has already committed; a failed reload is not a failed save.
             state.bulkIds.clear();
             $('bulk-method').value = '';
-            renderBulkSites();
-            bulkMessage('Saved ' + data.updated + ' Sites. Pricing was not changed.');
+            clearBulkRates();
+            await loadPlace(placeBefore);
+            if (!state.place) throw new Error('Saved, but reload failed. Refresh before editing again.');
+            $('site').value = 'multiple';
+            await loadSelectedSite();
+            $('bulk-season').value = seasonBefore;
+            await loadBulk();
+            if (!state.bulk) throw new Error('Saved, but the updated Site methods could not be reloaded.');
+            bulkMessage('Saved ' + data.updated + ' Sites. ' +
+                (Object.keys(rates).length ? 'Entered prices updated; blank fields retained. ' : 'Pricing was not changed. ') +
+                (method ? 'Seasonal availability updated.' : 'Reservation methods unchanged.'));
         } catch(error) { bulkMessage(error.message,true); }
         finally {
             state.saving = false;
@@ -467,7 +509,7 @@
     $('place-search').addEventListener('input', event => {
         const value = event.target.value.trim();
         if (state.place && value !== state.place.name) {
-            if ((profileDirty() || reportDirty()) && !window.confirm('Discard unsaved Place pricing or Scout Report changes?')) {
+            if ((profileDirty() || reportDirty() || bulkDirty()) && !window.confirm('Discard unsaved pricing or Scout Report changes?')) {
                 event.target.value = state.place.name;
                 return;
             }
@@ -708,7 +750,7 @@
             setSiteSummary();
             renderSeasons();
             renderEditor();
-            openBulk();
+            await openBulk();
             const url = new URL(window.location.href);
             url.searchParams.set('place_id',state.place.id);
             url.searchParams.delete('site_id');
@@ -806,7 +848,7 @@
     };
     $('site').addEventListener('change', () => {
         if (state.selectedChoice !== $('site').value
-            && changesForSave().length
+            && (changesForSave().length || bulkDirty())
             && !window.confirm('Switching Sites will discard unsaved pricing changes. Continue?')) {
             $('site').value = state.selectedChoice;
             return;
@@ -1646,7 +1688,7 @@
     });
     $('profile-save').addEventListener('click', async () => {
         if (!state.place || !state.profile?.editable || state.profileSaving || state.reportSaving || state.saving || !profileDirty()) return;
-        if (changesForSave().length) {
+        if (changesForSave().length || bulkDirty()) {
             profileStatus('Save or cancel pending Site changes before saving Place pricing.', true);
             return;
         }
