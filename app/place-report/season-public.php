@@ -199,6 +199,45 @@ function llama_public_season_site_statuses(
 }
 
 
+/**
+ * Explicit seasonal reservation methods for the supplied, already-authorized
+ * overnight Site IDs. No inference from a blank, inherited or Unknown answer.
+ * This describes normal operating policies, not real-time availability.
+ */
+function llama_season_site_reservation_snapshot(PDO $db, int $placeId, int $seasonId, array $siteIds): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $siteIds),
+        static fn (int $id): bool => $id > 0)));
+    sort($ids, SORT_NUMERIC);
+    $operating = llama_public_season_site_statuses($db, $placeId, $seasonId, $ids);
+    $methods = [];
+    foreach (array_chunk($ids, 400) as $batch) {
+        $marks = implode(',', array_fill(0, count($batch), '?'));
+        $q = $db->prepare("SELECT target_id, answer_state, value_json FROM place_season_answers
+            WHERE place_id = ? AND season_id = ? AND target_scope = 'site'
+              AND target_source = 'campsite_record' AND question_key = 'site_reservation_method'
+              AND target_id IN (" . $marks . ")");
+        $q->execute([$placeId, $seasonId, ...$batch]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $methods[(int) $row['target_id']] = [
+                'state' => (string) $row['answer_state'],
+                'value' => json_decode((string) ($row['value_json'] ?? 'null'), true),
+            ];
+        }
+    }
+    $result = [];
+    foreach ($ids as $id) {
+        $answer = $methods[$id] ?? null;
+        $value = ($answer['state'] ?? '') === 'answered' ? $answer['value'] : null;
+        $status = ($operating[$id] ?? '') === 'closed' ? 'unavailable' : match ($value) {
+            'reservable' => 'reservable', 'first_come' => 'fcfs',
+            'not_reservable' => 'available', default => 'unknown',
+        };
+        $result[$id] = ['status' => $status, 'operating' => $operating[$id] ?? null, 'answer' => $answer];
+    }
+    return $result;
+}
+
 function llama_public_season_place_conditions(PDO $db, int $placeId, int $seasonId): array
 {
     return llama_season_answers_for_target(
