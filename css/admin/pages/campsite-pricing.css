@@ -692,3 +692,10 @@
 .cpr-report-question .cpr-segments button[aria-pressed="true"] { background:var(--cpr-green-tint); border-color:var(--cpr-green-edge); color:var(--cpr-ink); }
 .cpr-report-question small { color:var(--cpr-muted); }
 #cpr-report-status[data-error="1"] { color:#ff9c9c; }
+
+.cpr-bulk-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.cpr-bulk-sites { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,145px),1fr)); gap:8px; max-height:380px; overflow-y:auto; }
+.cpr-bulk-sites button { display:grid; gap:4px; padding:11px; background:var(--cpr-input); border:1px solid var(--cpr-border); border-radius:9px; text-align:left; overflow-wrap:anywhere; }
+.cpr-bulk-sites button[aria-pressed="true"] { background:var(--cpr-green-tint); border-color:var(--cpr-green-edge); }
+.cpr-bulk-sites small { color:var(--cpr-muted); font-size:.78rem; }
+#cpr-bulk-status[data-error="1"] { color:#ff9c9c; }

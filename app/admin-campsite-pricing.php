@@ -6,6 +6,7 @@ require_once __DIR__ . '/admin-users.php';
 require_once __DIR__ . '/place-campsites.php';
 require_once __DIR__ . '/place-pricing.php';
 require_once __DIR__ . '/place-report/season-answers.php';
+require_once __DIR__ . '/place-report/season-public.php';
 require_once __DIR__ . '/admin-place-report.php';
 
 /**
@@ -1446,5 +1447,66 @@ function admin_cpr_save_rate_group(
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
+    }
+}
+
+/** Exact Site selection, deliberately independent of all rate matching. */
+function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $seasonId): array
+{
+    llama_season_verified_place($db, $placeId, $seasonId);
+    $ids = [];
+    foreach (llama_place_campsites($db, $placeId) as $site) {
+        if (preg_match('/PICNIC|SHELTER|DAY USE/i', (string) ($site['raw_site_type'] ?? ''))) continue;
+        $ids[] = (int) $site['id'];
+    }
+    $snapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
+    return ['statuses' => (object) array_map(static fn ($row) => $row['status'], $snapshot),
+        'version' => hash('sha256', json_encode([$placeId, $seasonId,
+            admin_cpr_season_version($db, $placeId), $snapshot], JSON_THROW_ON_ERROR))];
+}
+
+/** Atomic, availability-only update. Never writes place_rules or rate cards. */
+function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, int $actorId,
+    mixed $rawIds, string $status, string $version): array
+{
+    if ($placeId < 1 || $seasonId < 1 || $actorId < 1 || strlen($version) !== 64
+        || $db->inTransaction() || !in_array($status, ['available','reservable','fcfs','unavailable'], true)) {
+        throw new InvalidArgumentException('Choose a valid Place, season and availability status.');
+    }
+    $ids = llama_season_bulk_site_ids($rawIds);
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        llama_season_verified_place($db, $placeId, $seasonId, true);
+        $before = admin_cpr_bulk_availability_snapshot($db, $placeId, $seasonId);
+        if (!hash_equals($before['version'], $version)) {
+            throw new RuntimeException('Season or Site availability changed. Reload before saving.', 409);
+        }
+        if (array_diff($ids, array_keys((array) $before['statuses']))) {
+            throw new InvalidArgumentException('All selected Sites must be active overnight Sites of this Place.');
+        }
+        $modes = ['site_reservation_method' => $status === 'unavailable' ? 'inherit' : 'answer'];
+        $values = match ($status) {
+            'available' => ['site_reservation_method'=>'not_reservable'],
+            'reservable' => ['site_reservation_method'=>'reservable'],
+            'fcfs' => ['site_reservation_method'=>'first_come'],
+            default => [],
+        };
+        foreach ($ids as $id) {
+            llama_season_save_target_answers($db, $placeId, $seasonId,
+                ['scope'=>'site','source'=>'campsite_record','id'=>$id],
+                $actorId, $modes, $values, $status === 'unavailable' ? 'closed' : 'open');
+        }
+        admin_users_audit($db, $actorId, null, 'place.selected_sites_availability_updated',
+            'Updated seasonal availability for selected Sites.',
+            ['place_id'=>$placeId,'season_id'=>$seasonId,'site_ids'=>$ids,'status'=>$status]);
+        $after = admin_cpr_bulk_availability_snapshot($db, $placeId, $seasonId);
+        $db->commit();
+        return ['success'=>true,'updated'=>count($ids),'availability'=>$after];
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
     }
 }

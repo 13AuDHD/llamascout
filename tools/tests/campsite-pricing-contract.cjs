@@ -126,3 +126,22 @@ console.log('PASS: public pricing matrix placement, visibility, accessible table
 
 has(publicPricing, 'llama_camping_fee_enrich_map_places(db(), [$ratePlace])', 'Public fee status uses the same projection as map badges');
 console.log('PASS: consistent public and map camping fee status');
+
+const reservationMethods = read('partials/place/reservation-methods.php');
+const seasonPublic = read('app/place-report/season-public.php');
+has(browser, "multiple.value = 'multiple'", 'Manual multi-Site selector');
+has(browser, "action: 'save-bulk-availability'", 'Dedicated availability-only save');
+has(browser, 'site_ids:Array.from(state.bulkIds,Number)', 'Send only manually selected Site IDs');
+has(controller, 'admin_cpr_save_bulk_availability(', 'Route batch through authenticated controller');
+has(service, 'llama_season_bulk_site_ids($rawIds)', 'Validate explicit Site IDs');
+has(service, "array_diff($ids, array_keys((array) $before['statuses']))", 'Reject foreign or ineligible Sites');
+const bulkWriter = service.slice(service.indexOf('function admin_cpr_save_bulk_availability('));
+has(bulkWriter, "hash_equals($before['version'], $version)", 'Reject stale status changes');
+has(bulkWriter, 'llama_season_save_target_answers(', 'Reuse canonical seasonal writer');
+assert.doesNotMatch(bulkWriter, /(?:UPDATE|INSERT INTO|DELETE FROM)\s+place_rules|admin_cpr_merge_(?:rates|vehicle)/i);
+has(seasonPublic, "'first_come' => 'fcfs'", 'Read canonical reservation method');
+has(publicReport, "'/place/reservation-methods.php'", 'Show breakdown in Fees and Reservations');
+has(reservationMethods, 'llama_site_is_public(', 'No restricted Site counts');
+has(reservationMethods, 'llama_season_site_reservation_snapshot(', 'Shared seasonal method read model');
+has(reservationMethods, 'not live availability', 'Do not imply bookability');
+console.log('PASS: explicit multi-Site selection, atomic availability-only save and public reservation-method counts');

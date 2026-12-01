@@ -226,3 +226,24 @@ $weeklyMap = llama_camping_fee_enrich_map_places($mapDb,[['id'=>7]])[0];
 check($weeklyMap['camping_fee_status'] === 'paid' && $weeklyMap['pricing_summary'] === 'From: $175 / week', 'Map uses exact extended-stay prices');
 check($mapResult[3]['camping_fee_status'] === 'paid' && $mapResult[3]['pricing_summary'] === 'Paid camping · Rates not published', 'Imported evidence is retained without inventing a price');
 echo "PASS: all lodging units and shared fee status consistency\n";
+
+
+// The new read model counts only explicitly supplied Site IDs, never hidden
+// inventory or inferred availability. Unknown and closed stay distinct.
+require_once dirname(__DIR__, 2) . '/app/place-report/season-public.php';
+$availabilityDb = new PDO('sqlite::memory:');
+$availabilityDb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$availabilityDb->exec('CREATE TABLE place_season_site_status (place_id INTEGER, season_id INTEGER, target_source TEXT, target_id INTEGER, operating_status TEXT)');
+$availabilityDb->exec('CREATE TABLE place_season_answers (place_id INTEGER, season_id INTEGER, target_scope TEXT, target_source TEXT, target_id INTEGER, question_key TEXT, answer_state TEXT, value_json TEXT)');
+$putMethod = $availabilityDb->prepare("INSERT INTO place_season_answers VALUES (1, 2, 'site', 'campsite_record', ?, 'site_reservation_method', ?, ?)");
+foreach ([[2,'answered','reservable'],[3,'answered','first_come'],[4,'answered','first_come'],[5,'unknown',null],[99,'answered','reservable']] as [$id,$answerState,$value]) {
+    $putMethod->execute([$id,$answerState,json_encode($value)]);
+}
+$availabilityDb->exec("INSERT INTO place_season_site_status VALUES (1,2,'campsite_record',4,'closed')");
+$availabilityDb->exec("INSERT INTO place_season_site_status VALUES (1,3,'campsite_record',2,'closed')");
+$snapshot = llama_season_site_reservation_snapshot($availabilityDb,1,2,[2,3,4,5,6]);
+check(array_column($snapshot,'status') === ['reservable','fcfs','unavailable','unknown','unknown'], 'Read reservation methods, seasonal closure and unknown without guessing');
+check(!isset($snapshot[99]), 'Omit any Site not supplied by authorized caller');
+check($snapshot[4]['answer']['value'] === 'first_come', 'Operating closure wins for display without changing the stored method');
+check(llama_season_site_reservation_snapshot($availabilityDb,1,2,[]) === [], 'No authorized Sites produces no counts');
+echo "PASS: seasonal reservation-method snapshot, restricted ID exclusion and unknown state\n";

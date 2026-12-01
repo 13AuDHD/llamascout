@@ -29,6 +29,9 @@
         matchingUnknown: 0,
         matchingFilters: {capacity: '', layout: '', utility: ''},
         selectedChoice: '',
+        bulk: null,
+        bulkIds: new Set(),
+        bulkRequest: 0,
         placeClosure: null,
         site: null,
         seasonId: null,
@@ -278,6 +281,132 @@
         if ((profileDirty() && !state.profileSaving) || (reportDirty() && !state.reportSaving)) { event.preventDefault(); event.returnValue = ''; }
     });
     const isMatching = () => $('site').value === 'matching';
+    const isMultiple = () => $('site').value === 'multiple';
+    const bulkLabels = {reservable:'Reservable',fcfs:'First-come, first-served',available:'Available (not reservable)',unavailable:'Seasonally unavailable',unknown:'Not reported'};
+    const bulkMessage = (message, error = false) => {
+        $('bulk-status').textContent = message;
+        $('bulk-status').dataset.error = error ? '1' : '0';
+    };
+    const syncBulk = () => {
+        const visible = Boolean(state.place && isMultiple());
+        $('bulk-panel').hidden = !visible;
+        $('season-editor').hidden = visible;
+        const busy = state.saving || state.profileSaving || state.reportSaving;
+        $('bulk-fields').disabled = !visible || busy || !state.seasons.length;
+        $('bulk-count').textContent = state.bulkIds.size + ' Sites selected (250 max per batch)';
+        $('bulk-all').disabled = !state.bulk || Object.keys(state.bulk.statuses).length > 250;
+        $('bulk-none').disabled = !state.bulkIds.size;
+        $('bulk-save').disabled = busy || !state.bulk?.version || !state.bulkIds.size || !$('bulk-method').value;
+    };
+    const renderBulkSites = () => {
+        $('bulk-sites').replaceChildren();
+        if (state.bulk) {
+            for (const site of state.sites) {
+                const id = String(site.id);
+                if (!Object.prototype.hasOwnProperty.call(state.bulk.statuses,id)) continue;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.setAttribute('aria-pressed',String(state.bulkIds.has(id)));
+                const name = document.createElement('strong');
+                name.textContent = site.number ? 'Site ' + site.number + (site.name && site.name !== site.number && site.name !== 'Site ' + site.number ? ' · ' + site.name : '') : site.label;
+                const label = document.createElement('small');
+                label.textContent = bulkLabels[state.bulk.statuses[id]] || 'Not reported';
+                button.append(name,label);
+                button.addEventListener('click', () => {
+                    if (state.bulkIds.has(id)) state.bulkIds.delete(id);
+                    else if (state.bulkIds.size < 250) state.bulkIds.add(id);
+                    else { bulkMessage('Select no more than 250 Sites per batch.',true); return; }
+                    button.setAttribute('aria-pressed',String(state.bulkIds.has(id)));
+                    syncBulk();
+                });
+                $('bulk-sites').append(button);
+            }
+        }
+        syncBulk();
+    };
+    const clearBulk = () => {
+        ++state.bulkRequest;
+        state.bulk = null;
+        state.bulkIds.clear();
+        $('bulk-method').value = '';
+        bulkMessage('');
+        renderBulkSites();
+    };
+    const loadBulk = async () => {
+        clearBulk();
+        const seasonId = $('bulk-season').value;
+        if (!state.place || !isMultiple() || !seasonId) return;
+        const request = ++state.bulkRequest;
+        bulkMessage('Loading seasonal Site methods...');
+        try {
+            const data = await api({ajax:'bulk-availability',place_id:state.place.id,season_id:seasonId});
+            if (request !== state.bulkRequest || !isMultiple()) return;
+            state.bulk = data.availability;
+            renderBulkSites();
+            bulkMessage('Choose Sites to change. Current seasonal methods are shown below each Site.');
+        } catch (error) {
+            if (request === state.bulkRequest) bulkMessage(error.message,true);
+        }
+    };
+    const openBulk = () => {
+        $('bulk-season').replaceChildren();
+        for (const season of state.seasons) {
+            const option = document.createElement('option');
+            option.value = String(season.id);
+            option.textContent = season.name + ' · ' + formatRange(season);
+            $('bulk-season').append(option);
+        }
+        if (!state.seasons.length) {
+            clearBulk();
+            bulkMessage('Add an operating season in Seasons below first.');
+            return;
+        }
+        loadBulk();
+    };
+    $('bulk-season').addEventListener('change',loadBulk);
+    $('bulk-method').addEventListener('change',syncBulk);
+    $('bulk-all').addEventListener('click',() => {
+        if (!state.bulk || Object.keys(state.bulk.statuses).length > 250) return;
+        state.bulkIds = new Set(Object.keys(state.bulk.statuses));
+        renderBulkSites();
+    });
+    $('bulk-none').addEventListener('click',() => {
+        state.bulkIds.clear(); renderBulkSites();
+    });
+    $('bulk-save').addEventListener('click',async () => {
+        if (!state.place || !isMultiple() || !state.bulk?.version || !state.bulkIds.size
+            || state.saving || state.profileSaving || state.reportSaving) return;
+        const method = $('bulk-method').value;
+        if (!method || !window.confirm('Set ' + state.bulkIds.size + ' selected Sites to ' + bulkLabels[method]
+            + ' for this season? Existing prices and other seasons will not change.')) return;
+        state.saving = true;
+        $('place-search').disabled = true;
+        $('site').disabled = true;
+        setEditorEnabled(false);
+        bulkMessage('Saving selected Sites...');
+        try {
+            const response = await fetch(endpoint,{
+                method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json',Accept:'application/json'},
+                body:JSON.stringify({action: 'save-bulk-availability',csrf_token:$('csrf').value,
+                    place_id:state.place.id,season_id:Number($('bulk-season').value),
+                    site_ids:Array.from(state.bulkIds,Number),availability:method,availability_version:state.bulk.version})
+            });
+            const data = await response.json();
+            if (!response.ok || data.success !== true || !data.availability) throw new Error(data.message || 'Selected Sites were not saved.');
+            state.bulk = data.availability;
+            state.bulkIds.clear();
+            $('bulk-method').value = '';
+            renderBulkSites();
+            bulkMessage('Saved ' + data.updated + ' Sites. Pricing was not changed.');
+        } catch(error) { bulkMessage(error.message,true); }
+        finally {
+            state.saving = false;
+            $('place-search').disabled = false;
+            $('site').disabled = !state.sites.length;
+            setEditorEnabled(false);
+        }
+    });
     const matchingId = () => 'cpr-group-'
         + (state.matchingFilters.capacity || '') + '-'
         + (state.matchingFilters.utility || 'any') + '-'
@@ -449,6 +578,7 @@
         syncProfile();
         syncReportFacts();
         syncSaveButton();
+        syncBulk();
     };
     const resetSiteSelection = () => {
         state.site = null;
@@ -463,6 +593,7 @@
         option.textContent = 'Select a Place first';
         $('site').append(option);
         $('site').disabled = true;
+        clearBulk();
         $('add-season').disabled = true;
         state.paidSites = [];
         state.rateGroups = [];
@@ -527,6 +658,10 @@
                 matching.value = 'matching';
                 matching.textContent = 'Matching Sites (by type, parking, utilities)';
                 select.append(matching);
+                const multiple = document.createElement('option');
+                multiple.value = 'multiple';
+                multiple.textContent = 'Select Multiple Sites';
+                select.append(multiple);
             }
             for (const site of state.sites) {
                 const row = document.createElement('option');
@@ -562,6 +697,25 @@
         state.selectedChoice = $('site').value;
         const id = Number($('site').value);
         ++state.siteRequest;
+        if (isMultiple() && state.place) {
+            state.site = null;
+            state.sitePayload = null;
+            state.drafts = new Map();
+            state.baselines = new Map();
+            state.seasonId = null;
+            state.matchingCount = 0;
+            $('matching-count').textContent = '';
+            setSiteSummary();
+            renderSeasons();
+            renderEditor();
+            openBulk();
+            const url = new URL(window.location.href);
+            url.searchParams.set('place_id',state.place.id);
+            url.searchParams.delete('site_id');
+            window.history.replaceState(null,'',url);
+            return;
+        }
+        clearBulk();
         if (isMatching() && state.place) {
             state.site = null;
             state.sitePayload = null;

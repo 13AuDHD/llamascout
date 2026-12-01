@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -41,7 +41,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-report-facts') {
+        if ($input['action'] === 'save-bulk-availability') {
+            $result = admin_cpr_save_bulk_availability($db, (int) ($input['place_id'] ?? 0),
+                (int) ($input['season_id'] ?? 0), $actorId, $input['site_ids'] ?? null,
+                (string) ($input['availability'] ?? ''), (string) ($input['availability_version'] ?? ''));
+        } elseif ($input['action'] === 'save-report-facts') {
             if (!is_array($input['changes'] ?? null) || array_is_list($input['changes'])) {
                 throw new InvalidArgumentException('Invalid Scout Report changes.');
             }
@@ -168,6 +172,11 @@ if (isset($_GET['ajax'])) {
         $place = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!is_array($place)) {
             $respond(['ok' => false, 'error' => 'Place not found.'], 404);
+        }
+
+        if ($action === 'bulk-availability') {
+            $respond(['ok'=>true,'availability'=>admin_cpr_bulk_availability_snapshot(
+                $db, $placeId, (int) ($_GET['season_id'] ?? 0))]);
         }
 
         if ($action === 'place') {
@@ -351,6 +360,31 @@ require __DIR__ . '/_header.php';
             </div>
         </div>
     </div>
+
+    <section class="cpr-card cpr-profile" id="cpr-bulk-panel" hidden>
+        <h2><?= llama_icon('calendar') ?> Select Multiple Sites</h2>
+        <p>Choose specific Sites regardless of their size, hookups or location. Update seasonal availability without changing any rates.</p>
+        <fieldset id="cpr-bulk-fields" disabled>
+            <label>Operating season<select id="cpr-bulk-season"></select></label>
+            <div class="cpr-bulk-actions">
+                <button type="button" class="cpr-ghost" id="cpr-bulk-all">Select all</button>
+                <button type="button" class="cpr-ghost" id="cpr-bulk-none">Clear selection</button>
+                <span id="cpr-bulk-count" aria-live="polite"></span>
+            </div>
+            <div id="cpr-bulk-sites" class="cpr-bulk-sites" role="group" aria-label="Select specific Sites"></div>
+            <label>Availability for selected Sites
+                <select id="cpr-bulk-method">
+                    <option value="">Choose availability</option>
+                    <option value="reservable">Reservable</option>
+                    <option value="fcfs">First-come, first-served</option>
+                    <option value="available">Available (not reservable)</option>
+                    <option value="unavailable">Unavailable (seasonal closure)</option>
+                </select>
+            </label>
+            <button type="button" class="cpr-save" id="cpr-bulk-save" disabled>Save selected Sites</button>
+        </fieldset>
+        <p id="cpr-bulk-status" role="status"></p>
+    </section>
 
     <section class="cpr-card cpr-profile" id="cpr-profile" hidden>
         <h2><?= llama_icon('tag') ?> Place pricing</h2>
