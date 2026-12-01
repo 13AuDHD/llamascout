@@ -438,6 +438,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                                     <?php endif; ?>
                                     <?php if ($layerGroup === 'resources'): ?>
                                         <p class="map-layer-hint" data-map-resource-paused hidden>Paused in Saved mode</p>
+                                        <p class="map-layer-hint" data-map-resource-notice role="status" hidden></p>
                                         <div class="map-tools-map-options map-resource-legend map-filter-track" data-map-filter-track="resources" role="group" aria-label="Resource map filters">
                             <?php
                             $resourceFilters = [
