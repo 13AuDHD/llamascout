@@ -82,7 +82,7 @@
     $services = $row['services'] ?? [];
     $location = implode(' · ', array_filter($row['location']));
     ?>
-    <article class="admin-place-list-card<?= $services ? ' has-service-pills' : '' ?>">
+    <article class="admin-place-list-card<?= $services ? ' has-service-pills' : '' ?>"<?= isset($row['archive_url']) ? ' id="resource-row-' . (int) $row['id'] . '"' : '' ?>>
         <?php $imageStatus = is_array($row['image_status'] ?? null) ? $row['image_status'] : null; ?>
         <div class="admin-place-list-image<?= $imageStatus ? ' is-' . moderation_e($imageStatus['state']) : '' ?>"
              <?= $imageStatus ? 'title="' . moderation_e($imageStatus['title']) . '"' : '' ?>
@@ -142,6 +142,18 @@
             <a class="admin-button" href="<?= moderation_e($row['manage_url']) ?>">Manage</a>
             <?php if ($row['view_url'] !== ''): ?>
                 <a class="admin-button is-muted" href="<?= moderation_e($row['view_url']) ?>" target="_blank" rel="noopener">View</a>
+            <?php endif; ?>
+            <?php if (!empty($row['archive_url'])): ?>
+                <form method="post" action="<?= moderation_e($row['archive_url']) ?>"
+                    onsubmit="return confirm('Archive this Resource? You can restore it from Archived Resources.');">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="resource_action" value="deactivate">
+                    <input type="hidden" name="resource_id" value="<?= (int) $row['id'] ?>">
+                    <input type="hidden" name="inventory_archive" value="1">
+                    <input type="hidden" name="return_resource_id" value="<?= (int) ($row['return_resource_id'] ?? 0) ?>">
+                    <button class="admin-button is-muted" type="submit"
+                        aria-label="Archive <?= moderation_e($row['name']) ?>">Archive</button>
+                </form>
             <?php endif; ?>
         </div>
     </article>
