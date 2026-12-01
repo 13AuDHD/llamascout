@@ -48,6 +48,16 @@ function llama_place_report_current_answer_value(
         );
     }
 
+    // Legacy imported clock text must not prevent an entire Place from
+    // loading. Keep an unrecognized historical entry unchanged on reads;
+    // new or changed answers still go through strict canonical validation.
+    if (llama_place_report_is_clock_field($field) && is_string($formValue)
+        && llama_place_report_clock_value($field, $formValue) === null
+        && !array_key_exists($formValue, (array) ($field['options'] ?? []))
+        && !array_key_exists($formValue, (array) ($field['legacy_values'] ?? []))) {
+        return $rawValue;
+    }
+
     $parsed =
         llama_place_report_parse_answer(
             $field,

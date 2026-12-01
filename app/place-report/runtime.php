@@ -1176,6 +1176,11 @@ function llama_place_report_display_value(
             ? llama_place_report_site_use_value((string) $value)
             : (string) $value;
 
+        $clockValue = llama_place_report_clock_value($field, $key);
+        if ($clockValue !== null) {
+            return (string) ($options[$clockValue] ?? llama_place_report_clock_label($clockValue));
+        }
+
         if (array_key_exists($key, $options)) {
             return (string) $options[$key];
         }

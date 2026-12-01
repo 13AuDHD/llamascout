@@ -17,6 +17,56 @@ function llama_place_report_site_use_value(string $value): string
     };
 }
 
+/** These selectors represent real clock times, not closed enumerations. */
+function llama_place_report_is_clock_field(array $field): bool
+{
+    return ($field['type'] ?? '') === 'select'
+        && in_array($field['key'] ?? '', [
+            'check_in_begins', 'checkout_ends',
+            'generator_quiet_hours_begin', 'generator_quiet_hours_end',
+        ], true);
+}
+
+/** Normalize SQL TIME and unambiguous clock spellings without rounding. */
+function llama_place_report_clock_value(array $field, string $text): ?string
+{
+    if (!llama_place_report_is_clock_field($field)) {
+        return null;
+    }
+    $text = trim($text);
+    $keyword = strtolower($text);
+    if (in_array($keyword, ['anytime', 'sunrise', 'sunset'], true)
+        && array_key_exists($keyword, (array) ($field['options'] ?? []))) {
+        return $keyword;
+    }
+    if (preg_match('/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/D', $text, $match)) {
+        $hour = (int) $match[1];
+        $minute = (int) $match[2];
+        $second = (int) ($match[3] ?? 0);
+    } elseif (preg_match('/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$/iD', $text, $match)) {
+        $hour = (int) $match[1];
+        if ($hour < 1 || $hour > 12) return null;
+        $hour = $hour % 12 + (strtolower($match[3]) === 'p' ? 12 : 0);
+        $minute = (int) ($match[2] ?? 0);
+        $second = 0;
+    } else {
+        return null;
+    }
+    if ($hour > 23 || $minute > 59 || $second > 59) return null;
+    return sprintf('%02d:%02d', $hour, $minute)
+        . ($second === 0 ? '' : sprintf(':%02d', $second));
+}
+
+/** Display valid times outside the original dropdown choices without guessing. */
+function llama_place_report_clock_label(string $value): string
+{
+    if (!preg_match('/^(\d{2}):(\d{2})(?::(\d{2}))?$/D', $value, $match)) return $value;
+    $hour = (int) $match[1];
+    return sprintf('%d:%s', $hour % 12 ?: 12, $match[2])
+        . (isset($match[3]) ? ':' . $match[3] : '')
+        . ($hour < 12 ? ' AM' : ' PM');
+}
+
 /** Canonical answer contract. Transport tokens never become published facts. */
 function llama_place_report_parse_answer(array $field, mixed $raw): array
 {
@@ -100,7 +150,11 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
         if ($type === 'select' && $key === 'type' && str_starts_with($text, 'Other: ')) {
             $text = 'other';
         }
-        if ($type === 'select' && empty($field['allow_custom'])
+        $clockValue = llama_place_report_clock_value($field, $text);
+        if ($clockValue !== null) {
+            $text = $clockValue;
+        }
+        if ($type === 'select' && $clockValue === null && empty($field['allow_custom'])
             && !array_key_exists($text, (array) ($field['options'] ?? []))
             && !array_key_exists($text, (array) ($field['legacy_values'] ?? []))) {
             // Imported physical measurements can fall between dropdown increments.
@@ -361,6 +415,11 @@ function llama_place_report_values_equal(mixed $left, mixed $right, ?array $fiel
     if (($field['key'] ?? '') === 'site_type_of_use') {
         return llama_place_report_site_use_value((string) $left) === llama_place_report_site_use_value((string) $right);
     }
+    if ($field !== null && llama_place_report_is_clock_field($field)) {
+        $leftClock = llama_place_report_clock_value($field, (string) $left);
+        $rightClock = llama_place_report_clock_value($field, (string) $right);
+        if ($leftClock !== null && $rightClock !== null) return $leftClock === $rightClock;
+    }
     return (string) $left === (string) $right;
 }
 
@@ -379,6 +438,9 @@ function llama_place_report_answer_form_value(array $field, mixed $value, bool $
     }
     if (($field['key'] ?? '') === 'site_type_of_use') {
         return llama_place_report_site_use_value((string) $value);
+    }
+    if (is_string($value) && llama_place_report_is_clock_field($field)) {
+        return llama_place_report_clock_value($field, $value) ?? $value;
     }
     return is_bool($value) ? ($value ? '1' : '0') : (string) $value;
 }
