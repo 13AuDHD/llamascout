@@ -571,6 +571,10 @@ $renderSelect =
                     )
                         ? (string) $legacyValues[$current]
                         : '';
+                $clockValue = llama_place_report_clock_value($field, $current);
+                if ($clockValue !== null) {
+                    $legacyCurrentLabel = llama_place_report_clock_label($clockValue);
+                }
                 ?>
 
                 <option
