@@ -1835,6 +1835,35 @@ $check('Published Place uses latest canonical current answers', static function 
         'Unanswered question resurrected an old published value');
 });
 
+$check('Stored check-in, checkout and quiet-hours times remain readable and editable', static function () use ($assert): void {
+    foreach (['check_in_begins', 'checkout_ends', 'generator_quiet_hours_begin', 'generator_quiet_hours_end'] as $key) {
+        $field = llama_report_question($key);
+        foreach (['11:00:00' => '11:00', '9:30' => '09:30', '10:15 AM' => '10:15',
+            '12 PM' => '12:00', '12 AM' => '00:00', '11:45 pm' => '23:45',
+            '08:30:15' => '08:30:15'] as $raw => $expected) {
+            $assert(llama_place_report_parse_answer($field, $raw)['value'] === $expected, $key . ' clock parsing failed: ' . $raw);
+            $assert(llama_place_report_current_answer_value($field, $raw, 'answered') === $expected, $key . ' stored read failed');
+            $assert(llama_place_report_answer_form_value($field, $raw) === $expected, $key . ' form value failed');
+            $assert(llama_place_report_values_equal($raw, $expected, $field), $key . ' equivalent time became an edit');
+        }
+        foreach (['25:00', '12:60', '08:00:99', 'not a time', '13 PM'] as $raw) {
+            $rejected = false;
+            try { llama_place_report_parse_answer($field, $raw); }
+            catch (InvalidArgumentException $e) { $rejected = true; }
+            $assert($rejected, $key . ' accepted malformed new time: ' . $raw);
+        }
+        $assert(llama_place_report_current_answer_value($field, 'Legacy unstructured time', 'answered') === 'Legacy unstructured time',
+            'Malformed historical clock text must not crash a read or fabricate a time');
+        $assert(llama_place_report_current_answer_value($field, '11:00:00', 'unknown') === null, 'Unknown clock state changed');
+    }
+    $checkout = llama_report_question('checkout_ends');
+    $assert(llama_place_report_parse_answer($checkout, 'Anytime')['value'] === 'anytime', 'Anytime lost');
+    $assert(llama_place_report_display_value(['rules'=>['checkout_ends'=>'10:30:00']], 'checkout_ends') === '10:30 AM',
+        'Off-grid checkout time must display accurately');
+    $assert(llama_place_report_parse_answer(llama_report_question('generator_quiet_hours_end'), 'Sunrise')['value'] === 'sunrise', 'Sunrise lost');
+    $assert(!llama_place_report_values_equal('10:30', '11:00', $checkout), 'Different clock times treated as equivalent');
+});
+
 $check('Explicit unanswered is distinct from Unknown', static function () use ($fields, $assert): void {
     $u = llama_place_report_parse_answer($fields['daytime_noise'], llama_place_report_unknown_token());
     $n = llama_place_report_parse_answer($fields['daytime_noise'], llama_place_report_unanswered_token());
