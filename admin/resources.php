@@ -21,6 +21,16 @@ $submissionId = max(0, (int) ($_GET['submission'] ?? $_POST['submission_id'] ?? 
 $returnPlaceId = max(0, (int) ($_POST['return_place_id'] ?? 0));
 $notice = '';
 $error = '';
+// Inventory actions return to a local, allowlisted filter URL, never a posted URL.
+$inventoryArchive = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && ($_POST['resource_action'] ?? '') === 'deactivate'
+    && ($_POST['inventory_archive'] ?? '') === '1';
+$inventoryReturnFilters = [];
+foreach (['q', 'service', 'state', 'relationship', 'facilities'] as $filterKey) {
+    if (isset($_GET[$filterKey]) && is_string($_GET[$filterKey]) && $_GET[$filterKey] !== '') {
+        $inventoryReturnFilters[$filterKey] = $_GET[$filterKey];
+    }
+}
 $resourceId =
     max(
         0,
@@ -241,9 +251,14 @@ if (
                     $resourceId
                 );
 
-                header(
-                    'Location: /resources.php?deactivated=1'
+                $archiveReturn = '/resources.php?' . http_build_query(
+                    ['deactivated' => '1'] + ($inventoryArchive ? $inventoryReturnFilters : [])
                 );
+                $nextResourceId = $inventoryArchive ? max(0, (int) ($_POST['return_resource_id'] ?? 0)) : 0;
+                if ($nextResourceId > 0) {
+                    $archiveReturn .= '#resource-row-' . $nextResourceId;
+                }
+                header('Location: ' . $archiveReturn, true, 303);
 
                 exit;
             }
@@ -384,6 +399,10 @@ if (
     $notice = 'Resource hero photo updated.';
 }
 
+// On a failed row action, retain the inventory and display the existing error.
+if ($inventoryArchive) {
+    $resourceId = 0;
+}
 $resource =
     $tablesReady
     && $resourceId > 0
@@ -480,10 +499,20 @@ if ($showInventory) {
                 : 'Never')],
         ],
         'manage_url' => '/resources.php?id=' . (int) $row['id'],
+        'archive_url' => !empty($row['is_active'])
+            ? '/resources.php' . ($inventoryReturnFilters ? '?' . http_build_query($inventoryReturnFilters) : '')
+            : '',
         'view_url' => !empty($row['is_active']) && !empty($row['slug'])
             ? 'https://llamascout.com/resource.php?slug=' . rawurlencode($row['slug'])
             : '',
     ], $resources);
+    // Return near the row just archived instead of starting at the top.
+    foreach ($inventoryRows as $index => &$inventoryRow) {
+        $inventoryRow['return_resource_id'] = (int) (
+            $inventoryRows[$index + 1]['id'] ?? $inventoryRows[$index - 1]['id'] ?? 0
+        );
+    }
+    unset($inventoryRow);
 }
 
 $pendingResourceParent = [];
@@ -902,7 +931,7 @@ $e =
             class="admin-button is-muted"
             type="submit"
         >
-            Remove Resource
+            Archive Resource
         </button>
     </form>
     <?php endif; ?>
