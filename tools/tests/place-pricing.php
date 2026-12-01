@@ -260,7 +260,7 @@ check(admin_cpr_bulk_nightly_rates(['weekday'=>18.0,'weekend'=>null,'holiday'=>n
     === ['weekday'=>23.0,'weekend'=>18.0,'holiday'=>18.0], 'Preserve original weekday fallback for untouched rates');
 check(admin_cpr_bulk_nightly_rates([],['weekday'=>23.0])
     === ['weekday'=>23.0,'weekend'=>null,'holiday'=>null], 'New nightly rate retains unknown optional day overrides');
-$bulkDoc = llama_pricing_validate(['version'=>2,'rows'=>[
+$bulkDoc = llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
     ['id'=>'general','name'=>'General','price'=>15,'weekend_price'=>18,'holiday_price'=>20],
     ['id'=>'other-site','name'=>'Other Site','match'=>['site_ids'=>[5]],'seasons'=>[['season_id'=>7,'price'=>30]]],
 ]]);
