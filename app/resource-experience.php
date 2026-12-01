@@ -56,7 +56,8 @@ function llama_resource_experience_manifest(): array
             'facility_washers_operational', 'facility_dryers_operational',
             'facility_cleanliness', 'service_laundry_machine_types',
             'facility_wash_cost', 'facility_dry_cost',
-            'facility_payment_methods', 'facility_detergent',
+            'facility_payment_methods', 'service_laundry_bill_changer', 'facility_detergent',
+            'service_laundry_last_load', 'service_laundry_wifi', 'service_laundry_staff',
             'service_access_notes',
         ]],
         'fuel' => ['Fuel pumps' => [
@@ -126,6 +127,9 @@ function llama_resource_experience_manifest(): array
                 if (isset($extra[$key])) {
                     [$title, $type, $options] = array_pad($extra[$key], 3, []);
                     $field = ['label' => $title, 'type' => $type, 'options' => $options];
+                    if (!empty($extra[$key][3])) {
+                        $field['help'] = $extra[$key][3];
+                    }
                 } else {
                     $original = $areaQuestions[$key] ?? null;
                     if ($original === null) {
