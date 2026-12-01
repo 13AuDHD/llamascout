@@ -1307,3 +1307,13 @@
 .mapped-resource-drag-pin { background: transparent; border: 0; }
 .mapped-resource-drag-pin span { display:block; width:24px; height:24px; border:3px solid #fff; background:#9765cb; border-radius:50%; box-shadow:0 1px 5px #0008; cursor:grab; }
 [data-resource-point-panel][hidden], [data-resource-point-new][hidden] { display:none !important; }
+
+/* Place pin placement temporarily replaces boundary drawing controls. */
+.mapped-area-editor[data-place-pin-editing] [data-start-drawing],
+.mapped-area-editor[data-place-pin-editing] [data-finish-drawing],
+.mapped-area-editor[data-place-pin-editing] [data-undo-point] {
+    display: none;
+}
+.mapped-area-editor [data-place-pin-panel][hidden] { display: none; }
+.mapped-area-editor [data-place-pin-panel] p { margin: 0; }
+.mapped-area-editor[data-place-pin-editing] .mapped-area-editor-map { cursor: crosshair; }
