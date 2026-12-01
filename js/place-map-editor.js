@@ -414,11 +414,48 @@
 
     const sharedMarkers = window.LlamaScoutMarkers;
     const placeRecord = {type:editor.dataset.placeType};
-    L.marker([latitude,longitude], {
+    const placeMarker = L.marker([latitude,longitude], {
         icon:sharedMarkers.icon(L,'place',placeRecord),
         interactive:false,keyboard:false,zIndexOffset:-100
     }).addTo(map);
 
+    // Place pin edits are isolated from polygon, Site and Resource drafts.
+    const placePinEdit = editor.querySelector('[data-place-pin-edit]');
+    const placePinSave = editor.querySelector('[data-place-pin-save]');
+    const placePinCancel = editor.querySelector('[data-place-pin-cancel]');
+    const placePinPanel = editor.querySelector('[data-place-pin-panel]');
+    const placePinCoordinates = editor.querySelector('[data-place-pin-coordinates]');
+    const placePinStatus = editor.querySelector('[data-place-pin-status]');
+    const selectionCard = editor.querySelector('.mapped-area-editor-unified-card');
+    let placePinEditing = false;
+    let placePinBusy = false;
+    let placePinPreview = null;
+    let savedPlacePoint = placeMarker.getLatLng();
+    const samePlacePoint = (a,b) => Math.abs(a.lat-b.lat) < 0.00000005 && Math.abs(a.lng-b.lng) < 0.00000005;
+    const syncPlacePin = () => {
+        const point = placePinPreview?.getLatLng();
+        if (placePinCoordinates && point) placePinCoordinates.textContent = point.lat.toFixed(7) + ', ' + point.lng.toFixed(7);
+        if (placePinSave) placePinSave.disabled = placePinBusy || !point || samePlacePoint(point,savedPlacePoint);
+    };
+    const setPlacePin = point => {
+        const lat = Number(point.lat);
+        const lng = ((Number(point.lng) + 180) % 360 + 360) % 360 - 180;
+        if (!placePinPreview || !Number.isFinite(lat) || Math.abs(lat)>90 || !Number.isFinite(lng)) return;
+        placePinPreview.setLatLng([lat,lng]);
+        syncPlacePin();
+    };
+    const closePlacePin = () => {
+        if (placePinPreview) map.removeLayer(placePinPreview);
+        placePinPreview = null;
+        placeMarker.setLatLng(savedPlacePoint).addTo(map);
+        placePinEditing = false;
+        editor.removeAttribute('data-place-pin-editing');
+        if (selectionCard) selectionCard.inert = false;
+        if (placePinPanel) placePinPanel.hidden = true;
+        if (placePinEdit) placePinEdit.hidden = editorMode !== 'place';
+        if (placePinSave) placePinSave.hidden = true;
+        if (placePinCancel) placePinCancel.hidden = true;
+    };
     const featureStyles = {
         place_boundary: {
             color:
@@ -1411,13 +1448,14 @@
                     ? mode
                     : 'place';
 
-            if (resourceBusy && nextMode !== editorMode) return;
+            if (placePinEditing || (resourceBusy && nextMode !== editorMode)) return;
             if (resourceMode() && nextMode !== 'resource') clearResourcePreview();
             editorMode =
                 nextMode;
 
             editor.dataset.mapMode =
                 nextMode;
+            if (placePinEdit) placePinEdit.hidden = nextMode !== 'place';
 
             modeButtons.forEach(
                 (button) => {
@@ -2650,6 +2688,7 @@
                 applyApiState(
                     data
                 );
+                if (placePinEdit) placePinEdit.disabled = false;
 
                 syncSiteOptions();
 
@@ -2727,6 +2766,11 @@
     // Map objects receive clicks before the map itself. An armed pin tool
     // must consume that click before a saved boundary or marker changes modes.
     const handlePointPlacement = (event) => {
+        if (placePinEditing) {
+            L.DomEvent.stopPropagation(event);
+            if (!placePinBusy) setPlacePin(event.latlng);
+            return true;
+        }
         if (editorMode === 'site' && sitePicking) {
             L.DomEvent.stopPropagation(event);
             sitePicking = false;
@@ -2765,6 +2809,60 @@
             geometry.addManualPoint(event.latlng);
         }
     );
+
+    placePinEdit?.addEventListener('click', () => {
+        if (editor.dataset.canEditPlacePin !== '1' || editorMode !== 'place' || placePinEditing || resourceBusy) return;
+        if (dirty || drawButton?.disabled) {
+            setStatus('Save or discard the current boundary changes before moving the Place pin.',true);
+            return;
+        }
+        placePinEditing = true;
+        editor.setAttribute('data-place-pin-editing','1');
+        if (selectionCard) selectionCard.inert = true;
+        map.removeLayer(placeMarker);
+        placePinPreview = L.marker(savedPlacePoint, {
+            icon:sharedMarkers.icon(L,'place',placeRecord), draggable:true, zIndexOffset:1000
+        }).addTo(map);
+        placePinPreview.getElement()?.classList.add('is-place-pin-preview');
+        placePinPreview.on('dragend', () => setPlacePin(placePinPreview.getLatLng()));
+        placePinPreview.on('click', event => L.DomEvent.stopPropagation(event));
+        placePinEdit.hidden = true;
+        placePinSave.hidden = false;
+        placePinCancel.hidden = false;
+        placePinPanel.hidden = false;
+        placePinStatus.textContent = '';
+        syncPlacePin();
+    });
+    placePinCancel?.addEventListener('click', () => {
+        if (!placePinBusy) closePlacePin();
+    });
+    placePinSave?.addEventListener('click', async () => {
+        if (!placePinEditing || placePinBusy || !placePinPreview || placePinSave.disabled) return;
+        const point = placePinPreview.getLatLng();
+        placePinBusy = true;
+        placePinCancel.disabled = true;
+        placePinPreview.dragging.disable();
+        syncPlacePin();
+        placePinStatus.textContent = 'Saving Place coordinates…';
+        try {
+            const data = await request({
+                action:'save_place_point', latitude:point.lat.toFixed(7), longitude:point.lng.toFixed(7),
+                expected_latitude:savedPlacePoint.lat, expected_longitude:savedPlacePoint.lng
+            });
+            savedPlacePoint = L.latLng(data.latitude,data.longitude);
+            editor.dataset.placeLatitude = String(data.latitude);
+            editor.dataset.placeLongitude = String(data.longitude);
+            closePlacePin();
+            setStatus('Place pin saved. Place coordinates updated.');
+        } catch (error) {
+            placePinStatus.textContent = error.message || 'The Place pin could not be saved.';
+        } finally {
+            placePinBusy = false;
+            placePinCancel.disabled = false;
+            placePinPreview?.dragging.enable();
+            syncPlacePin();
+        }
+    });
 
     saveButton
         ?.addEventListener(
@@ -3093,7 +3191,7 @@
     window.addEventListener(
         'beforeunload',
         (event) => {
-            if (!dirty) {
+            if (!dirty && !placePinEditing) {
                 return;
             }
 
