@@ -332,7 +332,7 @@
 /* The second tool bar is anchored to the bottom and opens toward the map. */
 .map-tools-control.map-layer-toolbar {
     top: auto;
-    bottom: 14px;
+    bottom: 22px;
 }
 .map-layer-toolbar .map-layer-tabs {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -352,6 +352,6 @@
     color: var(--text);
 }
 @media (max-width: 520px) {
-    .map-tools-control.map-layer-toolbar { bottom: 12px; }
+    .map-tools-control.map-layer-toolbar { bottom: 20px; }
     .map-layer-toolbar .map-saved-toggle i { display: none; }
 }
