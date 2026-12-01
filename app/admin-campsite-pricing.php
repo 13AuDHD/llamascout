@@ -1460,17 +1460,50 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
         $ids[] = (int) $site['id'];
     }
     $snapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
+    $doc = llama_pricing_document($db, ['id' => $placeId]);
     return ['statuses' => (object) array_map(static fn ($row) => $row['status'], $snapshot),
         'version' => hash('sha256', json_encode([$placeId, $seasonId,
-            admin_cpr_season_version($db, $placeId), $snapshot], JSON_THROW_ON_ERROR))];
+            admin_cpr_season_version($db, $placeId), $snapshot], JSON_THROW_ON_ERROR)),
+        'rate_version' => hash('sha256', json_encode($doc, JSON_THROW_ON_ERROR)),
+        'rates_editable' => empty($doc['invalid']) && ($doc['profile']['mode'] ?? 'detailed') === 'detailed'];
 }
 
-/** Atomic, availability-only update. Never writes place_rules or rate cards. */
-function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, int $actorId,
-    mixed $rawIds, string $status, string $version): array
+/** Validate a sparse patch: blank fields are omitted, explicit zero is a rate. */
+function admin_cpr_bulk_rate_patch(mixed $raw): array
 {
+    if (!is_array($raw) || array_diff(array_keys($raw), ['weekday','weekend','holiday','vehicle'])) {
+        throw new InvalidArgumentException('Invalid selected Site pricing fields.');
+    }
+    $patch = [];
+    foreach ($raw as $key => $value) {
+        $amount = llama_pricing_amount($value);
+        if ($amount !== null) $patch[$key] = $amount;
+    }
+    return $patch;
+}
+
+/** Preserve each Site's own effective unedited nightly cells, including weekday fallbacks. */
+function admin_cpr_bulk_nightly_rates(array $current, array $patch): array
+{
+    $rates = ['weekday'=>$current['weekday'] ?? null,
+        'weekend'=>$current['weekend'] ?? null, 'holiday'=>$current['holiday'] ?? null];
+    if (array_key_exists('weekday', $patch)) {
+        foreach (['weekend','holiday'] as $key) {
+            if (!array_key_exists($key, $patch) && $rates[$key] === null) $rates[$key] = $rates['weekday'];
+        }
+    }
+    foreach (array_keys($rates) as $key) if (array_key_exists($key, $patch)) $rates[$key] = $patch[$key];
+    return $rates;
+}
+
+/** Atomic sparse rate and/or availability update for explicitly selected Sites. */
+function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, int $actorId,
+    mixed $rawIds, string $status, string $version, mixed $rawRates = [], string $rateVersion = ''): array
+{
+    $patch = admin_cpr_bulk_rate_patch($rawRates);
     if ($placeId < 1 || $seasonId < 1 || $actorId < 1 || strlen($version) !== 64
-        || $db->inTransaction() || !in_array($status, ['available','reservable','fcfs','unavailable'], true)) {
+        || $db->inTransaction() || !in_array($status, ['','available','reservable','fcfs','unavailable'], true)
+        || ($status === '' && !$patch)) {
         throw new InvalidArgumentException('Choose a valid Place, season and availability status.');
     }
     $ids = llama_season_bulk_site_ids($rawIds);
@@ -1487,6 +1520,54 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
         if (array_diff($ids, array_keys((array) $before['statuses']))) {
             throw new InvalidArgumentException('All selected Sites must be active overnight Sites of this Place.');
         }
+        $ratesChanged = false;
+        if ($patch) {
+            if (empty($before['rates_editable'])) {
+                throw new InvalidArgumentException('Switch to Detailed pricing and resolve any invalid rates before editing prices.');
+            }
+            if (!hash_equals($before['rate_version'], $rateVersion)) {
+                throw new RuntimeException('Pricing changed. Reload before saving.', 409);
+            }
+            $doc = llama_pricing_document($db, ['id'=>$placeId]);
+            $previous = $doc;
+            $nightly = array_intersect_key($patch, array_flip(['weekday','weekend','holiday']));
+            // Every baseline is read from the original persisted document.
+            // Merge each Site's own effective amounts; never replace another
+            // Site's prices with those of the first selected Site.
+            foreach ($ids as $id) {
+                $siteSnapshot = admin_cpr_snapshot($db, $placeId, $id);
+                if ($nightly && !empty($siteSnapshot['rate_conflict'])) {
+                    throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
+                }
+                $site = $siteSnapshot['site'];
+                if ($nightly) {
+                    $rates = admin_cpr_bulk_nightly_rates(
+                        $siteSnapshot['rates_by_season'][(string) $seasonId] ?? [], $nightly);
+                    $doc = admin_cpr_merge_rates($doc, $id, $site,
+                        [['season_id'=>$seasonId,'rates'=>$rates]]);
+                }
+                if (array_key_exists('vehicle', $patch)) {
+                    $match = ['category'=>'','layout'=>'','hookups'=>'','raw_type'=>'',
+                        'legacy_category'=>'','legacy_site'=>'','loop'=>'','site_ids'=>[$id],
+                        'feature_ids'=>[],'area_ids'=>[],'site_selection'=>true];
+                    $doc = admin_cpr_merge_vehicle($doc, 'cpr-vehicle-site-' . $id, $match,
+                        trim((string) ($site['site_name'] ?? '')) ?: 'Site #' . $id,
+                        [['season_id'=>$seasonId,'vehicle'=>$patch['vehicle']]]);
+                }
+            }
+            if ($doc !== $previous) {
+                $encoded = json_encode($doc, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                $existing = $db->prepare('SELECT place_id FROM place_rules WHERE place_id = ? FOR UPDATE');
+                $existing->execute([$placeId]);
+                if ($existing->fetchColumn()) {
+                    $db->prepare('UPDATE place_rules SET rate_cards_json = ? WHERE place_id = ?')->execute([$encoded,$placeId]);
+                } else {
+                    $db->prepare('INSERT INTO place_rules (place_id, rate_cards_json) VALUES (?, ?)')->execute([$placeId,$encoded]);
+                }
+                $ratesChanged = true;
+            }
+        }
+        if ($status !== '') {
         $modes = ['site_reservation_method' => $status === 'unavailable' ? 'inherit' : 'answer'];
         $values = match ($status) {
             'available' => ['site_reservation_method'=>'not_reservable'],
@@ -1499,12 +1580,15 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
                 ['scope'=>'site','source'=>'campsite_record','id'=>$id],
                 $actorId, $modes, $values, $status === 'unavailable' ? 'closed' : 'open');
         }
-        admin_users_audit($db, $actorId, null, 'place.selected_sites_availability_updated',
-            'Updated seasonal availability for selected Sites.',
-            ['place_id'=>$placeId,'season_id'=>$seasonId,'site_ids'=>$ids,'status'=>$status]);
+        }
+        admin_users_audit($db, $actorId, null, 'place.selected_sites_pricing_updated',
+            'Updated selected Sites seasonal pricing and/or availability.',
+            ['place_id'=>$placeId,'season_id'=>$seasonId,'site_ids'=>$ids,'status'=>$status,
+                'rate_fields'=>array_keys($patch),'rates_changed'=>$ratesChanged]);
         $after = admin_cpr_bulk_availability_snapshot($db, $placeId, $seasonId);
         $db->commit();
-        return ['success'=>true,'updated'=>count($ids),'availability'=>$after];
+        return ['success'=>true,'updated'=>count($ids),'availability'=>$after,
+            'rates_changed'=>$ratesChanged,'availability_changed'=>$status !== ''];
     } catch (Throwable $error) {
         if ($db->inTransaction()) $db->rollBack();
         throw $error;
