@@ -102,13 +102,14 @@ require __DIR__ . '/partials/header.php';
     data-csrf-token="<?= htmlspecialchars(community_csrf_token(), ENT_QUOTES, 'UTF-8') ?>"
     data-map-mode="place"
     data-can-edit-boundaries="<?= $canEditBoundaries ? '1' : '0' ?>"
+    data-can-edit-place-pin="<?= (user_is_admin($userId) || user_is_owner($userId)) ? '1' : '0' ?>"
 >
     <header class="mapped-area-editor-header">
         <div>
             <p class="eyebrow">Edit Map</p>
             <h1>Place layout</h1>
             <p>
-                Draw the Place boundary and position Site and Resource pins
+                Draw the Place boundary and position Place, Site and Resource pins
                 from one unified editor.
             </p>
         </div>
@@ -127,6 +128,11 @@ require __DIR__ . '/partials/header.php';
             class="mapped-area-map-toolbar mapped-area-map-toolbar--draw"
             aria-label="Map editing controls"
         >
+            <?php if (user_is_admin($userId) || user_is_owner($userId)): ?>
+                <button type="button" data-place-pin-edit>Move Place pin</button>
+                <button type="button" data-place-pin-save hidden disabled>Save Place pin</button>
+                <button type="button" data-place-pin-cancel hidden>Cancel</button>
+            <?php endif; ?>
             <button type="button" data-start-drawing>Draw boundary</button>
             <button type="button" data-finish-drawing disabled>Finish</button>
             <button type="button" data-undo-point disabled>Undo</button>
@@ -162,6 +168,13 @@ require __DIR__ . '/partials/header.php';
         >
             Fit all
         </button>
+    </div>
+
+    <div class="mapped-area-editor-card" data-place-pin-panel hidden>
+        <strong>Place pin location</strong>
+        <p>Drag the green pin or tap the correct location on the map. Save Place pin to update the coordinates.</p>
+        <p data-place-pin-coordinates></p>
+        <p data-place-pin-status role="status" aria-live="polite"></p>
     </div>
 
     <section class="mapped-area-editor-card mapped-area-editor-unified-card">
