@@ -27,6 +27,42 @@ foreach (['men', 'women', 'all_gender'] as $group) {
     }
 }
 
+$laundry = $manifest['laundry']['general']['questions'];
+$lastLoad = $laundry['service_laundry_last_load'];
+if ($lastLoad['type'] !== 'select' || count($lastLoad['options']) !== 96
+    || $lastLoad['options']['00:00'] !== '12:00 AM'
+    || $lastLoad['options']['12:00'] !== '12:00 PM'
+    || $lastLoad['options']['21:45'] !== '9:45 PM') {
+    throw new RuntimeException('Laundry last load dropdown must cover the full day in 15-minute increments.');
+}
+foreach (['service_laundry_wifi', 'service_laundry_bill_changer', 'service_laundry_staff'] as $key) {
+    if (($laundry[$key]['type'] ?? null) !== 'tri' || isset($manifest['shower']['general']['questions'][$key])) {
+        throw new RuntimeException('Laundry question missing or leaked across services: ' . $key);
+    }
+}
+if ($laundry['service_laundry_bill_changer']['help'] !== 'A device that converts cash into another accepted form of payment'
+    || $laundry['facility_payment_methods']['options']['card'] !== 'Laundry card'
+    || $laundry['facility_payment_methods']['options']['credit_card'] !== 'Credit card') {
+    throw new RuntimeException('Laundry help or payment choices are incorrect.');
+}
+$laundryAnswers = ['laundry' => ['general' => [
+    'service_laundry_last_load' => '21:45',
+    'service_laundry_wifi' => 'yes',
+    'service_laundry_bill_changer' => 'no',
+    'service_laundry_staff' => 'unknown',
+    'facility_payment_methods' => ['card', 'credit_card'],
+]]];
+if (llama_resource_experience_clean($laundryAnswers, ['laundry']) != $laundryAnswers) {
+    throw new RuntimeException('Laundry answers must survive validation, including the existing card key.');
+}
+$laundryAnswers['laundry']['general']['service_laundry_last_load'] = '25:00';
+try {
+    llama_resource_experience_clean($laundryAnswers, ['laundry']);
+    throw new RuntimeException('Invalid last load time accepted.');
+} catch (InvalidArgumentException) {
+    // Correct: only times from the dropdown are accepted.
+}
+
 $valid = [
     'shower' => ['general' => [
         'facility_hot_water' => 'yes',
