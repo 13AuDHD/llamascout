@@ -1258,35 +1258,14 @@
     margin-top: 4px;
 }
 
-/* Site-owned shared policies use the ordinary Scout Report subsection layout.
- * Keep the fieldset for scoped disabling, not the browser's default border. */
+/* Keep Site policy inputs grouped for target-scoped disabling only.
+ * Their accordions use the same shared styles as the other Site groups. */
 .admin-place-report-form .admin-site-policy-panel {
-    display: grid;
-    gap: 12px;
+    display: block;
     border: 0;
     padding: 0;
     margin: 0;
     min-inline-size: 0;
+    background: transparent;
 }
 .admin-place-report-form .admin-site-policy-panel[hidden] { display: none !important; }
-.admin-place-report-form .admin-site-policy-legend {
-    padding: 0;
-    margin-bottom: 8px;
-    font-weight: 700;
-}
-.admin-place-shared-page .admin-place-report-form .admin-site-policy-panel > .contribution-section {
-    margin: 0;
-    border-inline-start: 4px solid #f2a44e;
-    background: var(--background);
-}
-.admin-place-shared-page .admin-place-report-form .admin-site-policy-panel > .contribution-section > summary {
-    border-radius: 10px 10px 0 0;
-    background: var(--background);
-}
-.admin-place-shared-page .admin-place-report-form .admin-site-policy-panel > .contribution-section:not([open]) > summary {
-    border-radius: 10px;
-}
-.admin-place-shared-page .admin-place-report-form .admin-site-policy-panel > .contribution-section > .contribution-section-body {
-    border-radius: 0 0 10px 10px;
-    background: var(--surface);
-}
