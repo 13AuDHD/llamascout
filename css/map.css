@@ -226,26 +226,6 @@
     color: inherit;
 }
 
-.map-count-badge {
-    position: absolute;
-    z-index: 500;
-    left: 14px;
-    bottom: 14px;
-    display: grid;
-    gap: 2px;
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    box-shadow: 0 5px 18px rgba(0, 0, 0, .12);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-}
-
-.map-count-badge span {
-    color: var(--text-muted);
-    font-size: .74rem;
-}
 
 .map-results-column {
     min-width: 0;
@@ -845,11 +825,6 @@
         align-items: center;
     }
 
-    .map-count-badge {
-        left: 10px;
-        bottom: 10px;
-        max-width: calc(100% - 20px);
-    }
 }
 
 
@@ -1501,9 +1476,6 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
     mask: var(--resource-icon) center / contain no-repeat;
 }
 
-.map-card .map-count-badge {
-    bottom: 72px;
-}
 
 .map-card .leaflet-bottom.leaflet-right .map-locate-control {
     margin-bottom: 72px;
@@ -1517,10 +1489,7 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
         width: calc(100% - 16px);
     }
 
-    .map-card .map-count-badge {
-        bottom: 66px;
     }
-}
 
 @media (max-width: 640px) {
     .map-result-card,
@@ -1673,7 +1642,10 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
 .map-layer-toolbar button:disabled { opacity: .45; cursor: default; }
 .map-layer-toolbar button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .map-layer-toolbar.is-saved-only [data-map-filter-panel="resources"] .map-filter-track { opacity: .5; }
-.map-card .leaflet-bottom.leaflet-right { bottom: var(--map-display-controls-offset, 74px); }
+.map-card .leaflet-bottom.leaflet-right .leaflet-control-zoom,
+.map-card .leaflet-bottom.leaflet-right .map-locate-control {
+    bottom: var(--map-display-controls-offset, 74px);
+}
 .map-card .leaflet-bottom.leaflet-right .map-locate-control { margin-bottom: 0; }
 .map-map-column .llama-map { height: calc(100vh - 190px); min-height: 480px; }
 @media (max-width: 900px) { .map-map-column .llama-map { height: 520px; min-height: 0; } }
