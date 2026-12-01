@@ -591,6 +591,51 @@ $action =
     );
 
 try {
+    if ($action === 'save_place_point') {
+        if (!user_is_admin($userId) && !user_is_owner($userId)) {
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins may move the published Place pin.'],403);
+        }
+        require_once __DIR__ . '/place-report.php';
+        require_once __DIR__ . '/admin-users.php';
+        $coordinates = [];
+        foreach (['latitude', 'longitude'] as $key) {
+            $raw = $input[$key] ?? null;
+            if (!is_numeric($raw) || !is_finite((float) $raw)) {
+                throw new InvalidArgumentException('Choose valid Place coordinates.');
+            }
+            $answer = llama_place_report_parse_answer(llama_report_question($key), $raw);
+            $coordinates[$key] = round((float) $answer['value'], 7);
+        }
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare('SELECT latitude, longitude FROM places WHERE id = ? FOR UPDATE');
+            $stmt->execute([$placeId]);
+            $old = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$old) throw new RuntimeException('Place not found.');
+            foreach (['latitude', 'longitude'] as $key) {
+                $expected = $input['expected_' . $key] ?? null;
+                if (!is_numeric($expected) || !is_numeric($old[$key])
+                    || abs((float) $expected - (float) $old[$key]) > 0.0000001) {
+                    $db->rollBack();
+                    llama_place_map_api_json(['ok'=>false,'error'=>'The Place pin changed since you opened this editor. Refresh and try again.'],409);
+                }
+            }
+            // Use the canonical publisher, including its public-coordinate
+            // rounding and current answer store. No Site/Resource geometry changes.
+            llama_place_report_publish_data($db, $placeId, $coordinates + ['_answer_state'=>[]], ['latitude','longitude']);
+            admin_users_audit($db, $userId, null, 'place.map_pin_updated',
+                'Moved the Place map pin.', ['place_id'=>$placeId, 'field_keys'=>['latitude','longitude']]);
+            $stmt = $db->prepare('SELECT latitude, longitude FROM places WHERE id = ?');
+            $stmt->execute([$placeId]);
+            $saved = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$saved) throw new RuntimeException('Place coordinates could not be read.');
+            $db->commit();
+        } catch (Throwable $exception) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $exception;
+        }
+        llama_place_map_api_json(['ok'=>true,'latitude'=>(float)$saved['latitude'],'longitude'=>(float)$saved['longitude']]);
+    }
     if (in_array($action, ['save_resource_point', 'clear_resource_point'], true)) {
         if (!$canRemoveSavedSitePoint) {
             llama_place_map_api_json(['ok'=>false,'error'=>'Only Master Scouts and Admins may edit Resource pins.'],403);
