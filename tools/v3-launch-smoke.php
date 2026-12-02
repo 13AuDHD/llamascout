@@ -349,9 +349,9 @@ $check('Research Scout AI Site extraction excludes free facts and binds results 
         $attr('Driveway Surface','Gravel'),$attr('Driveway Surface','Dirt'),
         $attr('Water Hookup','Unknown'),$attr('Site Notes','Fire ring is provided at this site.'),
         $attr('Internal Note','private fixture')],$fields,$identity);
-    $assert(!isset($evidence['fields']['amenity_picnic_table'],$evidence['fields']['site_length_feet'],
-        $evidence['fields']['parking_surface'],$evidence['fields']['hookup_water']),
-        'Structured, conflicting and Unknown attributes must be excluded');
+    foreach (['amenity_picnic_table','site_length_feet','parking_surface','hookup_water'] as $key) {
+        $assert(!isset($evidence['fields'][$key]),'Structured, conflicting and Unknown attributes must be excluded: '.$key);
+    }
     $assert(isset($evidence['fields']['amenity_fire_ring']),'Remaining Site fact is eligible');
     $text = implode("\n",array_column($evidence['sources'],'text'));
     $assert(str_contains($text,'Fire ring is provided at this site.') && !str_contains($text,'secret fixture')
