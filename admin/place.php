@@ -413,6 +413,8 @@ $placeReportPhotoHelp = 'Add photos to the selected Place, Resource, or Site.';
     </div>
 <?php endif; ?>
 
+<p><a class="admin-button is-muted" href="/research-place.php?id=<?= (int) $placeId ?>" target="_blank" rel="noopener">Research missing answers</a></p>
+
 <div class="admin-place-shared-page">
     <?php
     require __DIR__ . '/partials/place-summary-report.php';
