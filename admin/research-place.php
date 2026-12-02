@@ -218,7 +218,8 @@ require __DIR__ . '/_header.php';
                 <p><a class="admin-button" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Review proposed answers</a></p>
             <?php endif; ?>
             <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
-            <?php if ($selectedRun['model_id'] === 'ridb-structured'): ?><p>Structured Site scan: exact targets and current answers are rechecked before application.</p>
+            <?php if (!empty($result['site_target'])): ?><p>Individual Site AI research: <?= moderation_e($result['site_target']['site_label']) ?> (RIDB #<?= moderation_e($result['site_target']['ridb_site_id']) ?>). Exact targets and current answers are rechecked before application.</p>
+            <?php elseif ($selectedRun['model_id'] === 'ridb-structured'): ?><p>Structured Site scan: exact targets and current answers are rechecked before application.</p>
             <?php elseif ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
                 <p>Current research context differs from this snapshot or could not be loaded. Recheck evidence and existing answers before applying anything.</p>
             <?php endif; ?>

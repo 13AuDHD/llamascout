@@ -60,6 +60,12 @@ require __DIR__ . '/_header.php';
         <?php endif; ?>
         <?php if ($preview !== null): ?>
             <h3><?= count($preview['result']['proposals']) ?> missing individual Site answers found</h3>
+            <?php if ($selected > 0): ?>
+                <p><a class="admin-button is-muted" href="/research-site-ai.php?id=<?= $placeId ?>&amp;site=<?= (int)$selected ?>">Preview additional AI research for this Site</a></p>
+                <p>Optional paid research considers remaining cached text, not directly extractable structured facts.</p>
+            <?php else: ?>
+                <p>To preview additional AI research, select and scan one individual Site.</p>
+            <?php endif; ?>
             <details><summary>Site scan coverage</summary><ul>
                 <?php foreach ($preview['statuses'] as $siteId=>$status): ?>
                     <li><?= moderation_e($models[$siteId]['label']) ?>: <?= moderation_e($status) ?></li>
