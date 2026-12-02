@@ -1269,3 +1269,29 @@
     background: transparent;
 }
 .admin-place-report-form .admin-site-policy-panel[hidden] { display: none !important; }
+
+/* Explicit multi-Site selection, using the Site tab's amber treatment. */
+.admin-multiple-sites[hidden] { display: none !important; }
+.admin-multiple-site-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+    gap: .5rem;
+}
+.admin-multiple-site-choice {
+    min-height: 44px;
+    padding: .5rem;
+    overflow-wrap: anywhere;
+    border: 1px solid rgba(128, 128, 128, .55);
+    border-radius: .6rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.admin-multiple-site-choice[aria-pressed="true"] {
+    background: rgba(219, 151, 69, .28);
+    border-color: #db9745;
+    font-weight: 700;
+}
+.admin-multiple-site-choice:focus-visible { outline: 2px solid #db9745; outline-offset: 2px; }
+.admin-multiple-site-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
