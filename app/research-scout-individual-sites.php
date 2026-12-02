@@ -3,10 +3,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/research-scout-apply-sites.php';
 
 /** Match production and cache only by verified source identity, never Site name. */
-function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $selected=0): array
+function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $selected=0,?array $models=null): array
 {
     if (!admin_place_get($db,$placeId)) throw new InvalidArgumentException('Place not found.');
-    $models = llama_research_apply_site_models($db,$placeId);
+    $models ??= llama_research_apply_site_models($db,$placeId);
     if ($selected && !isset($models[$selected])) throw new InvalidArgumentException('Site not found in this Place.');
     $fields = llama_research_individual_site_fields();
     $rows = []; $diagnostics = []; $statuses = []; $proposals = []; $linked = llama_research_pilot_linked_ids($db,$placeId);

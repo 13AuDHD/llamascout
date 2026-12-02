@@ -64,7 +64,7 @@ require __DIR__ . '/_header.php';
                 <p><a class="admin-button is-muted" href="/research-site-ai.php?id=<?= $placeId ?>&amp;site=<?= (int)$selected ?>">Preview additional AI research for this Site</a></p>
                 <p>Optional paid research considers remaining cached text, not directly extractable structured facts.</p>
             <?php else: ?>
-                <p>To preview additional AI research, select and scan one individual Site.</p>
+                <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>">Research entire campground (cached facts and optional official web research)</a></p>
             <?php endif; ?>
             <details><summary>Site scan coverage</summary><ul>
                 <?php foreach ($preview['statuses'] as $siteId=>$status): ?>

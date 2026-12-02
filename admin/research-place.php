@@ -157,7 +157,10 @@ require __DIR__ . '/_header.php';
             <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
             <p><?= moderation_e($context['cache_status']) ?></p>
             <p><a class="admin-button is-muted" href="/research-rates.php?id=<?= $placeId ?>">Research Rates &amp; Closures (free evidence scan)</a></p>
-            <?php if ($context['site_count'] > 0): ?><p><a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Research individual Sites (free RIDB scan)</a></p><?php endif; ?>
+            <?php if ($context['site_count'] > 0): ?>
+                <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>">Research entire campground</a>
+                <a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Research individual Sites (free RIDB scan)</a></p>
+            <?php endif; ?>
             <p>Pets Allowed: <?= moderation_e($context['pet_status']) ?></p>
             <?php if ($context['ridb_statuses']): ?>
                 <h3>Linked RIDB facilities</h3>
@@ -233,7 +236,9 @@ require __DIR__ . '/_header.php';
                 <p><a class="admin-button" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Review proposed answers</a></p>
             <?php endif; ?>
             <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
-            <?php if (!empty($result['site_target'])): ?><p>Individual Site AI research: <?= moderation_e($result['site_target']['site_label']) ?> (RIDB #<?= moderation_e($result['site_target']['ridb_site_id']) ?>). Exact targets and current answers are rechecked before application.</p>
+            <?php if (!empty($result['campground_batch'])): ?>
+                <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Open campground research progress and review groups</a></p>
+            <?php elseif (!empty($result['site_target'])): ?><p>Individual Site AI research: <?= moderation_e($result['site_target']['site_label']) ?> (RIDB #<?= moderation_e($result['site_target']['ridb_site_id']) ?>). Exact targets and current answers are rechecked before application.</p>
             <?php elseif ($selectedRun['model_id'] === 'ridb-structured'): ?><p>Structured Site scan: exact targets and current answers are rechecked before application.</p>
             <?php elseif ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
                 <p>Current research context differs from this snapshot or could not be loaded. Recheck evidence and existing answers before applying anything.</p>

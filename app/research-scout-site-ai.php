@@ -63,12 +63,12 @@ function llama_research_site_ai_evidence(array $raw,array $attrs,array $fields,a
     return ['sources'=>$sources,'fields'=>$fields,'structured_count'=>count($structured),'truncated'=>$truncated];
 }
 
-function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $siteId): array
+function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $siteId,?array $models=null): array
 {
     if ($placeId<1 || $siteId<1) throw new InvalidArgumentException('Choose one individual Site.');
     $place = admin_place_get($db,$placeId);
     if (!$place) throw new InvalidArgumentException('Place not found.');
-    $models = llama_research_apply_site_models($db,$placeId);
+    $models ??= llama_research_apply_site_models($db,$placeId);
     $model = $models[$siteId] ?? null;
     if (!$model) throw new InvalidArgumentException('Site is not active at this Place.');
     $sourceId = $model['ridb_site_id'];
