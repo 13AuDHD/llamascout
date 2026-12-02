@@ -100,6 +100,46 @@ check($result['pricing']['amount'] === 38.0, 'Approved Site attribute selects ra
 check(!isset($result['pricing_category']), 'No raw community attributes in public output');
 $db->exec("UPDATE place_report_current_answers SET answer_state = 'unknown', value_json = 'null'");
 check(llama_pricing_enrich_sites($db, ['id' => 1], [$site], $loaded)[0]['pricing']['state'] === 'needs_review', 'Explicit Unknown blocks stale imported category');
+// Non-electric is the pricing fallback, not a published utility answer.
+$utilityDoc = llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['match'=>['hookups'=>'none'],'price'=>18],
+    ['match'=>['hookups'=>'electric'],'price'=>24],
+    ['match'=>['hookups'=>'full'],'price'=>30],
+]]);
+foreach ([
+    ['electric_hookup'=>null],
+    ['electric_hookup'=>''],
+    ['electric_hookup'=>'Select'],
+    ['electric_hookup'=>'unknown'],
+    ['electric_hookup'=>'__LLAMA_UNKNOWN__'],
+    ['electric_hookup'=>false,'water_hookup'=>true],
+    ['raw_site_type'=>'STANDARD NONELECTRIC'],
+] as $fixture) {
+    check(llama_pricing_match(['hookups'=>'none'],$fixture) === 1, 'Non-electric pricing accepts absence of known power');
+    check(llama_pricing_match(['hookups'=>'electric'],$fixture) === null, 'No accidental electric match');
+    check(llama_pricing_for_site($utilityDoc,$fixture)['amount'] === 18.0, 'Non-electric pricing resolves consistently');
+}
+foreach ([
+    ['electric_hookup'=>true],
+    ['electric_service'=>'30a'],
+    ['electric_service'=>'50 AMP'],
+    ['raw_site_type'=>'STANDARD ELECTRIC'],
+    ['hookup_status'=>'full'],
+] as $fixture) {
+    check(llama_pricing_match(['hookups'=>'none'],$fixture) === null, 'Known power excluded from Non-electric');
+    check(llama_pricing_match(['hookups'=>'electric'],$fixture) === 1, 'Known electric match');
+}
+check(llama_pricing_for_site($utilityDoc,['electric_hookup'=>true,'water_hookup'=>true,'sewer_hookup'=>true])['amount'] === 30.0, 'Full hookups retain higher specificity');
+$powerAnswer = $db->prepare("INSERT INTO place_report_current_answers VALUES (1,'site','campsite_record',?,?,?,?)");
+$powerAnswer->execute([10,'hookup_electric_service','answered',json_encode('30a')]);
+$powerAnswer->execute([11,'hookup_electric_service','unknown','null']);
+$powerAnswer->execute([12,'hookup_electric_service','unknown','null']);
+$powerAnswer->execute([13,'hookup_electric_service','answered',json_encode('none')]);
+$utilitySites = [['id'=>10],['id'=>11],['id'=>12,'electric_hookup'=>true],['id'=>13,'electric_hookup'=>true]];
+$resolvedUtilities = llama_pricing_enrich_sites($db,['id'=>1],$utilitySites,$utilityDoc);
+check(array_column(array_column($resolvedUtilities,'pricing'),'amount') === [24.0,18.0,24.0,18.0],
+    'Canonical override, unknown fallback, known imported power and explicit None resolve correctly');
+check(!array_key_exists('electric_hookup',$resolvedUtilities[1]), 'Pricing does not manufacture a verified hookup answer');
 $many = array_map(static fn($i) => array_merge($site, ['id' => $i]), range(3, 402));
 check(count(llama_pricing_enrich_sites($db, ['id' => 1], $many, $loaded)) === 400, '400 Sites share one rate card');
 $unresolved = llama_pricing_enrich_sites($db, ['id' => 1], [$site], $loaded)[0];
