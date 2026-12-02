@@ -324,6 +324,62 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout snapshots retain validated proposals and checkpoint before web calls', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-runs.php';
+    $context = ['id'=>42,'site_count'=>44,'source'=>'Flush toilets are provided.',
+        'fields'=>['amenity_toilets'=>['label'=>'Toilets','scope'=>'place'],
+            'amenity_potable_water'=>['label'=>'Water','scope'=>'place']]];
+    $local = ['proposals'=>[['key'=>'amenity_toilets','scope'=>'place','value'=>'flush','evidence'=>'Flush toilets are provided.']],
+        'diagnostics'=>['returned'=>2,'unrecognized'=>0,'questions'=>[
+            'amenity_toilets'=>['status'=>'accepted'],'amenity_potable_water'=>['status'=>'unsupported']],
+            'counts'=>['accepted'=>1,'unsupported'=>1]],
+        'input_tokens'=>100,'output_tokens'=>50,'estimated_microusd'=>40,'web_calls'=>0,'web_mode'=>false,
+        'request_ids'=>[str_repeat('a',32)],'raw_provider_body'=>'must not persist','api_key'=>'must not persist'];
+    $stored = json_decode(llama_research_run_encode($local),true,512,JSON_THROW_ON_ERROR);
+    $assert($stored['proposals'] === $local['proposals'] && $stored['request_ids'] === $local['request_ids']
+        && !isset($stored['raw_provider_body'],$stored['api_key']), 'Saved snapshot must retain validated evidence and exclude raw provider data');
+    $changed = $context; $changed['site_count']++;
+    $assert(llama_research_run_hash($context) !== llama_research_run_hash($changed),'Changed context must invalidate old preview hash');
+    // In-memory statement double, no database or paid requests.
+    $db = new class extends PDO {
+        public array $events = [];
+        public bool $failSave = false;
+        public function __construct() {}
+        public function prepare(string $query,array $options=[]): PDOStatement|false {
+            return new class($this,$query) extends PDOStatement {
+                public function __construct(private PDO $db,private string $sql) {}
+                public function execute(?array $params=null): bool {
+                    if ($this->db->failSave) throw new RuntimeException('Fixture storage unavailable');
+                    $this->db->events[] = ['save',$params[2] ?? '',$params[3] ?? '',$params[4] ?? 0];
+                    return true;
+                }
+                public function rowCount(): int { return 1; }
+            };
+        }
+    };
+    $id = str_repeat('b',32);
+    $runner = static function(array $input,bool $web) use ($db,$local): array {
+        $db->events[] = $web ? 'web' : 'local';
+        if ($web) throw new RuntimeException('Fixture web failure');
+        return $local;
+    };
+    $result = llama_research_run_execute($db,42,$id,$context,true,$runner);
+    $assert($db->events === ['local',['save','partial',$id,42],'web']
+        && $result['proposals'] === $local['proposals'] && $result['web_error'] !== '',
+        'Local evidence must be saved before web starts and retained on web failure');
+    $db->events = []; $db->failSave = true; $failed = false;
+    try { llama_research_run_execute($db,42,$id,$context,true,$runner); }
+    catch (RuntimeException $e) { $failed = true; }
+    $assert($failed && $db->events === ['local'],'Failed checkpoint must stop a second paid request');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-runs.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-place.php');
+    $assert(str_contains($source,'WHERE run_id=? AND place_id=?')
+        && str_contains($source,"status='running' AND result_json IS NULL"),'History must be Place-scoped and failure must not erase checkpoints');
+    $assert(strpos($page,'llama_research_run_start(') < strpos($page,'llama_research_run_execute(')
+        && str_contains($page,'$storageReady &&') && str_contains($page,'true,303'),
+        'Paid calls must require storage and redirect to a saved GET result');
+});
+
 $check('Research Scout combined mode preserves local answers and searches only remaining questions', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
     $context = ['source'=>'Fixture description','fields'=>[
