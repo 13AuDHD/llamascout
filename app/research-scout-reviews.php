@@ -77,7 +77,7 @@ function llama_research_review_selection(array $proposals,array $selected,string
 
 /** Serialize review decisions with updates to the saved run, without writing answers. */
 function llama_research_review_save(PDO $db,int $placeId,string $runId,int $actor,array $selected,
-    string $decision,bool $confirmed,string $version): int
+    string $decision,bool $confirmed,string $version,bool $automatic=false): int
 {
     if ($placeId<1 || $actor<1 || !preg_match('/^[a-f0-9]{32}$/D',$runId)
         || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Invalid research review.');
@@ -121,9 +121,10 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
             $stmt->execute([$runId,$hash,$decision,$actor]);
             $changed[] = ['proposal_hash'=>$hash,'key'=>$proposals[$hash]['key'],'scope'=>$proposals[$hash]['scope']];
         }
-        if ($changed) admin_users_audit($db,$actor,null,'research_scout.proposals_reviewed',
-            'Recorded research proposal review decisions.',
-            ['place_id'=>$placeId,'run_id'=>$runId,'decision'=>$decision,'proposals'=>$changed]);
+        if ($changed) admin_users_audit($db,$actor,null,
+            $automatic ? 'research_scout.proposals_auto_approved':'research_scout.proposals_reviewed',
+            $automatic ? 'Automatically accepted supported research under administrator-authorized enrichment.':'Recorded research proposal review decisions.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'decision'=>$decision,'automatic'=>$automatic,'proposals'=>$changed]);
         $db->commit();
         return count($changed);
     } catch (Throwable $e) {

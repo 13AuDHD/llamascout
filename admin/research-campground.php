@@ -37,7 +37,7 @@ try {
                 || llama_research_openai_key(app_config()) === null || !function_exists('curl_init'))) {
                 throw new InvalidArgumentException('Paid research is unavailable. Check budget and model settings, or use free research.');
             }
-            $runId = llama_research_batch_start($db,$placeId,$actor,$mode,$models);
+            $runId = llama_research_batch_start($db,$placeId,$actor,$mode,$models,($_POST['auto_apply'] ?? '') === '1');
             header('Location: '.$url.'&run='.$runId.'&auto=1',true,303); exit;
         }
         if (in_array($action,['step','skip_interrupted'],true) && $run !== null) {
@@ -51,6 +51,13 @@ try {
                 session_write_close();
                 ignore_user_abort(true);
                 @set_time_limit(180);
+                if (($claim['kind'] ?? '') === 'apply') {
+                    $applied = null;
+                    try { $applied = llama_research_batch_apply($db,$placeId,$actor,$claim['pending_apply']); }
+                    catch (Throwable $e) { /* Saved evidence and applied markers allow a no-charge retry. */ }
+                    llama_research_batch_apply_finish($db,$placeId,$runId,$actor,$claim,$applied);
+                    header('Location: '.$url.'&run='.$runId.($applied !== null ? '&auto=1':''),true,303); exit;
+                }
                 try {
                     $out = llama_research_batch_target($db,ridb_db(),$placeId,$claim);
                 } catch (Throwable $e) {
@@ -92,6 +99,11 @@ require __DIR__ . '/_header.php';
             <?php $total = count($batch['queue']); $done = (int)$batch['cursor']; $complete = $run['status'] === 'completed'; ?>
             <p><strong><?= $done ?> / <?= $total ?> research targets processed</strong> · <?= moderation_e($batch['mode']) ?> mode</p>
             <progress max="<?= max(1,$total) ?>" value="<?= $done ?>"><?= $done ?> / <?= $total ?></progress>
+            <?php if (!empty($batch['auto_apply'])): ?>
+                <p><strong><?= array_sum(array_column($batch['applications'] ?? [],'applied')) ?> answers saved automatically</strong> ·
+                    <?= array_sum(array_column($batch['applications'] ?? [],'remaining')) ?> proposals left for review.
+                    <?php if (!empty($batch['pending_apply'])): ?> Saved research is awaiting database application.<?php endif; ?></p>
+            <?php endif; ?>
             <p>Estimated usage: $<?= number_format((int)$run['result']['estimated_microusd']/1000000,4) ?>.
                 <?php if ($budget): ?>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.<?php endif; ?></p>
             <?php if ($batch['paused'] !== ''): ?><p role="status"><?= moderation_e($batch['paused']) ?></p><?php endif; ?>
@@ -100,10 +112,10 @@ require __DIR__ . '/_header.php';
                 <?php foreach ($batch['review_runs'] as $i=>$groupId): ?>
                     <p><a class="admin-button is-muted" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($groupId) ?>">Review answers<?= count($batch['review_runs'])>1 ? ' (group '.($i+1).')':'' ?></a></p>
                 <?php endforeach; ?>
-                <p>Review and apply supported answers through the existing Place and Site workflows. Groups split automatically at the existing review limit.</p>
+                <p><?= !empty($batch['auto_apply']) ? 'See saved evidence, applied answers and remaining exceptions.':'Review and apply supported answers through the existing Place and Site workflows.' ?> Groups split automatically at the existing review limit.</p>
             <?php endif; ?>
             <?php if ($complete): ?>
-                <p><strong>Research queue complete.</strong> Unavailable or interrupted sources are listed below, not assumed to be No answers.</p>
+                <p><strong><?= !empty($batch['auto_apply']) ? 'Research and automatic enrichment complete.':'Research queue complete.' ?></strong> Unavailable or interrupted sources are listed below, not assumed to be No answers.</p>
             <?php elseif ($batch['inflight'] !== null): ?>
                 <p>One research request is in progress or its outcome is uncertain. Reload to see its saved result. It will not be retried automatically.</p>
                 <p><a class="admin-button is-muted" href="<?= moderation_e($url.'&run='.$runId) ?>">Refresh progress</a></p>
@@ -135,7 +147,7 @@ require __DIR__ . '/_header.php';
                 </details>
             <?php endif; ?>
         <?php elseif ($models && $nonce !== ''): ?>
-            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place and remaining eligible individual Site questions. The web mode uses exact Recreation.gov Site pages; no visitor-review ingestion or automatic publication.</p>
+            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place and remaining eligible individual Site questions. The web mode uses exact Recreation.gov Site pages. Visitor-review ingestion is not enabled.</p>
             <p>Paid requests use the existing shared budget and pause when the next conservative reservation cannot fit. Actual usage varies and a failed request may retain its reservation. This is not a fixed-price estimate.</p>
             <?php if ($budget): ?><p>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.</p><?php endif; ?>
             <form method="post" action="<?= moderation_e($url) ?>">
@@ -148,6 +160,7 @@ require __DIR__ . '/_header.php';
                     <option value="local">Cached facts + AI for Place and Sites</option>
                     <option value="web" selected>Cached facts + AI + official web research</option>
                 </select>
+                <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically fill supported unanswered Place and Site questions using saved evidence. Preserve existing answers; leave uncertain or unmatched web sources for review.</label></p>
                 <p><label><input type="checkbox" name="confirm" value="1" required> Start the selected research mode for this campground. Paid modes may use the configured Research Scout budget without another Site confirmation.</label></p>
                 <button class="admin-button" type="submit">Start campground research</button>
             </form>

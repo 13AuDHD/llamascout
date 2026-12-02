@@ -168,7 +168,7 @@ function llama_research_apply_site_preview(PDO $db,int $placeId,string $runId): 
 }
 
 /** One atomic batch. An applied proposal is not replayed against future Sites. */
-function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed): array
+function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed,bool $automatic=false): array
 {
     if ($placeId<1 || $actor<1 || !$confirmed || !preg_match('/^[a-f0-9]{32}$/D',$runId)
         || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Confirm the Site application preview.');
@@ -214,8 +214,8 @@ function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $acto
                 'recorded_skipped'=>$row['recorded'],'inapplicable_skipped'=>$row['inapplicable']];
         }
         admin_users_audit($db,$actor,null,'research_scout.site_answers_applied',
-            'Applied reviewed universal Site facts to unanswered Site fields.',
-            ['place_id'=>$placeId,'run_id'=>$runId,'proposals'=>$applied,'answer_count'=>$plan['write_count']]);
+            $automatic ? 'Automatically enriched Site Reports from saved Research Scout facts.':'Applied reviewed Site facts to unanswered Site fields.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'automatic'=>$automatic,'proposals'=>$applied,'answer_count'=>$plan['write_count']]);
         $db->commit();
         return ['answers'=>$plan['write_count'],'sites'=>count($plan['writes']),'proposals'=>count($applied)];
     } catch (Throwable $e) {

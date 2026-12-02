@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/research-scout-site-ai.php';
+require_once __DIR__ . '/research-scout-apply-place.php';
 
 /** The parent run is a durable queue; normal review runs hold actual proposals. */
 function llama_research_batch_empty(): array
@@ -27,7 +28,7 @@ function llama_research_batch_merge(array $base,array $next,int $siteId): array
     return $base;
 }
 
-function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode,array $models): string
+function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode,array $models,bool $autoApply=false): string
 {
     if (!in_array($mode,['free','local','web'],true) || !$models || count($models)>1000) {
         throw new InvalidArgumentException('Choose a Place with active Sites and a valid research mode.');
@@ -35,10 +36,11 @@ function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode
     // Site 0 is a distinct Place-wide pass; never generalize a Site fact.
     $queue = array_values(array_map('intval',array_keys($models)));
     if ($mode !== 'free') array_unshift($queue,0);
-    $context = ['id'=>$placeId,'site_count'=>count($models),'queue'=>$queue,'batch_mode'=>$mode];
+    $context = ['id'=>$placeId,'site_count'=>count($models),'queue'=>$queue,'batch_mode'=>$mode,'auto_apply'=>$autoApply];
     $result = llama_research_batch_empty();
     $result['campground_batch'] = ['mode'=>$mode,'queue'=>$queue,'cursor'=>0,'revision'=>0,
-        'inflight'=>null,'statuses'=>[],'review_runs'=>[],'paused'=>''];
+        'inflight'=>null,'statuses'=>[],'review_runs'=>[],'paused'=>'',
+        'auto_apply'=>$autoApply,'pending_apply'=>null,'applications'=>[]];
     $db->beginTransaction();
     try {
         $id = llama_research_run_start($db,$placeId,$actor,$mode === 'web' ? 'web':'local',$context,
@@ -81,21 +83,31 @@ function llama_research_batch_claim(PDO $db,int $placeId,string $id,int $actor,i
             if (!$skipInterrupted || time() - $batch['inflight']['started'] < 240) {
                 $db->commit(); return null;
             }
-            $batch['statuses'][] = ['site_id'=>$batch['inflight']['site_id'],'status'=>'Interrupted; not retried','count'=>0];
-            $batch['cursor']++; $batch['revision']++; $batch['inflight'] = null;
+            if (($batch['inflight']['kind'] ?? '') === 'apply') {
+                // No paid request occurs in application. Release an uncertain
+                // write claim; the canonical writers recheck applied markers.
+                $batch['paused'] = 'Interrupted application; resume to reconcile saved answers.';
+            } else {
+                $batch['statuses'][] = ['site_id'=>$batch['inflight']['site_id'],'status'=>'Interrupted; not retried','count'=>0];
+                $batch['cursor']++;
+            }
+            $batch['revision']++; $batch['inflight'] = null;
             $result['campground_batch'] = $batch;
             llama_research_run_save($db,$placeId,$id,$result,
-                $batch['cursor'] >= count($batch['queue']) ? 'completed':'partial');
+                $batch['cursor'] >= count($batch['queue']) && empty($batch['pending_apply']) ? 'completed':'partial');
             $db->commit(); return null;
         }
-        $siteId = $batch['queue'][$batch['cursor']] ?? null;
+        $pending = $batch['pending_apply'] ?? null;
+        $siteId = $pending !== null ? $pending['site_id'] : ($batch['queue'][$batch['cursor']] ?? null);
         if ($siteId === null) { $db->commit(); return null; }
-        $batch['inflight'] = ['site_id'=>$siteId,'started'=>time(),'token'=>bin2hex(random_bytes(16))];
+        $batch['inflight'] = ['site_id'=>$siteId,'kind'=>$pending !== null ? 'apply':'research',
+            'started'=>time(),'token'=>bin2hex(random_bytes(16))];
         $batch['paused'] = ''; $batch['revision']++;
         $result['campground_batch'] = $batch;
         llama_research_run_save($db,$placeId,$id,$result,'partial');
         $db->commit();
-        return ['site_id'=>$siteId,'mode'=>$batch['mode'],'token'=>$batch['inflight']['token']];
+        return ['site_id'=>$siteId,'mode'=>$batch['mode'],'token'=>$batch['inflight']['token'],
+            'kind'=>$batch['inflight']['kind'],'pending_apply'=>$pending];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -146,13 +158,120 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
             $batch['paused'] = $status;
         } else {
             llama_research_batch_review_group($db,$placeId,$actor,$batch,$next,$claim['site_id'],(int)$run['site_count']);
+            if (!empty($batch['auto_apply']) && $next['proposals']) {
+                $batch['pending_apply'] = ['run_id'=>end($batch['review_runs']),'site_id'=>$claim['site_id'],
+                    'hashes'=>array_keys(llama_research_review_proposals($next))];
+            }
             $batch['statuses'][] = ['site_id'=>$claim['site_id'],'status'=>$status,'count'=>count($next['proposals'])];
             $batch['cursor']++;
             foreach (['input_tokens','output_tokens','estimated_microusd','web_calls'] as $key) $result[$key] += (int)($next[$key] ?? 0);
             $result['web_mode'] = $result['web_mode'] || !empty($next['web_mode']);
         }
         $batch['inflight'] = null; $batch['revision']++;
-        $done = $batch['cursor'] >= count($batch['queue']);
+        $done = $batch['cursor'] >= count($batch['queue']) && empty($batch['pending_apply']);
+        if ($done && $batch['review_runs']) {
+            $last = end($batch['review_runs']);
+            $group = llama_research_run_get($db,$placeId,$last);
+            if ($group && $group['status'] === 'partial') llama_research_run_save($db,$placeId,$last,$group['result'],'completed');
+        }
+        $result['campground_batch'] = $batch;
+        llama_research_run_save($db,$placeId,$id,$result,$done ? 'completed':'partial');
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
+
+/** Only exact, supported factual proposals qualify for automatic application.
+ * Web Place evidence must resolve to a linked Recreation.gov facility.
+ * Other official agency pages remain reviewable until their Place identity
+ * is bound independently. Visitor observations are not enabled here.
+ */
+function llama_research_auto_eligible(array $item,array $linkedIds): bool
+{
+    if (!in_array($item['scope'] ?? '',['place','site'],true)
+        || trim((string)($item['evidence'] ?? '')) === '') return false;
+    if (empty($item['external'])) return true;
+    if ($item['scope'] === 'site') {
+        return in_array((string)($item['ridb_facility_id'] ?? ''),$linkedIds,true)
+            && llama_research_site_web_url($item['source_url'] ?? null,$item);
+    }
+    $url = $item['source_url'] ?? null;
+    if (!llama_research_pilot_web_url($url)) return false;
+    $parts = parse_url($url);
+    if (!in_array(strtolower($parts['host'] ?? ''),['recreation.gov','www.recreation.gov'],true)
+        || isset($parts['query']) || isset($parts['fragment'])
+        || !preg_match('~^/camping/campgrounds/([0-9]{1,20})/?$~D',(string)($parts['path'] ?? ''),$m)) return false;
+    return in_array($m[1],$linkedIds,true);
+}
+
+/** Reuse the same canonical, locked writers and readback as manual review.
+ * A durable pending application prevents an interruption from repeating AI.
+ * Never change a previous explicit rejection; never reapply an applied row.
+ */
+function llama_research_batch_apply(PDO $db,int $placeId,int $actor,array $pending): array
+{
+    $id = $pending['run_id'];
+    $run = llama_research_run_get($db,$placeId,$id);
+    if (!$run || (int)$run['actor_user_id'] !== $actor || !is_array($run['result'])) {
+        throw new RuntimeException('Saved application group unavailable.');
+    }
+    $proposals = llama_research_review_proposals($run['result']);
+    $states = llama_research_review_states($db,$id,$proposals);
+    $linked = llama_research_pilot_linked_ids($db,$placeId);
+    $selected = [];
+    foreach ($pending['hashes'] as $hash) {
+        $item = $proposals[$hash] ?? null;
+        if (!$item) throw new RuntimeException('Saved proposal changed.');
+        if (($states[$hash]['decision'] ?? 'pending') === 'pending'
+            && llama_research_auto_eligible($item,$linked)) $selected[] = $hash;
+    }
+    if ($selected) {
+        llama_research_review_save($db,$placeId,$id,$actor,$selected,'approved',true,
+            llama_research_review_version($proposals,$states),true);
+    }
+    // Group may contain earlier targets. Applied markers and the planners
+    // prevent overwriting/replaying; all pending or rejected rows stay out.
+    if ($pending['site_id'] === 0) {
+        $plan = llama_research_apply_place_preview($db,$placeId,$id);
+        if ($plan['input']) llama_research_apply_place($db,$placeId,$id,$actor,$plan['version'],true,true);
+    } else {
+        $plan = llama_research_apply_site_preview($db,$placeId,$id);
+        if ($plan['write_count']) llama_research_apply_sites($db,$placeId,$id,$actor,$plan['version'],true,true);
+    }
+    $states = llama_research_review_states($db,$id,$proposals);
+    $applied = 0; $remaining = 0;
+    foreach ($pending['hashes'] as $hash) {
+        if (!empty($states[$hash]['applied_at'])) $applied++;
+        else $remaining++;
+    }
+    return ['applied'=>$applied,'remaining'=>$remaining];
+}
+
+/** Release application claims after a successful write or a retryable DB failure.
+ * The research group is already saved; retrying never performs a paid request.
+ */
+function llama_research_batch_apply_finish(PDO $db,int $placeId,string $id,int $actor,array $claim,?array $out): void
+{
+    $db->beginTransaction();
+    try {
+        $run = llama_research_batch_read($db,$placeId,$id,$actor,true);
+        $result = $run['result']; $batch = $result['campground_batch'];
+        if (($batch['inflight']['kind'] ?? '') !== 'apply'
+            || !hash_equals((string)($batch['inflight']['token'] ?? ''),$claim['token'])
+            || $batch['pending_apply'] !== $claim['pending_apply']) {
+            throw new RuntimeException('Application claim changed.');
+        }
+        if ($out === null) {
+            $batch['paused'] = 'Database enrichment paused. Saved research retained; resume to apply without another paid request.';
+        } else {
+            $batch['applications'][] = ['site_id'=>$claim['site_id'],'run_id'=>$claim['pending_apply']['run_id']]+$out;
+            $batch['pending_apply'] = null;
+            $batch['paused'] = '';
+        }
+        $batch['inflight'] = null; $batch['revision']++;
+        $done = $batch['cursor'] >= count($batch['queue']) && empty($batch['pending_apply']);
         if ($done && $batch['review_runs']) {
             $last = end($batch['review_runs']);
             $group = llama_research_run_get($db,$placeId,$last);
@@ -168,7 +287,7 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
 }
 
 /** Free exact structured facts first; paid passes only for missing candidates.
- * All writes are proposals; the existing approval/application checks remain authoritative.
+ * Save evidence before attempting any automatic database application.
  */
 function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $claim,?callable $runner=null): array
 {
