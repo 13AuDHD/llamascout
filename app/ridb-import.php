@@ -33,6 +33,27 @@ function llama_ridb_import_number(mixed $value): ?float {
     return (float) $match[0];
 }
 
+/** Coordinates are a pair. A missing, malformed or sentinel coordinate is not evidence. */
+function llama_ridb_import_coordinate_pair(mixed $latitude, mixed $longitude): array {
+    if (!is_numeric($latitude) || !is_numeric($longitude)) return [null, null];
+    $latitude = (float) $latitude;
+    $longitude = (float) $longitude;
+    if (!is_finite($latitude) || !is_finite($longitude)
+        || abs($latitude) > 90 || abs($longitude) > 180
+        || ($latitude === 0.0 && $longitude === 0.0)) return [null, null];
+    return [$latitude, $longitude];
+}
+
+/** Fill a wholly missing Place point; do not combine halves from different records. */
+function llama_ridb_import_fill_place_point(PDO $db, int $placeId, ?float $latitude, ?float $longitude): void {
+    if ($latitude === null || $longitude === null) return;
+    $stmt = $db->prepare(
+        'UPDATE places SET latitude = ?, longitude = ?, public_latitude = ?, public_longitude = ?
+         WHERE id = ? AND latitude IS NULL AND longitude IS NULL'
+    );
+    $stmt->execute([$latitude, $longitude, round($latitude,1), round($longitude,1), $placeId]);
+}
+
 function llama_ridb_import_int(mixed $value): ?int {
     $number = llama_ridb_import_number($value);
 
@@ -296,18 +317,9 @@ function llama_ridb_import_create_place(
 
     $slug = moderation_unique_slug($db, $name);
 
-    $latitude = llama_ridb_import_number(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityLatitude', 'facilityLatitude']
-        )
-    );
-
-    $longitude = llama_ridb_import_number(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityLongitude', 'facilityLongitude']
-        )
+    [$latitude, $longitude] = llama_ridb_import_coordinate_pair(
+        llama_ridb_record_value($facility, ['FacilityLatitude', 'facilityLatitude']),
+        llama_ridb_record_value($facility, ['FacilityLongitude', 'facilityLongitude'])
     );
 
     $description = llama_ridb_import_text(
@@ -399,70 +411,31 @@ function llama_ridb_import_create_place(
     return $placeId;
 }
 
+/** Reimports enrich blanks only; never overwrite a curated Place identity. */
 function llama_ridb_import_update_place(
     PDO $db,
     int $placeId,
     array $facility,
     array $address
 ): void {
-    $latitude = llama_ridb_import_number(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityLatitude', 'facilityLatitude']
-        )
+    [$latitude, $longitude] = llama_ridb_import_coordinate_pair(
+        llama_ridb_record_value($facility, ['FacilityLatitude','facilityLatitude']),
+        llama_ridb_record_value($facility, ['FacilityLongitude','facilityLongitude'])
     );
-
-    $longitude = llama_ridb_import_number(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityLongitude', 'facilityLongitude']
-        )
-    );
-
-    $name = llama_ridb_import_text(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityName', 'facilityName']
-        )
-    );
-
-    $description = llama_ridb_import_text(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityDescription', 'facilityDescription']
-        )
-    );
-
+    $name = llama_ridb_import_text(llama_ridb_record_value($facility,['FacilityName','facilityName']));
+    $description = llama_ridb_import_text(llama_ridb_record_value($facility,['FacilityDescription','facilityDescription']));
     $stmt = $db->prepare(
-        'UPDATE places
-         SET
-            name = COALESCE(?, name),
-            type = ?,
-            source_type = ?,
-            description = COALESCE(?, description),
-            public_latitude = ?,
-            public_longitude = ?,
-            latitude = ?,
-            longitude = ?,
-            city = COALESCE(?, city),
-            state = COALESCE(?, state)
-         WHERE id = ?
-         LIMIT 1'
+        'UPDATE places SET
+            name = COALESCE(NULLIF(name, ""), ?),
+            description = COALESCE(NULLIF(description, ""), ?),
+            city = COALESCE(NULLIF(city, ""), ?),
+            state = COALESCE(NULLIF(state, ""), ?)
+         WHERE id = ?'
     );
-
-    $stmt->execute([
-        $name,
-        'developed-campground',
-        'ridb',
-        $description,
-        $latitude !== null ? round($latitude, 1) : null,
-        $longitude !== null ? round($longitude, 1) : null,
-        $latitude,
-        $longitude,
-        $address['city'] ?? null,
-        $address['state'] ?? null,
-        $placeId,
-    ]);
+    $stmt->execute([$name,$description,
+        llama_ridb_import_text($address['city'] ?? ''),
+        llama_ridb_import_text($address['state'] ?? ''),$placeId]);
+    llama_ridb_import_fill_place_point($db,$placeId,$latitude,$longitude);
 }
 
 function llama_ridb_import_link_source(
@@ -494,7 +467,7 @@ function llama_ridb_import_link_source(
             place_id = VALUES(place_id),
             source_type = VALUES(source_type),
             source_url = VALUES(source_url),
-            source_updated_at = VALUES(source_updated_at),
+            source_updated_at = COALESCE(source_updated_at, VALUES(source_updated_at)),
             synced_at = UTC_TIMESTAMP()'
     );
 
@@ -534,15 +507,15 @@ function llama_ridb_import_facility_facts(
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
-            official_address_1 = VALUES(official_address_1),
-            official_address_2 = VALUES(official_address_2),
-            official_city = VALUES(official_city),
-            official_state = VALUES(official_state),
-            official_postal_code = VALUES(official_postal_code),
-            official_phone = VALUES(official_phone),
-            official_email = VALUES(official_email),
-            reservation_url = VALUES(reservation_url),
-            fee_description = VALUES(fee_description),
+            official_address_1 = COALESCE(official_address_1, VALUES(official_address_1)),
+            official_address_2 = COALESCE(official_address_2, VALUES(official_address_2)),
+            official_city = COALESCE(official_city, VALUES(official_city)),
+            official_state = COALESCE(official_state, VALUES(official_state)),
+            official_postal_code = COALESCE(official_postal_code, VALUES(official_postal_code)),
+            official_phone = COALESCE(official_phone, VALUES(official_phone)),
+            official_email = COALESCE(official_email, VALUES(official_email)),
+            reservation_url = COALESCE(reservation_url, VALUES(reservation_url)),
+            fee_description = COALESCE(fee_description, VALUES(fee_description)),
             source_provider = VALUES(source_provider),
             source_external_id = VALUES(source_external_id),
             source_updated_at = VALUES(source_updated_at)'
@@ -587,16 +560,15 @@ function llama_ridb_import_replace_facility_features(
     string $facilityId,
     array $activities
 ): void {
+    if (!$activities) return;
     $delete = $db->prepare(
         'DELETE FROM place_facility_features
          WHERE place_id = ?
-           AND source_provider = ?'
+           AND source_provider = ?
+           AND source_external_id = ?
+           AND feature_key = "activity"'
     );
-    $delete->execute([$placeId, 'Recreation.gov / RIDB']);
-
-    if (!$activities) {
-        return;
-    }
+    $delete->execute([$placeId, 'Recreation.gov / RIDB', $facilityId]);
 
     $insert = $db->prepare(
         'INSERT INTO place_facility_features
@@ -882,6 +854,13 @@ function llama_ridb_import_upsert_site(
     array $payload
 ): int {
     $identity = $payload['identity'] ?? [];
+    [$latitude, $longitude] = llama_ridb_import_coordinate_pair(
+        $identity['latitude'] ?? null, $identity['longitude'] ?? null
+    );
+    // A source ID must not be silently moved between canonical Places.
+    $owner = $db->prepare('SELECT place_id FROM place_campsites WHERE source_provider = ? AND source_external_id = ? AND place_id <> ? LIMIT 1');
+    $owner->execute(['ridb',$siteId,$placeId]);
+    if ($owner->fetchColumn() !== false) throw new RuntimeException('RIDB Site belongs to another Place; review the source association.');
 
     $stmt = $db->prepare(
         'INSERT INTO place_campsites
@@ -902,18 +881,7 @@ function llama_ridb_import_upsert_site(
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         ON DUPLICATE KEY UPDATE
-            place_id = VALUES(place_id),
-            site_code = VALUES(site_code),
-            site_name = VALUES(site_name),
-            raw_site_type = VALUES(raw_site_type),
-            site_type = VALUES(site_type),
-            parking_style = VALUES(parking_style),
-            hookup_status = VALUES(hookup_status),
-            accessible_status = VALUES(accessible_status),
-            latitude = VALUES(latitude),
-            longitude = VALUES(longitude),
-            is_active = 1,
-            updated_at = UTC_TIMESTAMP()'
+            id = id'
     );
 
     $stmt->execute([
@@ -925,8 +893,8 @@ function llama_ridb_import_upsert_site(
         $identity['parking_style'] ?? null,
         $identity['hookup_status'] ?? null,
         $identity['accessible_status'] ?? 'unknown',
-        $identity['latitude'] ?? null,
-        $identity['longitude'] ?? null,
+        $latitude,
+        $longitude,
         'ridb',
         $siteId,
     ]);
@@ -949,6 +917,30 @@ function llama_ridb_import_upsert_site(
         );
     }
 
+    // Preserve existing identity, coordinates and archived state, even when
+    // the incoming record is different. Fill only absent imported fields.
+    $fill = $db->prepare(
+        'UPDATE place_campsites SET
+            site_code = COALESCE(NULLIF(site_code, ""), ?),
+            site_name = COALESCE(NULLIF(site_name, ""), ?),
+            raw_site_type = COALESCE(NULLIF(raw_site_type, ""), ?),
+            site_type = COALESCE(site_type, ?),
+            parking_style = COALESCE(parking_style, ?),
+            hookup_status = COALESCE(hookup_status, ?),
+            accessible_status = COALESCE(accessible_status, ?)
+         WHERE id = ? AND place_id = ?'
+    );
+    $fill->execute([
+        $identity['site_code'] ?? null, $identity['site_name'] ?? null,
+        $identity['raw_site_type'] ?? null, $identity['site_type'] ?? null,
+        $identity['parking_style'] ?? null, $identity['hookup_status'] ?? null,
+        $identity['accessible_status'] ?? 'unknown', $campsiteId, $placeId,
+    ]);
+    if ($latitude !== null && $longitude !== null) {
+        $point = $db->prepare('UPDATE place_campsites SET latitude = ?, longitude = ?
+            WHERE id = ? AND place_id = ? AND latitude IS NULL AND longitude IS NULL');
+        $point->execute([$latitude,$longitude,$campsiteId,$placeId]);
+    }
     return $campsiteId;
 }
 
@@ -1011,7 +1003,7 @@ function llama_ridb_import_upsert_site_facts(
             : $value;
 
         $placeholders[] = '?';
-        $updates[] = '`' . $column . '` = VALUES(`' . $column . '`)';
+        $updates[] = '`' . $column . '` = COALESCE(`' . $column . '`, VALUES(`' . $column . '`))';
     }
 
     $insertColumns[] = 'source_provider';
@@ -1050,16 +1042,14 @@ function llama_ridb_import_replace_site_features(
     string $siteId,
     array $features
 ): void {
+    if (!$features) return;
     $delete = $db->prepare(
         'DELETE FROM place_campsite_features
          WHERE campsite_id = ?
-           AND source_provider = ?'
+           AND source_provider = ?
+           AND source_external_id = ?'
     );
-    $delete->execute([$campsiteId, 'Recreation.gov / RIDB']);
-
-    if (!$features) {
-        return;
-    }
+    $delete->execute([$campsiteId, 'Recreation.gov / RIDB', $siteId]);
 
     $insert = $db->prepare(
         'INSERT INTO place_campsite_features
@@ -1206,14 +1196,8 @@ function llama_ridb_import_facility(
             $activities
         );
 
-        $mainDb
-            ->prepare(
-                'UPDATE place_campsites
-                 SET is_active = 0
-                 WHERE place_id = ?
-                   AND source_provider = ?'
-            )
-            ->execute([$placeId, 'ridb']);
+        // An incomplete or empty source list is not a Site closure.
+        // Only explicit moderation may deactivate an existing Site.
 
         $siteCount = 0;
         $attributeCount = 0;
