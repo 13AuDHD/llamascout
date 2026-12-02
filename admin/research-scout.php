@@ -46,7 +46,8 @@ try {
     // Fail closed if the ledger or settings are unavailable.
 }
 if (($_GET['saved'] ?? '') === '1' && $budget !== null) $notice = 'Research settings saved.';
-$money = static fn (int $micros): string => '
+$money = static fn (int $micros): string => '$' . number_format($micros / 1000000, 6, '.', '');
+$adminPageTitle = 'Research Scout';
 $adminPageEyebrow = 'Map Data';
 $adminActiveNav = 'research-scout';
 require __DIR__ . '/_header.php';
@@ -139,67 +140,6 @@ require __DIR__ . '/_header.php';
             </table>
             <p>Uncertain requests retain their reserved cost until usage can be verified. Setting the budget to zero prevents new paid reservations.</p>
         <?php endif; ?>
-        <p>Manage project spending limits and key permissions in the <a href="https://platform.openai.com/settings/organization/projects" target="_blank" rel="noopener noreferrer">OpenAI project settings</a>.</p>
-    </div>
-</section>
-<?php require __DIR__ . '/_footer.php'; ?>
- . number_format($micros / 1000000, 6, '.', '');
-$adminPageTitle = 'Research Scout';
-$adminPageEyebrow = 'Map Data';
-$adminActiveNav = 'research-scout';
-require __DIR__ . '/_header.php';
-?>
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Provider setup</p>
-            <h2>OpenAI connection</h2>
-        </div>
-        <span><?= $configured ? 'Key configured' : 'Key missing' ?></span>
-    </header>
-    <div class="admin-panel-body">
-        <p>Test the server connection and discover available models. The key stays in the private server configuration and is never displayed.</p>
-        <p>This test only lists models. It does not run a model, search the web, transmit campground data, or consume generation tokens.</p>
-        <?php if ($error !== ''): ?>
-            <div class="admin-notice is-error" role="alert"><p><?= moderation_e($error) ?></p></div>
-        <?php endif; ?>
-        <?php if ($result !== null): ?>
-            <div class="admin-notice <?= $result['ok'] ? 'is-success' : 'is-error' ?>" role="status">
-                <p><?= moderation_e($result['message']) ?></p>
-            </div>
-        <?php endif; ?>
-        <form method="post" action="/research-scout.php">
-            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="research_action" value="test_connection">
-            <button type="submit" class="admin-button" <?= $configured ? '' : 'disabled' ?>>Test connection</button>
-        </form>
-    </div>
-</section>
-<section class="admin-panel">
-    <header class="admin-panel-header"><div><p>Model discovery</p><h2>Research models</h2></div></header>
-    <div class="admin-panel-body">
-        <?php if ($result !== null && $result['ok']): ?>
-            <p><?= (int) $result['count'] ?> model IDs returned by OpenAI. Listed availability does not confirm paid inference or billing.</p>
-        <?php else: ?>
-            <p>Run the connection test to check model availability.</p>
-        <?php endif; ?>
-        <table>
-            <thead><tr><th>Model</th><th>Status</th></tr></thead>
-            <tbody>
-            <?php foreach (llama_research_openai_models() as $id => $label): ?>
-                <tr>
-                    <td><?= moderation_e($label) ?><br><code><?= moderation_e($id) ?></code></td>
-                    <td><?= $result === null || !$result['ok'] ? 'Not tested' : (isset($result['models'][$id]) ? 'Listed' : 'Not listed') ?></td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</section>
-<section class="admin-panel">
-    <header class="admin-panel-header"><div><p>Safety and spending</p><h2>Research disabled</h2></div></header>
-    <div class="admin-panel-body">
-        <p>No paid requests are implemented in this phase. Research jobs, model selection, usage accounting and application spending controls will be added before generation is enabled.</p>
         <p>Manage project spending limits and key permissions in the <a href="https://platform.openai.com/settings/organization/projects" target="_blank" rel="noopener noreferrer">OpenAI project settings</a>.</p>
     </div>
 </section>
