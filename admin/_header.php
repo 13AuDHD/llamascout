@@ -680,6 +680,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>RIDB / Recreation.gov</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('research-scout', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/research-scout.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('database') ?></i>
+            <span>Research Scout</span>
+        </a>
+
         <p class="admin-nav-label">People</p>
 
         <a
