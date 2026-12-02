@@ -1,0 +1,154 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/research-scout-batch.php';
+
+$adminUser = moderation_require_admin();
+header('Cache-Control: private, no-store');
+$db = db();
+$actor = (int)$adminUser['id'];
+$placeId = filter_var($_GET['id'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) ?: 0;
+$runId = is_string($_GET['run'] ?? null) ? $_GET['run'] : '';
+$url = '/research-campground.php?id='.$placeId;
+$error = ''; $place = null; $models = []; $run = null; $budget = null;
+try {
+    $place = admin_place_get($db,$placeId);
+    if (!$place) throw new InvalidArgumentException('Place not found.');
+    if ($runId !== '') $run = llama_research_batch_read($db,$placeId,$runId,$actor);
+    else $models = llama_research_apply_site_models($db,$placeId);
+    try { $budget = llama_research_budget_snapshot($db); } catch (Throwable $e) { /* Free scans remain usable. */ }
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])) {
+            throw new InvalidArgumentException('Session expired. Reload the campground research page.');
+        }
+        $action = $_POST['action'] ?? '';
+        if ($action === 'start' && $runId === '') {
+            $nonce = $_SESSION['research_campground_nonce'] ?? null;
+            if (!is_array($nonce) || ($nonce['place'] ?? 0) !== $placeId
+                || ($nonce['actor'] ?? 0) !== $actor || ($nonce['expires'] ?? 0) < time()
+                || !is_string($_POST['nonce'] ?? null) || !hash_equals($nonce['token'],$_POST['nonce'])
+                || ($_POST['confirm'] ?? '') !== '1' || !is_string($_POST['mode'] ?? null)) {
+                throw new InvalidArgumentException('Confirm the research scope and reload expired forms.');
+            }
+            unset($_SESSION['research_campground_nonce']);
+            $mode = $_POST['mode'];
+            if ($mode !== 'free' && (!$budget || $budget['model_id'] !== 'gpt-6-luna'
+                || $budget['available'] < llama_research_pilot_reservation($mode === 'web')
+                || llama_research_openai_key(app_config()) === null || !function_exists('curl_init'))) {
+                throw new InvalidArgumentException('Paid research is unavailable. Check budget and model settings, or use free research.');
+            }
+            $runId = llama_research_batch_start($db,$placeId,$actor,$mode,$models);
+            header('Location: '.$url.'&run='.$runId.'&auto=1',true,303); exit;
+        }
+        if (in_array($action,['step','skip_interrupted'],true) && $run !== null) {
+            $revision = filter_var($_POST['revision'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+            if ($revision === false) throw new InvalidArgumentException('Reload the current research progress.');
+            $claim = llama_research_batch_claim($db,$placeId,$runId,$actor,$revision,$action === 'skip_interrupted');
+            $nextAuto = false;
+            if ($claim !== null) {
+                // The database claim is committed before the paid operation.
+                // Release the session so the admin may work in another tab.
+                session_write_close();
+                ignore_user_abort(true);
+                @set_time_limit(180);
+                try {
+                    $out = llama_research_batch_target($db,ridb_db(),$placeId,$claim);
+                } catch (Throwable $e) {
+                    $out = ['result'=>llama_research_batch_empty(),'status'=>'Research step unavailable; not retried. Check saved usage before restarting.','pause'=>false];
+                }
+                llama_research_batch_finish($db,$placeId,$runId,$actor,$claim,$out['result'],$out['status'],$out['pause']);
+                $nextAuto = !$out['pause'] && !str_contains($out['status'],'not retried')
+                    && !str_starts_with($out['status'],'Partial:');
+            }
+            header('Location: '.$url.'&run='.$runId.($nextAuto ? '&auto=1':''),true,303); exit;
+        }
+        throw new InvalidArgumentException('Invalid research action.');
+    }
+} catch (InvalidArgumentException $e) { $error = $e->getMessage(); }
+catch (Throwable $e) { $error = 'Campground research could not complete. Saved progress is retained; do not repeat uncertain paid requests.'; }
+
+$batch = $run['result']['campground_batch'] ?? null;
+$nonce = '';
+if (!$batch && $models && session_status() === PHP_SESSION_ACTIVE) {
+    $nonce = bin2hex(random_bytes(32));
+    $_SESSION['research_campground_nonce'] = ['token'=>$nonce,'actor'=>$actor,'place'=>$placeId,'expires'=>time()+900];
+}
+$adminPageTitle = 'Research entire campground';
+$adminPageEyebrow = 'Research Scout';
+$adminActiveNav = 'research-scout';
+require __DIR__ . '/_header.php';
+?>
+<section class="admin-panel">
+    <header class="admin-panel-header"><div><p>Campground-wide research</p><h2><?= moderation_e((string)($place['name'] ?? 'Choose a Place')) ?></h2></div>
+        <a class="admin-button is-muted" href="/research-place.php?id=<?= $placeId ?>">Back to Research Place</a>
+    </header>
+    <div class="admin-panel-body">
+        <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
+        <?php if ($batch !== null): ?>
+            <?php $total = count($batch['queue']); $done = (int)$batch['cursor']; $complete = $run['status'] === 'completed'; ?>
+            <p><strong><?= $done ?> / <?= $total ?> research targets processed</strong> · <?= moderation_e($batch['mode']) ?> mode</p>
+            <progress max="<?= max(1,$total) ?>" value="<?= $done ?>"><?= $done ?> / <?= $total ?></progress>
+            <p>Estimated usage: $<?= number_format((int)$run['result']['estimated_microusd']/1000000,4) ?>.
+                <?php if ($budget): ?>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.<?php endif; ?></p>
+            <?php if ($batch['paused'] !== ''): ?><p role="status"><?= moderation_e($batch['paused']) ?></p><?php endif; ?>
+            <?php if ($batch['review_runs']): ?>
+                <h3>Saved answer groups</h3>
+                <?php foreach ($batch['review_runs'] as $i=>$groupId): ?>
+                    <p><a class="admin-button is-muted" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($groupId) ?>">Review answers<?= count($batch['review_runs'])>1 ? ' (group '.($i+1).')':'' ?></a></p>
+                <?php endforeach; ?>
+                <p>Review and apply supported answers through the existing Place and Site workflows. Groups split automatically at the existing review limit.</p>
+            <?php endif; ?>
+            <?php if ($complete): ?>
+                <p><strong>Research queue complete.</strong> Unavailable or interrupted sources are listed below, not assumed to be No answers.</p>
+            <?php elseif ($batch['inflight'] !== null): ?>
+                <p>One research request is in progress or its outcome is uncertain. Reload to see its saved result. It will not be retried automatically.</p>
+                <p><a class="admin-button is-muted" href="<?= moderation_e($url.'&run='.$runId) ?>">Refresh progress</a></p>
+                <?php if (time()-(int)$batch['inflight']['started']>=240): ?>
+                    <form method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="revision" value="<?= (int)$batch['revision'] ?>">
+                        <button class="admin-button is-secondary" name="action" value="skip_interrupted">Skip uncertain request without retrying</button>
+                    </form>
+                <?php endif; ?>
+            <?php else: ?>
+                <p>Leave this tab open to continue one target at a time. You can close it and reopen the saved batch from research history. No additional per-Site confirmation is required.</p>
+                <form id="research-batch-next" method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="revision" value="<?= (int)$batch['revision'] ?>">
+                    <input type="hidden" name="action" value="step">
+                    <button class="admin-button" type="submit">Resume research</button>
+                    <a class="admin-button is-muted" href="<?= moderation_e($url.'&run='.$runId) ?>">Pause after this step</a>
+                </form>
+                <?php if (($_GET['auto'] ?? '') === '1' && $batch['paused'] === '' && $error === ''): ?>
+                    <script>window.setTimeout(function(){var f=document.getElementById('research-batch-next');if(f){f.submit();}},1500);</script>
+                <?php endif; ?>
+            <?php endif; ?>
+            <?php if ($batch['statuses']): ?>
+                <details><summary>Completed target results (<?= count($batch['statuses']) ?>)</summary>
+                    <ul><?php foreach ($batch['statuses'] as $status): ?>
+                        <li><?= (int)$status['site_id'] === 0 ? 'Place':'Site record #'.(int)$status['site_id'] ?>: <?= moderation_e($status['status']) ?> · <?= (int)$status['count'] ?> proposed answers</li>
+                    <?php endforeach; ?></ul>
+                </details>
+            <?php endif; ?>
+        <?php elseif ($models && $nonce !== ''): ?>
+            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place and remaining eligible individual Site questions. The web mode uses exact Recreation.gov Site pages; no visitor-review ingestion or automatic publication.</p>
+            <p>Paid requests use the existing shared budget and pause when the next conservative reservation cannot fit. Actual usage varies and a failed request may retain its reservation. This is not a fixed-price estimate.</p>
+            <?php if ($budget): ?><p>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.</p><?php endif; ?>
+            <form method="post" action="<?= moderation_e($url) ?>">
+                <input type="hidden" name="action" value="start">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="nonce" value="<?= moderation_e($nonce) ?>">
+                <label for="batch-mode">Research mode</label>
+                <select id="batch-mode" name="mode">
+                    <option value="free">Free cached structured Site facts</option>
+                    <option value="local">Cached facts + AI for Place and Sites</option>
+                    <option value="web" selected>Cached facts + AI + official web research</option>
+                </select>
+                <p><label><input type="checkbox" name="confirm" value="1" required> Start the selected research mode for this campground. Paid modes may use the configured Research Scout budget without another Site confirmation.</label></p>
+                <button class="admin-button" type="submit">Start campground research</button>
+            </form>
+        <?php else: ?><p>No active Site inventory available for campground-wide research.</p><?php endif; ?>
+        <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
+    </div>
+</section>
+<?php require __DIR__ . '/_footer.php'; ?>
