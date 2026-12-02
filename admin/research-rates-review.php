@@ -50,7 +50,7 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <?php if ($error!==''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <p>Approve the evidence first. Approval does not publish anything. Apply eligible proposals individually after verifying the exact rate, Site coverage and dates. Existing rates, recorded answers and overlapping season definitions are protected.</p>
-        <p>Creating an operating season changes the seasonal calendar; dates outside defined seasons can be treated as seasonally unavailable. Confirm that the proposed schedule is complete and accurate. Temporary closures and mixed or uncertain Site reservation methods still require manual editing.</p>
+        <p>Creating an operating season changes the seasonal calendar; dates outside defined seasons can be treated as seasonally unavailable. Confirm that the proposed schedule is complete and accurate. For explicitly supported Site groups, use Apply to selected Sites to choose the exact Site records and an existing operating season. Mixed statements without a specific method, uncertain dates and complex fee conditions still require manual editing.</p>
         <p><a href="/campsite-pricing.php" target="_blank" rel="noopener noreferrer">Open Rates &amp; Closures editor</a></p>
         <?php if ($plan!==null): ?>
             <form method="post" action="/research-rates-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">
@@ -70,6 +70,10 @@ require __DIR__ . '/_header.php';
                         <p><?= moderation_e($item['source_label']) ?></p>
                         <p><?= nl2br(moderation_e($item['evidence'])) ?></p>
                         <p><strong><?= moderation_e($plan['rows'][$hash]['status']) ?></strong></p>
+                        <?php if (($state['decision']??'')==='approved' && empty($state['applied_at'])
+                            && in_array($item['kind'],['rate','reservation','closure'],true)): ?>
+                            <p><a class="admin-button is-muted" href="/research-selected-rates.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>&amp;proposal=<?= rawurlencode($hash) ?>">Apply to selected Sites</a></p>
+                        <?php endif; ?>
                     </article>
                 <?php endforeach; ?>
                 <?php if ($plan['proposals']): ?>

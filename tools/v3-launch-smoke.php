@@ -337,6 +337,61 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout selected Site pricing and seasonal operations preserve exact scope', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-selected-rates.php';
+    $season=['id'=>12,'is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'05-01','end_mmdd'=>'09-30'];
+    $item=['kind'=>'rate','scope'=>'site_group','target'=>'Reservable sites','fee_kind'=>'camping',
+        'amount_min'=>'15','amount_max'=>'15','unit'=>'night','date_kind'=>'none','start'=>'','end'=>'',
+        'reservation_method'=>'none','qualifiers'=>'','source_index'=>0,'source_label'=>'RIDB fixture',
+        'evidence'=>'Reservable sites cost $15 per night.'];
+    $operation=llama_research_selected_operation($item,$season);
+    $doc=llama_pricing_empty();
+    $new=llama_research_selected_rate_document($doc,$operation,[4,9],12,str_repeat('a',64),$item);
+    $row=$new['rows'][0];
+    $assert($row['match']['site_ids']===[4,9] && $row['match']['site_selection']
+        && $row['price']===null && $row['seasons'][0]['season_id']===12
+        && $row['seasons'][0]['price']===15.0,'Selected Site and season pricing must not become a universal rate');
+    $assert($new['profile']===$doc['profile'],'Existing profile must not change');
+    $assert(llama_research_selected_rate_conflict($new,['id'=>4],12,'night')
+        && !llama_research_selected_rate_conflict($new,['id'=>5],12,'night')
+        && !llama_research_selected_rate_conflict($new,['id'=>4],13,'night'),
+        'Existing selected Site prices block overlapping writes but not other Sites or seasons');
+    $extra=array_replace($item,['fee_kind'=>'extra_vehicle','unit'=>'vehicle_night','amount_min'=>'5','amount_max'=>'5',
+        'evidence'=>'Extra vehicles cost $5 per night.']);
+    $assert(llama_research_selected_operation($extra,$season)['unit']==='vehicle_night','Extra vehicle charge remains separate');
+    $booking=array_replace($item,['kind'=>'reservation','fee_kind'=>'none','unit'=>'none','amount_min'=>'','amount_max'=>'',
+        'reservation_method'=>'first_come','evidence'=>'Sites 1 and 3 are first-come, first-served.']);
+    $assert(llama_research_selected_operation($booking,$season)===['type'=>'reservation','method'=>'first_come'],
+        'Explicit FCFS is a booking method, not an open status');
+    $closed=array_replace($booking,['kind'=>'closure','reservation_method'=>'none','date_kind'=>'annual',
+        'start'=>'05-01','end'=>'09-30','evidence'=>'Sites 1 and 3 are closed annually May 1 through September 30.']);
+    $assert(llama_research_selected_operation($closed,$season)===['type'=>'closure'],'Exact seasonal closure is separate from booking');
+    foreach ([
+        array_replace($item,['amount_max'=>'25']),
+        array_replace($item,['date_kind'=>'annual','start'=>'05-01','end'=>'09-29']),
+        array_replace($item,['evidence'=>'Weekends cost $15 per night.']),
+        array_replace($booking,['reservation_method'=>'mixed']),
+        array_replace($booking,['reservation_method'=>'reservable','evidence'=>'Sites are not reservable.']),
+        array_replace($closed,['date_kind'=>'none','start'=>'','end'=>'']),
+        array_replace($closed,['evidence'=>'The road is closed annually May 1 through September 30.']),
+        array_replace($closed,['evidence'=>'Sites may be closed annually May 1 through September 30.']),
+        array_replace($closed,['evidence'=>'Sites are not closed annually May 1 through September 30.']),
+    ] as $invalid) {
+        $blocked=false;
+        try { llama_research_selected_operation($invalid,$season); }
+        catch (InvalidArgumentException $e) { $blocked=true; }
+        $assert($blocked,'Unclear rates, methods or closure dates must remain manual');
+    }
+    $source=file_get_contents(dirname(__DIR__).'/app/research-scout-selected-rates.php');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-selected-rates.php');
+    $assert(str_contains($source,"['site_reservation_method'=>'answer'],['site_reservation_method'=>\$operation['method']],null")
+        && str_contains($source,"llama_season_save_target_answers(\$db,\$placeId,\$seasonId,\$target,\$actor,[],[],'closed')")
+        && str_contains($source,'admin_cpr_insert_research_document('),'Canonical writers must separate booking, closure and price');
+    $assert(str_contains($source,'$ready===$ids') && str_contains($source,'$db->rollBack()')
+        && strpos($page,'moderation_verify_csrf(')<strpos($page,'llama_research_selected_rates_apply('),
+        'Selection must be all-or-nothing, authorized and atomic');
+});
+
 $check('Research Scout approved pricing application preserves existing rates and calendar scope', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-apply-rates.php';
     $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
@@ -568,6 +623,10 @@ $check('Research Scout individual RIDB facts preserve target identity and reject
     $assert(llama_research_individual_value('feet','12 m') === null
         && llama_research_individual_value('electric','20/50 amp') === null
         && llama_research_individual_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
+    $assert(llama_research_individual_value('electric','30 amp') === '30a'
+        && llama_research_individual_value('electric','30/50 amp') === '30-50a'
+        && llama_research_individual_value('electric','20, 30, 50 amps') === '20-30-50a',
+        'Explicit supported amperage values must survive validation');
     $item = ['key'=>'amenity_picnic_table','scope'=>'site','label'=>'Picnic Table','value'=>'1',
         'answer_label'=>'Yes','evidence'=>'Picnic Table: Yes','source_label'=>'Cached RIDB facility #123 / Site #456',
         'source_url'=>'','external'=>false,'site_id'=>11,'site_label'=>'Site 1',
