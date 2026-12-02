@@ -124,6 +124,45 @@ $check('RIDB duplicate review recognizes complementary records without treating 
         'Duplicate review must be Admin-only');
 });
 
+$check('RIDB catalog browsing filters and direct navigation preserve selected search context', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-status.php';
+    $default=llama_ridb_browse_filters([]);
+    $assert($default===['letter'=>'','per_page'=>50,'show_hidden'=>false,'with_sites'=>false],
+        'Normal catalog browsing hides disabled and unnamed records without requiring cached Sites');
+    [$where,$params]=llama_ridb_browse_conditions($default);
+    $sql=implode(' AND ',$where);
+    $assert(str_contains($sql,'f.enabled IS NULL') && str_contains($sql,"TRIM(COALESCE(f.facility_name,''))")
+        && str_contains($sql,"CONCAT('RIDB ',f.ridb_facility_id)") && str_contains($sql,'(deactivated)')
+        && !$params && !str_contains($sql,'ridb_campsites'),'Unknown enabled state and legitimate zero-Site facilities remain discoverable');
+    $custom=llama_ridb_browse_filters(['letter'=>'b','per_page'=>'100','show_hidden'=>'1','with_sites'=>'1']);
+    [$where,$params]=llama_ridb_browse_conditions($custom);
+    $assert(count($where)===2 && str_contains($where[0],'EXISTS') && $params===['B'],
+        'Opt-in records, cached Site filter and alphabet selection must compose');
+    $assert(llama_ridb_browse_filters(['letter'=>'%','per_page'=>999])===$default,'Invalid filters must fall back safely');
+    $assert(llama_ridb_browse_page_numbers(150,309)===[1,148,149,150,151,152,309]
+        && llama_ridb_browse_page_numbers(1,2)===[1,2]
+        && llama_ridb_browse_page_numbers(999,3)===[1,2,3],'Numbered pages include endpoints and nearby pages');
+    $url=llama_ridb_status_catalog_url($custom+['q'=>'Bear Creek','state'=>'CO','type'=>'Campground','reservable'=>'yes','status'=>'not_imported','page'=>150]);
+    parse_str((string)parse_url($url,PHP_URL_QUERY),$query);
+    foreach (['q'=>'Bear Creek','state'=>'CO','type'=>'Campground','reservable'=>'yes','status'=>'not_imported',
+        'page'=>'150','letter'=>'B','per_page'=>'100','show_hidden'=>'1','with_sites'=>'1'] as $key=>$value)
+        $assert(($query[$key]??null)===$value,'Navigation lost filter '.$key);
+    $root=dirname(__DIR__);
+    $page=file_get_contents($root.'/admin/ridb.php');
+    $inspect=file_get_contents($root.'/admin/ridb-facility.php');
+    $import=file_get_contents($root.'/admin/ridb-import.php');
+    $source=file_get_contents($root.'/app/ridb-status.php');
+    $assert(strpos($page,'id="ridb-catalog"')<strpos($page,'id="ridb-maintenance"')
+        && substr_count($page,"'/partials/ridb-catalog-pagination.php'")===2
+        && str_contains($page,'target="_blank" rel="noopener"'),'Catalog first, pagination at both ends and separate inspection tab');
+    $assert(str_contains($inspect,'action="/ridb-import.php"') && str_contains($inspect,'name="facility_ids[]"')
+        && str_contains($inspect,'name="csrf_token"') && str_contains($inspect,'$inspectionReturn')
+        && str_contains($import,'Back to facility inspection'),'Inspector must reuse authorized production import and preserve navigation');
+    $assert(strpos($source,'[$browseWhere,$params] = llama_ridb_browse_conditions($filters)')
+        < strpos($source,'$countStmt =',strpos($source,'function llama_ridb_status_catalog_facilities(')),
+        'Filtering must happen before catalog counts and pagination');
+});
+
 $check('RIDB imports reject incomplete and malformed coordinate pairs', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/ridb-import.php';
     $assert(llama_ridb_import_coordinate_pair('37.25','-107.88') === [37.25,-107.88], 'Valid point rejected');
