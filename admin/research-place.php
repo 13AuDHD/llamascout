@@ -24,15 +24,16 @@ try {
         if ($selectedId !== '') {
             $selectedRun = llama_research_run_get($db,$placeId,$selectedId);
             if (!$selectedRun) $error = 'Saved research run not found for this Place.';
-            elseif ($selectedRun['model_id'] === 'ridb-rates') {
+            elseif (in_array($selectedRun['model_id'],['ridb-rates','gpt-6-luna-rates'],true)) {
                 // Keep dedicated evidence runs out of questionnaire proposal rendering.
                 if (isset($_GET['run'])) {
-                    header('Location: /research-rates.php?id='.$placeId.'&run='.$selectedId,true,303);
+                    $path = $selectedRun['model_id'] === 'gpt-6-luna-rates' ? '/research-rates-ai.php' : '/research-rates.php';
+                    header('Location: '.$path.'?id='.$placeId.'&run='.$selectedId,true,303);
                     exit;
                 }
                 $selectedRun = null;
                 foreach ($history as $entry) {
-                    if ($entry['model_id'] === 'ridb-rates') continue;
+                    if (in_array($entry['model_id'],['ridb-rates','gpt-6-luna-rates'],true)) continue;
                     $selectedRun = llama_research_run_get($db,$placeId,$entry['run_id']);
                     break;
                 }
@@ -208,7 +209,7 @@ require __DIR__ . '/_header.php';
             <?php if (!$history): ?><p>No saved runs for this Place yet.</p><?php endif; ?>
             <?php foreach ($history as $saved): ?>
                 <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>"><?= moderation_e($saved['created_at']) ?></a>
-                    · <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence scan','ridb-structured'=>'Free RIDB Site scan',default=>$saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only' }) ?>
+                    · <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence scan','gpt-6-luna-rates'=>'Rates & Closures AI research','ridb-structured'=>'Free RIDB Site scan',default=>$saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only' }) ?>
                     · <?= moderation_e(match ($saved['status']) {
                         'completed'=>'Completed','partial'=>'Partial / checkpoint saved','failed'=>'Failed','running'=>'Started; outcome not yet recorded',default=>'Unknown',
                     }) ?> · <?= (int)$saved['proposal_count'] ?> <?= $saved['model_id'] === 'ridb-rates' ? 'passages' : 'proposals' ?></p>

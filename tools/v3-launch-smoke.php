@@ -337,6 +337,68 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout structured rates extraction preserves scope, amounts and dated restrictions', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-rates-ai.php';
+    $fees = 'Single Sites cost $15 per night; group Sites cost $30-$40 per night. Extra vehicles cost $5 per day.';
+    $closure = 'Campground closed December 1, 2026 through March 1, 2027, subject to weather.';
+    $season = 'Open annually from May 1 through September 30.';
+    $context = ['id'=>42,'name'=>'Fixture','rates_ai'=>true,'fields'=>['rates_ai'=>true],
+        'sources'=>[
+            ['index'=>0,'label'=>'RIDB #123 fees','text'=>$fees],
+            ['index'=>1,'label'=>'RIDB #456 notice','text'=>$closure],
+            ['index'=>2,'label'=>'RIDB #456 description','text'=>$season],
+        ]];
+    $base = ['kind'=>'rate','scope'=>'site_group','target'=>'Single Sites','fee_kind'=>'camping',
+        'amount_min'=>'15','amount_max'=>'15','unit'=>'night','date_kind'=>'none','start'=>'','end'=>'',
+        'reservation_method'=>'none','qualifiers'=>'','source_index'=>0,'evidence'=>$fees];
+    $group = array_replace($base,['target'=>'group Sites','amount_min'=>'30','amount_max'=>'40']);
+    $extra = array_replace($base,['scope'=>'unspecified','target'=>'','fee_kind'=>'extra_vehicle',
+        'amount_min'=>'5','amount_max'=>'5','unit'=>'day']);
+    $closed = array_replace($base,['kind'=>'closure','scope'=>'whole_place','target'=>'Campground',
+        'fee_kind'=>'none','amount_min'=>'','amount_max'=>'','unit'=>'none','date_kind'=>'dated',
+        'start'=>'2026-12-01','end'=>'2027-03-01','source_index'=>1,'evidence'=>$closure,'qualifiers'=>'subject to weather']);
+    $annual = array_replace($closed,['kind'=>'operating_season','target'=>'','date_kind'=>'annual',
+        'start'=>'05-01','end'=>'09-30','source_index'=>2,'evidence'=>$season,'qualifiers'=>'']);
+    $result = llama_research_rates_ai_validate($context,['proposals'=>[$base,$group,$extra,$closed,$annual,$base]]);
+    $assert(count($result['items'])===5 && $result['rejected']===0,'Valid separate proposals must survive; exact duplicates deduplicate');
+    $assert($result['items'][1]['amount_max']==='40' && $result['items'][1]['scope']==='site_group'
+        && $result['items'][2]['unit']==='day' && $result['items'][2]['fee_kind']==='extra_vehicle',
+        'Range, Site group and fee unit must be retained');
+    $assert($result['items'][3]['end']==='2027-03-01' && $result['items'][3]['source_label']==='RIDB #456 notice'
+        && $result['items'][4]['date_kind']==='annual','Dated closure and annual operation must remain distinct');
+    $bad = [
+        array_replace($base,['amount_min'=>'99','amount_max'=>'99']),
+        array_replace($base,['target'=>'RV Sites']),
+        array_replace($base,['evidence'=>'Invented quote']),
+        array_replace($base,['source_index'=>99]),
+        array_replace($base,['amount_min'=>'0','amount_max'=>'0']),
+        array_replace($closed,['start'=>'2028-12-01']),
+        array_replace($closed,['end'=>'2027-03-02']),
+        array_replace($closed,['date_kind'=>'annual','start'=>'12-01','end'=>'03-01']),
+        array_replace($closed,['date_kind'=>'unspecified','start'=>'2026-12-01']),
+        array_replace($base,['scope'=>'individual_sites','target'=>'']),
+        array_replace($base,['amount_min'=>'40','amount_max'=>'30']),
+    ];
+    $rejected = llama_research_rates_ai_validate($context,['proposals'=>$bad]);
+    $assert(!$rejected['items'] && $rejected['rejected']===count($bad),'Invented dates, prices and target wording must be rejected');
+    $payload = llama_research_rates_ai_payload($context);
+    $assert($payload['model']==='gpt-6-luna' && $payload['store']===false && !isset($payload['tools'])
+        && $payload['max_output_tokens']===8192,'Rates extraction must use the existing bounded local model');
+    $stored = json_decode(llama_research_run_encode(['proposals'=>[],'diagnostics'=>['questions'=>[]],
+        'rate_closure_proposals'=>$result['items'],'rate_closure_evidence_run'=>str_repeat('a',32)]),true,512,JSON_THROW_ON_ERROR);
+    $assert($stored['rate_closure_proposals']===$result['items'],'Structured rate proposals must survive saving');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-rates-ai.php');
+    $call = strpos($page,'llama_research_rates_ai_run(');
+    $assert($call!==false && strpos($page,'moderation_require_admin()')<$call
+        && strpos($page,'moderation_verify_csrf(')<$call
+        && strpos($page,"unset(\$_SESSION['research_rates_ai_nonce'])")<$call
+        && strpos($source,'llama_research_run_start(')<strpos($source,'llama_research_pilot_run('),
+        'Paid rates extraction requires admin, one-time confirmation and durable run initialization');
+    $assert(!str_contains($source,'admin_cpr_save_') && !str_contains($source,'llama_place_report_publish_data('),
+        'Extraction may not publish pricing or availability');
+});
+
 $check('Research Scout Rates and Closures evidence preserves mixed scope and quoted prices', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-rates.php';
     $mixed = 'Single sites cost $15 per night; group sites cost $30-$40 per night. Extra vehicles are $5 per day. Some sites are reservable and others are first-come, first-served.';

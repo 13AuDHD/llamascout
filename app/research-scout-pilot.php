@@ -570,7 +570,12 @@ function llama_research_pilot_run(PDO $db, array $context, bool $web = false): a
     if (!$context['fields'] || (!$web && $context['source'] === '')) throw new InvalidArgumentException('No eligible questions or description.');
     $key = llama_research_openai_key(app_config());
     if ($key === null || !function_exists('curl_init')) throw new RuntimeException('OpenAI connection unavailable.');
-    $payload = json_encode(llama_research_pilot_payload($context,$web), JSON_THROW_ON_ERROR);
+    $rates = !empty($context['rates_ai']);
+    if ($rates) {
+        if ($web) throw new InvalidArgumentException('Rates extraction currently uses saved evidence only.');
+        require_once __DIR__ . '/research-scout-rates-ai.php';
+    }
+    $payload = json_encode($rates ? llama_research_rates_ai_payload($context) : llama_research_pilot_payload($context,$web), JSON_THROW_ON_ERROR);
     if (strlen($payload) > 100000) throw new RuntimeException('Pilot input too large.');
     $curl = curl_init('https://api.openai.com/v1/responses');
     if ($curl === false) throw new RuntimeException('OpenAI connection unavailable.');
@@ -615,6 +620,13 @@ function llama_research_pilot_run(PDO $db, array $context, bool $web = false): a
             }
         }
         if (count($text) !== 1) throw new RuntimeException('Unexpected model response.');
+        if ($rates) {
+            $validated = llama_research_rates_ai_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR));
+            return ['proposals'=>[],'diagnostics'=>['questions'=>[],'counts'=>[],'returned'=>$validated['returned'],
+                'unrecognized'=>$validated['rejected']], 'rate_closure_proposals'=>$validated['items'],
+                'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,
+                'web_calls'=>0,'web_mode'=>false,'request_ids'=>[$id]];
+        }
         $diagnostics = null;
         $proposals = llama_research_pilot_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$diagnostics,
             $web ? llama_research_pilot_web_sources($reply) : []);
