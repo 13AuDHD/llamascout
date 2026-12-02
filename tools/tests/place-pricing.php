@@ -104,7 +104,6 @@ check(llama_pricing_enrich_sites($db, ['id' => 1], [$site], $loaded)[0]['pricing
 $utilityDoc = llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
     ['match'=>['hookups'=>'none'],'price'=>18],
     ['match'=>['hookups'=>'electric'],'price'=>24],
-    ['match'=>['hookups'=>'full'],'price'=>30],
 ]]);
 foreach ([
     ['electric_hookup'=>null],
@@ -129,7 +128,9 @@ foreach ([
     check(llama_pricing_match(['hookups'=>'none'],$fixture) === null, 'Known power excluded from Non-electric');
     check(llama_pricing_match(['hookups'=>'electric'],$fixture) === 1, 'Known electric match');
 }
-check(llama_pricing_for_site($utilityDoc,['electric_hookup'=>true,'water_hookup'=>true,'sewer_hookup'=>true])['amount'] === 30.0, 'Full hookups retain higher specificity');
+$fullUtilityDoc = $utilityDoc;
+$fullUtilityDoc['rows'][] = ['match'=>['hookups'=>'full'],'price'=>30,'unit'=>'night'];
+check(llama_pricing_for_site($fullUtilityDoc,['electric_hookup'=>true,'water_hookup'=>true,'sewer_hookup'=>true])['amount'] === 30.0, 'Full hookups retain higher specificity');
 $powerAnswer = $db->prepare("INSERT INTO place_report_current_answers VALUES (1,'site','campsite_record',?,?,?,?)");
 $powerAnswer->execute([10,'hookup_electric_service','answered',json_encode('30a')]);
 $powerAnswer->execute([11,'hookup_electric_service','unknown','null']);
