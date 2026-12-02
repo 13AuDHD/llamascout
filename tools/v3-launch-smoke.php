@@ -64,6 +64,17 @@ $check('RIDB linked-source plan and Site collision screening preserve canonical 
     $assert(llama_ridb_link_plan($a,$changed) === null, 'Conflicting source records must be blocked');
     $changed = $a; $changed['linked_place']['status'] = 'archived';
     $assert(llama_ridb_link_plan($changed,$b) === null, 'Archived destination must not be linked');
+    $unlinked = $a; $unlinked['linked_place'] = null;
+    $pair = llama_ridb_pair_import_plan($unlinked,$b);
+    $assert($pair !== null && $pair['primary_id'] === '123' && $pair['secondary_id'] === '456',
+        'Coordinate-bearing source must be imported first');
+    $assert(llama_ridb_pair_import_plan($b,$unlinked) === $pair,'Pair import must be independent of anchor order');
+    $assert(llama_ridb_pair_import_plan($a,$b) === null,'Already linked records must not enter new-pair import');
+    $changed = $b; $changed['state_code'] = 'TX';
+    $assert(llama_ridb_pair_import_plan($unlinked,$changed) === null,'Conflicting pairs cannot be imported as one');
+    $changed = $b; $changed['cached_campsite_count'] = 45;
+    $assert(llama_ridb_pair_import_plan($unlinked,$changed)['fingerprint'] !== $pair['fingerprint'],
+        'Changed cached coverage invalidates pair confirmation');
     $existing = [
         ['site_name'=>'Site 001','site_code'=>'001','source_provider'=>'ridb','source_external_id'=>'10'],
         ['site_name'=>'Campsite 12','site_code'=>'12','source_provider'=>'manual','source_external_id'=>null],
