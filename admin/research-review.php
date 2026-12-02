@@ -53,9 +53,11 @@ try {
 } catch (Throwable $e) {
     if ($error === '') $error = 'Research review unavailable. Verify the Research Scout reviews migration.';
 }
-$counts = ['pending'=>0,'approved'=>0,'rejected'=>0];
+$counts = ['pending'=>0,'approved'=>0,'rejected'=>0,'applied'=>0];
+$placeApproved = 0;
 foreach ($proposals as $hash=>$item) {
-    $decision = $states[$hash]['decision'] ?? 'pending';
+    $decision = !empty($states[$hash]['applied_at']) ? 'applied' : ($states[$hash]['decision'] ?? 'pending');
+    if ($item['scope'] === 'place' && $decision === 'approved') $placeApproved++;
     if (isset($counts[$decision])) $counts[$decision]++;
 }
 $adminPageTitle = 'Review research proposals';
@@ -70,9 +72,12 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <?php if ($notice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></div><?php endif; ?>
-        <p>Review the exact saved answer and evidence. Approval records your decision only; it does not publish or change questionnaire answers, and makes no AI requests.</p>
+        <p>Review the exact saved answer and evidence. Approval records your decision only. Use the separate Place application preview to save approved, still-unanswered Place facts. Neither action makes an AI request.</p>
         <?php if ($ready): ?>
-            <p><?= (int)$counts['pending'] ?> pending · <?= (int)$counts['approved'] ?> approved · <?= (int)$counts['rejected'] ?> rejected</p>
+            <p><?= (int)$counts['pending'] ?> pending · <?= (int)$counts['approved'] ?> approved · <?= (int)$counts['rejected'] ?> rejected · <?= (int)$counts['applied'] ?> applied</p>
+            <?php if ($placeApproved || $counts['applied']): ?>
+                <p><a class="admin-button" href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Apply approved Place answers</a></p>
+            <?php endif; ?>
             <p>Research saved <?= moderation_e($run['created_at']) ?>; <?= (int)$run['site_count'] ?> Sites at research time.
                 <?php if ($run['status'] === 'partial'): ?>Partial snapshot: a later research pass may add proposals.<?php endif; ?></p>
             <p>Check official web sources directly. All Sites proposals must apply to every eligible Site, not merely a subset. Existing Site answers and current applicability still need verification before any later application.</p>
@@ -85,10 +90,11 @@ require __DIR__ . '/_header.php';
                         <?php foreach ($proposals as $hash=>$item): ?>
                             <?php if ($item['scope'] !== $scope) continue; $state = $states[$hash] ?? []; ?>
                             <article class="admin-panel">
-                                <p><label><input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>">
+                                <p><label><input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>" <?= !empty($state['applied_at']) ? 'disabled' : '' ?>>
                                     <strong><?= moderation_e($item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></label></p>
-                                <p>Status: <?= moderation_e(ucfirst($state['decision'] ?? 'pending')) ?>
-                                    <?php if ($state): ?> · Admin #<?= (int)$state['reviewer_user_id'] ?> · <?= moderation_e($state['reviewed_at']) ?><?php endif; ?></p>
+                                <p>Status: <?= moderation_e(!empty($state['applied_at']) ? 'Applied' : ucfirst($state['decision'] ?? 'pending')) ?>
+                                    <?php if ($state): ?> · Admin #<?= (int)$state['reviewer_user_id'] ?> · <?= moderation_e($state['reviewed_at']) ?><?php endif; ?>
+                                    <?php if (!empty($state['applied_at'])): ?> · Applied by Admin #<?= (int)$state['applied_by_user_id'] ?> on <?= moderation_e($state['applied_at']) ?><?php endif; ?></p>
                                 <p><?= nl2br(moderation_e($item['evidence'])) ?></p>
                                 <p>Source: <?= moderation_e($item['source_label']) ?>
                                     <?php if ($item['external']): ?>
