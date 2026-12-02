@@ -175,7 +175,7 @@ function llama_place_report_add_site_fields(
             . ($value === 1 ? 'person' : 'people');
     }
 
-    foreach ([25, 30, 40, 50, 100] as $value) {
+    foreach ([25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 500] as $value) {
         $maxPeopleOptions[(string) $value] =
             $value . ' people';
     }
