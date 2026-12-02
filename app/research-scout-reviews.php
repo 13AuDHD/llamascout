@@ -1,0 +1,113 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/research-scout-runs.php';
+require_once __DIR__ . '/admin-users.php';
+
+/** Approval belongs to an exact saved proposal, not just its question key. */
+function llama_research_review_proposals(array $result): array
+{
+    $rows = [];
+    $proposals = $result['proposals'] ?? null;
+    if (!is_array($proposals) || !array_is_list($proposals) || count($proposals)>500) {
+        throw new RuntimeException('Invalid saved proposals.');
+    }
+    foreach ($proposals as $item) {
+        if (!is_array($item)) throw new RuntimeException('Invalid saved proposal.');
+        foreach (['key','scope','label','value','answer_label','evidence','source_label','source_url'] as $key) {
+            if (!is_string($item[$key] ?? null)) throw new RuntimeException('Invalid saved proposal field.');
+        }
+        if (!in_array($item['scope'],['place','all_sites'],true)
+            || !is_bool($item['external'] ?? null)
+            || ($item['external'] && !llama_research_pilot_web_url($item['source_url']))
+            || (!$item['external'] && $item['source_url'] !== '')) {
+            throw new RuntimeException('Invalid saved proposal scope or source.');
+        }
+        $snapshot = $item;
+        ksort($snapshot);
+        $hash = hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+        if (isset($rows[$hash])) throw new RuntimeException('Duplicate saved proposal.');
+        $rows[$hash] = $item;
+    }
+    return $rows;
+}
+
+/** Only current proposal hashes are considered; a replaced snapshot cannot inherit approval. */
+function llama_research_review_states(PDO $db,string $runId,array $proposals): array
+{
+    $stmt = $db->prepare('SELECT proposal_hash,decision,reviewer_user_id,reviewed_at
+        FROM research_scout_reviews WHERE run_id=? ORDER BY proposal_hash');
+    $stmt->execute([$runId]);
+    $states = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $hash = (string)$row['proposal_hash'];
+        if (isset($proposals[$hash])) $states[$hash] = $row;
+    }
+    return $states;
+}
+
+function llama_research_review_version(array $proposals,array $states): string
+{
+    ksort($proposals);
+    ksort($states);
+    return hash('sha256',serialize([array_keys($proposals),$states]));
+}
+
+function llama_research_review_selection(array $proposals,array $selected,string $decision,bool $confirmed): array
+{
+    if (!in_array($decision,['approved','rejected','pending'],true)
+        || !$selected || count($selected)>500 || ($decision === 'approved' && !$confirmed)) {
+        throw new InvalidArgumentException('Select proposals and confirm the review decision.');
+    }
+    $hashes = [];
+    foreach ($selected as $hash) {
+        if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D',$hash) || !isset($proposals[$hash])) {
+            throw new InvalidArgumentException('Selection does not belong to the current saved result.');
+        }
+        $hashes[$hash] = true;
+    }
+    return array_keys($hashes);
+}
+
+/** Serialize review decisions with updates to the saved run, without writing answers. */
+function llama_research_review_save(PDO $db,int $placeId,string $runId,int $actor,array $selected,
+    string $decision,bool $confirmed,string $version): int
+{
+    if ($placeId<1 || $actor<1 || !preg_match('/^[a-f0-9]{32}$/D',$runId)
+        || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Invalid research review.');
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT status,result_json FROM research_scout_runs
+            WHERE run_id=? AND place_id=? FOR UPDATE');
+        $lock->execute([$runId,$placeId]);
+        $run = $lock->fetch(PDO::FETCH_ASSOC);
+        if (!$run || !in_array($run['status'],['completed','partial'],true) || $run['result_json'] === null) {
+            throw new InvalidArgumentException('No reviewable research snapshot for this Place.');
+        }
+        $proposals = llama_research_review_proposals(json_decode($run['result_json'],true,512,JSON_THROW_ON_ERROR));
+        $states = llama_research_review_states($db,$runId,$proposals);
+        if (!hash_equals(llama_research_review_version($proposals,$states),$version)) {
+            throw new InvalidArgumentException('The research or decisions changed. Reload the review before submitting.');
+        }
+        $hashes = llama_research_review_selection($proposals,$selected,$decision,$confirmed);
+        $stmt = $db->prepare('INSERT INTO research_scout_reviews
+            (run_id,proposal_hash,decision,reviewer_user_id,reviewed_at)
+            VALUES (?,?,?,?,UTC_TIMESTAMP())
+            ON DUPLICATE KEY UPDATE decision=VALUES(decision),
+                reviewer_user_id=VALUES(reviewer_user_id),reviewed_at=UTC_TIMESTAMP()');
+        $changed = [];
+        foreach ($hashes as $hash) {
+            if (($states[$hash]['decision'] ?? 'pending') === $decision) continue;
+            $stmt->execute([$runId,$hash,$decision,$actor]);
+            $changed[] = ['proposal_hash'=>$hash,'key'=>$proposals[$hash]['key'],'scope'=>$proposals[$hash]['scope']];
+        }
+        if ($changed) admin_users_audit($db,$actor,null,'research_scout.proposals_reviewed',
+            'Recorded research proposal review decisions.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'decision'=>$decision,'proposals'=>$changed]);
+        $db->commit();
+        return count($changed);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
