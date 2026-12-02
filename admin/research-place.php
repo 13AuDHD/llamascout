@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+require_once dirname(__DIR__) . '/app/research-scout-runs.php';
 $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
 $db = db();
@@ -12,20 +12,39 @@ $budget = null;
 $error = '';
 $result = null;
 $canRun = false;
+$history = [];
+$selectedRun = null;
+$storageReady = false;
+$saveWarning = '';
+try {
+    $history = llama_research_run_history($db,$placeId);
+    $storageReady = true;
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        $selectedId = is_string($_GET['run'] ?? null) ? $_GET['run'] : ($history[0]['run_id'] ?? '');
+        if ($selectedId !== '') {
+            $selectedRun = llama_research_run_get($db,$placeId,$selectedId);
+            if (!$selectedRun) $error = 'Saved research run not found for this Place.';
+            else $result = $selectedRun['result'];
+        }
+    }
+} catch (Throwable $e) {
+    $storageReady = false;
+    $error = 'Saved research storage unavailable. Run the Research Scout runs migration before making paid requests.';
+}
 $refresh = $_SESSION['research_pilot_ridb_refresh'] ?? [];
 if (!is_array($refresh) || ($refresh['actor'] ?? 0) !== (int)$adminUser['id']
     || ($refresh['place'] ?? 0) !== $placeId || ($refresh['expires'] ?? 0) < time()) $refresh = [];
 try {
     $context = llama_research_pilot_context($db,$placeId,$refresh);
     $budget = llama_research_budget_snapshot($db);
-    $canRun = $budget['model_id'] === 'gpt-6-luna'
+    $canRun = $storageReady && $budget['model_id'] === 'gpt-6-luna'
         && $budget['available'] >= llama_research_pilot_reservation()
         && llama_research_openai_key(app_config()) !== null
         && function_exists('curl_init') && $context['fields']
         && ($context['source'] !== '' || $budget['available'] >= llama_research_pilot_reservation(true))
         && session_status() === PHP_SESSION_ACTIVE;
 } catch (Throwable $e) {
-    $error = 'Place or research budget unavailable. Check the Place and the budget migration.';
+    if ($error === '') $error = 'Place or research budget unavailable. Check the Place and the budget migration.';
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     && ($_POST['research_action'] ?? '') === 'refresh_ridb') {
@@ -70,15 +89,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         if (!$canRun || !in_array($mode,['local','web'],true)
             || (!$web && $context['source'] === '')
             || $budget['available'] < ($web ? llama_research_pilot_workflow_reservation($context['source'] !== '') : llama_research_pilot_reservation())
-            || ($pending['hash'] ?? '') !== hash('sha256',serialize($context))) {
+            || ($pending['hash'] ?? '') !== llama_research_run_hash($context)) {
             $error = 'The Place, eligible questions or budget changed. Review the current preview.';
         } else {
+            $runId = null;
             try {
-                $result = $web ? llama_research_pilot_run_workflow($db,$context) : llama_research_pilot_run($db,$context);
+                $runId = llama_research_run_start($db,$placeId,(int)$adminUser['id'],$mode,$context);
+                $result = llama_research_run_execute($db,$placeId,$runId,$context,$web);
+                try {
+                    $status = !empty($result['web_error']) ? 'partial' : 'completed';
+                    llama_research_run_save($db,$placeId,$runId,$result,$status);
+                    header('Location: /research-place.php?id='.$placeId.'&run='.$runId,true,303);
+                    exit;
+                } catch (Throwable $e) {
+                    $saveWarning = 'Research returned, but the final snapshot could not be saved. Results below may be lost on leaving this page. Check saved history and usage before retrying.';
+                }
             } catch (Throwable $e) {
-                $error = $e instanceof RuntimeException ? $e->getMessage() : 'Research could not be completed.';
+                if ($runId !== null) {
+                    try { llama_research_run_fail($db,$placeId,$runId); } catch (Throwable $ignored) {}
+                }
+                $error = 'Research could not complete. Check saved history and the usage ledger before retrying.';
             }
-            // Do not rerun automatically or retain a result as a published fact.
+            // No automatic retries or questionnaire writes.
             try { $budget = llama_research_budget_snapshot($db); }
             catch (Throwable $e) { $budget = null; }
             $canRun = false;
@@ -89,7 +121,7 @@ $nonce = '';
 if ($canRun && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     $nonce = bin2hex(random_bytes(32));
     $_SESSION['research_pilot_nonce'] = ['token'=>$nonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],
-        'hash'=>hash('sha256',serialize($context))];
+        'hash'=>llama_research_run_hash($context)];
 }
 $adminPageTitle = 'Research Place';
 $adminPageEyebrow = 'Research Scout';
@@ -156,12 +188,36 @@ require __DIR__ . '/_header.php';
             <?php endif; ?>
         <?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
+        <?php if ($storageReady): ?>
+            <h3>Saved research history</h3>
+            <?php if (!$history): ?><p>No saved runs for this Place yet.</p><?php endif; ?>
+            <?php foreach ($history as $saved): ?>
+                <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>"><?= moderation_e($saved['created_at']) ?></a>
+                    · <?= moderation_e($saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only') ?>
+                    · <?= moderation_e(match ($saved['status']) {
+                        'completed'=>'Completed','partial'=>'Partial / checkpoint saved','failed'=>'Failed','running'=>'Started; outcome not yet recorded',default=>'Unknown',
+                    }) ?> · <?= (int)$saved['proposal_count'] ?> proposals</p>
+            <?php endforeach; ?>
+            <p>Opening saved research does not call OpenAI. The latest 30 runs are listed. A new research request is always explicit.</p>
+        <?php endif; ?>
+        <?php if ($selectedRun !== null && $result === null): ?>
+            <p>This run has no saved result. Check the usage ledger before starting another request.</p>
+        <?php endif; ?>
     </div>
 </section>
 <?php if ($result !== null): ?>
 <section class="admin-panel">
-    <header class="admin-panel-header"><div><p>Preview only</p><h2><?= count($result['proposals']) ?> proposed answers</h2></div></header>
+    <header class="admin-panel-header"><div><p><?= $selectedRun !== null ? 'Saved research preview' : 'Unsaved research preview' ?></p><h2><?= count($result['proposals']) ?> proposed answers</h2></div></header>
     <div class="admin-panel-body">
+        <?php if ($saveWarning !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($saveWarning) ?></div><?php endif; ?>
+        <?php if ($selectedRun !== null): ?>
+            <p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?> · <?= moderation_e($selectedRun['model_id']) ?>
+                · <?= (int)$selectedRun['site_count'] ?> Sites at research time.</p>
+            <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
+            <?php if ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
+                <p>Current research context differs from this snapshot or could not be loaded. Recheck evidence and existing answers before applying anything.</p>
+            <?php endif; ?>
+        <?php endif; ?>
         <p>Estimated upper-rate usage cost: <?= moderation_e('$' . number_format($result['estimated_microusd']/1000000,6)) ?>;
             <?= (int)$result['input_tokens'] ?> input and <?= (int)$result['output_tokens'] ?> output tokens; <?= (int)$result['web_calls'] ?> web tool calls.</p>
         <?php if (isset($result['local_count'])): ?>
@@ -172,13 +228,13 @@ require __DIR__ . '/_header.php';
             <p>Successful-pass estimated costs: imported data <?= moderation_e('$'.number_format($result['local_cost']/1000000,6)) ?>;
                 web <?= moderation_e('$'.number_format($result['web_cost']/1000000,6)) ?>.</p>
         <?php endif; ?>
-        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. This preview is not retained after leaving the page.</p>
+        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. Saved previews remain in research history; they are not approved or published facts.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
                 <p><strong><?= moderation_e(($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
                 <p><?= moderation_e($item['evidence']) ?></p>
                 <p>Source: <?= moderation_e($item['source_label']) ?>
-                <?php if (!empty($item['external'])): ?>
+                <?php if (!empty($item['external']) && llama_research_pilot_web_url($item['source_url'] ?? null)): ?>
                     <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a>
                     <br>Web claim: source URL was returned by the search tool, but the factual claim has not been independently verified.
                 <?php endif; ?></p>

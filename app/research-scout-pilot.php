@@ -536,6 +536,7 @@ function llama_research_pilot_run_workflow(PDO $db, array $context, ?callable $r
         $result[$key] += $web[$key];
     }
     $result['web_mode'] = true;
+    $result['request_ids'] = array_merge($local['request_ids'] ?? [],$web['request_ids'] ?? []);
     $result['diagnostics']['questions'] = array_replace($local['diagnostics']['questions'],$web['diagnostics']['questions']);
     $result['diagnostics']['returned'] += $web['diagnostics']['returned'];
     $result['diagnostics']['unrecognized'] += $web['diagnostics']['unrecognized'];
@@ -597,7 +598,7 @@ function llama_research_pilot_run(PDO $db, array $context, bool $web = false): a
         $diagnostics = null;
         $proposals = llama_research_pilot_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$diagnostics,
             $web ? llama_research_pilot_web_sources($reply) : []);
-        return ['proposals'=>$proposals,'diagnostics'=>$diagnostics,'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web];
+        return ['proposals'=>$proposals,'diagnostics'=>$diagnostics,'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
     } catch (Throwable $e) {
         if ($id !== null && !$settled) {
             try { llama_research_budget_finish($db,$id,null); } catch (Throwable $ignored) { /* reserved row remains */ }
