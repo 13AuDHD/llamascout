@@ -102,7 +102,7 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>Safety and spending</p><h2>Research pilot</h2></div></header>
     <div class="admin-panel-body">
-        <p>The description extraction pilot is available from an individual Place editor using Research missing answers. Only GPT-6 Luna can run paid extraction in this phase. No automatic or batch research is enabled.</p>
+        <p>The expanded official-source extraction pilot is available from an individual Place editor using Research missing answers. Only GPT-6 Luna can run paid extraction in this phase. No automatic or batch research is enabled.</p>
         <p>This total pilot budget does not reset monthly. It accounts only for requests made through Research Scout, not other OpenAI applications. Recorded costs are conservative token-based estimates, not invoices.</p>
         <?php if ($notice !== ''): ?>
             <div class="admin-notice is-success" role="status"><p><?= moderation_e($notice) ?></p></div>

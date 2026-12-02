@@ -12,8 +12,11 @@ $budget = null;
 $error = '';
 $result = null;
 $canRun = false;
+$refresh = $_SESSION['research_pilot_ridb_refresh'] ?? [];
+if (!is_array($refresh) || ($refresh['actor'] ?? 0) !== (int)$adminUser['id']
+    || ($refresh['place'] ?? 0) !== $placeId || ($refresh['expires'] ?? 0) < time()) $refresh = [];
 try {
-    $context = llama_research_pilot_context($db,$placeId);
+    $context = llama_research_pilot_context($db,$placeId,$refresh);
     $budget = llama_research_budget_snapshot($db);
     $canRun = $budget['model_id'] === 'gpt-6-luna'
         && $budget['available'] >= llama_research_pilot_reservation()
@@ -23,7 +26,26 @@ try {
 } catch (Throwable $e) {
     $error = 'Place or research budget unavailable. Check the Place and the budget migration.';
 }
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && ($_POST['research_action'] ?? '') === 'refresh_ridb') {
+    if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])) {
+        $error = 'Your session expired. Reload and try again.';
+    } elseif (!$context || !preg_match('/^[0-9]{1,20}$/D',$context['ridb_id'])
+        || session_status() !== PHP_SESSION_ACTIVE) {
+        $error = 'No linked RIDB facility is available to refresh.';
+    } else {
+        try {
+            $fresh = llama_research_pilot_refresh_ridb($context['ridb_id']);
+            $_SESSION['research_pilot_ridb_refresh'] = ['place'=>$placeId,'actor'=>(int)$adminUser['id'],
+                'ridb_id'=>$context['ridb_id'],'expires'=>time()+1800,'record'=>$fresh];
+            unset($_SESSION['research_pilot_nonce']);
+            header('Location: /research-place.php?id=' . $placeId, true, 303);
+            exit;
+        } catch (Throwable $e) {
+            $error = 'The official RIDB record could not be refreshed. Existing sources are still available.';
+        }
+    }
+} elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $nonce = $_POST['pilot_nonce'] ?? null;
     $pending = $_SESSION['research_pilot_nonce'] ?? null;
     if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])
@@ -61,19 +83,33 @@ require __DIR__ . '/_header.php';
 ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div>
-        <p>Existing description extraction pilot</p>
+        <p>Expanded official-source extraction pilot</p>
         <h2><?= moderation_e($context['name'] ?? 'Choose a Place') ?></h2>
     </div>
     <?php if ($placeId > 0): ?><a class="admin-button is-muted" href="/place.php?id=<?= $placeId ?>">Back to Place</a><?php endif; ?>
     </header>
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($error) ?></p></div><?php endif; ?>
-        <p>This pilot sends only the Place name, existing description and applicable unanswered factual questions to OpenAI. No external web search, Site or Resource edits, or publishing.</p>
+        <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. No general web search, Resource edits or publishing.</p>
         <?php if ($context !== null): ?>
-            <p><?= count($context['fields']) ?> eligible questions. Model: GPT-6 Luna. Maximum reserved per request: $0.27; unused reservation is released when usage is returned.</p>
-            <details><summary>Source description</summary><p><?= nl2br(moderation_e($context['source'])) ?></p></details>
+            <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
+            <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna. Maximum reserved per request: $0.27; unused reservation is released when usage is returned.</p>
+            <p><?= moderation_e($context['cache_status']) ?></p>
+            <?php if (preg_match('/^[0-9]{1,20}$/D',$context['ridb_id'])): ?>
+                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="research_action" value="refresh_ridb">
+                    <button type="submit" class="admin-button is-muted">Fetch latest official RIDB record</button>
+                </form>
+                <p>Uses the linked RIDB API record, not the consumer booking website. Fresh source text stays in this Admin session for 30 minutes; no AI call is made.</p>
+            <?php endif; ?>
+            <details><summary>Source material (<?= count($context['sources']) ?> passages)</summary>
+                <?php foreach ($context['sources'] as $source): ?>
+                    <h3><?= moderation_e($source['label']) ?></h3><p><?= nl2br(moderation_e($source['text'])) ?></p>
+                <?php endforeach; ?>
+            </details>
             <details><summary>Eligible questions</summary><ul>
-                <?php foreach ($context['fields'] as $field): ?><li><?= moderation_e($field['label']) ?></li><?php endforeach; ?>
+                <?php foreach ($context['fields'] as $field): ?><li><?= moderation_e(($field['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $field['label']) ?></li><?php endforeach; ?>
             </ul></details>
             <?php if ($budget !== null): ?>
                 <p>Remaining application budget: <?= moderation_e('$' . number_format($budget['available']/1000000,6)) ?></p>
@@ -85,7 +121,7 @@ require __DIR__ . '/_header.php';
                     <button type="submit" class="admin-button">Run paid extraction</button>
                 </form>
             <?php elseif ($result === null): ?>
-                <p>To run the pilot, open this Place again with a description, eligible questions, the Luna model selected and at least $0.27 available.</p>
+                <p>To run the pilot, open this Place again with source material, eligible questions, the Luna model selected and at least $0.27 available.</p>
             <?php endif; ?>
         <?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
@@ -97,11 +133,12 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <p>Estimated upper-rate usage cost: <?= moderation_e('$' . number_format($result['estimated_microusd']/1000000,6)) ?>;
             <?= (int)$result['input_tokens'] ?> input and <?= (int)$result['output_tokens'] ?> output tokens.</p>
-        <p>Check that the evidence supports the answer and applies to the entire Place. An exact excerpt is not proof that the interpretation is correct. Nothing is saved to the questionnaire. This preview is not retained after leaving the page.</p>
+        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. This preview is not retained after leaving the page.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
-                <p><strong><?= moderation_e($item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
+                <p><strong><?= moderation_e(($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
                 <p><?= moderation_e($item['evidence']) ?></p>
+                <p>Source: <?= moderation_e($item['source_label']) ?></p>
             </div>
         <?php endforeach; ?>
         <?php if (!$result['proposals']): ?><p>No supported answers passed validation.</p><?php endif; ?>
