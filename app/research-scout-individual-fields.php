@@ -58,13 +58,18 @@ function llama_research_individual_value(string $kind,string $raw): ?string
         return (string)(0+$matches[1]);
     }
     if ($kind === 'surface') {
-        return llama_place_report_campsite_surface_form_value($raw);
+        // Do not collapse mixed or qualified surface descriptions to the first match.
+        return in_array($value,['concrete','paved','asphalt','gravel','graded gravel','packed dirt','hard packed dirt',
+            'dirt','sand','rock','grass','mixed'],true) ? llama_place_report_campsite_surface_form_value($raw) : null;
     }
     if ($kind === 'electric') {
         if (in_array($value,['no','false','0','none','not available'],true)) return 'none';
         // No inferred amperage from a generic Yes.
         if (!preg_match('/^(?:15|20|30|50)(?:\s*[/,+]\s*(?:15|20|30|50))*\s*(?:amp(?:s)?|a)?$/D',$value)) return null;
-        return llama_place_report_campsite_electric_service_form_value($raw);
+        $service = llama_place_report_campsite_electric_service_form_value($raw);
+        // The canonical catalog has no 20 + 50 only choice.
+        if (preg_match('/(?:15|20)/',$value) && str_contains($value,'50') && !str_contains($value,'30')) return null;
+        return $service;
     }
     return null;
 }
