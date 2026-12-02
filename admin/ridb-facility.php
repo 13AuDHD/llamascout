@@ -24,6 +24,14 @@ if ($facilityId === '') {
     exit('RIDB facility ID is required.');
 }
 
+// Accept only a local catalog path. Keep the original search and page intact.
+$catalogReturn = $_GET['return_url'] ?? '';
+if (!is_string($catalogReturn) || strlen($catalogReturn)>4096
+    || !preg_match('~^/ridb\.php(?:\?[^#\r\n]*)?$~D',$catalogReturn)) {
+    $catalogReturn = '/ridb.php';
+}
+$inspectionReturn = '/ridb-facility.php?id='.rawurlencode($facilityId).'&return_url='.rawurlencode($catalogReturn);
+
 $selectedCampsiteId =
     trim(
         (string) (
@@ -400,10 +408,19 @@ require __DIR__ . '/_header.php';
         <div class="admin-user-form-actions">
             <a
                 class="admin-button is-secondary"
-                href="/ridb.php"
+                href="<?= moderation_e($catalogReturn) ?>"
             >
                 Back to RIDB
             </a>
+
+            <?php if ($facility): ?>
+                <form method="post" action="/ridb-import.php">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="facility_ids[]" value="<?= moderation_e($facilityId) ?>">
+                    <input type="hidden" name="return_url" value="<?= moderation_e($inspectionReturn) ?>">
+                    <button class="admin-button" type="submit">Import / synchronize this facility</button>
+                </form>
+            <?php endif; ?>
 
             <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
 
