@@ -296,6 +296,13 @@ function llama_ridb_import_find_place(PDO $db, string $facilityId): ?int {
         : (int) $placeId;
 }
 
+function llama_ridb_import_source_count(PDO $db,int $placeId): int {
+    $stmt = $db->prepare('SELECT COUNT(*) FROM place_external_sources
+        WHERE place_id = ? AND source_provider = ? AND source_type = ?');
+    $stmt->execute([$placeId,'ridb','facility']);
+    return (int)$stmt->fetchColumn();
+}
+
 function llama_ridb_import_create_place(
     PDO $db,
     int $userId,
@@ -464,11 +471,10 @@ function llama_ridb_import_link_source(
         )
         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
         ON DUPLICATE KEY UPDATE
-            place_id = VALUES(place_id),
-            source_type = VALUES(source_type),
-            source_url = VALUES(source_url),
-            source_updated_at = COALESCE(VALUES(source_updated_at), source_updated_at),
-            synced_at = UTC_TIMESTAMP()'
+            source_type = IF(place_id = VALUES(place_id), VALUES(source_type), source_type),
+            source_url = IF(place_id = VALUES(place_id), VALUES(source_url), source_url),
+            source_updated_at = IF(place_id = VALUES(place_id), COALESCE(VALUES(source_updated_at), source_updated_at), source_updated_at),
+            synced_at = IF(place_id = VALUES(place_id), UTC_TIMESTAMP(), synced_at)'
     );
 
     $stmt->execute([
@@ -479,6 +485,9 @@ function llama_ridb_import_link_source(
         'https://www.recreation.gov/',
         $sourceUpdated,
     ]);
+    if (llama_ridb_import_find_place($db,$facilityId) !== $placeId) {
+        throw new RuntimeException('RIDB facility already belongs to another Place.');
+    }
 }
 
 function llama_ridb_import_facility_facts(
@@ -1149,6 +1158,9 @@ function llama_ridb_import_facility(
             $facilityId
         );
 
+        if ($placeId !== null && llama_ridb_import_source_count($mainDb,$placeId) > 1) {
+            throw new RuntimeException('This Place has multiple RIDB sources. Use Import / synchronize selected to run linked-source sync.');
+        }
         $created = $placeId === null;
 
         if ($created) {
