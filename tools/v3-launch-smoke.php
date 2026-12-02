@@ -151,6 +151,45 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout official web mode bounds tool costs and requires consulted official URLs', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+    $context = ['name'=>'Fixture Campground','locality'=>'Flagstaff, Arizona','ridb_id'=>'123',
+        'source'=>'Flush toilets are provided.',
+        'fields'=>[
+            'amenity_toilets'=>llama_research_pilot_question(llama_report_question('amenity_toilets'),'place'),
+            'amenity_potable_water'=>llama_research_pilot_question(llama_report_question('amenity_potable_water'),'place'),
+        ]];
+    $local = llama_research_pilot_payload($context);
+    $web = llama_research_pilot_payload($context,true);
+    $assert(!isset($local['tools']) && $web['max_tool_calls'] === 3
+        && $web['tools'][0]['type'] === 'web_search'
+        && in_array('recreation.gov',$web['tools'][0]['filters']['allowed_domains'],true)
+        && in_array('web_search_call.action.sources',$web['include'],true), 'Official search must be explicitly bounded');
+    $assert(llama_research_pilot_web_cost(4200000,8192,3) <= llama_research_pilot_reservation(true),
+        'Maximum modeled web cost exceeds reservation');
+    $assert(llama_research_pilot_web_cost(10000,1000,2) === 23250,'Tool charges must be accounted for');
+    $url = 'https://www.recreation.gov/camping/campgrounds/123';
+    foreach (['http://recreation.gov/','https://recreation.gov.evil.example/','https://recreation.gov@evil.example/',
+        'https://evil.example/?url=https://recreation.gov','https://www.recreation.gov:8080/'] as $bad) {
+        $assert(!llama_research_pilot_web_url($bad),'Unapproved URL accepted');
+    }
+    $sources = llama_research_pilot_web_sources(['output'=>[
+        ['type'=>'web_search_call','action'=>['sources'=>[['url'=>$url],['url'=>'https://evil.example/']]]],
+    ]]);
+    $assert(isset($sources[$url]) && count($sources) === 1,'Consulted URL allowlist failed');
+    $input = ['proposals'=>[
+        ['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets are provided.','source_url'=>''],
+        ['key'=>'amenity_potable_water','value'=>'1','evidence'=>'Drinking water is available.','source_url'=>$url],
+    ]];
+    $diagnostics = null;
+    $proposals = llama_research_pilot_validate($context,$input,$diagnostics,$sources);
+    $assert(count($proposals) === 2 && $diagnostics['counts'] === ['accepted'=>1,'web_review'=>1]
+        && $proposals[1]['source_url'] === $url && $proposals[1]['external'], 'Web evidence must remain distinct from verified local excerpts');
+    $assert(count(llama_research_pilot_validate($context,$input,$diagnostics)) === 1, 'Unconsulted web evidence cannot pass');
+    $input['proposals'][1]['source_url'] = 'https://www.recreation.gov/camping/campgrounds/999';
+    $assert(count(llama_research_pilot_validate($context,$input,$diagnostics,$sources)) === 1, 'Invented official URL accepted');
+});
+
 $check('Research Scout pilot budget uses exact money and protects outstanding requests', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-budget.php';
     foreach (['0'=>0, '5'=>5000000, '5.01'=>5010000, '0.09'=>90000, '1000.00'=>1000000000] as $input=>$expected) {
