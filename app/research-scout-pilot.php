@@ -7,26 +7,6 @@ require_once __DIR__ . '/admin-place-report.php';
 /** Research candidates are reviewed facts, never firsthand observations. */
 function llama_research_pilot_fields(array $base, array $current): array
 {
-    $allowed = [
-        'amenity_toilets','amenity_potable_water','amenity_trash','amenity_recycling',
-        'amenity_showers','amenity_laundry','amenity_wifi','amenity_dump_station',
-        'amenity_amphitheater','amenity_playground','amenity_picnic_shelter',
-        'amenity_fishing_pier','amenity_lake_access','amenity_river_access','amenity_trailhead',
-        'pets_allowed','dogs_required_to_be_leashed','food_storage_required',
-        'generator_restrictions','generator_quiet_hours','generator_quiet_hours_begin',
-        'generator_quiet_hours_end','check_in_required','check_in_begins',
-        'check_out_required','checkout_ends','reservation_required','seasonal_closure',
-        'winter_access','place_quiet_hours','place_quiet_hours_begin','place_quiet_hours_end',
-        'road_surface','road_width','campsite_count',
-        'overnight_camping_allowed','dispersed_camping_allowed','designated_sites_only',
-        'campfire_allowed','collecting_firewood','drone_use_legal','target_shooting_allowed',
-        'pack_it_in_pack_it_out','residential_use_prohibited','place_open_year_round',
-        'place_open_24_hours','place_opening_time','place_closing_time',
-        'place_entrance_gate','place_gate_access_type','place_gate_opening_time','place_gate_closing_time',
-        'season_begins','season_ends','stay_limit_days','membership_required',
-        'place_charcoal_grills_allowed','place_propane_fire_pits_allowed',
-        'reservation_fee','extra_vehicle_fee','parking_fee','entrance_facility_fee',
-    ];
     $input = llama_place_report_form_input_from_data($base);
     // Current canonical answers take precedence over legacy columns.
     foreach ($current as $key => $answer) {
@@ -38,13 +18,80 @@ function llama_research_pilot_fields(array $base, array $current): array
     }
     $fields = [];
     foreach (llama_place_report_fields_for_scope('place') as $key => $field) {
-        if (!in_array($key, $allowed, true) || !empty($current[$key]['recorded'])
+        if (!empty($current[$key]['recorded'])
             || llama_place_report_answer_state($base, $key) !== 'unanswered'
-            || !llama_place_report_question_applicable($input, $key)) continue;
-        $question = llama_research_pilot_question($field, 'place');
+            || !llama_research_question_may_apply($input,$field)) continue;
+        $question = llama_research_inventory_question($field, 'place');
         if ($question !== null) $fields[$key] = $question;
     }
     return $fields;
+}
+
+/** Source research uses the active questionnaire, not a second question list.
+ * Identity, computed nearby services, pricing-managed answers and firsthand
+ * observations require their own workflows; no AI-generated visit history.
+ */
+function llama_research_inventory_question(array $field,string $scope): ?array
+{
+    $key = (string)($field['key'] ?? '');
+    $group = (string)($field['approved_question_group'] ?? '');
+    if (empty($field['approved_question']) || empty($field['storage']) || !empty($field['derived'])
+        || !empty($field['location_field']) || !empty($field['pricing_managed'])
+        || in_array($group,['nearest_services','experience_public','notes_public','history_public'],true)
+        || in_array($key,['type','name','description','latitude','longitude','elevation_feet','road','city','county','state',
+            'region','site_number','site_loop','contact_related_links','land_type','land_manager',
+            'connectivity_services_tested','connectivity_starlink_tested','connectivity_amazon_leo_tested',
+            'connectivity_starlink_note','felt_safe_daytime','felt_safe_nighttime'],true)) return null;
+    // An official fact may describe a hazard or access feature, but cannot
+    // turn qualitative comments into a made-up 1–5 Scout observation.
+    if (($field['type'] ?? '') === 'rating') return null;
+    if (str_starts_with($key,'recommended_') || str_starts_with($key,'felt_safe_')
+        || str_starts_with($key,'visit_') || str_starts_with($key,'scout_note_')) return null;
+    return llama_research_pilot_question($field,$scope);
+}
+
+/** Research children when a missing parent could make them applicable.
+ * Known contradictory parents are never replaced; final application still
+ * validates the actual combined answers with the ordinary form rules.
+ */
+function llama_research_question_may_apply(array $input,array $field): bool
+{
+    $key = (string)$field['key'];
+    if (llama_place_report_question_applicable($input,$key)) return true;
+    $candidate = $input;
+    foreach ((array)($field['applicable_if'] ?? []) as $rule) {
+        $parent = (string)($rule['field'] ?? '');
+        if ($parent === '' || $parent === 'type') continue;
+        if (array_key_exists($parent,$candidate) && $candidate[$parent] !== null
+            && $candidate[$parent] !== '' && $candidate[$parent] !== llama_place_report_unanswered_token()) continue;
+        $value = $rule['value'] ?? null;
+        $operator = $rule['operator'] ?? '';
+        if ($operator === 'equals') $candidate[$parent] = $value;
+        elseif ($operator === 'in' && is_array($value) && $value) $candidate[$parent] = reset($value);
+        elseif ($operator === 'not_equals') $candidate[$parent] = $value === '1' ? '0':'1';
+    }
+    return llama_place_report_question_applicable($candidate,$key);
+}
+
+/** Proposal values remain strings in saved research. Decode list answers
+ * before validation or application through the existing questionnaire.
+ */
+function llama_research_proposal_input(array $field,string $value): mixed
+{
+    if (($field['type'] ?? '') !== 'multiselect') return $value;
+    $list = json_decode($value,true);
+    if (!is_array($list) || !array_is_list($list) || !$list
+        || array_filter($list,static fn($item): bool => !is_string($item))) {
+        throw new InvalidArgumentException('Research list must contain explicitly supported choices.');
+    }
+    return $list;
+}
+
+function llama_research_proposal_label(array $field,mixed $parsed,string $value): string
+{
+    if (is_array($parsed)) return implode(', ',array_map(
+        static fn($v): string => (string)($field['options'][$v] ?? $v),$parsed));
+    return (string)($field['options'][$value] ?? ($field['type'] === 'tri' ? ($parsed ? 'Yes':'No') : $parsed));
 }
 
 /** Keep the approved question vocabulary and distinguish Site-wide proposals. */
@@ -53,12 +100,13 @@ function llama_research_pilot_question(array $field, string $scope): ?array
     $type = $field['type'] ?? '';
     $options = $type === 'tri' ? ['0'=>'No','1'=>'Yes'] : ($field['options'] ?? []);
     if ($type === 'text' && in_array($field['key'] ?? '', ['season_begins','season_ends'], true)) $type = 'month_day';
-    if (!in_array($type, ['tri','select','number','date','month_day'], true)
-        || (in_array($type,['tri','select'],true) && !$options)) return null;
+    if (!in_array($type, ['tri','select','number','date','month_day','multiselect','text','textarea','url','email','time','permission'], true)
+        || (in_array($type,['tri','select','multiselect'],true) && !$options)) return null;
+    if ($type === 'permission' && !$options) $options = ['0'=>'No','1'=>'Yes','2'=>'Permit required','3'=>'Conditional'];
     return ['label'=>$field['label'],'help'=>$field['help'] ?? '',
         'options'=>$options,'type'=>$type,'scope'=>$scope,
         'min'=>$field['min'] ?? null,'max'=>$field['max'] ?? null,
-        'step'=>$field['step'] ?? null];
+        'step'=>$field['step'] ?? null,'applicable_if'=>$field['applicable_if'] ?? []];
 }
 
 /**
@@ -439,6 +487,7 @@ function llama_research_pilot_payload(array $context, bool $web = false): array
         $items['properties']['source_url'] = ['type'=>'string'];
         unset($items);
     }
+    $payload['instructions'] .= ' For multiselect questions, value is a JSON-encoded nonempty array of explicitly supported option value strings, not a comma-separated list. Omit unknown or unmentioned choices; do not claim the list is exhaustive unless the source establishes it. For notes or other free text, use short factual wording, not copied descriptions, personal information or invented visits. Include applicable_if parent conditions in your reasoning: propose a child only when the source supports its applicability. No safety or accessibility guarantee from absence of warnings or an accessible designation. Never infer current conditions from dated observations. If not supported, leave value and evidence empty.';
     return $payload;
 }
 
@@ -485,7 +534,7 @@ function llama_research_pilot_validate(array $context, array $decoded, ?array &$
                 $status = 'evidence_rejected';
             } elseif (in_array($type,['tri','select'],true) && !array_key_exists($value,$question['options'])) {
                 $status = 'choice_rejected';
-            } elseif (!in_array($type,['tri','select','number','date','month_day'],true)
+            } elseif (!in_array($type,['tri','select','number','date','month_day','multiselect','text','textarea','url','email','time','permission'],true)
                 || ($scope === 'all_sites' && !str_starts_with($key,'all_sites:'))
                 || ($type === 'month_day' && (!preg_match('/^(\d{2})-(\d{2})$/D',$value,$md)
                     || !checkdate((int)$md[1],(int)$md[2],2000)))) {
@@ -495,11 +544,19 @@ function llama_research_pilot_validate(array $context, array $decoded, ?array &$
                 try {
                     $field = llama_report_question($canonicalKey);
                     if (is_array($field)) {
-                        $parsed = llama_place_report_parse_answer($field,$value);
+                        $raw = llama_research_proposal_input($field,$value);
+                        // Links and contact data must be public and actually
+                        // supported, not generated from an inferred address.
+                        if (in_array($type,['text','textarea','url','email'],true) && strlen($value)>1500) {
+                            throw new InvalidArgumentException('Research text too long.');
+                        }
+                        if (in_array($type,['url','email'],true) && !str_contains($evidence,$value)
+                            && $value !== $webUrl) throw new InvalidArgumentException('Contact or link not supported.');
+                        $parsed = llama_place_report_parse_answer($field,$raw);
                         if ($parsed['state'] === 'answered') {
                             $status = $external ? 'web_review' : 'accepted';
                             $candidate = ['key'=>$canonicalKey,'scope'=>$scope,'label'=>$question['label'],'value'=>$value,
-                                'answer_label'=>$question['options'][$value] ?? (string)$parsed['value'],
+                                'answer_label'=>$question['options'][$value] ?? llama_research_proposal_label($field,$parsed['value'],$value),
                                 'evidence'=>$evidence,'source_label'=>$sourceLabel,'source_url'=>$external ? $webUrl : '',
                                 'external'=>$external];
                             if ($scope === 'site') {
