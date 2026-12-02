@@ -12,8 +12,8 @@ function llama_research_run_hash(array $context): string
 function llama_research_run_start(PDO $db,int $placeId,int $actor,string $mode,array $context,string $model = 'gpt-6-luna'): string
 {
     if ($placeId < 1 || $actor < 1 || ($context['id'] ?? 0) !== $placeId
-        || !in_array($mode,['local','web'],true) || !in_array($model,['gpt-6-luna','ridb-structured','ridb-rates'],true)
-        || (in_array($model,['ridb-structured','ridb-rates'],true) && $mode !== 'local')) throw new InvalidArgumentException('Invalid research run.');
+        || !in_array($mode,['local','web'],true) || !in_array($model,['gpt-6-luna','ridb-structured','ridb-rates','gpt-6-luna-rates'],true)
+        || (in_array($model,['ridb-structured','ridb-rates','gpt-6-luna-rates'],true) && $mode !== 'local')) throw new InvalidArgumentException('Invalid research run.');
     $id = bin2hex(random_bytes(16));
     // This insert must succeed before any paid request can begin.
     $stmt = $db->prepare('INSERT INTO research_scout_runs
@@ -33,7 +33,7 @@ function llama_research_run_encode(array $result): string
     $allowed = ['proposals','diagnostics','input_tokens','output_tokens','estimated_microusd',
         'web_calls','web_mode','local_count','web_count','local_cost','web_cost','web_error',
         'web_attempted','web_question_count','request_ids','site_target',
-        'rate_closure_findings','rate_closure_omitted','rate_closure_cache_status'];
+        'rate_closure_findings','rate_closure_omitted','rate_closure_cache_status','rate_closure_proposals','rate_closure_evidence_run'];
     $json = json_encode(array_intersect_key($result,array_fill_keys($allowed,true)),
         JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     if (strlen($json) > 1048576) throw new RuntimeException('Research result snapshot exceeds storage limit.');
@@ -46,7 +46,7 @@ function llama_research_run_save(PDO $db,int $placeId,string $id,array $result,s
     $json = llama_research_run_encode($result);
     $stmt = $db->prepare("UPDATE research_scout_runs SET result_json=?, proposal_count=?, status=?
         WHERE run_id=? AND place_id=? AND status IN ('running','partial')");
-    $stmt->execute([$json,count($result['rate_closure_findings'] ?? $result['proposals']),$status,$id,$placeId]);
+    $stmt->execute([$json,count($result['rate_closure_proposals'] ?? $result['rate_closure_findings'] ?? $result['proposals']),$status,$id,$placeId]);
     if ($stmt->rowCount() !== 1) {
         // A final partial result may equal the already committed checkpoint.
         $check = $db->prepare('SELECT status,result_json FROM research_scout_runs WHERE run_id=? AND place_id=?');
