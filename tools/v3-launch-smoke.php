@@ -337,6 +337,64 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout approved pricing application preserves existing rates and calendar scope', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-apply-rates.php';
+    $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
+        'amount_min'=>'15','amount_max'=>'15','unit'=>'night','date_kind'=>'none','start'=>'','end'=>'',
+        'reservation_method'=>'none','qualifiers'=>'','source_index'=>0,'evidence'=>'All campsites cost $15 per night.',
+        'source_label'=>'RIDB fixture'];
+    $rows=llama_research_rates_review_proposals(['rate_closure_proposals'=>[$item]]);
+    $hash=array_key_first($rows);
+    $states=[$hash=>['decision'=>'approved']];
+    $doc=llama_pricing_empty();
+    $coverage=[''=>['ids'=>[1,2],'uncertain'=>0],'single'=>['ids'=>[1],'uncertain'=>0],
+        'group'=>['ids'=>[2],'uncertain'=>0]];
+    $plan=llama_research_rates_apply_plan($rows,$states,$doc,[],[],[],$coverage,true);
+    $action=$plan['rows'][$hash]['action'];
+    $assert($action['type']==='rate' && $action['document']['rows'][0]['price']===15.0
+        && $action['site_ids']===[1,2],'Exact nightly rate must reach the canonical document and coverage preview');
+    $assert($action['document']['profile']===$doc['profile'],'Pricing profile must be preserved');
+    $existing=$action['document'];
+    $blocked=llama_research_rates_apply_plan($rows,$states,$existing,[],[],[],$coverage,true);
+    $assert(!$blocked['rows'][$hash]['action'] && $blocked['version']!==$plan['version'],'Existing overlapping price must block application');
+    $pending=llama_research_rates_apply_plan($rows,[],$doc,[],[],[],$coverage,true);
+    $assert(!$pending['rows'][$hash]['action'],'Approval is required');
+    $other=array_replace($item,['amount_min'=>'20','amount_max'=>'20','evidence'=>'All campsites cost $20 per night.']);
+    $both=llama_research_rates_review_proposals(['rate_closure_proposals'=>[$item,$other]]);
+    $conflict=llama_research_rates_apply_plan($both,$states,$doc,[],[],[],$coverage,true);
+    $assert(!$conflict['rows'][$hash]['action'],'Unresolved competing rates must block automatic application');
+    foreach ([['amount_max'=>'30'],['unit'=>'day'],['qualifiers'=>'weekends'],['scope'=>'individual_sites','target'=>'Site 1'],
+        ['date_kind'=>'unspecified']] as $change) {
+        $failed=false;
+        try { llama_research_rates_rate_row(array_replace($item,$change),$doc,[]); }
+        catch (InvalidArgumentException $e) { $failed=true; }
+        $assert($failed,'Ranges, unmatched dates, day rates and uncertain scope must stay manual');
+    }
+    $season=array_replace($item,['kind'=>'operating_season','fee_kind'=>'none','unit'=>'none','amount_min'=>'','amount_max'=>'',
+        'target'=>'','date_kind'=>'annual','start'=>'05-01','end'=>'09-30','evidence'=>'Open annually from May 1 through September 30.']);
+    $seasonRows=llama_research_rates_review_proposals(['rate_closure_proposals'=>[$season]]);
+    $seasonHash=array_key_first($seasonRows);
+    $seasonPlan=llama_research_rates_apply_plan($seasonRows,[$seasonHash=>['decision'=>'approved']],$doc,[],[],[],$coverage,true);
+    $assert($seasonPlan['rows'][$seasonHash]['action']['season']['start_mmdd']==='05-01','Explicit operating dates must remain annual');
+    $duplicate=llama_research_rates_apply_plan($seasonRows,[$seasonHash=>['decision'=>'approved']],$doc,
+        [$seasonPlan['rows'][$seasonHash]['action']['season']],[],[],$coverage,true);
+    $assert(!$duplicate['rows'][$seasonHash]['action'],'Existing season must be preserved');
+    $closure=array_replace($season,['kind'=>'closure']);
+    $closureRows=llama_research_rates_review_proposals(['rate_closure_proposals'=>[$closure]]);
+    $closureHash=array_key_first($closureRows);
+    $closurePlan=llama_research_rates_apply_plan($closureRows,[$closureHash=>['decision'=>'approved']],$doc,[],[],[],$coverage,true);
+    $assert(!$closurePlan['rows'][$closureHash]['action'],'Closure notice must not automatically change status');
+    $source=file_get_contents(dirname(__DIR__).'/app/research-scout-apply-rates.php');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-review.php');
+    $writer=file_get_contents(dirname(__DIR__).'/app/admin-campsite-pricing.php');
+    $assert(str_contains($source,'admin_cpr_insert_research_document(') && str_contains($source,'llama_season_save(')
+        && str_contains($source,'hash_equals($plan[\'version\'],$version)') && str_contains($source,'$db->rollBack()')
+        && str_contains($writer,'Existing pricing cannot be changed by research.'),'Writes must use guarded canonical storage');
+    $assert(strpos($page,'moderation_require_admin()')<strpos($page,'llama_research_rates_apply(')
+        && strpos($page,'moderation_verify_csrf(')<strpos($page,'llama_research_rates_apply('),
+        'Application requires Admin and CSRF');
+});
+
 $check('Research Scout structured rates extraction preserves scope, amounts and dated restrictions', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-rates-ai.php';
     $fees = 'Single Sites cost $15 per night; group Sites cost $30-$40 per night. Extra vehicles cost $5 per day.';

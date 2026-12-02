@@ -94,9 +94,10 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
             <?php else: ?>
                 <?php $items=$saved['result']['rate_closure_proposals']??[]; ?>
                 <h3><?= count($items) ?> structured proposals</h3>
+                <?php if ($items && $saved['status']==='completed'): ?><p><a class="admin-button" href="/research-rates-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Review and apply proposals</a></p><?php endif; ?>
                 <p>Estimated upper-rate cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>.
                     <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rejected by validation.</p>
-                <p>Conflicting statements may appear separately. Verify source scope, dates, fee units and exceptions before entering any values in Rates &amp; Closures. Structured proposals cannot yet be applied automatically.</p>
+                <p>Conflicting statements may appear separately. Verify source scope, dates, fee units and exceptions before entering any values in Rates &amp; Closures. Review approved proposals separately before applying any eligible pricing or operating-season records.</p>
                 <?php foreach ($items as $item): ?>
                     <article class="admin-panel">
                         <h3><?= moderation_e($kindLabels[$item['kind']]??$item['kind']) ?></h3>

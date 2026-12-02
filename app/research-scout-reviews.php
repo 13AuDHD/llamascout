@@ -83,14 +83,20 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
         || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Invalid research review.');
     $db->beginTransaction();
     try {
-        $lock = $db->prepare('SELECT status,result_json FROM research_scout_runs
+        $lock = $db->prepare('SELECT model_id,status,result_json FROM research_scout_runs
             WHERE run_id=? AND place_id=? FOR UPDATE');
         $lock->execute([$runId,$placeId]);
         $run = $lock->fetch(PDO::FETCH_ASSOC);
         if (!$run || !in_array($run['status'],['completed','partial'],true) || $run['result_json'] === null) {
             throw new InvalidArgumentException('No reviewable research snapshot for this Place.');
         }
-        $proposals = llama_research_review_proposals(json_decode($run['result_json'],true,512,JSON_THROW_ON_ERROR));
+        $result = json_decode($run['result_json'],true,512,JSON_THROW_ON_ERROR);
+        if ($run['model_id'] === 'gpt-6-luna-rates') {
+            require_once __DIR__ . '/research-scout-apply-rates.php';
+            $proposals = llama_research_rates_review_proposals($result);
+        } else {
+            $proposals = llama_research_review_proposals($result);
+        }
         $states = llama_research_review_states($db,$runId,$proposals);
         if (!hash_equals(llama_research_review_version($proposals,$states),$version)) {
             throw new InvalidArgumentException('The research or decisions changed. Reload the review before submitting.');

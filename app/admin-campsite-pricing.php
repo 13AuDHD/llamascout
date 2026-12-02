@@ -155,6 +155,32 @@ function admin_cpr_save_profile(PDO $db, int $placeId, int $actorId, string $ver
     }
 }
 
+/** Insert exactly one validated research rate row within the caller's locked
+ * application transaction. Never modify existing rate rows or the profile. */
+function admin_cpr_insert_research_document(PDO $db,int $placeId,array $candidate): void
+{
+    if (!$db->inTransaction() || $placeId<1) throw new LogicException('A locked pricing transaction is required.');
+    $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+    $lock->execute([$placeId]);
+    if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+    $current=llama_pricing_document($db,['id'=>$placeId]);
+    $candidate=llama_pricing_validate($candidate);
+    if (!empty($current['invalid']) || count($candidate['rows'])!==count($current['rows'])+1)
+        throw new InvalidArgumentException('Existing pricing changed or needs review.');
+    $previous=$candidate;
+    array_pop($previous['rows']);
+    if ($previous!==$current) throw new InvalidArgumentException('Existing pricing cannot be changed by research.');
+    $json=json_encode($candidate,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    $old=$db->prepare('SELECT place_id FROM place_rules WHERE place_id=? FOR UPDATE');
+    $old->execute([$placeId]);
+    if ($old->fetchColumn()) {
+        $db->prepare('UPDATE place_rules SET rate_cards_json=? WHERE place_id=?')->execute([$json,$placeId]);
+    } else {
+        $db->prepare('INSERT INTO place_rules (place_id,rate_cards_json) VALUES (?,?)')->execute([$placeId,$json]);
+    }
+    if (llama_pricing_document($db,['id'=>$placeId])!==$candidate) throw new RuntimeException('Canonical rate readback failed.');
+}
+
 function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
 {
     $stmt = $db->prepare('SELECT id FROM places WHERE id = ? LIMIT 1');
