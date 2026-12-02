@@ -35,7 +35,7 @@ function llama_research_review_proposals(array $result): array
 /** Only current proposal hashes are considered; a replaced snapshot cannot inherit approval. */
 function llama_research_review_states(PDO $db,string $runId,array $proposals): array
 {
-    $stmt = $db->prepare('SELECT proposal_hash,decision,reviewer_user_id,reviewed_at
+    $stmt = $db->prepare('SELECT proposal_hash,decision,reviewer_user_id,reviewed_at,applied_at,applied_by_user_id
         FROM research_scout_reviews WHERE run_id=? ORDER BY proposal_hash');
     $stmt->execute([$runId]);
     $states = [];
@@ -103,6 +103,9 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
         $changed = [];
         foreach ($hashes as $hash) {
             if (($states[$hash]['decision'] ?? 'pending') === $decision) continue;
+            if (!empty($states[$hash]['applied_at'])) {
+                throw new InvalidArgumentException('An applied proposal cannot be returned to pending or rejected. Edit the questionnaire directly to correct it.');
+            }
             $stmt->execute([$runId,$hash,$decision,$actor]);
             $changed[] = ['proposal_hash'=>$hash,'key'=>$proposals[$hash]['key'],'scope'=>$proposals[$hash]['scope']];
         }

@@ -337,6 +337,68 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout Place application protects recorded answers and requires approved applicable facts', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-apply-place.php';
+    $base = ['name'=>'Fixture Campground','type'=>'developed-campground','_answer_state'=>[]];
+    $item = static function(string $key,string $value,string $scope='place'): array {
+        return ['key'=>$key,'scope'=>$scope,'label'=>$key,'value'=>$value,'answer_label'=>$value,
+            'evidence'=>'Fixture evidence','source_label'=>'Cached RIDB','source_url'=>'','external'=>false];
+    };
+    $proposals = [
+        'toilet'=>$item('amenity_toilets','flush'),
+        'water'=>$item('amenity_potable_water','1'),
+        'trash'=>$item('amenity_trash','1'),
+        'leash'=>$item('dogs_required_to_be_leashed','1'),
+        'wifi'=>$item('amenity_wifi','1'),
+        'site'=>$item('amenity_picnic_table','1','all_sites'),
+        'invalid'=>$item('amenity_showers','bogus'),
+    ];
+    $states = [];
+    foreach ($proposals as $hash=>$proposal) $states[$hash] = ['decision'=>'approved'];
+    $states['wifi']['decision'] = 'rejected';
+    $current = [
+        'amenity_potable_water'=>['recorded'=>true,'state'=>'unknown','value'=>null],
+        'amenity_trash'=>['recorded'=>true,'state'=>'answered','value'=>false],
+        'pets_allowed'=>['recorded'=>true,'state'=>'answered','value'=>false],
+    ];
+    $plan = llama_research_apply_place_plan($base,$current,$proposals,$states);
+    $assert($plan['input'] === ['amenity_toilets'=>'flush'],'Only an approved, unanswered, valid Place field should be ready');
+    $assert($plan['rows']['water']['status'] === 'already_recorded' && $plan['rows']['trash']['status'] === 'already_recorded',
+        'Explicit Unknown and No must be protected');
+    $assert($plan['rows']['leash']['status'] === 'not_eligible' && $plan['rows']['wifi']['status'] === 'not_approved'
+        && !isset($plan['rows']['site']),'Inapplicable, rejected and Site proposals must not be written');
+    $assert($plan['rows']['invalid']['status'] === 'invalid_value' || $plan['rows']['invalid']['status'] === 'not_eligible',
+        'Invalid canonical value must not be written');
+    $now = $current;
+    $now['amenity_toilets'] = ['recorded'=>true,'state'=>'answered','value'=>'pit'];
+    $changed = llama_research_apply_place_plan($base,$now,$proposals,$states);
+    $assert(!$changed['input'] && $changed['version'] !== $plan['version'],'Newly recorded answer must invalidate the apply preview');
+    $applied = $states;
+    $applied['toilet']['applied_at'] = '2026-12-02 00:00:00';
+    $repeat = llama_research_apply_place_plan($base,$current,$proposals,$applied);
+    $assert(!$repeat['input'] && $repeat['rows']['toilet']['status'] === 'applied','Applied proposal cannot be replayed even if answer is cleared');
+    $conflict = $proposals;
+    $conflict['other_toilet'] = $item('amenity_toilets','pit');
+    $states['other_toilet'] = ['decision'=>'approved'];
+    $duplicate = llama_research_apply_place_plan($base,$current,$conflict,$states);
+    $assert(!$duplicate['input'] && $duplicate['rows']['toilet']['status'] === 'conflicting'
+        && $duplicate['rows']['other_toilet']['status'] === 'conflicting','Competing approved values must be skipped');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-apply-place.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-apply.php');
+    $reviews = file_get_contents(dirname(__DIR__).'/app/research-scout-reviews.php');
+    $save = strpos($source,'admin_place_save_shared_report($db,$actor,$placeId,$plan[\'input\'])');
+    $assert($save !== false && strpos($source,'SELECT id FROM places WHERE id=? FOR UPDATE') < $save
+        && strpos($source,'hash_equals($plan[\'version\'],$version)') < $save
+        && str_contains($source,'llama_report_current_store_available($db)')
+        && str_contains($source,'Canonical answer verification failed.')
+        && str_contains($source,'$db->rollBack()')
+        && str_contains($source,'admin_users_audit('),'Application must use locked canonical save, verify and audit or roll back');
+    $assert(str_contains($reviews,'An applied proposal cannot be returned to pending or rejected')
+        && strpos($page,'moderation_require_admin()') < strpos($page,'llama_research_apply_place(')
+        && strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_research_apply_place(')
+        && !str_contains($source,'llama_research_pilot_run('),'Review history must be preserved, authorized and free of paid calls');
+});
+
 $check('Research Scout review decisions bind to exact evidence and require explicit approval', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-reviews.php';
     $item = ['key'=>'amenity_toilets','scope'=>'place','label'=>'Toilets','value'=>'flush',
