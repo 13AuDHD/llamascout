@@ -1513,6 +1513,7 @@ foreach ($reportMainLabels as $reportMainKey => [$reportMainLabel, $reportMainIc
                 <select name="selected_campsite_id" data-admin-campsite-selector <?= $placeReportSiteOptions ? '' : 'disabled' ?>>
                     <?php if ($placeReportSiteOptions): ?>
                         <option value="all-sites">All Sites</option>
+                        <option value="multiple-sites">Multiple sites</option>
                     <?php endif; ?>
                     <option value="" <?= $placeReportSelectedSite === '' ? 'selected' : '' ?>><?= $placeReportSiteOptions ? 'Select a Site' : 'No saved Sites' ?></option>
                     <?php foreach ($placeReportSiteOptions as $siteValue => $siteLabel): ?>
@@ -1526,6 +1527,24 @@ foreach ($reportMainLabels as $reportMainKey => [$reportMainLabel, $reportMainIc
                 <?php endif; ?>
             </label>
             <?php if ($placeReportSiteOptions): ?>
+                <details class="contribution-section admin-multiple-sites" data-admin-multiple-sites hidden open>
+                    <summary>
+                        <span>Select Sites</span>
+                        <span data-admin-multiple-count aria-live="polite">0 selected</span>
+                    </summary>
+                    <div class="contribution-section-body">
+                        <div class="admin-multiple-site-grid">
+                            <?php foreach ($placeReportSiteOptions as $siteValue => $siteLabel): ?>
+                                <button type="button" class="admin-multiple-site-choice"
+                                    data-admin-multiple-site="<?= $e($siteValue) ?>" aria-pressed="false"><?= $e($siteLabel) ?></button>
+                            <?php endforeach; ?>
+                        </div>
+                        <div class="admin-multiple-site-actions">
+                            <button type="button" class="admin-button is-muted" data-admin-multiple-all>Select all</button>
+                            <button type="button" class="admin-button is-muted" data-admin-multiple-clear>Clear</button>
+                        </div>
+                    </div>
+                </details>
                 <label class="admin-place-overwrite-switch" data-admin-overwrite-site-panel hidden>
                     <input type="checkbox" role="switch" data-admin-overwrite-site-answers>
                     <span aria-hidden="true"></span>
