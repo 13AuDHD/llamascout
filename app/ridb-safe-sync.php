@@ -7,6 +7,7 @@ require_once __DIR__ . '/ridb-canonical.php';
 require_once __DIR__ . '/ridb-public-presentation.php';
 require_once __DIR__ . '/ridb-complete-import.php';
 require_once __DIR__ . '/ridb-facility-details.php';
+require_once __DIR__ . '/ridb-linked-sync.php';
 
 function llama_ridb_safe_decode(mixed $json): array
 {
@@ -607,6 +608,10 @@ function llama_ridb_safe_sync_facility(
         throw new RuntimeException(
             'This RIDB facility has not been imported into Llama Scout yet.'
         );
+    }
+
+    if (llama_ridb_import_source_count($mainDb,$placeId) > 1) {
+        return llama_ridb_link_sync($mainDb,$ridbDb,$userId,$placeId,$facilityId);
     }
 
     $facility = llama_ridb_safe_cached_facility(
