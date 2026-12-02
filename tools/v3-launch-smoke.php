@@ -605,6 +605,43 @@ $check('Research Scout Rates and Closures evidence preserves mixed scope and quo
         'Saved evidence writes must require Admin and CSRF');
 });
 
+$check('Research Scout auto enrichment accepts scoped factual sources and preserves application checkpoints', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $item = ['scope'=>'site','key'=>'step_free_access','value'=>'0','evidence'=>'Access is by steps.',
+        'external'=>true,'source_url'=>'https://www.recreation.gov/camping/campsites/456',
+        'site_id'=>11,'ridb_site_id'=>'456','ridb_facility_id'=>'123'];
+    $assert(llama_research_auto_eligible($item,['123']), 'Exact linked Site facts can enrich automatically');
+    $assert(!llama_research_auto_eligible($item,['124']), 'Unlinked facility cannot enrich');
+    $assert(!llama_research_auto_eligible(array_replace($item,['source_url'=>'https://www.recreation.gov/camping/campsites/457']),['123']),
+        'Wrong Site source cannot enrich');
+    $place = ['scope'=>'place','key'=>'amenity_wifi','value'=>'1','evidence'=>'Wi-Fi is available.',
+        'external'=>true,'source_url'=>'https://www.recreation.gov/camping/campgrounds/123'];
+    $assert(llama_research_auto_eligible($place,['123']), 'Exact linked campground page can enrich automatically');
+    $assert(!llama_research_auto_eligible(array_replace($place,['source_url'=>'https://www.recreation.gov/camping/campgrounds/124']),['123'])
+        && !llama_research_auto_eligible(array_replace($place,['source_url'=>'https://www.fs.usda.gov/other']),['123']),
+        'Unbound official URLs remain exceptions');
+    $assert(llama_research_auto_eligible(array_replace($place,['external'=>false,'source_url'=>'']),['123'])
+        && !llama_research_auto_eligible(array_replace($place,['scope'=>'all_sites']),['123'])
+        && !llama_research_auto_eligible(array_replace($place,['evidence'=>'']),['123']),
+        'Automatic enrichment uses supported factual scope, not guesses or universal assumptions');
+    $parent = llama_research_batch_empty();
+    $parent['campground_batch'] = ['mode'=>'web','queue'=>[0,11],'cursor'=>2,'revision'=>4,'auto_apply'=>true,
+        'pending_apply'=>['run_id'=>str_repeat('a',32),'site_id'=>11,'hashes'=>[str_repeat('b',64)]],
+        'inflight'=>null,'statuses'=>[],'review_runs'=>[str_repeat('a',32)],'paused'=>'','applications'=>[]];
+    $assert(json_decode(llama_research_run_encode($parent),true,512,JSON_THROW_ON_ERROR)['campground_batch'] === $parent['campground_batch'],
+        'Pending application survives a reload even after last research target');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-batch.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-campground.php');
+    $assert(str_contains($source,'llama_research_apply_place($db,')
+        && str_contains($source,'llama_research_apply_sites($db,')
+        && str_contains($source,"empty(\$batch['pending_apply'])")
+        && str_contains($source,"(\$states[\$hash]['decision'] ?? 'pending') === 'pending'"),
+        'Automatic application must reuse guarded canonical writers and protect decisions');
+    $assert(strpos($page,'llama_research_batch_apply($db,') < strpos($page,'llama_research_batch_target($db,')
+        && str_contains($page,"(\$_POST['auto_apply'] ?? '') === '1'"),
+        'Persisted automatic enrichment authorization and no-charge application branch required');
+});
+
 $check('Research Scout campground queue groups preserve exact Site identities and budget checkpoints', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $item = static fn(int $id): array => ['key'=>'step_free_access','scope'=>'site','label'=>'Step-free access?',
