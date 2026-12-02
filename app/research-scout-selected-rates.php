@@ -28,7 +28,7 @@ function llama_research_selected_operation(array $item,array $season): array
     }
     if ($item['kind']==='closure') {
         if (!preg_match('/\b(?:closed|closure|unavailable)\b/i',$item['evidence'])
-            || preg_match('/\b(?:may|might|possibly|subject to|weather|unless|except|until further notice|road|trail|gate|office|water|restroom)\b/i',$item['evidence']))
+            || preg_match('/\b(?:may(?!\s+\d{1,2}(?:st|nd|rd|th)?\b)|might|possibly|subject to|weather|unless|except|until further notice|road|trail|gate|office|water|restroom|not\s+closed|not\s+unavailable)\b/i',$item['evidence']))
             throw new InvalidArgumentException('Closure evidence is qualified or may refer to another feature.');
         return ['type'=>'closure'];
     }
