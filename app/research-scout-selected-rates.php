@@ -15,8 +15,17 @@ function llama_research_selected_operation(array $item,array $season): array
     } elseif (!llama_research_rates_same_period($item,$season) || $item['start']==='' || $item['end']==='') {
         throw new InvalidArgumentException('Choose an active season matching both published dates exactly.');
     }
-    if ($item['kind']==='reservation' && in_array($item['reservation_method'],['reservable','first_come','not_reservable'],true))
+    if ($item['kind']==='reservation' && in_array($item['reservation_method'],['reservable','first_come','not_reservable'],true)) {
+        $pattern=match ($item['reservation_method']) {
+            'reservable'=>'/\b(?:reservable|reservations? (?:accepted|available|required)|can be reserved)\b/i',
+            'first_come'=>'/\b(?:first[\s-]+come[\s,/-]+first[\s-]+served|fcfs)\b/i',
+            'not_reservable'=>'/\b(?:not reservable|cannot be reserved|no reservations? (?:accepted|available))\b/i',
+        };
+        if (!preg_match($pattern,$item['evidence']) || preg_match('/\b(?:except|unless|subject to|may be)\b/i',$item['evidence'])
+            || ($item['reservation_method']==='reservable' && preg_match('/\b(?:not reservable|non.reservable|cannot be reserved|no reservations?)\b/i',$item['evidence'])))
+            throw new InvalidArgumentException('Reservation method needs explicit unqualified evidence.');
         return ['type'=>'reservation','method'=>$item['reservation_method']];
+    }
     if ($item['kind']==='closure') {
         if (!preg_match('/\b(?:closed|closure|unavailable)\b/i',$item['evidence'])
             || preg_match('/\b(?:may|might|possibly|subject to|weather|unless|except|until further notice|road|trail|gate|office|water|restroom)\b/i',$item['evidence']))
@@ -97,6 +106,8 @@ function llama_research_selected_rates_preview(PDO $db,int $placeId,string $runI
     $sites=array_column(llama_place_campsites($db,$placeId),null,'id');
     $doc=llama_pricing_document($db,['id'=>$placeId]);
     $contexts=$operation['type']==='rate'?llama_pricing_effective_site_contexts($db,$placeId,array_values($sites),$doc):[];
+    if ($operation['type']==='reservation' && !llama_report_current_store_available($db))
+        throw new RuntimeException('Canonical current-answer storage is unavailable.');
     $models=$operation['type']==='reservation'?llama_research_apply_site_models($db,$placeId):[];
     $parent=llama_season_answers_for_target($db,$placeId,$seasonId,['scope'=>'place','source'=>'place','id'=>$placeId]);
     $ready=[]; $rows=[];
@@ -125,7 +136,7 @@ function llama_research_selected_rates_preview(PDO $db,int $placeId,string $runI
         } elseif ($status!==null || isset($parent['seasonal_place_closed']) || isset($parent['seasonal_sites_closed'])) {
             $reason='Existing Site or Place seasonal status';
         }
-        $rows[$id]=['label'=>(string)($site['site_name']?:('Site #'.$id)),'reason'=>$reason,
+        $rows[$id]=['label'=>(string)(($site['site_name']??'')?:('Site #'.$id)),'reason'=>$reason,
             'status'=>$status,'answers'=>$answers];
         if ($reason==='') $ready[]=$id;
     }
