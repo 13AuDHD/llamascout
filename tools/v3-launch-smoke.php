@@ -43,6 +43,51 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('RIDB linked-source plan and Site collision screening preserve canonical identities', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/ridb-safe-sync.php';
+    $a = ['ridb_facility_id'=>'123','facility_name'=>'Bonito Campground','state_code'=>'AZ',
+        'latitude'=>'35.37','longitude'=>'-111.54','cached_campsite_count'=>0,
+        'linked_place'=>['place_id'=>'42','name'=>'Bonito Campground','status'=>'active']];
+    $b = ['ridb_facility_id'=>'456','facility_name'=>'BONITO CAMPGROUND','state_code'=>'AZ',
+        'latitude'=>null,'longitude'=>null,'cached_campsite_count'=>44,'linked_place'=>null];
+    $plan = llama_ridb_link_plan($a,$b);
+    $assert($plan !== null && $plan['place_id'] === 42 && $plan['incoming_id'] === '456'
+        && $plan['linked_id'] === '123', 'Complementary source must target the existing Place');
+    $assert(llama_ridb_link_plan($b,$a) === $plan, 'Link plan must work in either direction');
+    $decorated = $b + ['assessment'=>llama_ridb_duplicate_compare($a,$b),'manual'=>true];
+    $assert(llama_ridb_link_plan($a,$decorated) === $plan, 'UI-only keys must not invalidate reviewed fingerprint');
+    $changed = $b; $changed['cached_campsite_count'] = 45;
+    $assert(llama_ridb_link_plan($a,$changed)['fingerprint'] !== $plan['fingerprint'], 'Changed cached coverage must invalidate review');
+    $changed = $b; $changed['linked_place'] = ['place_id'=>43,'name'=>'Other','status'=>'active'];
+    $assert(llama_ridb_link_plan($a,$changed) === null, 'Two imported Places must not be merged');
+    $changed = $b; $changed['state_code'] = 'TX';
+    $assert(llama_ridb_link_plan($a,$changed) === null, 'Conflicting source records must be blocked');
+    $changed = $a; $changed['linked_place']['status'] = 'archived';
+    $assert(llama_ridb_link_plan($changed,$b) === null, 'Archived destination must not be linked');
+    $existing = [
+        ['site_name'=>'Site 001','site_code'=>'001','source_provider'=>'ridb','source_external_id'=>'10'],
+        ['site_name'=>'Campsite 12','site_code'=>'12','source_provider'=>'manual','source_external_id'=>null],
+    ];
+    $assert(llama_ridb_link_site_decision($existing,'10',['site_name'=>'Renamed']) === 'existing', 'Same Site source ID must be retained');
+    $assert(llama_ridb_link_site_decision($existing,'11',['site_name'=>'1']) === 'review', 'Padded Site number collision must be held');
+    $assert(llama_ridb_link_site_decision($existing,'12',['site_name'=>'Site 12']) === 'review', 'Manual Site collision must be held');
+    $assert(llama_ridb_link_site_decision($existing,'13',['site_name'=>'Site 13']) === 'new', 'Distinct new Site should be imported');
+    $assert(llama_ridb_link_site_decision($existing,'14',[]) === 'review', 'Unnamed Site needs review');
+    $root = dirname(__DIR__);
+    $link = file_get_contents($root.'/app/ridb-linked-sync.php');
+    $page = file_get_contents($root.'/admin/ridb-duplicates.php');
+    $safe = file_get_contents($root.'/app/ridb-safe-sync.php');
+    $direct = file_get_contents($root.'/app/ridb-import.php');
+    $assert(str_contains($link,'INSERT INTO place_external_sources') && str_contains($link,'FOR UPDATE')
+        && str_contains($link,'$db->rollBack()') && str_contains($link,'admin_users_audit('), 'Link transaction or audit missing');
+    $assert(!str_contains($link,'llama_ridb_import_facility_facts(') && !str_contains($link,'llama_ridb_canonical_sync_place('),
+        'Linked imports must not replace shared facility or canonical report data');
+    $assert(strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_ridb_link_confirm(')
+        && str_contains($page,"(\$_POST['confirm_same_place'] ?? '') !== '1'"), 'Explicit confirmation and CSRF required');
+    $assert(str_contains($safe,'return llama_ridb_link_sync(') && str_contains($direct,'llama_ridb_import_source_count($mainDb,$placeId) > 1'),
+        'Future reimports must respect linked-source mode');
+});
+
 $check('RIDB duplicate review recognizes complementary records without treating names as identity', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/ridb-duplicate-review.php';
     $description = 'A wooded campground with designated individual campsites and a paved access road near the river. Visitors can enjoy hiking and wildlife watching.';
