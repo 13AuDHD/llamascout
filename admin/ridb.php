@@ -478,6 +478,7 @@ $filters =
         $_GET
     );
 
+$filters = array_merge($filters,llama_ridb_browse_filters($_GET));
 $filters['status'] =
     llama_ridb_status_filter(
         $_GET['status']
@@ -603,7 +604,7 @@ if ($ridbDb instanceof PDO) {
             llama_ridb_status_catalog_facilities(
                 $ridbDb,
                 $filters,
-                50
+                $filters['per_page']
             );
 
         $types =
@@ -633,6 +634,9 @@ if ($ridbDb instanceof PDO) {
     }
 }
 
+$filters['page'] = (int)$catalog['page'];
+$maintenanceOpen = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || isset($_GET['source_change']) || isset($_GET['source_q'])
+    || $mirrorAutoRunning || $extractAutoRunning || $facilityRefreshAutoRunning;
 $mirrorCompleteCount = 0;
 
 foreach ($mirrorStates as $state) {
@@ -702,7 +706,482 @@ require __DIR__ . '/_header.php';
 </section>
 <?php endif; ?>
 
+<section class="admin-panel" id="ridb-catalog">
+<header class="admin-panel-header">
+    <div>
+        <p>Reference database · RIDB catalog</p>
+        <h2>
+            <?= number_format(
+                (int) (
+                    $catalog['total']
+                    ?? 0
+                )
+            ) ?>
+            matching facilities
+        </h2>
+    </div>
+</header>
+
+<p>Browse and import facilities directly. <a href="#ridb-maintenance" onclick="document.getElementById('ridb-maintenance').open=true">Maintenance and source statistics</a></p>
+<form
+    class="admin-user-action-box"
+    method="get"
+>
+<input type="hidden" name="letter" value="<?= moderation_e($filters['letter']) ?>">
+<div class="admin-integration-summary">
+<label>
+    <span>Search</span>
+    <input
+        type="search"
+        name="q"
+        value="<?= moderation_e(
+            (string) (
+                $filters['q']
+                ?? ''
+            )
+        ) ?>"
+        placeholder="Campground, facility name, RIDB ID..."
+    >
+</label>
+
+<label>
+    <span>State</span>
+    <select name="state">
+        <option value="">
+            All cached states
+        </option>
+
+        <?php foreach ($states as $state): ?>
+            <option
+                value="<?= moderation_e(
+                    (string) $state
+                ) ?>"
+                <?= (
+                    $filters['state']
+                    ?? ''
+                ) === $state
+                    ? 'selected'
+                    : '' ?>
+            >
+                <?= moderation_e(
+                    (string) $state
+                ) ?>
+            </option>
+        <?php endforeach; ?>
+    </select>
+</label>
+
+<label>
+    <span>Facility type</span>
+    <select name="type">
+        <option value="">
+            All facility types
+        </option>
+
+        <?php foreach ($types as $type): ?>
+            <option
+                value="<?= moderation_e(
+                    (string) $type
+                ) ?>"
+                <?= (
+                    $filters['type']
+                    ?? ''
+                ) === $type
+                    ? 'selected'
+                    : '' ?>
+            >
+                <?= moderation_e(
+                    (string) $type
+                ) ?>
+            </option>
+        <?php endforeach; ?>
+    </select>
+</label>
+
+<label>
+    <span>Reservable</span>
+    <select name="reservable">
+        <option value="">All</option>
+        <option
+            value="yes"
+            <?= (
+                $filters['reservable']
+                ?? ''
+            ) === 'yes'
+                ? 'selected'
+                : '' ?>
+        >
+            Yes
+        </option>
+        <option
+            value="no"
+            <?= (
+                $filters['reservable']
+                ?? ''
+            ) === 'no'
+                ? 'selected'
+                : '' ?>
+        >
+            No / unknown
+        </option>
+    </select>
+</label>
+
+<label>
+    <span>Llama Scout status</span>
+    <select name="status">
+        <option value="">
+            All source records
+        </option>
+
+        <option
+            value="not_imported"
+            <?= (
+                $filters['status']
+                ?? ''
+            ) === 'not_imported'
+                ? 'selected'
+                : '' ?>
+        >
+            Not imported
+        </option>
+
+        <option
+            value="imported"
+            <?= (
+                $filters['status']
+                ?? ''
+            ) === 'imported'
+                ? 'selected'
+                : '' ?>
+        >
+            Imported
+        </option>
+
+        <option
+            value="source_updated"
+            <?= (
+                $filters['status']
+                ?? ''
+            ) === 'source_updated'
+                ? 'selected'
+                : '' ?>
+        >
+            Source updated
+        </option>
+
+        <option
+            value="current"
+            <?= (
+                $filters['status']
+                ?? ''
+            ) === 'current'
+                ? 'selected'
+                : '' ?>
+        >
+            Imported and current
+        </option>
+    </select>
+</label>
+<label><span>Results per page</span><select name="per_page">
+    <?php foreach ([25,50,100] as $size): ?><option value="<?= $size ?>" <?= $filters['per_page']===$size?'selected':'' ?>><?= $size ?></option><?php endforeach; ?>
+</select></label>
+<label><span><input type="checkbox" name="show_hidden" value="1" <?= $filters['show_hidden']?'checked':'' ?>> Show disabled and unnamed records</span></label>
+<label><span><input type="checkbox" name="with_sites" value="1" <?= $filters['with_sites']?'checked':'' ?>> Only facilities with cached Sites</span></label>
+</div>
+
+<div class="admin-user-form-actions">
+    <button
+        class="admin-button"
+        type="submit"
+    >
+        Apply filters
+    </button>
+
+    <a
+        class="admin-button is-secondary"
+        href="/ridb.php"
+    >
+        Clear filters
+    </a>
+</div>
+</form>
+<nav aria-label="Browse facilities alphabetically" class="admin-user-form-actions" style="flex-wrap:wrap;gap:4px">
+    <?php foreach (['',...range('A','Z'),'#'] as $letter): ?>
+        <a class="admin-button <?= $filters['letter']===$letter?'':'is-secondary' ?>"
+            <?= $filters['letter']===$letter?'aria-current="true"':'' ?>
+            href="<?= moderation_e(llama_ridb_status_catalog_url(array_replace($filters,['letter'=>$letter,'page'=>1]))) ?>"><?= moderation_e($letter===''?'All':$letter) ?></a>
+    <?php endforeach; ?>
+</nav>
+<?php require __DIR__ . '/partials/ridb-catalog-pagination.php'; ?>
+</section>
+
 <section class="admin-panel">
+<?php if (
+    empty(
+        $catalog['rows']
+    )
+): ?>
+    <div class="admin-empty-state">
+        <h3>No matching RIDB facilities are cached yet.</h3>
+    </div>
+<?php else: ?>
+
+<form
+    method="post"
+    action="/ridb-import.php"
+>
+<input
+    type="hidden"
+    name="csrf_token"
+    value="<?= moderation_e(
+        moderation_csrf_token()
+    ) ?>"
+>
+<input
+    type="hidden"
+    name="return_url"
+    value="<?= moderation_e(
+        llama_ridb_status_catalog_url(
+            $filters
+        )
+    ) ?>"
+>
+
+<div class="admin-user-form-actions">
+    <button
+        class="admin-button"
+        type="submit"
+    >
+        Import / synchronize selected
+    </button>
+</div>
+
+<div class="admin-integration-table-wrap">
+<table class="admin-integration-table">
+<thead>
+<tr>
+    <th>Select</th>
+    <th>Facility</th>
+    <th>Type</th>
+    <th>Location</th>
+    <th>Reservable</th>
+    <th>Cached sites</th>
+    <th>Llama Scout</th>
+    <th>Action</th>
+</tr>
+</thead>
+<tbody>
+
+<?php foreach (
+    $catalog['rows']
+    as $row
+): ?>
+<?php
+$facilityId =
+    (string) (
+        $row['ridb_facility_id']
+        ?? ''
+    );
+
+$imported =
+    $importedLookup[
+        $facilityId
+    ]
+    ?? null;
+?>
+<tr>
+<td data-label="Select">
+    <input
+        type="checkbox"
+        name="facility_ids[]"
+        value="<?= moderation_e(
+            $facilityId
+        ) ?>"
+    >
+</td>
+
+<td data-label="Facility">
+    <strong>
+        <?= moderation_e(
+            (string) (
+                $row['facility_name']
+                ?? 'Unnamed facility'
+            )
+        ) ?>
+    </strong>
+    <small>
+        RIDB <?= moderation_e($facilityId) ?>
+    </small>
+</td>
+
+<td data-label="Type">
+    <?= moderation_e(
+        (string) (
+            $row[
+                'facility_type_description'
+            ]
+            ?? ''
+        )
+    ) ?>
+</td>
+
+<td data-label="Location">
+    <?php
+    $location =
+        array_filter(
+            [
+                trim(
+                    (string) (
+                        $row['city']
+                        ?? ''
+                    )
+                ),
+                trim(
+                    (string) (
+                        $row['state_code']
+                        ?? ''
+                    )
+                ),
+            ]
+        );
+    ?>
+    <?= $location
+        ? moderation_e(
+            implode(
+                ', ',
+                $location
+            )
+        )
+        : 'Not indexed yet' ?>
+</td>
+
+<td data-label="Reservable">
+    <?= (int) (
+        $row['reservable']
+        ?? 0
+    ) === 1
+        ? 'Yes'
+        : 'No / unknown' ?>
+</td>
+
+<td data-label="Cached sites">
+    <?= number_format(
+        (int) (
+            $row[
+                'cached_campsite_count'
+            ]
+            ?? 0
+        )
+    ) ?>
+</td>
+
+<td data-label="Llama Scout">
+    <?php
+    $syncStatus =
+        trim(
+            (string) (
+                $row['sync_status']
+                ?? ''
+            )
+        );
+
+    $statusPlaceId =
+        (int) (
+            $row['place_id']
+            ?? (
+                $imported['place_id']
+                ?? 0
+            )
+        );
+    ?>
+
+    <?php if ($statusPlaceId > 0): ?>
+        <strong>
+            <?= $syncStatus === 'source_updated'
+                ? 'Source updated'
+                : 'Imported' ?>
+        </strong>
+
+        <small>
+            Place #
+            <?= number_format(
+                $statusPlaceId
+            ) ?>
+        </small>
+
+        <?php if (
+            $syncStatus
+            === 'source_updated'
+        ): ?>
+            <small>
+                RIDB has newer source data
+            </small>
+        <?php elseif (
+            $syncStatus === 'current'
+        ): ?>
+            <small>
+                Source current
+            </small>
+        <?php endif; ?>
+    <?php else: ?>
+        Not imported
+    <?php endif; ?>
+</td>
+
+<td data-label="Action">
+    <div class="admin-user-form-actions">
+        <a
+            class="admin-button is-secondary"
+            href="/ridb-facility.php?id=<?= rawurlencode($facilityId) ?>&amp;return_url=<?= rawurlencode(llama_ridb_status_catalog_url($filters)) ?>"
+            target="_blank" rel="noopener"
+        >
+            Inspect
+        </a>
+        <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
+
+        <?php if ($imported): ?>
+            <a
+                class="admin-button"
+                href="https://llamascout.com/place.php?slug=<?= rawurlencode(
+                    (string) (
+                        $imported['slug']
+                        ?? ''
+                    )
+                ) ?>"
+                target="_blank"
+                rel="noopener"
+            >
+                Open Place
+            </a>
+        <?php endif; ?>
+    </div>
+</td>
+</tr>
+<?php endforeach; ?>
+
+</tbody>
+</table>
+</div>
+
+<div class="admin-user-form-actions">
+    <button
+        class="admin-button"
+        type="submit"
+    >
+        Import / synchronize selected
+    </button>
+</div>
+</form>
+
+<?php require __DIR__ . '/partials/ridb-catalog-pagination.php'; ?>
+
+<?php endif; ?>
+</section>
+
+<details class="admin-panel" id="ridb-maintenance" <?= $maintenanceOpen ? 'open' : '' ?>>
+    <summary style="cursor:pointer"><strong>RIDB maintenance and source statistics</strong> · Source mirror, extraction, refresh and normalization</summary>
+    <section class="admin-panel">
 <header class="admin-panel-header">
     <div>
         <p>RIDB control center</p>
@@ -1365,7 +1844,7 @@ $complete =
 <td data-label="Type"><?= moderation_e((string) ($change['facility_type_description'] ?? '')) ?></td>
 <td data-label="Location"><?= moderation_e(trim(implode(', ', array_filter([(string) ($change['city'] ?? ''), (string) ($change['state_code'] ?? '')])))) ?></td>
 <td data-label="RIDB updated"><?= moderation_e((string) ($change['source_last_updated'] ?? '')) ?></td>
-<td data-label="Action"><a class="admin-button is-secondary" href="/ridb-facility.php?id=<?= rawurlencode((string) ($change['ridb_facility_id'] ?? '')) ?>">Inspect</a></td>
+<td data-label="Action"><a class="admin-button is-secondary" href="/ridb-facility.php?id=<?= rawurlencode((string) ($change['ridb_facility_id'] ?? '')) ?>&amp;return_url=<?= rawurlencode(llama_ridb_status_catalog_url($filters)) ?>" target="_blank" rel="noopener">Inspect</a></td>
 </tr>
 <?php endforeach; ?>
 </tbody></table></div>
@@ -1456,540 +1935,8 @@ $complete =
 </div>
 </section>
 
-<section class="admin-panel">
-<header class="admin-panel-header">
-    <div>
-        <p>Reference database</p>
-        <h2>
-            <?= number_format(
-                (int) (
-                    $catalog['total']
-                    ?? 0
-                )
-            ) ?>
-            matching facilities
-        </h2>
-    </div>
-</header>
 
-<form
-    class="admin-user-action-box"
-    method="get"
->
-<div class="admin-integration-summary">
-<label>
-    <span>Search</span>
-    <input
-        type="search"
-        name="q"
-        value="<?= moderation_e(
-            (string) (
-                $filters['q']
-                ?? ''
-            )
-        ) ?>"
-        placeholder="Campground, facility name, RIDB ID..."
-    >
-</label>
-
-<label>
-    <span>State</span>
-    <select name="state">
-        <option value="">
-            All cached states
-        </option>
-
-        <?php foreach ($states as $state): ?>
-            <option
-                value="<?= moderation_e(
-                    (string) $state
-                ) ?>"
-                <?= (
-                    $filters['state']
-                    ?? ''
-                ) === $state
-                    ? 'selected'
-                    : '' ?>
-            >
-                <?= moderation_e(
-                    (string) $state
-                ) ?>
-            </option>
-        <?php endforeach; ?>
-    </select>
-</label>
-
-<label>
-    <span>Facility type</span>
-    <select name="type">
-        <option value="">
-            All facility types
-        </option>
-
-        <?php foreach ($types as $type): ?>
-            <option
-                value="<?= moderation_e(
-                    (string) $type
-                ) ?>"
-                <?= (
-                    $filters['type']
-                    ?? ''
-                ) === $type
-                    ? 'selected'
-                    : '' ?>
-            >
-                <?= moderation_e(
-                    (string) $type
-                ) ?>
-            </option>
-        <?php endforeach; ?>
-    </select>
-</label>
-
-<label>
-    <span>Reservable</span>
-    <select name="reservable">
-        <option value="">All</option>
-        <option
-            value="yes"
-            <?= (
-                $filters['reservable']
-                ?? ''
-            ) === 'yes'
-                ? 'selected'
-                : '' ?>
-        >
-            Yes
-        </option>
-        <option
-            value="no"
-            <?= (
-                $filters['reservable']
-                ?? ''
-            ) === 'no'
-                ? 'selected'
-                : '' ?>
-        >
-            No / unknown
-        </option>
-    </select>
-</label>
-
-<label>
-    <span>Llama Scout status</span>
-    <select name="status">
-        <option value="">
-            All source records
-        </option>
-
-        <option
-            value="not_imported"
-            <?= (
-                $filters['status']
-                ?? ''
-            ) === 'not_imported'
-                ? 'selected'
-                : '' ?>
-        >
-            Not imported
-        </option>
-
-        <option
-            value="imported"
-            <?= (
-                $filters['status']
-                ?? ''
-            ) === 'imported'
-                ? 'selected'
-                : '' ?>
-        >
-            Imported
-        </option>
-
-        <option
-            value="source_updated"
-            <?= (
-                $filters['status']
-                ?? ''
-            ) === 'source_updated'
-                ? 'selected'
-                : '' ?>
-        >
-            Source updated
-        </option>
-
-        <option
-            value="current"
-            <?= (
-                $filters['status']
-                ?? ''
-            ) === 'current'
-                ? 'selected'
-                : '' ?>
-        >
-            Imported and current
-        </option>
-    </select>
-</label>
-</div>
-
-<div class="admin-user-form-actions">
-    <button
-        class="admin-button"
-        type="submit"
-    >
-        Apply filters
-    </button>
-
-    <a
-        class="admin-button is-secondary"
-        href="/ridb.php"
-    >
-        Clear filters
-    </a>
-</div>
-</form>
-</section>
-
-<section class="admin-panel">
-<?php if (
-    empty(
-        $catalog['rows']
-    )
-): ?>
-    <div class="admin-empty-state">
-        <h3>No matching RIDB facilities are cached yet.</h3>
-    </div>
-<?php else: ?>
-
-<form
-    method="post"
-    action="/ridb-import.php"
->
-<input
-    type="hidden"
-    name="csrf_token"
-    value="<?= moderation_e(
-        moderation_csrf_token()
-    ) ?>"
->
-<input
-    type="hidden"
-    name="return_url"
-    value="<?= moderation_e(
-        llama_ridb_status_catalog_url(
-            $filters
-        )
-    ) ?>"
->
-
-<div class="admin-user-form-actions">
-    <button
-        class="admin-button"
-        type="submit"
-    >
-        Import / synchronize selected
-    </button>
-</div>
-
-<div class="admin-integration-table-wrap">
-<table class="admin-integration-table">
-<thead>
-<tr>
-    <th>Select</th>
-    <th>Facility</th>
-    <th>Type</th>
-    <th>Location</th>
-    <th>Reservable</th>
-    <th>Cached sites</th>
-    <th>Llama Scout</th>
-    <th>Action</th>
-</tr>
-</thead>
-<tbody>
-
-<?php foreach (
-    $catalog['rows']
-    as $row
-): ?>
-<?php
-$facilityId =
-    (string) (
-        $row['ridb_facility_id']
-        ?? ''
-    );
-
-$imported =
-    $importedLookup[
-        $facilityId
-    ]
-    ?? null;
-?>
-<tr>
-<td data-label="Select">
-    <input
-        type="checkbox"
-        name="facility_ids[]"
-        value="<?= moderation_e(
-            $facilityId
-        ) ?>"
-    >
-</td>
-
-<td data-label="Facility">
-    <strong>
-        <?= moderation_e(
-            (string) (
-                $row['facility_name']
-                ?? 'Unnamed facility'
-            )
-        ) ?>
-    </strong>
-    <small>
-        RIDB <?= moderation_e($facilityId) ?>
-    </small>
-</td>
-
-<td data-label="Type">
-    <?= moderation_e(
-        (string) (
-            $row[
-                'facility_type_description'
-            ]
-            ?? ''
-        )
-    ) ?>
-</td>
-
-<td data-label="Location">
-    <?php
-    $location =
-        array_filter(
-            [
-                trim(
-                    (string) (
-                        $row['city']
-                        ?? ''
-                    )
-                ),
-                trim(
-                    (string) (
-                        $row['state_code']
-                        ?? ''
-                    )
-                ),
-            ]
-        );
-    ?>
-    <?= $location
-        ? moderation_e(
-            implode(
-                ', ',
-                $location
-            )
-        )
-        : 'Not indexed yet' ?>
-</td>
-
-<td data-label="Reservable">
-    <?= (int) (
-        $row['reservable']
-        ?? 0
-    ) === 1
-        ? 'Yes'
-        : 'No / unknown' ?>
-</td>
-
-<td data-label="Cached sites">
-    <?= number_format(
-        (int) (
-            $row[
-                'cached_campsite_count'
-            ]
-            ?? 0
-        )
-    ) ?>
-</td>
-
-<td data-label="Llama Scout">
-    <?php
-    $syncStatus =
-        trim(
-            (string) (
-                $row['sync_status']
-                ?? ''
-            )
-        );
-
-    $statusPlaceId =
-        (int) (
-            $row['place_id']
-            ?? (
-                $imported['place_id']
-                ?? 0
-            )
-        );
-    ?>
-
-    <?php if ($statusPlaceId > 0): ?>
-        <strong>
-            <?= $syncStatus === 'source_updated'
-                ? 'Source updated'
-                : 'Imported' ?>
-        </strong>
-
-        <small>
-            Place #
-            <?= number_format(
-                $statusPlaceId
-            ) ?>
-        </small>
-
-        <?php if (
-            $syncStatus
-            === 'source_updated'
-        ): ?>
-            <small>
-                RIDB has newer source data
-            </small>
-        <?php elseif (
-            $syncStatus === 'current'
-        ): ?>
-            <small>
-                Source current
-            </small>
-        <?php endif; ?>
-    <?php else: ?>
-        Not imported
-    <?php endif; ?>
-</td>
-
-<td data-label="Action">
-    <div class="admin-user-form-actions">
-        <a
-            class="admin-button is-secondary"
-            href="/ridb-facility.php?id=<?= rawurlencode(
-                $facilityId
-            ) ?>"
-        >
-            Inspect
-        </a>
-        <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
-
-        <?php if ($imported): ?>
-            <a
-                class="admin-button"
-                href="https://llamascout.com/place.php?slug=<?= rawurlencode(
-                    (string) (
-                        $imported['slug']
-                        ?? ''
-                    )
-                ) ?>"
-                target="_blank"
-                rel="noopener"
-            >
-                Open Place
-            </a>
-        <?php endif; ?>
-    </div>
-</td>
-</tr>
-<?php endforeach; ?>
-
-</tbody>
-</table>
-</div>
-
-<div class="admin-user-form-actions">
-    <button
-        class="admin-button"
-        type="submit"
-    >
-        Import / synchronize selected
-    </button>
-</div>
-</form>
-
-<nav
-    class="admin-user-form-actions"
-    aria-label="RIDB catalog pages"
->
-<?php if (
-    (int) (
-        $catalog['page']
-        ?? 1
-    ) > 1
-): ?>
-<?php
-$previousFilters =
-    $filters;
-
-$previousFilters['page'] =
-    (int) $catalog['page']
-    - 1;
-?>
-<a
-    class="admin-button is-secondary"
-    href="<?= moderation_e(
-        llama_ridb_status_catalog_url(
-            $previousFilters
-        )
-    ) ?>"
->
-    Previous
-</a>
-<?php endif; ?>
-
-<span>
-    Page
-    <?= number_format(
-        (int) (
-            $catalog['page']
-            ?? 1
-        )
-    ) ?>
-    of
-    <?= number_format(
-        (int) (
-            $catalog['pages']
-            ?? 1
-        )
-    ) ?>
-</span>
-
-<?php if (
-    (int) (
-        $catalog['page']
-        ?? 1
-    )
-    < (int) (
-        $catalog['pages']
-        ?? 1
-    )
-): ?>
-<?php
-$nextFilters =
-    $filters;
-
-$nextFilters['page'] =
-    (int) $catalog['page']
-    + 1;
-?>
-<a
-    class="admin-button is-secondary"
-    href="<?= moderation_e(
-        llama_ridb_status_catalog_url(
-            $nextFilters
-        )
-    ) ?>"
->
-    Next
-</a>
-<?php endif; ?>
-</nav>
-
-<?php endif; ?>
-</section>
+</details>
 
 <?php if ($facilityRefreshAutoRunning): ?>
 <form id="ridb-auto-next" method="post" hidden>
