@@ -109,14 +109,16 @@ function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $sit
 
 /** Reuse the paid pilot and committed reservation. Caller owns nonce/CSRF.
  * Start a durable run first and never retry automatically. */
-function llama_research_site_ai_run(PDO $db,int $placeId,int $actor,array $context,?callable $runner=null): string
+function llama_research_site_ai_run(PDO $db,int $placeId,int $actor,array $context,?callable $runner=null,bool $web=false): string
 {
-    if (($context['id'] ?? null) !== $placeId || empty($context['individual_site']) || !$context['fields'] || $context['source'] === '') {
+    if (($context['id'] ?? null) !== $placeId || empty($context['individual_site']) || !$context['fields'] || (!$web && $context['source'] === '')) {
         throw new InvalidArgumentException('No eligible individual Site research.');
     }
-    $id = llama_research_run_start($db,$placeId,$actor,'local',$context);
+    $id = llama_research_run_start($db,$placeId,$actor,$web ? 'web' : 'local',$context);
     try {
-        $runner ??= static fn(array $input): array => llama_research_pilot_run($db,$input,false);
+        $runner ??= static fn(array $input): array => $web
+            ? llama_research_pilot_run_workflow($db,$input)
+            : llama_research_pilot_run($db,$input,false);
         $result = $runner($context);
         $result['site_target'] = $context['individual_site'];
         llama_research_run_save($db,$placeId,$id,$result,'completed');
