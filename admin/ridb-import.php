@@ -54,20 +54,13 @@ $facilityIds =
         )
     );
 
-$returnUrl =
-    trim(
-        (string) (
-            $_POST['return_url']
-            ?? '/ridb.php'
-        )
-    );
-
-if (
-    !str_starts_with($returnUrl, '/')
-    || str_starts_with($returnUrl, '//')
-) {
+$returnUrl = $_POST['return_url'] ?? '/ridb.php';
+// Only allow known RIDB navigation destinations; not arbitrary paths or URLs.
+if (!is_string($returnUrl) || strlen($returnUrl)>8192
+    || !preg_match('~^/(?:ridb|ridb-facility)\.php(?:\?[^#\r\n]*)?$~D',$returnUrl)) {
     $returnUrl = '/ridb.php';
 }
+$returnToInspector = str_starts_with($returnUrl,'/ridb-facility.php?');
 
 if (
     ($_SERVER['REQUEST_METHOD'] ?? '')
@@ -285,7 +278,7 @@ require __DIR__ . '/_header.php';
         $returnUrl
     ) ?>"
 >
-    Back to RIDB catalog
+    <?= $returnToInspector ? 'Back to facility inspection' : 'Back to RIDB catalog' ?>
 </a>
 </div>
 </section>
