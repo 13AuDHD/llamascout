@@ -722,7 +722,7 @@ require __DIR__ . '/_header.php';
     </div>
 </header>
 
-<p>Browse and import facilities directly. <a href="#ridb-maintenance" onclick="document.getElementById('ridb-maintenance').open=true">Maintenance and source statistics</a></p>
+<p>Browse and import facilities directly. <a href="<?= moderation_e(llama_ridb_status_catalog_url($filters)) ?>">Refresh this page</a> · <a href="#ridb-maintenance" onclick="document.getElementById('ridb-maintenance').open=true">Maintenance and source statistics</a></p>
 <form
     class="admin-user-action-box"
     method="get"
