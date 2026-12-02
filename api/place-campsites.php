@@ -158,6 +158,7 @@ try {
     if (($_GET['mode'] ?? '') === 'catalog') {
         $state = llama_place_campsite_browser_state($place, $sites);
         $catalog = [];
+        $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id')) : [];
 
         foreach ($sites as $site) {
             if (!$canRead) {
@@ -466,6 +467,7 @@ try {
                 'seasonal_operating_status' => $site['seasonal_operating_status'] ?? null,
                 'reservation_method' => $site['reservation_method'] ?? null,
                 'accessible_pill' => (bool) ($site['accessible_pill'] ?? false),
+                'cell_rating' => $cellRatings[(int) ($site['id'] ?? 0)] ?? null,
                 'closure_reason' => $site['closure_reason'] ?? null,
                 'expected_reopening' => $site['expected_reopening'] ?? null,
                 'closure_verified_at' => $site['closure_verified_at'] ?? null,

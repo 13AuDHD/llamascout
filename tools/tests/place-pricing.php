@@ -147,6 +147,14 @@ $many = array_map(static fn($i) => array_merge($site, ['id' => $i]), range(3, 40
 check(count(llama_pricing_enrich_sites($db, ['id' => 1], $many, $loaded)) === 400, '400 Sites share one rate card');
 $unresolved = llama_pricing_enrich_sites($db, ['id' => 1], [$site], $loaded)[0];
 check($unresolved['pricing_summary'] === '', 'Public Site summary omits the internal pricing review message');
+require_once dirname(__DIR__,2).'/app/place-report/site-booking.php';
+$ratingInsert = $db->prepare("INSERT INTO place_report_current_answers VALUES (1,'site','campsite_record',?,'connectivity_overall',?,?)");
+foreach ([[2,'answered',1],[3,'answered',5],[4,'unknown',null],[5,'answered',6],[99,'answered',4]] as [$id,$state,$rating]) {
+    $ratingInsert->execute([$id,$state,json_encode($rating)]);
+}
+check(llama_authorized_site_cell_ratings($db,1,[2,3,4,5]) === [2=>1,3=>5],
+    'Only valid directly recorded overall cell ratings for supplied Sites are returned');
+check(llama_authorized_site_cell_ratings($db,1,[]) === [],'Empty Site scope returns no ratings');
 echo "PASS: shared pricing rules, canonical validation, storage reads, public projection, and 400-Site matching\n";
 
 $old = $doc; unset($old['profile']);

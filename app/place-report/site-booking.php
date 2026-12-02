@@ -164,3 +164,26 @@ function llama_authorized_site_accessibility_overrides(
     }
     return $out;
 }
+
+/** Only for authorized Site catalog consumers. Connectivity never inherits. */
+function llama_authorized_site_cell_ratings(PDO $db,int $placeId,array $authorizedSiteIds): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval',$authorizedSiteIds),
+        static fn(int $id): bool => $id > 0)));
+    $out = [];
+    foreach (array_chunk($ids,400) as $batch) {
+        $marks = implode(',',array_fill(0,count($batch),'?'));
+        $q = $db->prepare('SELECT target_id, answer_state, value_json FROM place_report_current_answers
+            WHERE place_id = ? AND target_scope = ? AND target_source = ? AND question_key = ?
+            AND target_id IN ('.$marks.')');
+        $q->execute([$placeId,'site','campsite_record','connectivity_overall',...$batch]);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $value = json_decode((string)$row['value_json'],true);
+            if ($row['answer_state'] === 'answered' && (is_int($value) || is_string($value))
+                && preg_match('/^[1-5]$/D',(string)$value)) {
+                $out[(int)$row['target_id']] = (int)$value;
+            }
+        }
+    }
+    return $out;
+}

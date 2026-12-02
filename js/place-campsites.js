@@ -283,6 +283,15 @@
         return node.innerHTML;
     };
 
+    const cellSignal = (value) => {
+        if (!hasCompleteAccess) return '';
+        const rating = Number(value);
+        const known = Number.isInteger(rating) && rating >= 1 && rating <= 5;
+        const label = known ? (rating === 1 ? 'No cell service' : 'Overall cell service: ' + rating + ' of 5') : 'Cell service not reported';
+        const bars = Array.from({length:4}, (_,i) => '<span class="cell-bar' + (known && i < rating - 1 ? ' is-filled' : '') + '" aria-hidden="true"></span>').join('');
+        return '<span class="place-campsite-cell-signal' + (known && rating === 1 ? ' is-none' : '') + '" title="' + escapeHtml(label) + '" role="img" aria-label="' + escapeHtml(label) + '">' + bars + (!known ? '<span aria-hidden="true">?</span>' : '') + '</span>';
+    };
+
     const clean = (value) =>
         String(
             value ?? ''
@@ -2030,12 +2039,16 @@
                                     data-campsite-id="${escapeHtml(site.feature_id)}"
                                     aria-current="${isSelected ? 'true' : 'false'}"
                                 >
+                                    <span class="place-campsite-row-heading">
                                     <span class="place-campsite-row-name">
                                         ${escapeHtml(
                                             smartCase(
                                                 site.display_name
                                             )
                                         )}
+                                    </span>
+
+                                    ${cellSignal(site.cell_rating)}
                                     </span>
 
                                     <span class="place-campsite-row-badges">
