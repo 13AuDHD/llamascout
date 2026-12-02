@@ -116,7 +116,8 @@ foreach ([
 ] as $fixture) {
     check(llama_pricing_match(['hookups'=>'none'],$fixture) === 1, 'Non-electric pricing accepts absence of known power');
     check(llama_pricing_match(['hookups'=>'electric'],$fixture) === null, 'No accidental electric match');
-    check(llama_pricing_for_site($utilityDoc,$fixture)['amount'] === 18.0, 'Non-electric pricing resolves consistently');
+    check(llama_pricing_for_site($utilityDoc,$fixture,'2027-05-04')['amount'] === 18.0, 'Non-electric pricing resolves consistently');
+    check(llama_pricing_for_site($utilityDoc,$fixture)['label'] === '$18 / night', 'Undated non-electric pricing displays its published range');
 }
 foreach ([
     ['electric_hookup'=>true],
@@ -130,14 +131,15 @@ foreach ([
 }
 $fullUtilityDoc = $utilityDoc;
 $fullUtilityDoc['rows'][] = ['match'=>['hookups'=>'full'],'price'=>30,'unit'=>'night'];
-check(llama_pricing_for_site($fullUtilityDoc,['electric_hookup'=>true,'water_hookup'=>true,'sewer_hookup'=>true])['amount'] === 30.0, 'Full hookups retain higher specificity');
+$fullUtilityDoc = llama_pricing_validate($fullUtilityDoc);
+check(llama_pricing_for_site($fullUtilityDoc,['electric_hookup'=>true,'water_hookup'=>true,'sewer_hookup'=>true],'2027-05-04')['amount'] === 30.0, 'Full hookups retain higher specificity');
 $powerAnswer = $db->prepare("INSERT INTO place_report_current_answers VALUES (1,'site','campsite_record',?,?,?,?)");
 $powerAnswer->execute([10,'hookup_electric_service','answered',json_encode('30a')]);
 $powerAnswer->execute([11,'hookup_electric_service','unknown','null']);
 $powerAnswer->execute([12,'hookup_electric_service','unknown','null']);
 $powerAnswer->execute([13,'hookup_electric_service','answered',json_encode('none')]);
 $utilitySites = [['id'=>10],['id'=>11],['id'=>12,'electric_hookup'=>true],['id'=>13,'electric_hookup'=>true]];
-$resolvedUtilities = llama_pricing_enrich_sites($db,['id'=>1],$utilitySites,$utilityDoc);
+$resolvedUtilities = llama_pricing_enrich_sites($db,['id'=>1],$utilitySites,$utilityDoc,'2027-05-04');
 check(array_column(array_column($resolvedUtilities,'pricing'),'amount') === [24.0,18.0,24.0,18.0],
     'Canonical override, unknown fallback, known imported power and explicit None resolve correctly');
 check(!array_key_exists('electric_hookup',$resolvedUtilities[1]), 'Pricing does not manufacture a verified hookup answer');
