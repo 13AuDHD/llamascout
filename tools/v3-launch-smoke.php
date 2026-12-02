@@ -605,6 +605,39 @@ $check('Research Scout Rates and Closures evidence preserves mixed scope and quo
         'Saved evidence writes must require Admin and CSRF');
 });
 
+$check('Research Scout campground queue groups preserve exact Site identities and budget checkpoints', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $item = static fn(int $id): array => ['key'=>'step_free_access','scope'=>'site','label'=>'Step-free access?',
+        'value'=>'0','answer_label'=>'No','evidence'=>'Official Site access description','source_label'=>'Official Site',
+        'source_url'=>'https://www.recreation.gov/camping/campsites/'.$id,'external'=>true,
+        'site_id'=>$id,'site_label'=>'Site '.$id,'ridb_site_id'=>(string)$id,'ridb_facility_id'=>'123'];
+    $first = llama_research_batch_empty();
+    $first['proposals'] = [$item(11)];
+    $first['diagnostics']['questions'] = ['step_free_access'=>['label'=>'Step-free access?','status'=>'web_review']];
+    $first['estimated_microusd'] = 123; $first['request_ids'] = ['first'];
+    $second = $first; $second['proposals'] = [$item(12)]; $second['estimated_microusd'] = 456; $second['request_ids'] = ['second'];
+    $combined = llama_research_batch_merge(llama_research_batch_merge(llama_research_batch_empty(),$first,11),$second,12);
+    $assert(array_column($combined['proposals'],'site_id') === [11,12] && count(llama_research_review_proposals($combined)) === 2,
+        'Review group must keep exact distinct Site identities');
+    $assert($combined['estimated_microusd'] === 579 && $combined['request_ids'] === ['first','second']
+        && array_keys($combined['diagnostics']['questions']) === ['11:step_free_access','12:step_free_access'],
+        'Group must preserve cost and independent Site diagnostics');
+    $parent = llama_research_batch_empty();
+    $parent['campground_batch'] = ['mode'=>'web','queue'=>[0,11,12],'cursor'=>1,'revision'=>2,
+        'inflight'=>null,'statuses'=>[],'review_runs'=>[],'paused'=>''];
+    $assert(json_decode(llama_research_run_encode($parent),true,512,JSON_THROW_ON_ERROR)['campground_batch'] === $parent['campground_batch'],
+        'Queue state survives durable saved research encoding');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-batch.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-campground.php');
+    $assert(str_contains($source,'FOR UPDATE') && str_contains($source,"count(\$candidate['proposals'])<=500")
+        && str_contains($source,'llama_research_budget_snapshot(') && str_contains($source,'llama_research_individual_preview('),
+        'Queue must lock claims, split review groups, and scan cached evidence before paid research');
+    $assert(strpos($page,'moderation_require_admin()') < strpos($page,'llama_research_batch_start(')
+        && strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_research_batch_claim(')
+        && strpos($page,'llama_research_batch_claim(') < strpos($page,'llama_research_batch_target('),
+        'Admin, CSRF and committed claim must precede processing');
+});
+
 $check('Research Scout AI Site extraction excludes free facts and binds results to one verified Site', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-site-ai.php';
     $identity = ['site_id'=>11,'site_label'=>'Site 7','ridb_site_id'=>'456','ridb_facility_id'=>'123'];
