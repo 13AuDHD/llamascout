@@ -181,16 +181,22 @@ function llama_research_pilot_linked_sources(array $place,array $official,array 
         }
     }
     unset($passage);
+    $shortened = false;
     foreach ($records as $id=>$record) {
-        $group = llama_research_pilot_sources([],['source_provider'=>'Recreation.gov / RIDB'],
-            $record['cached'] ?? [],$record['fresh'] ?? []);
-        // Give notices and fee text priority over repeated long descriptions.
-        usort($group,static function(array $a,array $b): int {
-            $priority = static fn(array $p): int => str_contains($p['label'],'notices') || str_contains($p['label'],'fees') ? 0 : 1;
-            return $priority($a) <=> $priority($b);
-        });
-        foreach ($group as &$passage) $passage['label'] .= ' (facility #'.$id.')';
-        unset($passage);
+        $group = [];
+        $fields = ['FacilityImportantNotices'=>'important notices','FacilityUseFeeDescription'=>'facility fees']
+            + llama_research_pilot_ridb_fields();
+        foreach ($fields as $key=>$label) {
+            foreach (['fresh'=>'Fresh','cached'=>'Cached'] as $kind=>$prefix) {
+                $value = llama_ridb_record_value($record[$kind] ?? [],[$key],'');
+                if (!is_string($value)) continue;
+                $text = llama_research_pilot_plain_text($value);
+                if ($text === '') continue;
+                if (strlen($text)>24000) $shortened = true;
+                $group[] = ['label'=>$prefix.' RIDB '.$label.' (facility #'.$id.')',
+                    'text'=>mb_strcut($text,0,24000,'UTF-8')];
+            }
+        }
         $groups[] = $group;
     }
     $groups = array_values(array_filter($groups));
@@ -204,7 +210,7 @@ function llama_research_pilot_linked_sources(array $place,array $official,array 
         $allocations[$i] += $extra;
         $left -= $extra;
     }
-    $sources = []; $seen = []; $truncated = false;
+    $sources = []; $seen = []; $truncated = $shortened;
     foreach ($groups as $i=>$group) {
         $remaining = $allocations[$i];
         foreach ($group as $passage) {
