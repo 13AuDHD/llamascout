@@ -21,7 +21,8 @@ try {
     $canRun = $budget['model_id'] === 'gpt-6-luna'
         && $budget['available'] >= llama_research_pilot_reservation()
         && llama_research_openai_key(app_config()) !== null
-        && function_exists('curl_init') && $context['source'] !== '' && $context['fields']
+        && function_exists('curl_init') && $context['fields']
+        && ($context['source'] !== '' || $budget['available'] >= llama_research_pilot_reservation(true))
         && session_status() === PHP_SESSION_ACTIVE;
 } catch (Throwable $e) {
     $error = 'Place or research budget unavailable. Check the Place and the budget migration.';
@@ -46,6 +47,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         }
     }
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $mode = $_POST['research_mode'] ?? 'local';
+    $web = $mode === 'web';
     $nonce = $_POST['pilot_nonce'] ?? null;
     $pending = $_SESSION['research_pilot_nonce'] ?? null;
     if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])
@@ -55,11 +58,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         $error = 'The research form expired or was already submitted. Review the preview before running again.';
     } else {
         unset($_SESSION['research_pilot_nonce']);
-        if (!$canRun || ($pending['hash'] ?? '') !== hash('sha256',serialize($context))) {
+        if (!$canRun || !in_array($mode,['local','web'],true)
+            || (!$web && $context['source'] === '')
+            || $budget['available'] < llama_research_pilot_reservation($web)
+            || ($pending['hash'] ?? '') !== hash('sha256',serialize($context))) {
             $error = 'The Place, eligible questions or budget changed. Review the current preview.';
         } else {
             try {
-                $result = llama_research_pilot_run($db,$context);
+                $result = llama_research_pilot_run($db,$context,$web);
             } catch (Throwable $e) {
                 $error = $e instanceof RuntimeException ? $e->getMessage() : 'Research could not be completed.';
             }
@@ -90,11 +96,12 @@ require __DIR__ . '/_header.php';
     </header>
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($error) ?></p></div><?php endif; ?>
-        <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. No general web search, Resource edits or publishing.</p>
+        <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. Optional official-site web research supplements the imported material. No Resource edits or publishing.</p>
         <?php if ($context !== null): ?>
             <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
-            <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Maximum reserved per request: $0.27; unused reservation is released when usage is returned.</p>
+            <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
             <p><?= moderation_e($context['cache_status']) ?></p>
+            <p>Pets Allowed: <?= moderation_e($context['pet_status']) ?></p>
             <?php if (preg_match('/^[0-9]{1,20}$/D',$context['ridb_id'])): ?>
                 <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
@@ -118,10 +125,12 @@ require __DIR__ . '/_header.php';
                 <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                    <button type="submit" class="admin-button">Run paid extraction</button>
+                    <button type="submit" name="research_mode" value="local" class="admin-button" <?= $context['source'] === '' ? 'disabled' : '' ?>>Research imported data</button>
+                    <button type="submit" name="research_mode" value="web" class="admin-button" <?= $budget['available'] < llama_research_pilot_reservation(true) ? 'disabled' : '' ?>>Research imported data + official web</button>
+                    <p>Imported-data reservation: $0.27. Official web reservation: $1.20 (conservative hold, not the expected charge), up to three web tool calls. Each web call costs $0.01 plus tokens. Uncertain requests retain their reservation. Web claims require manual source verification.</p>
                 </form>
             <?php elseif ($result === null): ?>
-                <p>To run the pilot, open this Place again with source material, eligible questions, the Luna model selected and at least $0.27 available.</p>
+                <p>To run the pilot, open this Place again with eligible questions, the Luna model selected and enough budget for the selected mode.</p>
             <?php endif; ?>
         <?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
@@ -132,21 +141,25 @@ require __DIR__ . '/_header.php';
     <header class="admin-panel-header"><div><p>Preview only</p><h2><?= count($result['proposals']) ?> proposed answers</h2></div></header>
     <div class="admin-panel-body">
         <p>Estimated upper-rate usage cost: <?= moderation_e('$' . number_format($result['estimated_microusd']/1000000,6)) ?>;
-            <?= (int)$result['input_tokens'] ?> input and <?= (int)$result['output_tokens'] ?> output tokens.</p>
+            <?= (int)$result['input_tokens'] ?> input and <?= (int)$result['output_tokens'] ?> output tokens; <?= (int)$result['web_calls'] ?> web tool calls.</p>
         <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. This preview is not retained after leaving the page.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
                 <p><strong><?= moderation_e(($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
                 <p><?= moderation_e($item['evidence']) ?></p>
-                <p>Source: <?= moderation_e($item['source_label']) ?></p>
+                <p>Source: <?= moderation_e($item['source_label']) ?>
+                <?php if (!empty($item['external'])): ?>
+                    <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a>
+                    <br>Web claim: source URL was returned by the search tool, but the factual claim has not been independently verified.
+                <?php endif; ?></p>
             </div>
         <?php endforeach; ?>
         <?php if (!$result['proposals']): ?><p>No supported answers passed validation.</p><?php endif; ?>
         <?php
         $diagnosticLabels = [
-            'accepted'=>'Accepted proposal','unsupported'=>'Model reported insufficient or ambiguous evidence',
+            'accepted'=>'Accepted proposal','web_review'=>'Web proposal: verify source','unsupported'=>'Model reported insufficient or ambiguous evidence',
             'omitted'=>'Model did not answer','invalid_format'=>'Invalid result format',
-            'evidence_rejected'=>'Evidence did not match source text','choice_rejected'=>'Answer not in available choices',
+            'evidence_rejected'=>'Evidence did not match local text or a consulted official URL','choice_rejected'=>'Answer not in available choices',
             'canonical_rejected'=>'Failed canonical question validation','conflicting'=>'Conflicting proposals',
         ];
         $diagnostics = $result['diagnostics'];
