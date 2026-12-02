@@ -60,12 +60,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         unset($_SESSION['research_pilot_nonce']);
         if (!$canRun || !in_array($mode,['local','web'],true)
             || (!$web && $context['source'] === '')
-            || $budget['available'] < llama_research_pilot_reservation($web)
+            || $budget['available'] < ($web ? llama_research_pilot_workflow_reservation($context['source'] !== '') : llama_research_pilot_reservation())
             || ($pending['hash'] ?? '') !== hash('sha256',serialize($context))) {
             $error = 'The Place, eligible questions or budget changed. Review the current preview.';
         } else {
             try {
-                $result = llama_research_pilot_run($db,$context,$web);
+                $result = $web ? llama_research_pilot_run_workflow($db,$context) : llama_research_pilot_run($db,$context);
             } catch (Throwable $e) {
                 $error = $e instanceof RuntimeException ? $e->getMessage() : 'Research could not be completed.';
             }
@@ -96,7 +96,7 @@ require __DIR__ . '/_header.php';
     </header>
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($error) ?></p></div><?php endif; ?>
-        <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. Optional official-site web research supplements the imported material. No Resource edits or publishing.</p>
+        <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. Combined research extracts imported facts first, then sends only unresolved questions to official-site web research. No Resource edits or publishing.</p>
         <?php if ($context !== null): ?>
             <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
             <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
@@ -126,8 +126,8 @@ require __DIR__ . '/_header.php';
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
                     <button type="submit" name="research_mode" value="local" class="admin-button" <?= $context['source'] === '' ? 'disabled' : '' ?>>Research imported data</button>
-                    <button type="submit" name="research_mode" value="web" class="admin-button" <?= $budget['available'] < llama_research_pilot_reservation(true) ? 'disabled' : '' ?>>Research imported data + official web</button>
-                    <p>Imported-data reservation: $0.27. Official web reservation: $1.20 (conservative hold, not the expected charge), up to three web tool calls. Each web call costs $0.01 plus tokens. Uncertain requests retain their reservation. Web claims require manual source verification.</p>
+                    <button type="submit" name="research_mode" value="web" class="admin-button" <?= $budget['available'] < llama_research_pilot_workflow_reservation($context['source'] !== '') ? 'disabled' : '' ?>>Research imported data, then missing answers online</button>
+                    <p>Imported-data reservation: $0.27. Combined mode requires up to $1.47 available (or $1.20 without local source text). Each pass reserves separately; these are conservative holds, not expected charges. Up to three web tool calls, only for questions unresolved after local extraction. Each web call costs $0.01 plus tokens. Uncertain requests retain their reservation. Web claims require manual source verification.</p>
                 </form>
             <?php elseif ($result === null): ?>
                 <p>To run the pilot, open this Place again with eligible questions, the Luna model selected and enough budget for the selected mode.</p>
@@ -142,6 +142,14 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <p>Estimated upper-rate usage cost: <?= moderation_e('$' . number_format($result['estimated_microusd']/1000000,6)) ?>;
             <?= (int)$result['input_tokens'] ?> input and <?= (int)$result['output_tokens'] ?> output tokens; <?= (int)$result['web_calls'] ?> web tool calls.</p>
+        <?php if (isset($result['local_count'])): ?>
+            <p>Imported-data pass: <?= (int)$result['local_count'] ?> proposals.
+                Web pass: <?= (int)$result['web_count'] ?> additional proposals from <?= (int)$result['web_question_count'] ?> remaining questions.</p>
+            <?php if (!$result['web_attempted']): ?><p>Web research skipped: all eligible questions were resolved locally.</p><?php endif; ?>
+            <?php if ($result['web_error'] !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($result['web_error']) ?></p></div><?php endif; ?>
+            <p>Successful-pass estimated costs: imported data <?= moderation_e('$'.number_format($result['local_cost']/1000000,6)) ?>;
+                web <?= moderation_e('$'.number_format($result['web_cost']/1000000,6)) ?>.</p>
+        <?php endif; ?>
         <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. This preview is not retained after leaving the page.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
@@ -165,7 +173,7 @@ require __DIR__ . '/_header.php';
         $diagnostics = $result['diagnostics'];
         ?>
         <h3>Extraction coverage</h3>
-        <p><?= (int)$diagnostics['returned'] ?> entries returned for <?= count($diagnostics['questions']) ?> eligible questions.
+        <p><?= (int)$diagnostics['returned'] ?> entries returned across the completed pass(es), covering <?= count($diagnostics['questions']) ?> unique eligible questions.
             <?= (int)$diagnostics['unrecognized'] ?> entries did not identify an eligible question.</p>
         <details open><summary>Question-by-question results</summary>
             <ul>
