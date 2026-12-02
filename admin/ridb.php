@@ -1874,6 +1874,7 @@ $imported =
         >
             Inspect
         </a>
+        <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
 
         <?php if ($imported): ?>
             <a
