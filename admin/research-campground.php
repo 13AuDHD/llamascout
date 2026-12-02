@@ -42,7 +42,7 @@ try {
         }
         if (in_array($action,['step','skip_interrupted'],true) && $run !== null) {
             $revision = filter_var($_POST['revision'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
-            if ($revision === false) throw new InvalidArgumentException('Reload the current research progress.');
+            if ($revision === false || $revision === null) throw new InvalidArgumentException('Reload the current research progress.');
             $claim = llama_research_batch_claim($db,$placeId,$runId,$actor,$revision,$action === 'skip_interrupted');
             $nextAuto = false;
             if ($claim !== null) {
@@ -56,7 +56,11 @@ try {
                 } catch (Throwable $e) {
                     $out = ['result'=>llama_research_batch_empty(),'status'=>'Research step unavailable; not retried. Check saved usage before restarting.','pause'=>false];
                 }
-                llama_research_batch_finish($db,$placeId,$runId,$actor,$claim,$out['result'],$out['status'],$out['pause']);
+                try {
+                    llama_research_batch_finish($db,$placeId,$runId,$actor,$claim,$out['result'],$out['status'],$out['pause']);
+                } catch (Throwable $e) {
+                    header('Location: '.$url.'&run='.$runId,true,303); exit;
+                }
                 $nextAuto = !$out['pause'] && !str_contains($out['status'],'not retried')
                     && !str_starts_with($out['status'],'Partial:');
             }
