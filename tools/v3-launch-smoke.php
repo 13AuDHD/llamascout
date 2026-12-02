@@ -640,9 +640,21 @@ $check('Research Scout AI Site extraction excludes free facts and binds results 
         ['key'=>'amenity_fire_ring','value'=>'1','evidence'=>'Invented evidence'],
     ]],$diag);
     $assert(!$bad,'Verbatim evidence must be verified');
-    $blocked = false;
-    try { llama_research_pilot_payload($context,true); } catch (InvalidArgumentException $e) { $blocked = true; }
-    $assert($blocked,'Individual Site web research is not enabled');
+    $webPayload = llama_research_pilot_payload($context,true);
+    $webInput = json_decode($webPayload['input'],true,512,JSON_THROW_ON_ERROR);
+    $url = 'https://www.recreation.gov/camping/campsites/456';
+    $assert($webInput['site']['official_page'] === $url && isset($webPayload['tools'])
+        && str_contains($webPayload['instructions'],'do not use visitor reviews'),'Web research must use the exact official Site');
+    $webProposal = ['key'=>'amenity_fire_ring','value'=>'1','evidence'=>'Official details list a fire ring.','source_url'=>$url];
+    $accepted = llama_research_pilot_validate($context,['proposals'=>[$webProposal]],$diag,[$url=>true]);
+    $assert(count($accepted) === 1 && $accepted[0]['site_id'] === 11 && $accepted[0]['external'],
+        'Exact consulted Site source must bind to the server-verified Site');
+    foreach (['https://www.recreation.gov/camping/campsites/457','https://www.recreation.gov/camping/campgrounds/123',
+        'https://www.recreation.gov/camping/campsites/456?tab=reviews'] as $wrong) {
+        $webProposal['source_url'] = $wrong;
+        $assert(!llama_research_pilot_validate($context,['proposals'=>[$webProposal]],$diag,[$wrong=>true]),
+            'Wrong Site, campground and review URLs cannot support Site proposals');
+    }
     $page = file_get_contents(dirname(__DIR__).'/admin/research-site-ai.php');
     $source = file_get_contents(dirname(__DIR__).'/app/research-scout-site-ai.php');
     $run = strpos($page,'llama_research_site_ai_run(');
