@@ -184,28 +184,35 @@ if (
                         'new';
                 }
 
-                $useful =
-                    llama_ridb_useful_sync(
-                        $mainDb,
-                        $ridbDb,
-                        (int) (
-                            $result['place_id']
-                            ?? 0
-                        ),
-                        $facilityId
+                // Multi-source Places use conservative additive sync. The
+                // single-facility enrichment helpers replace shared metadata.
+                if (($result['sync_mode'] ?? '') !== 'linked') {
+                    $useful =
+                        llama_ridb_useful_sync(
+                            $mainDb,
+                            $ridbDb,
+                            (int) (
+                                $result['place_id']
+                                ?? 0
+                            ),
+                            $facilityId
+                        );
+
+                    $result =
+                        array_merge(
+                            $result,
+                            $useful
+                        );
+
+                    // Enrich only after the source import has finalized its
+                    // persisted coordinates. Applies to new and repeat imports.
+                    $result['nearest_services'] = admin_place_nearest_after_import(
+                        $mainDb, (int) ($result['place_id'] ?? 0), $userId
                     );
 
-                $result =
-                    array_merge(
-                        $result,
-                        $useful
-                    );
-
-                // Enrich only after the source import has finalized its
-                // persisted coordinates. Applies to new and repeat imports.
-                $result['nearest_services'] = admin_place_nearest_after_import(
-                    $mainDb, (int) ($result['place_id'] ?? 0), $userId
-                );
+                } else {
+                    $result['nearest_services'] = [];
+                }
 
                 $results[] =
                     array_merge(
