@@ -43,6 +43,42 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('RIDB duplicate review recognizes complementary records without treating names as identity', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/ridb-duplicate-review.php';
+    $description = 'A wooded campground with designated individual campsites and a paved access road near the river. Visitors can enjoy hiking and wildlife watching.';
+    $a = ['facility_name'=>'BONITO Campground (AZ)','description'=>'<p>'.$description.'</p>',
+        'latitude'=>'35.37','longitude'=>'-111.54','state_code'=>'AZ','city'=>'Flagstaff',
+        'parent_rec_area_id'=>'12','facility_type_description'=>'Campground','cached_campsite_count'=>0];
+    $b = $a;
+    $b['facility_name'] = 'Bonito campground, AZ';
+    $b['latitude'] = null; $b['longitude'] = null; $b['cached_campsite_count'] = 44;
+    $result = llama_ridb_duplicate_compare($a,$b);
+    $assert($result['candidate'] && $result['level'] === 'strong' && $result['complementary']
+        && $result['distance_km'] === null && !$result['conflicts'], 'Complementary records not recognized');
+    $assert(llama_ridb_duplicate_compare($b,$a)['complementary'], 'Complementary coverage must be symmetric');
+    $unrelated = $b;
+    $unrelated['state_code'] = 'TX'; $unrelated['description'] = 'Different campground';
+    $unrelated['latitude'] = '31.25'; $unrelated['longitude'] = '-99.5';
+    $result = llama_ridb_duplicate_compare($a,$unrelated);
+    $assert($result['level'] === 'conflict' && count($result['conflicts']) >= 2, 'Same-name geographic conflicts must be visible');
+    $generic = ['facility_name'=>'Campground','description'=>'','cached_campsite_count'=>0,'latitude'=>null,'longitude'=>null];
+    $assert(llama_ridb_duplicate_token('Campground') === null
+        && !llama_ridb_duplicate_compare($generic,$generic)['candidate'], 'Generic names cannot establish a match');
+    $near = $a; $near['longitude'] = '-111.541';
+    $assert(llama_ridb_duplicate_distance($a,$near) < 1, 'Nearby point distance is incorrect');
+    $other = ['facility_name'=>'Different campground','description'=>'','latitude'=>null,'longitude'=>null,'cached_campsite_count'=>44];
+    $result = llama_ridb_duplicate_compare($a,$other);
+    $assert($result['complementary'] && !$result['candidate'], 'Complementary coverage alone cannot establish identity');
+    $source = file_get_contents(dirname(__DIR__).'/app/ridb-duplicate-review.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/ridb-duplicates.php');
+    $assert(!preg_match('/\b(?:INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM)\b/i',$source)
+        && !str_contains($page,'llama_ridb_import_facility('), 'Review must be read-only');
+    $assert(str_contains($source,'LIMIT 201') && str_contains($source,'array_slice($candidates,0,30,true)'),
+        'Search must be bounded');
+    $assert(strpos($page,'moderation_require_admin()') < strpos($page,'llama_ridb_duplicate_review('),
+        'Duplicate review must be Admin-only');
+});
+
 $check('RIDB imports reject incomplete and malformed coordinate pairs', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/ridb-import.php';
     $assert(llama_ridb_import_coordinate_pair('37.25','-107.88') === [37.25,-107.88], 'Valid point rejected');
