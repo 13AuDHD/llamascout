@@ -55,9 +55,15 @@ try {
 }
 $counts = ['pending'=>0,'approved'=>0,'rejected'=>0,'applied'=>0];
 $placeApproved = 0;
+$siteApproved = 0;
+$placeApplied = 0;
+$siteApplied = 0;
 foreach ($proposals as $hash=>$item) {
     $decision = !empty($states[$hash]['applied_at']) ? 'applied' : ($states[$hash]['decision'] ?? 'pending');
     if ($item['scope'] === 'place' && $decision === 'approved') $placeApproved++;
+    if ($item['scope'] === 'all_sites' && $decision === 'approved') $siteApproved++;
+    if ($item['scope'] === 'place' && $decision === 'applied') $placeApplied++;
+    if ($item['scope'] === 'all_sites' && $decision === 'applied') $siteApplied++;
     if (isset($counts[$decision])) $counts[$decision]++;
 }
 $adminPageTitle = 'Review research proposals';
@@ -72,15 +78,18 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <?php if ($notice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></div><?php endif; ?>
-        <p>Review the exact saved answer and evidence. Approval records your decision only. Use the separate Place application preview to save approved, still-unanswered Place facts. Neither action makes an AI request.</p>
+        <p>Review the exact saved answer and evidence. Approval records your decision only. Use the separate Place and Site application previews to save approved, still-unanswered facts. Neither action makes an AI request.</p>
         <?php if ($ready): ?>
             <p><?= (int)$counts['pending'] ?> pending · <?= (int)$counts['approved'] ?> approved · <?= (int)$counts['rejected'] ?> rejected · <?= (int)$counts['applied'] ?> applied</p>
-            <?php if ($placeApproved || $counts['applied']): ?>
+            <?php if ($placeApproved || $placeApplied): ?>
                 <p><a class="admin-button" href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Apply approved Place answers</a></p>
+            <?php endif; ?>
+            <?php if ($siteApproved || $siteApplied): ?>
+                <p><a class="admin-button" href="/research-apply-sites.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Apply approved Site answers</a></p>
             <?php endif; ?>
             <p>Research saved <?= moderation_e($run['created_at']) ?>; <?= (int)$run['site_count'] ?> Sites at research time.
                 <?php if ($run['status'] === 'partial'): ?>Partial snapshot: a later research pass may add proposals.<?php endif; ?></p>
-            <p>Check official web sources directly. All Sites proposals must apply to every eligible Site, not merely a subset. Existing Site answers and current applicability still need verification before any later application.</p>
+            <p>Check official web sources directly. All Sites proposals must apply to every eligible Site, not merely a subset. The Site application preview checks current individual, imported and inherited answers and applicability before any writes.</p>
             <?php if (!$proposals): ?><p>No proposals to review.</p><?php else: ?>
                 <form method="post" action="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
