@@ -290,10 +290,23 @@ $check('Research Scout extraction pilot validates evidence and bounds paid calls
         'Paid call must follow committed budget reservation');
     $assert(!str_contains($source, 'llama_place_report_publish_data('), 'Pilot must not publish answers');
     $page = file_get_contents(dirname(__DIR__) . '/admin/research-place.php');
-    $assert(strpos($page, 'moderation_require_admin()') < strpos($page, 'llama_research_pilot_run(')
-        && strpos($page, 'moderation_verify_csrf(') < strpos($page, 'llama_research_pilot_run(')
-        && strpos($page, "unset(\$_SESSION['research_pilot_nonce'])") < strpos($page, 'llama_research_pilot_run('),
-        'Paid pilot must require admin, CSRF and one-time submission');
+    $paidEntry = strpos($page, '$result = llama_research_run_execute(');
+    $runStart = strpos($page, '$runId = llama_research_run_start(');
+    $adminGuard = strpos($page, 'moderation_require_admin()');
+    $nonceCheck = strpos($page, 'hash_equals($pending[\'token\'],$nonce)');
+    $csrfGuard = strpos($page, 'moderation_verify_csrf(', strpos($page, '$pending ='));
+    $nonceConsume = strpos($page, "unset(\$_SESSION['research_pilot_nonce'])", strpos($page, '$pending ='));
+    $assert($paidEntry !== false && $runStart !== false && $adminGuard !== false
+        && $nonceCheck !== false && $csrfGuard !== false && $nonceConsume !== false
+        && $adminGuard < $csrfGuard && $csrfGuard < $nonceCheck && $nonceCheck < $nonceConsume
+        && $nonceConsume < $runStart && $runStart < $paidEntry
+        && !str_contains($page, 'llama_research_pilot_run(')
+        && !str_contains($page, 'llama_research_pilot_run_workflow('),
+        'Paid pilot must require admin, CSRF, one-time submission and durable run initialization');
+    $runs = file_get_contents(dirname(__DIR__) . '/app/research-scout-runs.php');
+    $assert(str_contains($runs, 'llama_research_pilot_run($db,$input,$search)')
+        && str_contains($runs, 'llama_research_pilot_run_workflow($db,$context,$checkpoint)'),
+        'Saved-run executor must delegate to the budget-protected pilot');
 });
 
 $check('Research Scout accounts for every eligible question and serializes numeric choice keys', static function () use ($assert): void {
