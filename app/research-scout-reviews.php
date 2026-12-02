@@ -89,6 +89,11 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
         if (!hash_equals(llama_research_review_version($proposals,$states),$version)) {
             throw new InvalidArgumentException('The research or decisions changed. Reload the review before submitting.');
         }
+        if ($decision === 'approve_pending') {
+            $decision = 'approved';
+            $selected = array_keys(array_filter($proposals,static fn(array $item,string $hash): bool =>
+                ($states[$hash]['decision'] ?? 'pending') === 'pending',ARRAY_FILTER_USE_BOTH));
+        }
         $hashes = llama_research_review_selection($proposals,$selected,$decision,$confirmed);
         $stmt = $db->prepare('INSERT INTO research_scout_reviews
             (run_id,proposal_hash,decision,reviewer_user_id,reviewed_at)
