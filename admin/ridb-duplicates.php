@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once dirname(__DIR__) . '/app/ridb-duplicate-review.php';
+require_once dirname(__DIR__) . '/app/ridb-safe-sync.php';
+require_once dirname(__DIR__) . '/app/ridb-status.php';
 
 $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
@@ -10,6 +11,29 @@ $id = is_string($_GET['id'] ?? null) ? trim($_GET['id']) : '';
 $compareId = is_string($_GET['compare_id'] ?? null) ? trim($_GET['compare_id']) : '';
 $review = null;
 $error = '';
+$notice = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $id = is_string($_POST['id'] ?? null) ? trim($_POST['id']) : '';
+    $compareId = is_string($_POST['compare_id'] ?? null) ? trim($_POST['compare_id']) : '';
+    if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])
+        || ($_POST['action'] ?? '') !== 'link_source' || ($_POST['confirm_same_place'] ?? '') !== '1'
+        || !is_string($_POST['fingerprint'] ?? null)) {
+        $error = 'Review and explicitly confirm that both records describe the same Place.';
+    } else {
+        try {
+            $result = llama_ridb_link_confirm(db(),ridb_db(),(int)$adminUser['id'],$id,$compareId,$_POST['fingerprint']);
+            $notice = 'RIDB source linked to Place #'.$result['place_id'].'. '
+                .$result['campsites'].' new Sites added; '.$result['existing_sites'].' existing Sites retained; '
+                .$result['review_sites'].' potential Site conflicts skipped for review.';
+            try { llama_ridb_status_reconcile(ridb_db(),db()); }
+            catch (Throwable $e) { $notice .= ' Importer status index could not refresh; the association was saved.'; }
+        } catch (InvalidArgumentException $e) {
+            $error = $e->getMessage();
+        } catch (Throwable $e) {
+            $error = 'Linking did not complete. No partial source association or Site import was committed. Check the source records and retry after review.';
+        }
+    }
+}
 if ($id !== '') {
     if (!preg_match('/^[0-9]{1,20}$/D',$id) || ($compareId !== '' && !preg_match('/^[0-9]{1,20}$/D',$compareId))) {
         $error = 'Enter valid numeric RIDB facility IDs.';
@@ -58,11 +82,11 @@ $renderRecord = static function(array $record): void {
 };
 ?>
 <section class="admin-panel">
-    <header class="admin-panel-header"><div><p>Read-only comparison</p><h2>Find related RIDB facilities</h2></div>
+    <header class="admin-panel-header"><div><p>Source comparison and linking</p><h2>Find related RIDB facilities</h2></div>
         <a class="admin-button is-secondary" href="/ridb.php">Back to Importer</a>
     </header>
     <div class="admin-user-action-box">
-        <p>Review facilities that may describe the same Place. This reads existing cached records and production source links only; it does not import, link, merge, delete or call Recreation.gov.</p>
+        <p>Review cached facilities that may describe the same Place. Comparison alone changes nothing. With explicit confirmation, link an unimported record to an active existing Place and add eligible cached Sites. No live API calls or Place consolidation.</p>
         <form method="get" action="/ridb-duplicates.php">
             <p><label for="duplicate-id">RIDB facility ID</label><br>
                 <input id="duplicate-id" name="id" inputmode="numeric" pattern="[0-9]{1,20}" required value="<?= moderation_e($id) ?>"></p>
@@ -70,6 +94,7 @@ $renderRecord = static function(array $record): void {
                 <input id="compare-id" name="compare_id" inputmode="numeric" pattern="[0-9]{1,20}" value="<?= moderation_e($compareId) ?>"></p>
             <button class="admin-button" type="submit">Find possible duplicates</button>
         </form>
+        <?php if ($notice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></div><?php endif; ?>
         <?php if ($error !== ''): ?><div class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
     </div>
 </section>
@@ -107,6 +132,24 @@ $renderRecord = static function(array $record): void {
                     <?php endif; ?>
                     <?php if ($assessment['distance_km'] !== null): ?>
                         <p>Source point separation: <?= moderation_e(number_format($assessment['distance_km']*0.621371,2)) ?> mi.</p>
+                    <?php endif; ?>
+                    <?php $plan = llama_ridb_link_plan($review['anchor'],$candidate); ?>
+                    <?php if ($plan !== null): ?>
+                        <form method="post" action="/ridb-duplicates.php">
+                            <input type="hidden" name="action" value="link_source">
+                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="id" value="<?= moderation_e((string)$review['anchor']['ridb_facility_id']) ?>">
+                            <input type="hidden" name="compare_id" value="<?= moderation_e((string)$candidate['ridb_facility_id']) ?>">
+                            <input type="hidden" name="fingerprint" value="<?= moderation_e($plan['fingerprint']) ?>">
+                            <p>Link RIDB #<?= moderation_e($plan['incoming_id']) ?> to existing Place #<?= (int)$plan['place_id'] ?>:
+                                <?= moderation_e($plan['place_name']) ?>. No new Place is created. Existing Sites, answers and coordinates are preserved;
+                                ambiguous Site names or numbers will be skipped.</p>
+                            <p><label><input type="checkbox" name="confirm_same_place" value="1" required>
+                                I verified that both facility IDs describe the same campground.</label></p>
+                            <button type="submit" class="admin-button">Link to existing Place</button>
+                        </form>
+                    <?php elseif (empty($review['anchor']['linked_place']) !== empty($candidate['linked_place'])): ?>
+                        <p>Linking unavailable: verify the source match and resolve conflicts first. The destination must be active.</p>
                     <?php endif; ?>
                     <?php if (!empty($review['anchor']['linked_place']) && !empty($candidate['linked_place'])): ?>
                         <p><?= (int)$review['anchor']['linked_place']['place_id'] === (int)$candidate['linked_place']['place_id']
