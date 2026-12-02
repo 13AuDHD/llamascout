@@ -350,7 +350,7 @@ function llama_ridb_browse_conditions(array $filters): array
     }
     $letter=$filters['letter']??'';
     if ($letter==='#') {
-        $where[]="UPPER(LEFT(TRIM(f.facility_name),1)) NOT REGEXP '^[A-Z]$'";
+        $where[]="UPPER(LEFT(TRIM(COALESCE(f.facility_name,'')),1)) NOT REGEXP '^[A-Z]$'";
     } elseif (is_string($letter) && preg_match('/^[A-Z]$/D',$letter)) {
         $where[]='UPPER(LEFT(TRIM(f.facility_name),1)) = ?';
         $params[]=$letter;
@@ -566,15 +566,6 @@ function llama_ridb_status_catalog_facilities(
             . '
 
              ORDER BY
-                CASE
-                    WHEN s.sync_status =
-                        "source_updated"
-                        THEN 0
-                    WHEN s.ridb_facility_id
-                        IS NULL
-                        THEN 1
-                    ELSE 2
-                END,
                 f.facility_name ASC,
                 f.ridb_facility_id ASC
 
