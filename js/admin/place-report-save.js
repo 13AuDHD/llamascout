@@ -600,7 +600,24 @@
     const bulkTouched = new Set();
     const overwritePanel = form.querySelector('[data-admin-overwrite-site-panel]');
     const overwriteToggle = form.querySelector('[data-admin-overwrite-site-answers]');
-    let editingAllSites = false;
+    let editingAllSites = false; // True for either explicit bulk mode.
+    let activeBulkMode = '';
+    const multipleSiteIds = new Set();
+    const multiplePanel = form.querySelector('[data-admin-multiple-sites]');
+    const multipleChoices = Array.from(multiplePanel?.querySelectorAll('[data-admin-multiple-site]') || []);
+    const multipleCount = multiplePanel?.querySelector('[data-admin-multiple-count]');
+    const isBulkMode = mode => mode === 'all-sites' || mode === 'multiple-sites';
+    const bulkTargetSites = () => activeBulkMode === 'multiple-sites'
+        ? campsiteSites.filter(site => multipleSiteIds.has(String(site.id)))
+        : campsiteSites;
+    const syncMultiplePicker = () => {
+        if (!multiplePanel) return;
+        multiplePanel.hidden = activeBulkMode !== 'multiple-sites';
+        multipleChoices.forEach(choice => {
+            choice.setAttribute('aria-pressed', String(multipleSiteIds.has(choice.dataset.adminMultipleSite)));
+        });
+        if (multipleCount) multipleCount.textContent = multipleSiteIds.size + ' selected';
+    };
     const clearBulkConsensusNotes = () => {
         form.querySelectorAll('[data-admin-bulk-mixed-note], [data-admin-bulk-summary]')
             .forEach(note => note.remove());
@@ -611,6 +628,7 @@
         clearBulkConsensusNotes();
         if (overwriteToggle) overwriteToggle.checked = false;
         if (overwritePanel) overwritePanel.hidden = !editingAllSites;
+        syncMultiplePicker();
     };
 
     const controlNameFor = (key) => siteSharedFieldLookup.has(key)
@@ -822,10 +840,10 @@
         });
     };
 
-    const currentCampsiteFormValues = () => {
+    const currentCampsiteFormValues = (onlyKey = null) => {
         const values = {};
 
-        campsiteFieldKeys.forEach(key => {
+        (onlyKey === null ? campsiteFieldKeys : [onlyKey]).forEach(key => {
             const controls =
                 controlsFor(key);
 
@@ -1032,7 +1050,7 @@
     form.llamaAdminSiteContextValue = key => {
         if (activeReportMode() !== 'site' || (!activeCampsiteId && !editingAllSites)) return undefined;
         if (campsiteFieldKeys.includes(key) && controlsFor(key).length) {
-            const values = currentCampsiteFormValues();
+            const values = currentCampsiteFormValues(key);
             return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : '';
         }
         const site = editingAllSites ? null : selectedCampsite();
@@ -1069,13 +1087,13 @@
         return 'value:' + String(value);
     };
 
-    const sharedSiteAnswers = () => {
+    const sharedSiteAnswers = (sites = campsiteSites) => {
         const common = {};
         const mixed = new Set();
-        if (!campsiteSites.length) {
+        if (!sites.length) {
             return {common, mixed};
         }
-        const allValues = campsiteSites.map(siteEffectiveValues);
+        const allValues = sites.map(siteEffectiveValues);
         campsiteFieldKeys.forEach(key => {
             const firstValue = Object.prototype.hasOwnProperty.call(allValues[0], key)
                 ? allValues[0][key] : undefined;
@@ -1107,8 +1125,9 @@
     // Apply the exact same fill-unanswered/overwrite rule used by PHP to
     // the browser snapshot only AFTER the transaction succeeded. Recomputing
     // consensus immediately then matches what a fresh server load will show.
-    const rememberSavedBulkAnswers = (answers, overwrite) => {
-        campsiteSites.forEach(site => {
+    const rememberSavedBulkAnswers = (answers, overwrite, siteIds = null) => {
+        const sites = siteIds === null ? campsiteSites : campsiteSites.filter(site => siteIds.includes(String(site.id)));
+        sites.forEach(site => {
             const overrides = {...siteOverrideValues(site)};
             const imported = site?.imported_values || {};
             Object.entries(answers).forEach(([key, value]) => {
@@ -1294,7 +1313,8 @@
         );
 
         activeCampsiteId = '';
-        editingAllSites = campsiteSelect?.value === 'all-sites';
+        activeBulkMode = '';
+        editingAllSites = false;
         resetBulk();
         campsiteDirty = false;
         placeSiteDirty = false;
@@ -1316,16 +1336,18 @@
     };
 
     const loadAllSitesSection = () => {
-        // Keep Place-section answers cached, but do not display them as the
-        // answer of every Site. Those Site questions need actual consensus.
-        loadPlaceSiteSection();
-        if (!campsiteSites.length) return;
-
+        // Reuse the bulk editor without loading Place values or emitting
+        // an intermediate Place event for every selection change.
+        activeCampsiteId = '';
+        activeBulkMode = campsiteSelect?.value === 'multiple-sites' ? 'multiple-sites' : 'all-sites';
+        editingAllSites = true;
+        campsiteDirty = false;
+        placeSiteDirty = false;
+        resetBulk();
+        const sites = bulkTargetSites();
         clearSiteFields();
-        const {common, mixed} = sharedSiteAnswers();
-        Object.entries(common).forEach(([key, value]) =>
-            setSiteFieldValue(key, value)
-        );
+        const {common, mixed} = sharedSiteAnswers(sites);
+        Object.entries(common).forEach(([key, value]) => setSiteFieldValue(key, value));
         mixed.forEach(showMixedSiteNote);
 
         const sitePicker = campsiteSelect?.closest('[data-admin-site-picker]');
@@ -1333,22 +1355,41 @@
             const summary = document.createElement('small');
             summary.className = 'place-report-answer-context';
             summary.dataset.adminBulkSummary = '1';
-            summary.textContent = 'Common answers are prefilled from all '
-                + campsiteSites.length + ' Sites. Mixed answers are left blank. '
-                + 'Only answers you change will be saved in bulk.';
+            summary.textContent = sites.length
+                ? 'Common answers are prefilled from ' + sites.length + ' selected Sites. Mixed answers are left blank. Only changed answers are saved.'
+                : 'Select one or more Sites below before editing and saving.';
             sitePicker.appendChild(summary);
         }
 
-        editingAllSites = true;
         form.dispatchEvent(new CustomEvent('llama:campsite-selected', {
-            detail: {campsiteId: '', label: 'All Sites', scope: 'all-sites'}
+            detail: {campsiteId: '', label: activeBulkMode === 'multiple-sites' ? 'Multiple sites' : 'All Sites', scope: activeBulkMode}
         }));
     };
+
+    const changeMultipleSelection = next => {
+        if (busy || activeBulkMode !== 'multiple-sites') return;
+        if (bulkTouched.size && !window.confirm('Discard unsaved Site changes before changing the selection?')) return;
+        multipleSiteIds.clear();
+        next.forEach(id => multipleSiteIds.add(id));
+        loadAllSitesSection();
+    };
+    multipleChoices.forEach(choice => choice.addEventListener('click', () => {
+        const id = choice.dataset.adminMultipleSite;
+        const next = new Set(multipleSiteIds);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        changeMultipleSelection(next);
+    }));
+    multiplePanel?.querySelector('[data-admin-multiple-all]')?.addEventListener('click', () =>
+        changeMultipleSelection(multipleChoices.map(choice => choice.dataset.adminMultipleSite))
+    );
+    multiplePanel?.querySelector('[data-admin-multiple-clear]')?.addEventListener('click', () =>
+        changeMultipleSelection([])
+    );
 
     const loadCampsite = (
         siteId
     ) => {
-        if (String(siteId) === 'all-sites') {
+        if (isBulkMode(String(siteId))) {
             loadAllSitesSection();
             return;
         }
@@ -1385,6 +1426,7 @@
                 }
             );
 
+        activeBulkMode = '';
         editingAllSites = false;
         resetBulk();
         activeCampsiteId =
@@ -1452,9 +1494,13 @@
                 const next =
                     campsiteSelect.value;
 
-                if (editingAllSites && bulkTouched.size > 0 && next !== 'all-sites'
-                    && !window.confirm('Discard unsaved All Sites changes?')) {
-                    campsiteSelect.value = 'all-sites';
+                if (busy) {
+                    campsiteSelect.value = activeBulkMode || activeCampsiteId;
+                    return;
+                }
+                if (editingAllSites && bulkTouched.size > 0 && next !== activeBulkMode
+                    && !window.confirm('Discard unsaved bulk Site changes?')) {
+                    campsiteSelect.value = activeBulkMode;
                     return;
                 }
 
@@ -1547,8 +1593,14 @@
     });
 
     const save = async () => {
+        if (busy) return;
         let bulkPayload = '';
-        if (editingAllSites) {
+        if (editingAllSites && activeReportMode() === 'site') {
+            const sites = bulkTargetSites();
+            if (!sites.length) {
+                window.alert('Select at least one Site before saving.');
+                return;
+            }
             const values = currentCampsiteFormValues();
             const answers = {};
             bulkTouched.forEach(key => {
@@ -1566,10 +1618,11 @@
             }
             const mode = overwriteToggle?.checked ? 'OVERWRITE existing answers' : 'fill unanswered fields only';
             const preview = keys.map(key => `${key}: ${String(answers[key])}`).join('\n');
-            if (!window.confirm(`Apply ${keys.length} answer(s) to up to ${campsiteSites.length} Sites?\nMode: ${mode}\n\n${preview}\n\nThis action updates individual Site records. If any intended write does not apply to its Site, the entire batch is rejected.`)) {
+            if (!window.confirm(`Apply ${keys.length} answer(s) to up to ${sites.length} Sites?\nMode: ${mode}\n\n${preview}\n\nThis action updates individual Site records. If any intended write does not apply to its Site, the entire batch is rejected.`)) {
                 return;
             }
-            bulkPayload = JSON.stringify({answers, overwrite: Boolean(overwriteToggle?.checked)});
+            bulkPayload = JSON.stringify({answers, overwrite: Boolean(overwriteToggle?.checked),
+                ...(activeBulkMode === 'multiple-sites' ? {site_ids: sites.map(site => String(site.id))} : {})});
         }
         if (busy) {
             return;
@@ -1761,7 +1814,7 @@
             clearRecoveryCopies();
             if (bulkPayload) {
                 const applied = JSON.parse(bulkPayload);
-                rememberSavedBulkAnswers(applied.answers, applied.overwrite);
+                rememberSavedBulkAnswers(applied.answers, applied.overwrite, applied.site_ids ?? null);
                 loadAllSitesSection();
                 window.alert(`Bulk update saved: ${Number(payload.bulk_sites_updated || 0)} Sites, ${Number(payload.bulk_answers_saved || 0)} answers.`);
             }
