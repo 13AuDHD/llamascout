@@ -337,6 +337,64 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout individual RIDB facts preserve target identity and reject ambiguous attributes', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-individual-sites.php';
+    $attr = static fn(string $name,string $value): array => ['attribute_name'=>$name,'attribute_value'=>$value];
+    $facts = llama_research_individual_extract([
+        $attr('Picnic Table','Yes'),$attr('Fire Ring','No'),$attr('Fire Rings','Yes'),
+        $attr('Site Length','40 ft'),$attr('Max Num of Vehicles','2'),
+        $attr('Driveway Surface','gravel and dirt'),$attr('Electric Hookup','Yes'),
+        $attr('Tent Pad','Unknown'),$attr('Site Width','10-20 feet'),
+    ],['CampsiteAccessible'=>false]);
+    $assert(($facts['amenity_picnic_table']['value'] ?? null) === '1'
+        && ($facts['site_length_feet']['value'] ?? null) === '40'
+        && ($facts['vehicle_capacity']['value'] ?? null) === '2'
+        && ($facts['site_accessible']['value'] ?? null) === '0','Explicit structured facts must survive');
+    foreach (['amenity_fire_ring','parking_surface','hookup_electric_service','tent_pad','site_width_feet'] as $key) {
+        $assert(!isset($facts[$key]),'Conflicting or ambiguous structured fact must be omitted: '.$key);
+    }
+    $assert(llama_research_individual_value('feet','12 m') === null
+        && llama_research_individual_value('electric','20/50 amp') === null
+        && llama_research_individual_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
+    $item = ['key'=>'amenity_picnic_table','scope'=>'site','label'=>'Picnic Table','value'=>'1',
+        'answer_label'=>'Yes','evidence'=>'Picnic Table: Yes','source_label'=>'Cached RIDB facility #123 / Site #456',
+        'source_url'=>'','external'=>false,'site_id'=>11,'site_label'=>'Site 1',
+        'ridb_site_id'=>'456','ridb_facility_id'=>'123'];
+    $proposals = llama_research_review_proposals(['proposals'=>[$item]]);
+    $hash = array_key_first($proposals);
+    $states = [$hash=>['decision'=>'approved']];
+    $empty = ['values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],
+        'place_type'=>'developed-campground','ridb_site_id'=>'456','ridb_facility_ids'=>['123']];
+    $models = [11=>$empty,12=>array_replace($empty,['ridb_site_id'=>'789'])];
+    $plan = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert($plan['write_count'] === 1 && isset($plan['writes'][11]['amenity_picnic_table'])
+        && !isset($plan['writes'][12]),'Individual facts cannot spread to another Site');
+    $models[11]['ridb_site_id'] = '999';
+    $changed = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert(!$changed['write_count'] && $changed['rows'][$hash]['status'] === 'target_changed',
+        'A changed source identity must block the write');
+    $models[11] = $empty;
+    $models[11]['values']['amenity_picnic_table'] = false;
+    $recorded = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert(!$recorded['write_count'] && $recorded['rows'][$hash]['recorded'] === 1,
+        'Individual research cannot overwrite existing No');
+    $invalid = $item;
+    unset($invalid['ridb_site_id']);
+    $rejected = false;
+    try { llama_research_review_proposals(['proposals'=>[$invalid]]); }
+    catch (RuntimeException $e) { $rejected = true; }
+    $assert($rejected,'Individual proposals require exact source identity');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-individual-sites.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-individual-sites.php');
+    $assert(str_contains($source,'WHERE ridb_campsite_id=? LIMIT 2')
+        && str_contains($source,"in_array((string)\$record['ridb_facility_id'],\$linked,true)")
+        && str_contains($source,"'ridb-structured'") && !str_contains($source,'llama_research_pilot_run('),
+        'Free scan must use exact linked cache records and never invoke the model');
+    $assert(strpos($page,'moderation_require_admin()') < strpos($page,'llama_research_individual_save(')
+        && strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_research_individual_save('),
+        'Persisting a free scan still requires Admin and CSRF');
+});
+
 $check('Research Scout Site application fills only eligible unanswered campsite facts', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-apply-sites.php';
     $proposal = static fn(string $key,string $value,string $scope='all_sites'): array =>
