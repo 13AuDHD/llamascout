@@ -43,6 +43,30 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('Research Scout discovery protects credentials and never runs inference', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-openai.php';
+    $assert(llama_research_openai_key([]) === null, 'Missing key must disable discovery');
+    $assert(llama_research_openai_key(['openai'=>['api_key'=>"fake\r\nheader"]]) === null, 'Reject header injection');
+    $assert(llama_research_openai_key(['openai'=>['api_key'=>' fake-test-key ']]) === 'fake-test-key', 'Read private key format');
+    $ok = llama_research_openai_discovery_result(200, '{"object":"list","data":[{"id":"gpt-6-luna"},{"id":"unlisted-model"},{"id":"gpt-6-luna"}]}');
+    $assert($ok['ok'] && $ok['count'] === 2 && array_keys($ok['models']) === ['gpt-6-luna'], 'Curated model discovery failed');
+    $empty = llama_research_openai_discovery_result(200, '{"object":"list","data":[]}');
+    $assert($empty['ok'] && !$empty['models'], 'Empty valid list must not fabricate model access');
+    foreach ([401,403,429,500,0] as $status) {
+        $failure = llama_research_openai_discovery_result($status, 'secret-provider-error');
+        $assert(!$failure['ok'] && !str_contains(json_encode($failure), 'secret-provider-error'), 'Provider body leaked');
+    }
+    foreach (['not json','{"object":"list","data":{"named":{"id":"gpt-6-luna"}}}','{"object":"list","data":[{"id":null}]}'] as $body) {
+        $assert(!llama_research_openai_discovery_result(200, $body)['ok'], 'Malformed provider reply accepted');
+    }
+    $source = file_get_contents(dirname(__DIR__) . '/app/research-scout-openai.php');
+    $page = file_get_contents(dirname(__DIR__) . '/admin/research-scout.php');
+    $assert(str_contains($source, 'https://api.openai.com/v1/models') && !str_contains($source, '/v1/responses'), 'Phase one must be discovery only');
+    $assert(str_contains($source, 'CURLOPT_FOLLOWLOCATION => false') && str_contains($source, 'CURLOPT_SSL_VERIFYPEER => true'), 'Unsafe transport options');
+    $assert(strpos($page, 'moderation_require_admin()') < strpos($page, 'llama_research_openai_test()')
+        && strpos($page, 'moderation_verify_csrf(') < strpos($page, 'llama_research_openai_test()'), 'Discovery must require admin and CSRF');
+});
+
 $fields = llama_place_report_fields();
 $check('Published long Place descriptions remain readable without weakening submission validation', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/place-report/current-answers.php';
