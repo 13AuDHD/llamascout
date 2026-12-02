@@ -248,6 +248,36 @@ function llama_pricing_site_context(array $site): array
     return array_merge($site, ['pricing_category' => $category, 'pricing_loop' => $site['pricing_loop'] ?? $loop]);
 }
 
+/** Normalize a recorded utility answer without treating Unknown as Yes. */
+function llama_pricing_utility_bool(mixed $value): ?bool
+{
+    if (is_bool($value)) return $value;
+    return match (strtolower(trim((string) $value))) {
+        '1', 'y', 'yes', 'true' => true,
+        '0', 'n', 'no', 'false', 'none' => false,
+        default => null,
+    };
+}
+
+/** Pricing classification only: an unidentified electric service uses Non-electric.
+ * A known electric hookup or imported positive amperage/type remains Electric,
+ * even when the exact amperage is not reported. Never write this assumption
+ * back as a verified Scout Report answer.
+ */
+function llama_pricing_has_electric(array $site): bool
+{
+    $recorded = llama_pricing_utility_bool($site['electric_hookup'] ?? null);
+    if ($recorded !== null) return $recorded;
+    $service = llama_pricing_token($site['electric_service'] ?? '');
+    if (in_array($service, ['none', 'no', '0', 'non electric', 'nonelectric'], true)) return false;
+    if (preg_match('/\\b(?:15|20|30|50)\\b/', $service)
+        || in_array($service, ['20a','30a','50a','20 30a','30 50a','20 30 50a'], true)) return true;
+    $type = llama_pricing_token($site['raw_site_type'] ?? '');
+    if (preg_match('/\\b(?:nonelectric|non electric|no electric)\\b/', $type)) return false;
+    if (preg_match('/\\b(?:electric|electrical)\\b/', $type)) return true;
+    return in_array(llama_pricing_token($site['hookup_status'] ?? ''), ['electric','electric only','full','full hookups'], true);
+}
+
 /** null = definitely not matching, integer = specificity, -1 = missing attributes. */
 function llama_pricing_match(array $match, array $site): ?int
 {
@@ -277,9 +307,16 @@ function llama_pricing_match(array $match, array $site): ?int
     }
     $hookups = (string) ($match['hookups'] ?? '');
     if ($hookups !== '') {
-        $bool = static fn($v): ?bool => $v === null || $v === '' ? null : (in_array(strtolower((string) $v), ['1','y','yes','true'], true) ? true : (in_array(strtolower((string) $v), ['0','n','no','false'], true) ? false : null));
-        $power = $bool($site['electric_hookup'] ?? null); $water = $bool($site['water_hookup'] ?? null); $sewer = $bool($site['sewer_hookup'] ?? null);
-        $ok = match ($hookups) { 'electric' => $power, 'full' => ($power === false || $water === false || $sewer === false) ? false : (($power && $water && $sewer) ? true : null), 'none' => ($power || $water || $sewer) ? false : (($power === false && $water === false && $sewer === false) ? true : null) };
+        $power = llama_pricing_has_electric($site);
+        $water = llama_pricing_utility_bool($site['water_hookup'] ?? null);
+        $sewer = llama_pricing_utility_bool($site['sewer_hookup'] ?? null);
+        $ok = match ($hookups) {
+            'electric' => $power,
+            'full' => !$power || $water === false || $sewer === false ? false : (($water && $sewer) ? true : null),
+            // The existing stored 'none' selector is labeled Non-electric
+            // in Admin. Water/sewer do not determine electrical service.
+            'none' => !$power,
+        };
         if ($ok === false) return null;
         if ($ok === null) $missing = true;
         // Full hookups is more specific than generic electrical service:
@@ -447,7 +484,7 @@ function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSi
         $conditions = array_filter([
             ucfirst((string) ($match['category'] ?? '')),
             match ($match['hookups'] ?? '') {
-                'none'=>'No hookups', 'electric'=>'Electric', 'full'=>'Full hookups', default=>'',
+                'none'=>'Non-electric', 'electric'=>'Electric', 'full'=>'Full hookups', default=>'',
             },
             ucwords(str_replace('_', ' ', (string) ($match['layout'] ?? ''))),
             $match['raw_type'] ?? '', $match['loop'] ?? '', $match['legacy_category'] ?? '',
@@ -697,7 +734,16 @@ function llama_pricing_effective_site_contexts(
         if (array_key_exists('capacity_size_rating', $o)) $context['pricing_category'] = strtolower((string) $o['capacity_size_rating']);
         if (array_key_exists('hookup_water', $o)) $context['water_hookup'] = $o['hookup_water'];
         if (array_key_exists('hookup_sewer', $o)) $context['sewer_hookup'] = $o['hookup_sewer'];
-        if (array_key_exists('hookup_electric_service', $o)) $context['electric_hookup'] = $o['hookup_electric_service'] === null ? null : !in_array($o['hookup_electric_service'], ['', 'none', '0'], true);
+        if (array_key_exists('hookup_electric_service', $o)) {
+            $service = $o['hookup_electric_service'];
+            if (in_array($service, ['none', '0', 0, false], true)) {
+                $context['electric_hookup'] = false;
+            } elseif (in_array($service, ['20a','30a','50a','20-30a','30-50a','20-30-50a'], true)) {
+                $context['electric_hookup'] = true;
+            }
+            // Blank/Unknown amperage is not positive evidence. Keep any
+            // independently confirmed imported electrical service.
+        }
         if (($o['pull_through'] ?? null) === true) $context['parking_style'] = 'pull_through';
         elseif (($o['back_in'] ?? null) === true) $context['parking_style'] = 'back_in';
         if (array_key_exists('site_loop', $o)) $context['pricing_loop'] = (string) $o['site_loop'];
