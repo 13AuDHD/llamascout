@@ -426,10 +426,10 @@ function llama_ridb_import_update_place(
     $description = llama_ridb_import_text(llama_ridb_record_value($facility,['FacilityDescription','facilityDescription']));
     $stmt = $db->prepare(
         'UPDATE places SET
-            name = COALESCE(NULLIF(name, ""), ?),
-            description = COALESCE(NULLIF(description, ""), ?),
-            city = COALESCE(NULLIF(city, ""), ?),
-            state = COALESCE(NULLIF(state, ""), ?)
+            name = COALESCE(NULLIF(name, ""), ?, name),
+            description = COALESCE(NULLIF(description, ""), ?, description),
+            city = COALESCE(NULLIF(city, ""), ?, city),
+            state = COALESCE(NULLIF(state, ""), ?, state)
          WHERE id = ?'
     );
     $stmt->execute([$name,$description,
@@ -467,7 +467,7 @@ function llama_ridb_import_link_source(
             place_id = VALUES(place_id),
             source_type = VALUES(source_type),
             source_url = VALUES(source_url),
-            source_updated_at = COALESCE(source_updated_at, VALUES(source_updated_at)),
+            source_updated_at = COALESCE(VALUES(source_updated_at), source_updated_at),
             synced_at = UTC_TIMESTAMP()'
     );
 
@@ -518,7 +518,7 @@ function llama_ridb_import_facility_facts(
             fee_description = COALESCE(fee_description, VALUES(fee_description)),
             source_provider = VALUES(source_provider),
             source_external_id = VALUES(source_external_id),
-            source_updated_at = VALUES(source_updated_at)'
+            source_updated_at = COALESCE(VALUES(source_updated_at), source_updated_at)'
     );
 
     $stmt->execute([
@@ -727,6 +727,10 @@ function llama_ridb_import_site_payload(
     array $site,
     array $attributes
 ): array {
+    [$latitude,$longitude] = llama_ridb_import_coordinate_pair(
+        llama_ridb_record_value($site,['CampsiteLatitude','Latitude','latitude']),
+        llama_ridb_record_value($site,['CampsiteLongitude','Longitude','longitude'])
+    );
     $mapped = llama_ridb_import_attribute_map($attributes);
 
     $parkingRaw = llama_ridb_import_first($mapped, 'parking_type');
@@ -829,18 +833,8 @@ function llama_ridb_import_site_payload(
             'parking_style' => llama_ridb_import_parking_style($parkingRaw),
             'hookup_status' => $hookupStatus,
             'accessible_status' => $accessibleStatus,
-            'latitude' => llama_ridb_import_number(
-                llama_ridb_record_value(
-                    $site,
-                    ['CampsiteLatitude', 'Latitude', 'latitude']
-                )
-            ),
-            'longitude' => llama_ridb_import_number(
-                llama_ridb_record_value(
-                    $site,
-                    ['CampsiteLongitude', 'Longitude', 'longitude']
-                )
-            ),
+            'latitude' => $latitude,
+            'longitude' => $longitude,
         ],
         'facts' => $facts,
         'features' => llama_ridb_import_site_features($attributes, $mapped),
@@ -921,9 +915,9 @@ function llama_ridb_import_upsert_site(
     // the incoming record is different. Fill only absent imported fields.
     $fill = $db->prepare(
         'UPDATE place_campsites SET
-            site_code = COALESCE(NULLIF(site_code, ""), ?),
-            site_name = COALESCE(NULLIF(site_name, ""), ?),
-            raw_site_type = COALESCE(NULLIF(raw_site_type, ""), ?),
+            site_code = COALESCE(NULLIF(site_code, ""), ?, site_code),
+            site_name = COALESCE(NULLIF(site_name, ""), ?, site_name),
+            raw_site_type = COALESCE(NULLIF(raw_site_type, ""), ?, raw_site_type),
             site_type = COALESCE(site_type, ?),
             parking_style = COALESCE(parking_style, ?),
             hookup_status = COALESCE(hookup_status, ?),
