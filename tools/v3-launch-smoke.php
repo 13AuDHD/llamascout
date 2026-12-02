@@ -337,6 +337,54 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout review decisions bind to exact evidence and require explicit approval', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-reviews.php';
+    $item = ['key'=>'amenity_toilets','scope'=>'place','label'=>'Toilets','value'=>'flush',
+        'answer_label'=>'Flush','evidence'=>'Flush toilets are provided.','source_label'=>'RIDB #123',
+        'source_url'=>'','external'=>false];
+    $second = ['key'=>'amenity_picnic_table','scope'=>'all_sites','label'=>'Picnic table','value'=>'1',
+        'answer_label'=>'Yes','evidence'=>'Each campsite has a picnic table.','source_label'=>'Official web source',
+        'source_url'=>'https://www.recreation.gov/camping/campgrounds/123','external'=>true];
+    $proposals = llama_research_review_proposals(['proposals'=>[$item,$second]]);
+    $keys = array_keys($proposals);
+    $assert(count($keys) === 2 && strlen($keys[0]) === 64,'Each exact proposal needs a durable identity');
+    $updated = $item;
+    $updated['evidence'] = 'Flush toilets are available in summer.';
+    $changed = llama_research_review_proposals(['proposals'=>[$updated,$second]]);
+    $assert(!isset($changed[$keys[0]]) && isset($changed[$keys[1]]),'A changed proposal cannot inherit approval');
+    $states = [$keys[0]=>['proposal_hash'=>$keys[0],'decision'=>'approved','reviewer_user_id'=>42,'reviewed_at'=>'2026-12-02 00:00:00']];
+    $assert(llama_research_review_version($proposals,[]) !== llama_research_review_version($proposals,$states),
+        'Concurrent decisions must invalidate old forms');
+    $assert(llama_research_review_selection($proposals,[$keys[0],$keys[0]],'approved',true) === [$keys[0]],
+        'Repeated selections should be deduplicated');
+    $assert(llama_research_review_selection($proposals,[$keys[1]],'rejected',false) === [$keys[1]],
+        'Rejecting should not require approval confirmation');
+    foreach ([[[$keys[0]],'approved',false],[[str_repeat('a',64)],'rejected',false],
+        [[$keys[0]],'published',true],[[],'approved',true]] as [$selected,$decision,$confirmed]) {
+        $failed = false;
+        try { llama_research_review_selection($proposals,$selected,$decision,$confirmed); }
+        catch (InvalidArgumentException $e) { $failed = true; }
+        $assert($failed,'Invalid or unconfirmed decision must be blocked');
+    }
+    $bad = $second; $bad['source_url'] = 'https://untrusted.example/campground';
+    $failed = false;
+    try { llama_research_review_proposals(['proposals'=>[$bad]]); }
+    catch (RuntimeException $e) { $failed = true; }
+    $assert($failed,'Unsafe saved web source must be rejected');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-reviews.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-review.php');
+    $assert(str_contains($source,'WHERE run_id=? AND place_id=? FOR UPDATE')
+        && str_contains($source,'hash_equals(llama_research_review_version(')
+        && str_contains($source,'admin_users_audit(') && str_contains($source,'$db->rollBack()'),
+        'Review must lock, revalidate and audit its transaction');
+    $assert(!str_contains($source,'llama_place_report_publish_data(')
+        && !str_contains($source,'llama_scoped_report_save(')
+        && !str_contains($page,'llama_research_run_execute('),'Review must not publish answers or start paid research');
+    $assert(strpos($page,'moderation_require_admin()') < strpos($page,'llama_research_review_save(')
+        && strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_research_review_save('),
+        'Review writes must require admin and CSRF validation');
+});
+
 $check('Research Scout snapshots retain validated proposals and checkpoint before web calls', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-runs.php';
     $context = ['id'=>42,'site_count'=>44,'source'=>'Flush toilets are provided.',
