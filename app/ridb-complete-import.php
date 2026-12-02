@@ -252,26 +252,6 @@ function llama_ridb_complete_site_metadata(
      * The main RIDB importer already owns its source-scoped campsite features.
      * Only replace metadata keys introduced by this supplemental importer.
      */
-    $delete =
-        $mainDb->prepare(
-            'DELETE FROM place_campsite_features
-             WHERE campsite_id = ?
-               AND source_provider = ?
-               AND feature_key IN (
-                    "ridb_loop",
-                    "ridb_type_of_use",
-                    "ridb_reservable",
-                    "ridb_created_date",
-                    "ridb_last_updated",
-                    "permitted_equipment"
-               )'
-        );
-
-    $delete->execute([
-        $campsiteId,
-        'Recreation.gov / RIDB',
-    ]);
-
     $insert =
         $mainDb->prepare(
             'INSERT INTO place_campsite_features
@@ -424,6 +404,28 @@ function llama_ridb_complete_site_metadata(
         ];
     }
 
+    if (!$rows) return 0;
+
+    $delete =
+        $mainDb->prepare(
+            'DELETE FROM place_campsite_features
+             WHERE campsite_id = ?
+               AND source_provider = ?
+               AND feature_key IN (
+                    "ridb_loop",
+                    "ridb_type_of_use",
+                    "ridb_reservable",
+                    "ridb_created_date",
+                    "ridb_last_updated",
+                    "permitted_equipment"
+               )'
+        );
+
+    $delete->execute([
+        $campsiteId,
+        'Recreation.gov / RIDB',
+    ]);
+
     $sort = 5000;
     $count = 0;
 
@@ -463,24 +465,6 @@ function llama_ridb_complete_site_media(
                 'entityMedia',
             ]
         );
-
-    /*
-     * Delete only RIDB-owned campsite media for this site. Scout uploads
-     * and other providers are untouched.
-     */
-    $delete =
-        $mainDb->prepare(
-            'DELETE FROM place_campsite_images
-             WHERE place_id = ?
-               AND campsite_id = ?
-               AND source_provider = ?'
-        );
-
-    $delete->execute([
-        $placeId,
-        $campsiteId,
-        'Recreation.gov / RIDB',
-    ]);
 
     if (!$media) {
         return 0;
@@ -581,6 +565,24 @@ function llama_ridb_complete_site_media(
     if (!$records) {
         return 0;
     }
+
+    /*
+     * Delete only RIDB-owned campsite media for this site. Scout uploads
+     * and other providers are untouched.
+     */
+    $delete =
+        $mainDb->prepare(
+            'DELETE FROM place_campsite_images
+             WHERE place_id = ?
+               AND campsite_id = ?
+               AND source_provider = ?'
+        );
+
+    $delete->execute([
+        $placeId,
+        $campsiteId,
+        'Recreation.gov / RIDB',
+    ]);
 
     usort(
         $records,

@@ -43,6 +43,59 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('RIDB imports reject incomplete and malformed coordinate pairs', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/ridb-import.php';
+    $assert(llama_ridb_import_coordinate_pair('37.25','-107.88') === [37.25,-107.88], 'Valid point rejected');
+    foreach ([[null,-107.88],[37.25,null],['unknown',-107.88],['37 degrees',-107.88],
+        [0,0],[91,-107],[-91,107],[37,-181],[37,181],[INF,-107],[NAN,10]] as [$lat,$lng]) {
+        $assert(llama_ridb_import_coordinate_pair($lat,$lng) === [null,null], 'Invalid or partial point accepted');
+    }
+    $assert(llama_ridb_import_coordinate_pair(0,10) === [0.0,10.0], 'Valid equatorial coordinates rejected');
+    $payload = llama_ridb_import_site_payload(['CampsiteLatitude'=>'37.2 bad','CampsiteLongitude'=>'-107.8'],[]);
+    $assert($payload['identity']['latitude'] === null && $payload['identity']['longitude'] === null,
+        'Site payload must not coerce malformed coordinate strings');
+    $payload = llama_ridb_import_site_payload(['CampsiteLatitude'=>'37.2','CampsiteLongitude'=>'-107.8'],[]);
+    $assert($payload['identity']['latitude'] === 37.2 && $payload['identity']['longitude'] === -107.8,
+        'Site payload lost valid coordinates');
+});
+
+$check('RIDB reimport contracts retain existing Places and Sites', static function () use ($assert): void {
+    $root = dirname(__DIR__);
+    $direct = file_get_contents($root.'/app/ridb-import.php');
+    $safe = file_get_contents($root.'/app/ridb-safe-sync.php');
+    $complete = file_get_contents($root.'/app/ridb-complete-import.php');
+    $public = file_get_contents($root.'/app/ridb-public-presentation.php');
+    foreach ([$direct,$safe] as $source) {
+        $assert(!preg_match('/UPDATE\s+place_campsites\s+SET\s+is_active\s*=\s*0/i',$source),
+            'Missing imported Sites cannot deactivate existing Sites');
+    }
+    $assert(str_contains($safe,'llama_ridb_import_update_place($mainDb,$placeId,$facility,$address)'),
+        'Both import paths must share a fill-only Place core update');
+    $assert(str_contains($direct,'WHERE id = ? AND latitude IS NULL AND longitude IS NULL'),
+        'Place pin fill must require a wholly missing pair');
+    $start = strpos($direct,'function llama_ridb_import_upsert_site(');
+    $end = strpos($direct,'function llama_ridb_import_upsert_site_facts(');
+    $site = substr($direct,$start,$end-$start);
+    $assert(str_contains($site,'id = id') && !str_contains($site,'place_id = VALUES(place_id)')
+        && !str_contains($site,'is_active = 1') && !str_contains($site,'latitude = VALUES(latitude)'),
+        'Duplicate Site must retain its identity, parent, active state and pin');
+    $assert(str_contains($site,'place_id <> ?') && str_contains($site,'AND latitude IS NULL AND longitude IS NULL'),
+        'Site owner and point guards missing');
+    $assert(str_contains($direct,"COALESCE(\x60' . \$column . '\x60, VALUES("), 'Site fact upsert must fill nulls only');
+    $assert(str_contains($direct,'official_phone = COALESCE(official_phone, VALUES(official_phone))'),
+        'Incomplete official facts must not erase existing values');
+    $assert(!str_contains($safe,'llama_ridb_public_clean_site_names('),
+        'Existing Site names must not be normalized again during sync');
+    $assert(str_contains($public,"if (\$placeId < 1 || empty(\$result['created']))"),
+        'Public initial-import normalization must not rewrite existing Places');
+    $metadata = substr($complete,strpos($complete,'function llama_ridb_complete_site_metadata('));
+    $assert(strpos($metadata,'if (!$rows) return 0;') < strpos($metadata,'DELETE FROM place_campsite_features'),
+        'Empty supplemental metadata must not delete existing metadata');
+    $media = substr($complete,strpos($complete,'function llama_ridb_complete_site_media('));
+    $assert(strpos($media,'if (!$records)') < strpos($media,'DELETE FROM place_campsite_images'),
+        'Empty or unusable media must not delete existing images');
+});
+
 $check('Expanded Research Scout separates universal Site facts and named RIDB evidence', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
     $sources = llama_research_pilot_sources(

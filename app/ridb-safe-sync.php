@@ -185,109 +185,20 @@ function llama_ridb_safe_fill_place_core(
     array $facility,
     array $address
 ): int {
-    $name = llama_ridb_import_text(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityName', 'facilityName']
-        )
+    // Share the same fill-only policy with the direct importer.
+    llama_ridb_import_update_place($mainDb,$placeId,$facility,$address);
+    [$latitude, $longitude] = llama_ridb_import_coordinate_pair(
+        llama_ridb_record_value($facility,['FacilityLatitude','facilityLatitude']),
+        llama_ridb_record_value($facility,['FacilityLongitude','facilityLongitude'])
     );
-
-    $description = llama_ridb_import_text(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityDescription', 'facilityDescription']
-        )
-    );
-
-    $latitude = llama_ridb_import_number(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityLatitude', 'facilityLatitude']
-        )
-    );
-
-    $longitude = llama_ridb_import_number(
-        llama_ridb_record_value(
-            $facility,
-            ['FacilityLongitude', 'facilityLongitude']
-        )
-    );
-
-    $city = trim((string) ($address['city'] ?? ''));
-    $state = trim((string) ($address['state'] ?? ''));
-
-    $stmt = $mainDb->prepare(
-        'UPDATE places
-         SET
-            name = CASE
-                WHEN name IS NULL OR name = ""
-                THEN COALESCE(NULLIF(?, ""), name)
-                ELSE name
-            END,
-            description = CASE
-                WHEN description IS NULL OR description = ""
-                THEN COALESCE(NULLIF(?, ""), description)
-                ELSE description
-            END,
-            latitude = COALESCE(latitude, ?),
-            longitude = COALESCE(longitude, ?),
-            public_latitude = CASE
-                WHEN public_latitude IS NULL AND ? IS NOT NULL
-                THEN ROUND(?, 1)
-                ELSE public_latitude
-            END,
-            public_longitude = CASE
-                WHEN public_longitude IS NULL AND ? IS NOT NULL
-                THEN ROUND(?, 1)
-                ELSE public_longitude
-            END,
-            city = CASE
-                WHEN city IS NULL OR city = ""
-                THEN COALESCE(NULLIF(?, ""), city)
-                ELSE city
-            END,
-            state = CASE
-                WHEN state IS NULL OR state = ""
-                THEN COALESCE(NULLIF(?, ""), state)
-                ELSE state
-            END
-         WHERE id = ?
-         LIMIT 1'
-    );
-
-    $stmt->execute([
-        $name,
-        $description,
-        $latitude,
-        $longitude,
-        $latitude,
-        $latitude,
-        $longitude,
-        $longitude,
-        $city,
-        $state,
-        $placeId,
-    ]);
-
-    $count = 0;
-
-    foreach (
-        [
-            $name,
-            $description,
-            $latitude,
-            $longitude,
-            $city,
-            $state,
-        ]
-        as $value
-    ) {
-        if ($value !== null && $value !== '') {
-            $count++;
-        }
-    }
-
-    return $count;
+    $values = [
+        llama_ridb_import_text(llama_ridb_record_value($facility,['FacilityName','facilityName'])),
+        llama_ridb_import_text(llama_ridb_record_value($facility,['FacilityDescription','facilityDescription'])),
+        $latitude, $longitude,
+        llama_ridb_import_text($address['city'] ?? ''),
+        llama_ridb_import_text($address['state'] ?? ''),
+    ];
+    return count(array_filter($values, static fn($value): bool => $value !== null && $value !== ''));
 }
 
 function llama_ridb_safe_replace_activities(
@@ -296,6 +207,7 @@ function llama_ridb_safe_replace_activities(
     string $facilityId,
     array $activities
 ): int {
+    if (!$activities) return 0;
     $delete = $mainDb->prepare(
         'DELETE FROM place_facility_features
          WHERE place_id = ?
@@ -381,6 +293,7 @@ function llama_ridb_safe_replace_links(
     string $facilityId,
     array $links
 ): int {
+    if (!$links) return 0;
     $delete = $mainDb->prepare(
         'DELETE FROM place_facility_features
          WHERE place_id = ?
@@ -776,17 +689,7 @@ function llama_ridb_safe_sync_facility(
         $links
     );
 
-    $mainDb
-        ->prepare(
-            'UPDATE place_campsites
-             SET is_active = 0
-             WHERE place_id = ?
-               AND source_provider = ?'
-        )
-        ->execute([
-            $placeId,
-            'ridb',
-        ]);
+    // A cached mirror can be empty or partial. Absence is not a closure.
 
     $siteCount = 0;
     $attributeCount = 0;
@@ -890,11 +793,7 @@ function llama_ridb_safe_sync_facility(
         $media
     );
 
-    llama_ridb_public_clean_site_names(
-        $mainDb,
-        $placeId
-    );
-
+    // Do not normalize existing Site names again; they may be curated.
     llama_ridb_log_sync_run(
         $ridbDb,
         'production_safe_sync',
