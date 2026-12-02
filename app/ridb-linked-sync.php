@@ -31,6 +31,74 @@ function llama_ridb_link_plan(array $a,array $b): ?array
         'fingerprint'=>hash('sha256',serialize([$snapshot($linked),$snapshot($incoming)]))];
 }
 
+/** Review two unimported facilities. Import the coordinate-bearing record first. */
+function llama_ridb_pair_import_plan(array $a,array $b): ?array
+{
+    if (!empty($a['linked_place']) || !empty($b['linked_place'])) return null;
+    $assessment = llama_ridb_duplicate_compare($a,$b);
+    if (!$assessment['candidate'] || $assessment['conflicts']) return null;
+    $idA = (string)($a['ridb_facility_id'] ?? '');
+    $idB = (string)($b['ridb_facility_id'] ?? '');
+    if ($idA === $idB || !preg_match('/^[0-9]{1,20}$/D',$idA)
+        || !preg_match('/^[0-9]{1,20}$/D',$idB)) return null;
+    $rank = static function(array $row): array {
+        [$lat,$lng] = llama_ridb_import_coordinate_pair($row['latitude'] ?? null,$row['longitude'] ?? null);
+        return [$lat !== null && $lng !== null ? 1 : 0, (int)($row['cached_campsite_count'] ?? 0)];
+    };
+    // Deterministic regardless of which record opened the comparison.
+    $ar = $rank($a); $br = $rank($b);
+    if ($br > $ar || ($br === $ar && strcmp($idB,$idA) < 0)) {
+        [$a,$b] = [$b,$a]; [$idA,$idB] = [$idB,$idA];
+    }
+    $snapshot = static function(array $row): array {
+        unset($row['assessment'],$row['manual']);
+        ksort($row);
+        return $row;
+    };
+    return ['primary_id'=>$idA,'secondary_id'=>$idB,
+        'fingerprint'=>hash('sha256',serialize([$snapshot($a),$snapshot($b)]))];
+}
+
+/** Reload the exact pair and current associations before any production import. */
+function llama_ridb_pair_import_confirm(PDO $db,PDO $ridbDb,string $aId,string $bId,string $fingerprint): array
+{
+    if (!preg_match('/^[0-9]{1,20}$/D',$aId) || !preg_match('/^[0-9]{1,20}$/D',$bId) || $aId === $bId) {
+        throw new InvalidArgumentException('Choose two different RIDB facilities.');
+    }
+    $a = llama_ridb_duplicate_record($ridbDb,$aId);
+    $b = llama_ridb_duplicate_record($ridbDb,$bId);
+    if (!$a || !$b) throw new InvalidArgumentException('Both facility records must be cached.');
+    $links = llama_ridb_catalog_imported_lookup($db,[$aId,$bId]);
+    $a['linked_place'] = $links[$aId] ?? null;
+    $b['linked_place'] = $links[$bId] ?? null;
+    $plan = llama_ridb_pair_import_plan($a,$b);
+    if (!$plan || !hash_equals($plan['fingerprint'],$fingerprint)) {
+        throw new InvalidArgumentException('The reviewed pair changed. Return to duplicate review.');
+    }
+    return $plan;
+}
+
+/** After the regular primary import, link only to its verified Place.
+ * The normal import commits independently. If this step fails, the primary
+ * Place remains and the existing Link to existing Place action can resume.
+ */
+function llama_ridb_pair_finish_import(PDO $db,PDO $ridbDb,int $userId,array $pair,int $placeId): array
+{
+    $aId = $pair['primary_id']; $bId = $pair['secondary_id'];
+    $a = llama_ridb_duplicate_record($ridbDb,$aId);
+    $b = llama_ridb_duplicate_record($ridbDb,$bId);
+    if (!$a || !$b) throw new RuntimeException('A source record is no longer cached.');
+    $links = llama_ridb_catalog_imported_lookup($db,[$aId,$bId]);
+    $a['linked_place'] = $links[$aId] ?? null;
+    $b['linked_place'] = $links[$bId] ?? null;
+    $plan = llama_ridb_link_plan($a,$b);
+    if (!$plan || $plan['place_id'] !== $placeId || $plan['linked_id'] !== $aId
+        || $plan['incoming_id'] !== $bId) {
+        throw new RuntimeException('Source associations or matching evidence changed. Review the pair again.');
+    }
+    return llama_ridb_link_confirm($db,$ridbDb,$userId,$aId,$bId,$plan['fingerprint']);
+}
+
 /** Normalize Site labels only for conservative collision screening, not matching. */
 function llama_ridb_link_site_label(mixed $value): string
 {

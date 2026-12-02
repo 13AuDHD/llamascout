@@ -27,6 +27,8 @@ $adminActiveNav =
 
 $error = '';
 $results = [];
+$pair = null;
+$pairError = '';
 
 $facilityIds =
     array_values(
@@ -61,6 +63,29 @@ if (!is_string($returnUrl) || strlen($returnUrl)>8192
     $returnUrl = '/ridb.php';
 }
 $returnToInspector = str_starts_with($returnUrl,'/ridb-facility.php?');
+$pairRequested = ($_POST['action'] ?? '') === 'import_reviewed_pair';
+if ($pairRequested) {
+    $facilityIds = [];
+    // Validate authorization and the reviewed pair before passing a single
+    // primary ID to the existing regular import pipeline.
+    try {
+        if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])
+            || ($_POST['confirm_same_place'] ?? '') !== '1'
+            || !is_string($_POST['pair_primary'] ?? null)
+            || !is_string($_POST['pair_secondary'] ?? null)
+            || !is_string($_POST['pair_fingerprint'] ?? null)) {
+            throw new InvalidArgumentException('Confirm the reviewed pair and reload if your session expired.');
+        }
+        $returnUrl = '/ridb-duplicates.php?id=' . rawurlencode($_POST['pair_primary'])
+            . '&compare_id=' . rawurlencode($_POST['pair_secondary']);
+        $pair = llama_ridb_pair_import_confirm(db(),ridb_db(),$_POST['pair_primary'],
+            $_POST['pair_secondary'],$_POST['pair_fingerprint']);
+        $facilityIds = [$pair['primary_id']];
+    } catch (Throwable $exception) {
+        $pairError = $exception instanceof InvalidArgumentException ? $exception->getMessage()
+            : 'The reviewed pair could not be validated. Return to duplicate review.';
+    }
+}
 
 if (
     ($_SERVER['REQUEST_METHOD'] ?? '')
@@ -76,6 +101,8 @@ if (
     ) {
         $error =
             'Your session token expired. Reload and try again.';
+    } elseif ($pairError !== '') {
+        $error = $pairError;
     } elseif (!$facilityIds) {
         $error =
             'Select at least one RIDB facility to import.';
@@ -217,7 +244,20 @@ if (
                         $result
                     );
 
+                if ($pair !== null) {
+                    try {
+                        $linked = llama_ridb_pair_finish_import($mainDb,$ridbDb,$userId,$pair,(int)$result['place_id']);
+                        $results[] = ['facility_id'=>$pair['secondary_id'],'ok'=>true] + $linked;
+                    } catch (Throwable $linkError) {
+                        llama_log_caught_exception($linkError,'ridb.pair.link.after.import');
+                        $error = 'The first Place was imported. The second source could not be linked. Return to duplicate review and use Link to existing Place; do not import the second record separately.';
+                    }
+                }
+
             } catch (Throwable $exception) {
+                if ($pair !== null) {
+                    $error = 'The paired import did not finish. The first Place may have been saved. Return to duplicate review before retrying.';
+                }
                 $results[] = [
                     'facility_id' =>
                         $facilityId,
@@ -278,7 +318,7 @@ require __DIR__ . '/_header.php';
         $returnUrl
     ) ?>"
 >
-    <?= $returnToInspector ? 'Back to facility inspection' : 'Back to RIDB catalog' ?>
+    <?= $pairRequested ? 'Back to duplicate review' : ($returnToInspector ? 'Back to facility inspection' : 'Back to RIDB catalog') ?>
 </a>
 </div>
 </section>
