@@ -682,6 +682,32 @@ function admin_place_save_selected_campsite_answers(PDO $db, int $actorUserId, i
 
 
 /**
+ * Restrict an explicit bulk save to canonical, active Site records of this Place.
+ * Never interpret an empty or invalid selection as All Sites.
+ */
+function admin_place_bulk_selected_sites(array $sites, mixed $requested): array
+{
+    if (!is_array($requested) || !array_is_list($requested) || !$requested) {
+        throw new InvalidArgumentException('Select at least one Site for bulk editing.');
+    }
+    $active = [];
+    foreach ($sites as $site) {
+        $id = (int) ($site['id'] ?? 0);
+        if ($id > 0) {
+            $active['campsite_record:' . $id] = $site;
+        }
+    }
+    $selected = [];
+    foreach ($requested as $id) {
+        if (!is_string($id) || !isset($active[$id]) || isset($selected[$id])) {
+            throw new InvalidArgumentException('Invalid, duplicate or inactive Site in bulk selection. Reload and select the Sites again.');
+        }
+        $selected[$id] = $active[$id];
+    }
+    return array_values($selected);
+}
+
+/**
  * Explicit bulk Site answers. Never invoked by a normal Place save.
  * Each submitted key must be a writable Site field and a nonblank value.
  * Existing Site overrides and imported values are protected by default.
@@ -745,6 +771,10 @@ function admin_place_bulk_save_site_answers(
     if (!$sites) {
         throw new InvalidArgumentException('There are no active Sites to update.');
     }
+    $totalActiveSites = count($sites);
+    if (array_key_exists('site_ids', $payload)) {
+        $sites = admin_place_bulk_selected_sites($sites, $payload['site_ids']);
+    }
     // Resolve the same parent context for all Sites in one canonical batch
     // instead of querying every Place answer repeatedly for each Site.
     $placeValues = llama_place_report_current_answer_values(
@@ -792,7 +822,8 @@ function admin_place_bulk_save_site_answers(
         'Bulk updated Site report answers.',
         [
             'place_id' => $placeId,
-            'total_active_sites' => count($sites),
+            'total_active_sites' => $totalActiveSites,
+            'selected_site_ids' => array_keys($targets),
             'sites_updated' => $siteCount,
             'answers_saved' => $savedCount,
             'field_keys' => array_keys($parsed),
