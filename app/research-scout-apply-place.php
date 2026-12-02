@@ -89,7 +89,7 @@ function llama_research_apply_place_preview(PDO $db,int $placeId,string $runId):
 }
 
 /** Apply only approved, still-unanswered Place facts in one audited transaction. */
-function llama_research_apply_place(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed): int
+function llama_research_apply_place(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed,bool $automatic=false): int
 {
     if ($placeId<1 || $actor<1 || !$confirmed || !preg_match('/^[a-f0-9]{32}$/D',$runId)
         || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Confirm the application preview first.');
@@ -127,8 +127,8 @@ function llama_research_apply_place(PDO $db,int $placeId,string $runId,int $acto
             $applied[] = ['proposal_hash'=>$hash,'key'=>$key,'value'=>$plan['input'][$key]];
         }
         admin_users_audit($db,$actor,null,'research_scout.place_answers_applied',
-            'Applied reviewed Research Scout facts to the shared Place Report.',
-            ['place_id'=>$placeId,'run_id'=>$runId,'proposals'=>$applied]);
+            $automatic ? 'Automatically enriched Place Report from saved Research Scout facts.':'Applied reviewed Research Scout facts to the shared Place Report.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'automatic'=>$automatic,'proposals'=>$applied]);
         $db->commit();
         return count($applied);
     } catch (Throwable $e) {
