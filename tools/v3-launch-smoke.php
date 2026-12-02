@@ -337,6 +337,53 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout Site application fills only eligible unanswered campsite facts', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-apply-sites.php';
+    $proposal = static fn(string $key,string $value,string $scope='all_sites'): array =>
+        ['key'=>$key,'scope'=>$scope,'label'=>$key,'value'=>$value,'answer_label'=>$value,
+            'evidence'=>'Fixture evidence','source_label'=>'RIDB','source_url'=>'','external'=>false];
+    $proposals = ['picnic'=>$proposal('amenity_picnic_table','1'),
+        'fire'=>$proposal('amenity_fire_ring','1'),'water'=>$proposal('hookup_water','0'),
+        'place'=>$proposal('amenity_toilets','flush','place')];
+    $states = ['picnic'=>['decision'=>'approved'],'fire'=>['decision'=>'rejected'],
+        'water'=>['decision'=>'pending'],'place'=>['decision'=>'approved']];
+    $empty = ['values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],'place_type'=>'developed-campground'];
+    $models = [1=>$empty,2=>array_replace($empty,['values'=>['amenity_picnic_table'=>false],
+        'overrides'=>['amenity_picnic_table'=>false]]),
+        3=>array_replace($empty,['values'=>['amenity_picnic_table'=>llama_place_report_unknown_token()]]),
+        4=>array_replace($empty,['baseline'=>['amenity_picnic_table'=>true]]),
+        5=>array_replace($empty,['imported'=>['amenity_picnic_table'=>'0']]),
+        6=>array_replace($empty,['place_type'=>'public-parking'])];
+    $plan = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert($plan['write_count'] === 1 && $plan['writes'][1]['amenity_picnic_table']['value'] === '1'
+        && $plan['rows']['picnic']['recorded'] === 4 && $plan['rows']['picnic']['inapplicable'] === 1,
+        'Only one eligible Site should receive the approved answer');
+    $assert(!isset($plan['rows']['place']) && $plan['rows']['fire']['status'] === 'not_approved'
+        && $plan['rows']['water']['status'] === 'not_approved','Place, rejected and pending proposals excluded');
+    $models[1]['values']['amenity_picnic_table'] = true;
+    $new = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert($new['write_count'] === 0 && $new['version'] !== $plan['version'],'New existing answer invalidates application preview');
+    $models[1] = $empty;
+    $states['picnic']['applied_at'] = '2026-12-02 00:00:00';
+    $repeat = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert($repeat['write_count'] === 0 && $repeat['rows']['picnic']['status'] === 'applied','Previously applied proposal must not replay');
+    unset($states['picnic']['applied_at']);
+    $proposals['duplicate'] = $proposal('amenity_picnic_table','0');
+    $states['duplicate'] = ['decision'=>'approved'];
+    $conflict = llama_research_apply_site_plan($models,$proposals,$states);
+    $assert($conflict['write_count'] === 0 && $conflict['rows']['picnic']['status'] === 'conflicting','Duplicate approved proposals must not compete');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-apply-sites.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-apply-sites.php');
+    $save = strpos($source,'llama_scoped_report_save($db,$placeId,');
+    $assert($save !== false && strpos($source,'SELECT id FROM places WHERE id=? FOR UPDATE') < $save
+        && strpos($source,'hash_equals($plan[\'version\'],$version)') < $save
+        && str_contains($source,'Site answer verification failed.') && str_contains($source,'$db->rollBack()')
+        && str_contains($source,'admin_users_audit('),'Site writes must be locked, verified and audited');
+    $assert(strpos($page,'moderation_require_admin()') < strpos($page,'llama_research_apply_sites(')
+        && strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_research_apply_sites(')
+        && !str_contains($source,'llama_research_pilot_run('),'Application must be authorized and not use paid research');
+});
+
 $check('Research Scout Place application protects recorded answers and requires approved applicable facts', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-apply-place.php';
     $base = ['name'=>'Fixture Campground','type'=>'developed-campground','_answer_state'=>[]];
