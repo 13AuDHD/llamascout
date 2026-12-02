@@ -1356,7 +1356,7 @@
             summary.className = 'place-report-answer-context';
             summary.dataset.adminBulkSummary = '1';
             summary.textContent = sites.length
-                ? 'Common answers are prefilled from ' + sites.length + ' selected Sites. Mixed answers are left blank. Only changed answers are saved.'
+                ? 'Common answers are prefilled from ' + (activeBulkMode === 'all-sites' ? 'all ' : '') + sites.length + ' Sites. Mixed answers are left blank. Only changed answers are saved.'
                 : 'Select one or more Sites below before editing and saving.';
             sitePicker.appendChild(summary);
         }
