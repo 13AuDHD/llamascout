@@ -45,6 +45,7 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
     foreach ($models as $siteId=>$model) {
         $values = $model['values'];
         $form = admin_place_site_applicability_input($values);
+        if (isset($model['place_type'])) $form['type'] = (string)$model['place_type'];
         $input = [];
         foreach ($candidates as $key=>$hashes) {
             $hash = $hashes[0];
@@ -84,9 +85,11 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
     ksort($rows);
     $siteIds = array_map('intval',array_keys($models));
     $count = array_sum(array_map('count',$writes));
-    return ['rows'=>$rows,'writes'=>$writes,'site_ids'=>$siteIds,'site_count'=>count($siteIds),
+    $siteLabels = [];
+    foreach ($models as $id=>$model) $siteLabels[$id] = $model['label'] ?? ('Site #'.$id);
+    return ['rows'=>$rows,'writes'=>$writes,'site_ids'=>$siteIds,'site_labels'=>$siteLabels,'site_count'=>count($siteIds),
         'write_count'=>$count,'version'=>hash('sha256',serialize([
-            llama_research_review_version($proposals,$states),$siteIds,$rows,$writes]))];
+            llama_research_review_version($proposals,$states),$siteIds,$siteLabels,$rows,$writes]))];
 }
 
 /** Use the existing batched scoped model plus the imported campsite baseline. */
@@ -106,6 +109,8 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
         $id = (int)$site['id'];
         $model = llama_place_report_with_campsite_baseline($resolved['site:campsite_record:'.$id],$site);
         $imported = admin_place_campsite_imported_form_values($site);
+        $model['place_type'] = $values['type'] ?? '';
+        $model['label'] = (string)($targets[$id]['label'] ?? ('Site #'.$id));
         $model['imported'] = array_filter($imported,static fn($value): bool =>
             $value !== null && $value !== '' && $value !== llama_place_report_unanswered_token());
         $models[$id] = $model;
