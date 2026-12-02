@@ -24,7 +24,20 @@ try {
         if ($selectedId !== '') {
             $selectedRun = llama_research_run_get($db,$placeId,$selectedId);
             if (!$selectedRun) $error = 'Saved research run not found for this Place.';
-            else $result = $selectedRun['result'];
+            elseif ($selectedRun['model_id'] === 'ridb-rates') {
+                // Keep dedicated evidence runs out of questionnaire proposal rendering.
+                if (isset($_GET['run'])) {
+                    header('Location: /research-rates.php?id='.$placeId.'&run='.$selectedId,true,303);
+                    exit;
+                }
+                $selectedRun = null;
+                foreach ($history as $entry) {
+                    if ($entry['model_id'] === 'ridb-rates') continue;
+                    $selectedRun = llama_research_run_get($db,$placeId,$entry['run_id']);
+                    break;
+                }
+                $result = $selectedRun['result'] ?? null;
+            } else $result = $selectedRun['result'];
         }
     }
 } catch (Throwable $e) {
@@ -142,6 +155,7 @@ require __DIR__ . '/_header.php';
             <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
             <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
             <p><?= moderation_e($context['cache_status']) ?></p>
+            <p><a class="admin-button is-muted" href="/research-rates.php?id=<?= $placeId ?>">Research Rates &amp; Closures (free evidence scan)</a></p>
             <?php if ($context['site_count'] > 0): ?><p><a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Research individual Sites (free RIDB scan)</a></p><?php endif; ?>
             <p>Pets Allowed: <?= moderation_e($context['pet_status']) ?></p>
             <?php if ($context['ridb_statuses']): ?>
@@ -194,10 +208,10 @@ require __DIR__ . '/_header.php';
             <?php if (!$history): ?><p>No saved runs for this Place yet.</p><?php endif; ?>
             <?php foreach ($history as $saved): ?>
                 <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>"><?= moderation_e($saved['created_at']) ?></a>
-                    · <?= moderation_e($saved['model_id'] === 'ridb-structured' ? 'Free RIDB Site scan' : ($saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only')) ?>
+                    · <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence scan','ridb-structured'=>'Free RIDB Site scan',default=>$saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only' }) ?>
                     · <?= moderation_e(match ($saved['status']) {
                         'completed'=>'Completed','partial'=>'Partial / checkpoint saved','failed'=>'Failed','running'=>'Started; outcome not yet recorded',default=>'Unknown',
-                    }) ?> · <?= (int)$saved['proposal_count'] ?> proposals</p>
+                    }) ?> · <?= (int)$saved['proposal_count'] ?> <?= $saved['model_id'] === 'ridb-rates' ? 'passages' : 'proposals' ?></p>
             <?php endforeach; ?>
             <p>Opening saved research does not call OpenAI. The latest 30 runs are listed. A new research request is always explicit.</p>
         <?php endif; ?>
