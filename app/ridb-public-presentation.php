@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
+require_once __DIR__ . '/ridb-import.php';
 
 function llama_ridb_public_repair_text(
     mixed $value
@@ -293,29 +294,10 @@ function llama_ridb_public_sync_core_place_fields(
             $facilityId
         );
 
-    $latitude =
-        llama_ridb_public_number(
-            llama_ridb_record_value(
-                $facility,
-                [
-                    'FacilityLatitude',
-                    'facilityLatitude',
-                    'Latitude',
-                ]
-            )
-        );
-
-    $longitude =
-        llama_ridb_public_number(
-            llama_ridb_record_value(
-                $facility,
-                [
-                    'FacilityLongitude',
-                    'facilityLongitude',
-                    'Longitude',
-                ]
-            )
-        );
+    [$latitude,$longitude] = llama_ridb_import_coordinate_pair(
+        llama_ridb_record_value($facility,['FacilityLatitude','facilityLatitude','Latitude']),
+        llama_ridb_record_value($facility,['FacilityLongitude','facilityLongitude','Longitude'])
+    );
 
     $elevation =
         llama_ridb_public_number(
@@ -833,7 +815,7 @@ function llama_ridb_public_finalize_import(
             ?? 0
         );
 
-    if ($placeId < 1) {
+    if ($placeId < 1 || empty($result['created'])) {
         return $result;
     }
 
