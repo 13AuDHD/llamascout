@@ -43,6 +43,43 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('Research Scout extraction pilot validates evidence and bounds paid calls', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+    $context = ['name'=>'Test Campground','source'=>'Flush toilets are provided. Drinking water is seasonal.',
+        'fields'=>[
+            'amenity_toilets'=>['label'=>'Toilets','options'=>['flush'=>'Flush toilet','no'=>'No toilets']],
+            'amenity_potable_water'=>['label'=>'Potable water','options'=>['1'=>'Yes','0'=>'No','2'=>'Seasonal']],
+        ]];
+    $validated = llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets are provided.'],
+        ['key'=>'amenity_potable_water','value'=>'2','evidence'=>'Drinking water is seasonal.'],
+        ['key'=>'amenity_wifi','value'=>'1','evidence'=>'Flush toilets are provided.'],
+        ['key'=>'amenity_toilets','value'=>'invalid','evidence'=>'Flush toilets are provided.'],
+        ['key'=>'amenity_toilets','value'=>'no','evidence'=>'Invented evidence'],
+    ]]);
+    $assert(count($validated) === 2, 'Only eligible choices with literal source evidence may survive');
+    $assert($validated[0]['value'] === 'flush' && $validated[1]['value'] === '2', 'Valid facts were lost');
+    $duplicates = llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets are provided.'],
+        ['key'=>'amenity_toilets','value'=>'no','evidence'=>'Flush toilets are provided.'],
+    ]]);
+    $assert(!$duplicates, 'Conflicting proposals must be excluded');
+    $payload = llama_research_pilot_payload($context);
+    $assert($payload['model'] === 'gpt-6-luna' && $payload['max_output_tokens'] === 4096
+        && $payload['store'] === false && !isset($payload['tools']), 'Unexpected pilot model or tool use');
+    $assert(llama_research_pilot_cost(8000,1000) === 1500, 'Incorrect conservative cost estimate');
+    $assert(llama_research_pilot_cost(1050000,4096) <= llama_research_pilot_reservation(), 'Maximum context cost exceeds reservation');
+    $source = file_get_contents(dirname(__DIR__) . '/app/research-scout-pilot.php');
+    $assert(strpos($source,'$id = llama_research_budget_reserve(') < strpos($source,'if (curl_exec($curl)'),
+        'Paid call must follow committed budget reservation');
+    $assert(!str_contains($source, 'llama_place_report_publish_data('), 'Pilot must not publish answers');
+    $page = file_get_contents(dirname(__DIR__) . '/admin/research-place.php');
+    $assert(strpos($page, 'moderation_require_admin()') < strpos($page, 'llama_research_pilot_run(')
+        && strpos($page, 'moderation_verify_csrf(') < strpos($page, 'llama_research_pilot_run(')
+        && strpos($page, "unset(\$_SESSION['research_pilot_nonce'])") < strpos($page, 'llama_research_pilot_run('),
+        'Paid pilot must require admin, CSRF and one-time submission');
+});
+
 $check('Research Scout pilot budget uses exact money and protects outstanding requests', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-budget.php';
     foreach (['0'=>0, '5'=>5000000, '5.01'=>5010000, '0.09'=>90000, '1000.00'=>1000000000] as $input=>$expected) {
