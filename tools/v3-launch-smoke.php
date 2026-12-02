@@ -337,6 +337,55 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout AI Site extraction excludes free facts and binds results to one verified Site', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-site-ai.php';
+    $identity = ['site_id'=>11,'site_label'=>'Site 7','ridb_site_id'=>'456','ridb_facility_id'=>'123'];
+    $attr = static fn(string $name,string $value): array => ['attribute_name'=>$name,'attribute_value'=>$value];
+    $raw = ['CampsiteID'=>'456','CampsiteDescription'=>'This site has a picnic table and a fire ring.',
+        'PrivateNote'=>'secret fixture'];
+    $fields = llama_research_individual_site_fields();
+    $evidence = llama_research_site_ai_evidence($raw,[
+        $attr('Picnic Table','Yes'),$attr('Site Length','40 ft'),
+        $attr('Driveway Surface','Gravel'),$attr('Driveway Surface','Dirt'),
+        $attr('Water Hookup','Unknown'),$attr('Site Notes','Fire ring is provided at this site.'),
+        $attr('Internal Note','private fixture')],$fields,$identity);
+    $assert(!isset($evidence['fields']['amenity_picnic_table'],$evidence['fields']['site_length_feet'],
+        $evidence['fields']['parking_surface'],$evidence['fields']['hookup_water']),
+        'Structured, conflicting and Unknown attributes must be excluded');
+    $assert(isset($evidence['fields']['amenity_fire_ring']),'Remaining Site fact is eligible');
+    $text = implode("\n",array_column($evidence['sources'],'text'));
+    $assert(str_contains($text,'Fire ring is provided at this site.') && !str_contains($text,'secret fixture')
+        && !str_contains($text,'private fixture'),'Only explicit public source fields may reach the model');
+    $context = ['id'=>42,'name'=>'Fixture','individual_site'=>$identity,'source'=>$text,'sources'=>$evidence['sources'],
+        'fields'=>['amenity_fire_ring'=>$evidence['fields']['amenity_fire_ring']]];
+    $payload = llama_research_pilot_payload($context,false);
+    $input = json_decode($payload['input'],true,512,JSON_THROW_ON_ERROR);
+    $assert($input['site']['ridb_site_id'] === '456' && !isset($payload['tools'])
+        && str_contains($payload['instructions'],'exact individual Site'),'AI request must identify one Site and use no web tools');
+    $diag = null;
+    $result = llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'amenity_fire_ring','value'=>'1','evidence'=>'Fire ring is provided at this site.','site_id'=>999],
+    ]],$diag);
+    $assert(count($result) === 1 && $result[0]['site_id'] === 11 && $result[0]['scope'] === 'site'
+        && $result[0]['ridb_site_id'] === '456','The server, never model output, chooses target identity');
+    $bad = llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'amenity_fire_ring','value'=>'1','evidence'=>'Invented evidence'],
+    ]],$diag);
+    $assert(!$bad,'Verbatim evidence must be verified');
+    $blocked = false;
+    try { llama_research_pilot_payload($context,true); } catch (InvalidArgumentException $e) { $blocked = true; }
+    $assert($blocked,'Individual Site web research is not enabled');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-site-ai.php');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-site-ai.php');
+    $run = strpos($page,'llama_research_site_ai_run(');
+    $assert($run !== false && strpos($page,'moderation_require_admin()') < $run
+        && strpos($page,'moderation_verify_csrf(') < $run
+        && strpos($page,"unset(\$_SESSION['research_site_ai_nonce'])") < $run
+        && str_contains($page,'llama_research_pilot_reservation()')
+        && strpos($source,'llama_research_run_start(') < strpos($source,'llama_research_pilot_run('),
+        'Paid Site research requires authorization, nonce, budget and durable run initialization');
+});
+
 $check('Research Scout individual RIDB facts preserve target identity and reject ambiguous attributes', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-individual-sites.php';
     $attr = static fn(string $name,string $value): array => ['attribute_name'=>$name,'attribute_value'=>$value];
