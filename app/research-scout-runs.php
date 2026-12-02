@@ -32,7 +32,7 @@ function llama_research_run_encode(array $result): string
     }
     $allowed = ['proposals','diagnostics','input_tokens','output_tokens','estimated_microusd',
         'web_calls','web_mode','local_count','web_count','local_cost','web_cost','web_error',
-        'web_attempted','web_question_count','request_ids'];
+        'web_attempted','web_question_count','request_ids','site_target'];
     $json = json_encode(array_intersect_key($result,array_fill_keys($allowed,true)),
         JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     if (strlen($json) > 1048576) throw new RuntimeException('Research result snapshot exceeds storage limit.');
