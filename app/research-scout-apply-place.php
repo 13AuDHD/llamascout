@@ -37,7 +37,7 @@ function llama_research_apply_place_plan(array $base,array $current,array $propo
                 try {
                     if (!$field || !empty($field['derived']) || !in_array('place',(array)($field['report_scopes'] ?? []),true)
                         || (in_array($question['type'],['tri','select'],true) && !array_key_exists($item['value'],$question['options']))
-                        || llama_place_report_parse_answer($field,$item['value'])['state'] !== 'answered') {
+                        || llama_place_report_parse_answer($field,llama_research_proposal_input($field,$item['value']))['state'] !== 'answered') {
                         throw new InvalidArgumentException('Answer no longer matches the question.');
                     }
                     $row['status'] = 'ready';
@@ -52,7 +52,7 @@ function llama_research_apply_place_plan(array $base,array $current,array $propo
             foreach ($hashes as $hash) $rows[$hash]['status'] = 'conflicting';
             continue;
         }
-        $input[$key] = $proposals[$hashes[0]]['value'];
+        $input[$key] = llama_research_proposal_input(llama_report_question($key),$proposals[$hashes[0]]['value']);
     }
     // Multiple otherwise eligible proposals can change each other's applicability.
     // Never pass an override or allow an inapplicable child through the publisher.

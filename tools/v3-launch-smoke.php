@@ -359,6 +359,42 @@ $check('Research Scout extraction pilot validates evidence and bounds paid calls
         'Saved-run executor must delegate to the budget-protected pilot');
 });
 
+$check('Research Scout expands factual questions from the current form and validates multi-choice answers', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-apply-place.php';
+    require_once dirname(__DIR__).'/app/research-scout-individual-fields.php';
+    $base = ['name'=>'Fixture','type'=>'developed-campground','_answer_state'=>[]];
+    $fields = llama_research_pilot_fields($base,[]);
+    $assert(isset($fields['amenity_dishwashing_station'],$fields['amenity_campground_host']),
+        'Previously omitted campground amenities must be research candidates');
+    $assert(!isset($fields['name'],$fields['latitude'],$fields['visited_at'],$fields['nearest_fuel']),
+        'Identity, calculated services and invented visit history must stay out');
+    $site = llama_research_individual_site_fields();
+    $assert(isset($site['step_free_access'],$site['flat_walking_surface']),
+        'Site research must include explicit access details');
+    $assert(!isset($site['connectivity_overall'],$site['sensory_strong_odors'],$site['site_rating']),
+        'Do not manufacture subjective or cellular ratings from official text');
+    $child = llama_report_question('dogs_required_to_be_leashed');
+    $assert(llama_research_question_may_apply(['type'=>'developed-campground'],$child),
+        'A missing parent must not hide a potentially applicable child from research');
+    $assert(!llama_research_question_may_apply(['type'=>'developed-campground','pets_allowed'=>'0'],$child),
+        'A known contrary parent must not be replaced');
+    $field = llama_report_question('landscape_views');
+    $question = llama_research_pilot_question($field,'site');
+    $assert($question['type'] === 'multiselect','Research supports list fields from the questionnaire');
+    $value = '["forest-woodland","water"]';
+    $parsed = llama_place_report_parse_answer($field,llama_research_proposal_input($field,$value));
+    $assert($parsed['value'] === ['forest-woodland','water']
+        && llama_research_proposal_label($field,$parsed['value'],$value) !== '',
+        'List answers must become actual questionnaire choices');
+    $bad = false;
+    try { llama_research_proposal_input($field,'[]'); } catch (InvalidArgumentException $e) { $bad = true; }
+    $assert($bad,'Missing evidence must not turn into an empty list answer');
+    $bad = false;
+    try { llama_place_report_parse_answer($field,llama_research_proposal_input($field,'["invalid-choice"]')); }
+    catch (InvalidArgumentException $e) { $bad = true; }
+    $assert($bad,'Invented list choices must be rejected');
+});
+
 $check('Research Scout accounts for every eligible question and serializes numeric choice keys', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
     $context = ['name'=>'Fixture','source'=>'Each site has a picnic table. Flush toilets are provided.',

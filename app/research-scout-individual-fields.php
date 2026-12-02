@@ -31,17 +31,11 @@ function llama_research_individual_attribute_map(): array
 
 function llama_research_individual_site_fields(): array
 {
-    $keys = array_fill_keys(array_column(llama_research_individual_attribute_map(),0),true);
-    foreach (['site_accessible','site_hookups_available','max_rv_length_feet','parking_grade','double_driveway',
-        'hike_in_distance_feet','trailer_suitable','rv_suitable','tent_camping_suitable','pull_through','back_in',
-        'accessible_picnic_table','site_potable_water','flat_walking_surface','step_free_access',
-        'walking_distance_from_vehicle'] as $key) $keys[$key] = true;
     $editable = array_fill_keys(admin_place_campsite_field_keys(),true);
     $fields = [];
     foreach (llama_place_report_fields_for_scope('site') as $key=>$field) {
-        if (!isset($keys[$key],$editable[$key]) || !empty($field['derived']) || !empty($field['location_field'])
-            || !empty($field['pricing_managed'])) continue;
-        $question = llama_research_pilot_question($field,'site');
+        if (!isset($editable[$key])) continue;
+        $question = llama_research_inventory_question($field,'site');
         if ($question !== null) $fields[$key] = $question;
     }
     return $fields;
