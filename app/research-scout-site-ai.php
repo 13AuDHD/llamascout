@@ -98,7 +98,7 @@ function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $sit
     foreach ($fields as $key=>$question) {
         if (array_key_exists($key,$model['values']) || array_key_exists($key,$model['overrides'])
             || array_key_exists($key,$model['baseline']) || array_key_exists($key,$model['imported'])
-            || !llama_place_report_question_applicable($form,$key)) unset($fields[$key]);
+            || !llama_research_question_may_apply($form,llama_report_question($key))) unset($fields[$key]);
     }
     $evidence = llama_research_site_ai_evidence($raw,$attrs,$fields,$identity);
     return ['id'=>$placeId,'name'=>(string)$place['name'],'site_count'=>count($models),
