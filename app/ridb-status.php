@@ -324,6 +324,49 @@ function llama_ridb_status_filter(
         : '';
 }
 
+/** Browser-only filters: the raw source mirror is never altered. */
+function llama_ridb_browse_filters(array $input): array
+{
+    $letter=is_string($input['letter']??null)?strtoupper($input['letter']):'';
+    if (!preg_match('/^(?:[A-Z]|#)$/D',$letter)) $letter='';
+    $size=is_scalar($input['per_page']??null)?(int)$input['per_page']:50;
+    return ['letter'=>$letter,'per_page'=>in_array($size,[25,50,100],true)?$size:50,
+        'show_hidden'=>($input['show_hidden']??null)==='1' || ($input['show_hidden']??null)===1,
+        'with_sites'=>($input['with_sites']??null)==='1' || ($input['with_sites']??null)===1];
+}
+
+function llama_ridb_browse_conditions(array $filters): array
+{
+    $where=[]; $params=[];
+    if (empty($filters['show_hidden'])) {
+        $where[]="(f.enabled IS NULL OR f.enabled <> 0)";
+        $where[]="TRIM(COALESCE(f.facility_name,'')) <> ''";
+        $where[]="LOWER(TRIM(f.facility_name)) NOT IN (LOWER(f.ridb_facility_id),LOWER(CONCAT('RIDB ',f.ridb_facility_id)))";
+        $where[]="LOWER(f.facility_name) NOT LIKE '%(deactivated)%'";
+        $where[]="LOWER(TRIM(f.facility_name)) NOT LIKE 'deactivated%'";
+    }
+    if (!empty($filters['with_sites'])) {
+        $where[]='EXISTS (SELECT 1 FROM ridb_campsites c WHERE c.ridb_facility_id=f.ridb_facility_id)';
+    }
+    $letter=$filters['letter']??'';
+    if ($letter==='#') {
+        $where[]="UPPER(LEFT(TRIM(f.facility_name),1)) NOT REGEXP '^[A-Z]$'";
+    } elseif (is_string($letter) && preg_match('/^[A-Z]$/D',$letter)) {
+        $where[]='UPPER(LEFT(TRIM(f.facility_name),1)) = ?';
+        $params[]=$letter;
+    }
+    return [$where,$params];
+}
+
+/** Compact numbered navigation, including both endpoints. */
+function llama_ridb_browse_page_numbers(int $page,int $pages): array
+{
+    $pages=max(1,$pages); $page=max(1,min($pages,$page));
+    $visible=array_unique([1,...range(max(1,$page-2),min($pages,$page+2)),$pages]);
+    sort($visible,SORT_NUMERIC);
+    return $visible;
+}
+
 function llama_ridb_status_catalog_facilities(
     PDO $ridbDb,
     array $filters,
@@ -342,7 +385,8 @@ function llama_ridb_status_catalog_facilities(
         '1 = 1',
     ];
 
-    $params = [];
+    [$browseWhere,$params] = llama_ridb_browse_conditions($filters);
+    $where = array_merge($where,$browseWhere);
 
     $q =
         trim(
@@ -681,6 +725,10 @@ function llama_ridb_status_catalog_url(
                         $filters['page']
                         ?? 1
                     ),
+                'letter' => $filters['letter'] ?? '',
+                'per_page' => (int) ($filters['per_page'] ?? 50),
+                'show_hidden' => !empty($filters['show_hidden']) ? '1' : '',
+                'with_sites' => !empty($filters['with_sites']) ? '1' : '',
             ],
             static fn (
                 mixed $value
