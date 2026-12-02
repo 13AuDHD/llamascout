@@ -61,9 +61,9 @@ $siteApplied = 0;
 foreach ($proposals as $hash=>$item) {
     $decision = !empty($states[$hash]['applied_at']) ? 'applied' : ($states[$hash]['decision'] ?? 'pending');
     if ($item['scope'] === 'place' && $decision === 'approved') $placeApproved++;
-    if ($item['scope'] === 'all_sites' && $decision === 'approved') $siteApproved++;
+    if (in_array($item['scope'],['all_sites','site'],true) && $decision === 'approved') $siteApproved++;
     if ($item['scope'] === 'place' && $decision === 'applied') $placeApplied++;
-    if ($item['scope'] === 'all_sites' && $decision === 'applied') $siteApplied++;
+    if (in_array($item['scope'],['all_sites','site'],true) && $decision === 'applied') $siteApplied++;
     if (isset($counts[$decision])) $counts[$decision]++;
 }
 $adminPageTitle = 'Review research proposals';
@@ -94,12 +94,13 @@ require __DIR__ . '/_header.php';
                 <form method="post" action="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($proposals,$states)) ?>">
-                    <?php foreach (['place'=>'Place proposals','all_sites'=>'All Sites proposals'] as $scope=>$heading): ?>
+                    <?php foreach (['place'=>'Place proposals','all_sites'=>'All Sites proposals','site'=>'Individual Site proposals'] as $scope=>$heading): ?>
                         <h3><?= moderation_e($heading) ?></h3>
                         <?php foreach ($proposals as $hash=>$item): ?>
                             <?php if ($item['scope'] !== $scope) continue; $state = $states[$hash] ?? []; ?>
                             <article class="admin-panel">
                                 <p><label><input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>" <?= !empty($state['applied_at']) ? 'disabled' : '' ?>>
+                                    <?php if ($scope === 'site'): ?><strong><?= moderation_e($item['site_label']) ?> (#<?= (int)$item['site_id'] ?>):</strong> <?php endif; ?>
                                     <strong><?= moderation_e($item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></label></p>
                                 <p>Status: <?= moderation_e(!empty($state['applied_at']) ? 'Applied' : ucfirst($state['decision'] ?? 'pending')) ?>
                                     <?php if ($state): ?> · Admin #<?= (int)$state['reviewer_user_id'] ?> · <?= moderation_e($state['reviewed_at']) ?><?php endif; ?>
