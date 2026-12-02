@@ -2,25 +2,29 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/research-scout-reviews.php';
+require_once __DIR__ . '/research-scout-individual-fields.php';
 
 /** Plan only canonical, active campsite records. Effective inherited answers,
  * direct overrides, explicit Unknown, and imported baselines are protected. */
 function llama_research_apply_site_plan(array $models,array $proposals,array $states): array
 {
     $allowed = llama_research_pilot_site_fields();
+    $individual = llama_research_individual_site_fields();
     $editable = array_fill_keys(admin_place_campsite_field_keys(),true);
     $rows = []; $candidates = []; $writes = [];
     foreach ($proposals as $hash=>$item) {
-        if ($item['scope'] !== 'all_sites') continue;
+        if (!in_array($item['scope'],['all_sites','site'],true)) continue;
+        $targetId = $item['scope'] === 'site' ? (int)$item['site_id'] : null;
         $key = $item['key'];
         $state = $states[$hash] ?? [];
         $row = ['key'=>$key,'label'=>$item['label'],'answer_label'=>$item['answer_label'],
-            'status'=>'not_approved','ready'=>0,'recorded'=>0,'inapplicable'=>0,'sites'=>[]];
+            'status'=>'not_approved','ready'=>0,'recorded'=>0,'inapplicable'=>0,'sites'=>[],
+            'scope'=>$item['scope'],'target_id'=>$targetId,'target_label'=>$item['site_label'] ?? ''];
         if (!empty($state['applied_at'])) {
             $row['status'] = 'applied';
         } elseif (($state['decision'] ?? '') === 'approved') {
             $row['status'] = 'invalid_value';
-            $question = $allowed['all_sites:'.$key] ?? null;
+            $question = $targetId === null ? ($allowed['all_sites:'.$key] ?? null) : ($individual[$key] ?? null);
             $field = llama_report_question($key);
             try {
                 if (!$question || !$field || !isset($editable[$key]) || !empty($field['derived'])
@@ -36,7 +40,8 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
         $rows[$hash] = $row;
     }
     foreach ($candidates as $key=>$hashes) {
-        if (count($hashes) !== 1) {
+        $universal = array_filter($hashes,static fn($hash): bool => $proposals[$hash]['scope'] === 'all_sites');
+        if ($universal && count($hashes) !== 1) {
             foreach ($hashes as $hash) $rows[$hash]['status'] = 'conflicting';
             unset($candidates[$key]);
         }
@@ -47,8 +52,28 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
         $form = admin_place_site_applicability_input($values);
         if (isset($model['place_type'])) $form['type'] = (string)$model['place_type'];
         $input = [];
+        $chosen = [];
         foreach ($candidates as $key=>$hashes) {
-            $hash = $hashes[0];
+            $matching = [];
+            foreach ($hashes as $hash) {
+                $item = $proposals[$hash];
+                if ($item['scope'] === 'site') {
+                    if ((int)$item['site_id'] !== (int)$siteId) continue;
+                    if (($model['ridb_site_id'] ?? '') !== $item['ridb_site_id']
+                        || !in_array($item['ridb_facility_id'],$model['ridb_facility_ids'] ?? [],true)) {
+                        $rows[$hash]['status'] = 'target_changed';
+                        continue;
+                    }
+                }
+                $matching[] = $hash;
+            }
+            if (count($matching) > 1) {
+                foreach ($matching as $hash) $rows[$hash]['status'] = 'conflicting';
+                continue;
+            }
+            if (!$matching) continue;
+            $hash = $matching[0];
+            $chosen[$key] = $hash;
             if (array_key_exists($key,$values) || array_key_exists($key,$model['overrides'])
                 || array_key_exists($key,$model['baseline']) || array_key_exists($key,$model['imported'])) {
                 $rows[$hash]['recorded']++;
@@ -63,7 +88,7 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
             $effective = array_replace($form,$input);
             foreach ($input as $key=>$value) {
                 if (!llama_place_report_question_applicable($effective,$key)) {
-                    $rows[$candidates[$key][0]]['inapplicable']++;
+                    $rows[$chosen[$key]]['inapplicable']++;
                     unset($input[$key]);
                     $removed = true;
                 }
@@ -72,7 +97,7 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
         if (!$input) continue;
         ksort($input);
         foreach ($input as $key=>$value) {
-            $hash = $candidates[$key][0];
+            $hash = $chosen[$key];
             $rows[$hash]['ready']++;
             $rows[$hash]['sites'][] = (int)$siteId;
             $writes[(int)$siteId][$key] = ['hash'=>$hash,'value'=>$value];
@@ -98,6 +123,14 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
     $sites = llama_place_campsites($db,$placeId);
     if (count($sites)>1000) throw new RuntimeException('Site inventory exceeds the current application limit.');
     $targets = [];
+    $sourceIds = [];
+    $sourceStmt = $db->prepare("SELECT id,source_external_id FROM place_campsites
+        WHERE place_id=? AND is_active=1 AND source_provider='ridb'");
+    $sourceStmt->execute([$placeId]);
+    foreach ($sourceStmt->fetchAll(PDO::FETCH_ASSOC) as $source) {
+        $sourceIds[(int)$source['id']] = (string)$source['source_external_id'];
+    }
+    $facilityIds = llama_research_pilot_linked_ids($db,$placeId);
     foreach ($sites as $site) {
         $id = (int)$site['id'];
         $targets[$id] = llama_report_verified_target($db,$placeId,'site','campsite_record',$id);
@@ -110,6 +143,8 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
         $model = llama_place_report_with_campsite_baseline($resolved['site:campsite_record:'.$id],$site);
         $imported = admin_place_campsite_imported_form_values($site);
         $model['place_type'] = $values['type'] ?? '';
+        $model['ridb_site_id'] = $sourceIds[$id] ?? '';
+        $model['ridb_facility_ids'] = $facilityIds;
         $model['label'] = (string)($targets[$id]['label'] ?? ('Site #'.$id));
         $model['imported'] = array_filter($imported,static fn($value): bool =>
             $value !== null && $value !== '' && $value !== llama_place_report_unanswered_token());

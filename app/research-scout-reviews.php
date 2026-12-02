@@ -17,11 +17,17 @@ function llama_research_review_proposals(array $result): array
         foreach (['key','scope','label','value','answer_label','evidence','source_label','source_url'] as $key) {
             if (!is_string($item[$key] ?? null)) throw new RuntimeException('Invalid saved proposal field.');
         }
-        if (!in_array($item['scope'],['place','all_sites'],true)
+        if (!in_array($item['scope'],['place','all_sites','site'],true)
             || !is_bool($item['external'] ?? null)
             || ($item['external'] && !llama_research_pilot_web_url($item['source_url']))
             || (!$item['external'] && $item['source_url'] !== '')) {
             throw new RuntimeException('Invalid saved proposal scope or source.');
+        }
+        if ($item['scope'] === 'site' && (!is_int($item['site_id'] ?? null) || $item['site_id'] < 1
+            || !is_string($item['site_label'] ?? null)
+            || !is_string($item['ridb_site_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_site_id'])
+            || !is_string($item['ridb_facility_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_facility_id']))) {
+            throw new RuntimeException('Invalid individual Site identity.');
         }
         $snapshot = $item;
         ksort($snapshot);

@@ -142,6 +142,7 @@ require __DIR__ . '/_header.php';
             <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
             <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
             <p><?= moderation_e($context['cache_status']) ?></p>
+            <?php if ($context['site_count'] > 0): ?><p><a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Research individual Sites (free RIDB scan)</a></p><?php endif; ?>
             <p>Pets Allowed: <?= moderation_e($context['pet_status']) ?></p>
             <?php if ($context['ridb_statuses']): ?>
                 <h3>Linked RIDB facilities</h3>
@@ -193,7 +194,7 @@ require __DIR__ . '/_header.php';
             <?php if (!$history): ?><p>No saved runs for this Place yet.</p><?php endif; ?>
             <?php foreach ($history as $saved): ?>
                 <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>"><?= moderation_e($saved['created_at']) ?></a>
-                    · <?= moderation_e($saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only') ?>
+                    · <?= moderation_e($saved['model_id'] === 'ridb-structured' ? 'Free RIDB Site scan' : ($saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only')) ?>
                     · <?= moderation_e(match ($saved['status']) {
                         'completed'=>'Completed','partial'=>'Partial / checkpoint saved','failed'=>'Failed','running'=>'Started; outcome not yet recorded',default=>'Unknown',
                     }) ?> · <?= (int)$saved['proposal_count'] ?> proposals</p>
@@ -217,7 +218,8 @@ require __DIR__ . '/_header.php';
                 <p><a class="admin-button" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Review proposed answers</a></p>
             <?php endif; ?>
             <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
-            <?php if ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
+            <?php if ($selectedRun['model_id'] === 'ridb-structured'): ?><p>Structured Site scan: exact targets and current answers are rechecked before application.</p>
+            <?php elseif ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
                 <p>Current research context differs from this snapshot or could not be loaded. Recheck evidence and existing answers before applying anything.</p>
             <?php endif; ?>
         <?php endif; ?>
@@ -234,7 +236,7 @@ require __DIR__ . '/_header.php';
         <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. Saved previews remain in research history. Review decisions are recorded separately; no proposals are published here.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
-                <p><strong><?= moderation_e(($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
+                <p><strong><?= moderation_e(($item['scope'] === 'site' ? $item['site_label'].': ' : ($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ')) . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
                 <p><?= moderation_e($item['evidence']) ?></p>
                 <p>Source: <?= moderation_e($item['source_label']) ?>
                 <?php if (!empty($item['external']) && llama_research_pilot_web_url($item['source_url'] ?? null)): ?>
@@ -259,7 +261,7 @@ require __DIR__ . '/_header.php';
         <details open><summary>Question-by-question results</summary>
             <ul>
             <?php foreach ($diagnostics['questions'] as $question): ?>
-                <li><?= moderation_e(($question['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $question['label']) ?>:
+                <li><?= moderation_e(($question['scope'] === 'site' ? '' : ($question['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ')) . $question['label']) ?>:
                     <?= moderation_e($diagnosticLabels[$question['status']] ?? 'Not available') ?></li>
             <?php endforeach; ?>
             </ul>

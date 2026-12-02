@@ -48,7 +48,7 @@ try {
 $statusLabels = [
     'ready'=>'Ready to apply','applied'=>'Previously applied','not_approved'=>'Not approved',
     'invalid_value'=>'Skipped: no longer valid or editable','conflicting'=>'Skipped: multiple proposals',
-    'no_targets'=>'No eligible unanswered Sites',
+    'no_targets'=>'No eligible unanswered Sites','target_changed'=>'Skipped: Site source identity changed',
 ];
 $adminPageTitle = 'Apply approved Site answers';
 $adminPageEyebrow = 'Research Scout';
@@ -62,7 +62,7 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <?php if ($notice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></div><?php endif; ?>
-        <p>Apply approved campground-wide facts only to unanswered fields on active campsite records. Existing imported, inherited and individual answers, including Unknown and No, are protected. No map-only Sites, Place answers, Resources or pricing records are changed.</p>
+        <p>Apply approved campground-wide or individual Site facts only to unanswered fields on active campsite records. Existing imported, inherited and individual answers, including Unknown and No, are protected. No map-only Sites, Place answers, Resources or pricing records are changed.</p>
         <?php if ($plan !== null): ?>
             <h3><?= (int)$plan['write_count'] ?> Site answers ready across <?= count($plan['writes']) ?> Sites</h3>
             <p><?= (int)$plan['site_count'] ?> active campsite records now; <?= (int)$plan['original_site_count'] ?> at research time.</p>
@@ -75,7 +75,7 @@ require __DIR__ . '/_header.php';
                     <thead><tr><th>Question</th><th>Answer</th><th>Ready</th><th>Recorded</th><th>Inapplicable</th><th>Status</th></tr></thead>
                     <tbody>
                     <?php foreach ($plan['rows'] as $row): ?>
-                        <tr><td data-label="Question"><?= moderation_e($row['label']) ?></td>
+                        <tr><td data-label="Question"><?= moderation_e($row['scope'] === 'site' ? $row['target_label'].': '.$row['label'] : $row['label']) ?></td>
                             <td data-label="Answer"><?= moderation_e($row['answer_label']) ?></td>
                             <td data-label="Ready"><?= (int)$row['ready'] ?>
                                 <?php if ($row['sites']): ?><details><summary>Eligible Sites</summary><ul><?php foreach ($row['sites'] as $siteId): ?><li><?= moderation_e($plan['site_labels'][$siteId]) ?> (#<?= (int)$siteId ?>)</li><?php endforeach; ?></ul></details><?php endif; ?></td>
