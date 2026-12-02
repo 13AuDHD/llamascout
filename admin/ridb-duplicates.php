@@ -86,7 +86,7 @@ $renderRecord = static function(array $record): void {
         <a class="admin-button is-secondary" href="/ridb.php">Back to Importer</a>
     </header>
     <div class="admin-user-action-box">
-        <p>Review cached facilities that may describe the same Place. Comparison alone changes nothing. With explicit confirmation, link an unimported record to an active existing Place and add eligible cached Sites. No live API calls or Place consolidation.</p>
+        <p>Review cached facilities that may describe the same Place. Comparison alone changes nothing. With explicit confirmation, import two unimported records as one Place, or link an unimported record to an active existing Place. Linking adds eligible cached Sites. Existing Place consolidation is not supported.</p>
         <form method="get" action="/ridb-duplicates.php">
             <p><label for="duplicate-id">RIDB facility ID</label><br>
                 <input id="duplicate-id" name="id" inputmode="numeric" pattern="[0-9]{1,20}" required value="<?= moderation_e($id) ?>"></p>
@@ -147,6 +147,18 @@ $renderRecord = static function(array $record): void {
                             <p><label><input type="checkbox" name="confirm_same_place" value="1" required>
                                 I verified that both facility IDs describe the same campground.</label></p>
                             <button type="submit" class="admin-button">Link to existing Place</button>
+                        </form>
+                    <?php elseif ($pair = llama_ridb_pair_import_plan($review['anchor'],$candidate)): ?>
+                        <form method="post" action="/ridb-import.php">
+                            <input type="hidden" name="action" value="import_reviewed_pair">
+                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="pair_primary" value="<?= moderation_e($pair['primary_id']) ?>">
+                            <input type="hidden" name="pair_secondary" value="<?= moderation_e($pair['secondary_id']) ?>">
+                            <input type="hidden" name="pair_fingerprint" value="<?= moderation_e($pair['fingerprint']) ?>">
+                            <p>Import RIDB #<?= moderation_e($pair['primary_id']) ?> first, then link #<?= moderation_e($pair['secondary_id']) ?> and its eligible cached Sites to the same Place. The coordinate-bearing source is preferred. If linking cannot finish, the first Place stays imported and you can resume linking here.</p>
+                            <p><label><input type="checkbox" name="confirm_same_place" value="1" required>
+                                I verified that both facility IDs describe the same campground.</label></p>
+                            <button type="submit" class="admin-button">Import as one Place</button>
                         </form>
                     <?php elseif (empty($review['anchor']['linked_place']) !== empty($candidate['linked_place'])): ?>
                         <p>Linking unavailable: verify the source match and resolve conflicts first. The destination must be active.</p>
