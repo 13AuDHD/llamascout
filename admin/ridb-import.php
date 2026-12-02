@@ -211,7 +211,7 @@ if (
                     );
 
                 } else {
-                    $result['nearest_services'] = [];
+                    $result['nearest_services'] = null;
                 }
 
                 $results[] =
@@ -345,12 +345,9 @@ require __DIR__ . '/_header.php';
 
 <td data-label="Mode">
     <?php if (!empty($result['ok'])): ?>
-        <?= (
-            $result['sync_mode']
-            ?? ''
-        ) === 'safe'
-            ? 'Safe source sync'
-            : 'New import' ?>
+        <?= match ($result['sync_mode'] ?? '') {
+            'safe'=>'Safe source sync','linked'=>'Linked source sync',default=>'New import',
+        } ?>
     <?php endif; ?>
 </td>
 
@@ -368,6 +365,9 @@ require __DIR__ . '/_header.php';
             (int) $result['campsites']
         )
         : '' ?>
+    <?php if (($result['sync_mode'] ?? '') === 'linked'): ?>
+        <small><?= (int)$result['existing_sites'] ?> existing retained; <?= (int)$result['review_sites'] ?> potential conflicts skipped.</small>
+    <?php endif; ?>
 </td>
 
 <td data-label="Attributes">
