@@ -78,7 +78,7 @@ require __DIR__ . '/_header.php';
                         <tr><td data-label="Question"><?= moderation_e($row['label']) ?></td>
                             <td data-label="Answer"><?= moderation_e($row['answer_label']) ?></td>
                             <td data-label="Ready"><?= (int)$row['ready'] ?>
-                                <?php if ($row['sites']): ?><details><summary>Site IDs</summary><?= moderation_e(implode(', ',$row['sites'])) ?></details><?php endif; ?></td>
+                                <?php if ($row['sites']): ?><details><summary>Eligible Sites</summary><ul><?php foreach ($row['sites'] as $siteId): ?><li><?= moderation_e($plan['site_labels'][$siteId]) ?> (#<?= (int)$siteId ?>)</li><?php endforeach; ?></ul></details><?php endif; ?></td>
                             <td data-label="Recorded"><?= (int)$row['recorded'] ?></td>
                             <td data-label="Inapplicable"><?= (int)$row['inapplicable'] ?></td>
                             <td data-label="Status"><?= moderation_e($statusLabels[$row['status']] ?? 'Unavailable') ?></td></tr>
