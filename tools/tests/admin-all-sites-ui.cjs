@@ -58,8 +58,13 @@ const html = '<!doctype html><html><body>'
     + '<select name="selected_campsite_id" data-admin-campsite-selector>'
     + '<option value="" selected>Select a Site</option>'
     + '<option value="all-sites">All Sites</option>'
+    + '<option value="multiple-sites">Multiple sites</option>'
     + sites.map(s => '<option value="' + s.id + '">' + s.label + '</option>').join('')
     + '</select></label>'
+    + '<details data-admin-multiple-sites hidden open><summary data-admin-multiple-count></summary>'
+    + sites.map(s => '<button type="button" data-admin-multiple-site="' + s.id + '" aria-pressed="false">' + s.label + '</button>').join('')
+    + '<button type="button" data-admin-multiple-all>Select all</button>'
+    + '<button type="button" data-admin-multiple-clear>Clear</button></details>'
     + '<label data-admin-overwrite-site-panel hidden>'
     + '<input type="checkbox" data-admin-overwrite-site-answers>'
     + 'Overwrite existing Site answers</label>'
@@ -188,6 +193,44 @@ w.eval(script);
     await settled();
     assert.equal(requests.length, 3, 'Saving unchanged prefilled answers must not write');
     assert.ok(alerts.some(x => x.includes('No Site answers were changed')));
+
+    // Multiple Sites: an empty selection cannot save; selected consensus and
+    // writes must exclude unselected Sites, including the browser snapshot.
+    changeTarget('multiple-sites');
+    assert.equal(query('[data-admin-multiple-sites]').hidden, false);
+    assert.equal(query('[data-admin-multiple-count]').textContent, '0 selected');
+    query('[data-place-report-admin-save]').click();
+    await settled();
+    assert.equal(requests.length, 3);
+    const tap = id => query('[data-admin-multiple-site="campsite_record:' + id + '"]').click();
+    tap(1);
+    tap(3);
+    assert.equal(query('[data-admin-multiple-count]').textContent, '2 selected');
+    assert.equal(query('[data-admin-multiple-site="campsite_record:2"]').getAttribute('aria-pressed'), 'false');
+    assert.equal(selected('amenity_grill'), '1');
+    assert.equal(selected('amenity_fire_ring'), '0');
+    choose('amenity_fire_ring', '1');
+    query('[data-admin-overwrite-site-answers]').checked = true;
+    query('[data-place-report-admin-save]').click();
+    await settled();
+    assert.equal(requests.length, 4);
+    assert.deepEqual(requests[3].payload, {
+        answers: {amenity_fire_ring: '1'},
+        overwrite: true,
+        site_ids: ['campsite_record:1', 'campsite_record:3'],
+    });
+    assert.equal(requests[3].siteTarget, null);
+    assert.equal(query('[data-admin-multiple-count]').textContent, '2 selected');
+    assert.equal(selected('amenity_fire_ring'), '1');
+    changeTarget('campsite_record:2');
+    assert.equal(selected('amenity_fire_ring'), '0', 'Unselected Site must retain its answer');
+    assert.equal(query('[data-admin-multiple-sites]').hidden, true);
+    changeTarget('multiple-sites');
+    query('[data-admin-multiple-clear]').click();
+    assert.equal(query('[data-admin-multiple-count]').textContent, '0 selected');
+    query('[data-admin-multiple-all]').click();
+    assert.equal(query('[data-admin-multiple-count]').textContent, '3 selected');
+    assert.equal(selected('amenity_fire_ring'), '', 'All three Sites have mixed answers');
 
     dom.window.close();
     console.log('PASS: All Sites common Yes/No prefill, mixed/Unknown, per-Site switching, '
