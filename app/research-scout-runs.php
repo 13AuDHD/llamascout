@@ -9,16 +9,17 @@ function llama_research_run_hash(array $context): string
     return hash('sha256',serialize($context));
 }
 
-function llama_research_run_start(PDO $db,int $placeId,int $actor,string $mode,array $context): string
+function llama_research_run_start(PDO $db,int $placeId,int $actor,string $mode,array $context,string $model = 'gpt-6-luna'): string
 {
     if ($placeId < 1 || $actor < 1 || ($context['id'] ?? 0) !== $placeId
-        || !in_array($mode,['local','web'],true)) throw new InvalidArgumentException('Invalid research run.');
+        || !in_array($mode,['local','web'],true) || !in_array($model,['gpt-6-luna','ridb-structured'],true)
+        || ($model === 'ridb-structured' && $mode !== 'local')) throw new InvalidArgumentException('Invalid research run.');
     $id = bin2hex(random_bytes(16));
     // This insert must succeed before any paid request can begin.
     $stmt = $db->prepare('INSERT INTO research_scout_runs
         (run_id,place_id,actor_user_id,model_id,research_mode,context_hash,site_count)
         VALUES (?,?,?,?,?,?,?)');
-    $stmt->execute([$id,$placeId,$actor,'gpt-6-luna',$mode,llama_research_run_hash($context),(int)$context['site_count']]);
+    $stmt->execute([$id,$placeId,$actor,$model,$mode,llama_research_run_hash($context),(int)$context['site_count']]);
     return $id;
 }
 
