@@ -30,7 +30,7 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
                 if (!$question || !$field || !isset($editable[$key]) || !empty($field['derived'])
                     || !empty($field['location_field']) || !empty($field['pricing_managed'])
                     || (in_array($question['type'],['tri','select'],true) && !array_key_exists($item['value'],$question['options']))
-                    || llama_place_report_parse_answer($field,$item['value'])['state'] !== 'answered') {
+                    || llama_place_report_parse_answer($field,llama_research_proposal_input($field,$item['value']))['state'] !== 'answered') {
                     throw new InvalidArgumentException('Invalid Site answer.');
                 }
                 $row['status'] = 'eligible';
@@ -79,7 +79,7 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
                 $rows[$hash]['recorded']++;
                 continue;
             }
-            $input[$key] = $proposals[$hash]['value'];
+            $input[$key] = llama_research_proposal_input(llama_report_question($key),$proposals[$hash]['value']);
         }
         // Evaluate the prospective answers together, removing inapplicable
         // children and repeating until the remaining input is consistent.
