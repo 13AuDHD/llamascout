@@ -63,6 +63,7 @@ $labels = ['fees'=>'Fees and rates','closures'=>'Closure notices','seasons'=>'Op
         <?php if ($saved): ?>
             <p>Saved scan: <?= moderation_e($saved['created_at']) ?>. <?= moderation_e((string)($saved['result']['rate_closure_cache_status'] ?? '')) ?></p>
             <p><a href="/research-rates.php?id=<?= $placeId ?>">Scan current cached sources again</a></p>
+            <?php if ($findings): ?><p><a class="admin-button" href="/research-rates-ai.php?id=<?= $placeId ?>&amp;evidence=<?= rawurlencode($runId) ?>">Preview structured AI extraction</a></p><?php endif; ?>
         <?php elseif ($context): ?>
             <p><?= moderation_e($context['cache_status']) ?></p>
             <?php foreach ($context['ridb_statuses'] as $status): ?>
