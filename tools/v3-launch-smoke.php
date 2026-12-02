@@ -177,6 +177,45 @@ $check('RIDB reimport contracts retain existing Places and Sites', static functi
         'Empty or unusable media must not delete existing images');
 });
 
+$check('Research Scout combines linked RIDB evidence without losing source identity', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+    $records = [
+        '123'=>['cached'=>['FacilityDescription'=>'Flush toilets are provided.','FacilityDirections'=>'Follow the paved road.',
+            'private_key'=>'not-public'],'fresh'=>['FacilityImportantNotices'=>'Dogs must be leashed.']],
+        '456'=>['cached'=>['FacilityDescription'=>'Flush toilets are provided.',
+            'FacilityUseFeeDescription'=>'Extra vehicles cost $10 per night.'],'fresh'=>[]],
+    ];
+    $evidence = llama_research_pilot_linked_sources(['description'=>'Campground description.'],[],$records);
+    $texts = array_column($evidence['sources'],'text');
+    $assert(count(array_keys($texts,'Flush toilets are provided.',true)) === 1,'Duplicate passage must appear once');
+    $labels = array_column($evidence['sources'],'label','text');
+    $assert(str_contains($labels['Flush toilets are provided.'],'#123')
+        && str_contains($labels['Flush toilets are provided.'],'#456'),'Deduplication must retain both facility IDs');
+    $assert(str_contains($labels['Dogs must be leashed.'],'Fresh RIDB')
+        && str_contains($labels['Extra vehicles cost $10 per night.'],'#456')
+        && !str_contains(implode("\n",$texts),'not-public'),'Fresh and cached official evidence must remain attributable');
+    $long = str_repeat('Long description. ',3000);
+    $bounded = llama_research_pilot_linked_sources(['description'=>$long],[],[
+        '123'=>['cached'=>['FacilityDescription'=>$long]],
+        '456'=>['cached'=>['FacilityImportantNotices'=>'Pets must be leashed.','FacilityDescription'=>str_repeat('Different description. ',3000)]],
+    ]);
+    $assert(array_sum(array_map('strlen',array_column($bounded['sources'],'text'))) <= 42000
+        && $bounded['truncated'] && in_array('Pets must be leashed.',array_column($bounded['sources'],'text'),true),
+        'A long first record must not crowd out the later facility notice');
+    $ctx = ['name'=>'Fixture','source'=>implode("\n",$texts),'sources'=>$evidence['sources'],'ridb_ids'=>['123','456'],
+        'fields'=>['amenity_toilets'=>llama_research_pilot_question(llama_report_question('amenity_toilets'),'place')]];
+    $payload = json_decode(llama_research_pilot_payload($ctx)['input'],true);
+    $assert($payload['ridb_ids'] === ['123','456'],'All associated IDs must reach the model');
+    $proposals = llama_research_pilot_validate($ctx,['proposals'=>[
+        ['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets are provided.'],
+    ]]);
+    $assert(count($proposals) === 1 && str_contains($proposals[0]['source_label'],'#456'),'Proposal lost linked source attribution');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-pilot.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-place.php');
+    $assert(str_contains($source,'SELECT DISTINCT source_external_id FROM place_external_sources')
+        && str_contains($page,"in_array(\$refreshId,\$context['ridb_ids'],true)"),'Authoritative associations must control lookup and refresh');
+});
+
 $check('Expanded Research Scout separates universal Site facts and named RIDB evidence', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
     $sources = llama_research_pilot_sources(

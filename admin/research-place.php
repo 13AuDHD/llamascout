@@ -29,16 +29,25 @@ try {
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     && ($_POST['research_action'] ?? '') === 'refresh_ridb') {
+    $refreshId = is_string($_POST['ridb_id'] ?? null) ? $_POST['ridb_id'] : '';
     if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])) {
         $error = 'Your session expired. Reload and try again.';
-    } elseif (!$context || !preg_match('/^[0-9]{1,20}$/D',$context['ridb_id'])
+    } elseif (!$context || !in_array($refreshId,$context['ridb_ids'],true)
         || session_status() !== PHP_SESSION_ACTIVE) {
         $error = 'No linked RIDB facility is available to refresh.';
     } else {
         try {
-            $fresh = llama_research_pilot_refresh_ridb($context['ridb_id']);
+            $fresh = llama_research_pilot_refresh_ridb($refreshId);
+            $records = [];
+            foreach ($context['ridb_ids'] as $linkedId) {
+                $entry = $refresh['records'][$linkedId] ?? null;
+                if (is_array($entry) && ($entry['expires'] ?? 0) >= time() && is_array($entry['record'] ?? null)) {
+                    $records[$linkedId] = $entry;
+                }
+            }
+            $records[$refreshId] = ['record'=>$fresh,'expires'=>time()+1800];
             $_SESSION['research_pilot_ridb_refresh'] = ['place'=>$placeId,'actor'=>(int)$adminUser['id'],
-                'ridb_id'=>$context['ridb_id'],'expires'=>time()+1800,'record'=>$fresh];
+                'expires'=>time()+1800,'records'=>$records];
             unset($_SESSION['research_pilot_nonce']);
             header('Location: /research-place.php?id=' . $placeId, true, 303);
             exit;
@@ -96,21 +105,34 @@ require __DIR__ . '/_header.php';
     </header>
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($error) ?></p></div><?php endif; ?>
-        <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. Combined research extracts imported facts first, then sends only unresolved questions to official-site web research. No Resource edits or publishing.</p>
+        <p>This pilot sends the Place name, public description, available official facts from all linked RIDB facility records and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. Combined research extracts imported facts first, then sends only unresolved questions to official-site web research. No Resource edits or publishing.</p>
         <?php if ($context !== null): ?>
             <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
             <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
             <p><?= moderation_e($context['cache_status']) ?></p>
             <p>Pets Allowed: <?= moderation_e($context['pet_status']) ?></p>
-            <?php if (preg_match('/^[0-9]{1,20}$/D',$context['ridb_id'])): ?>
+            <?php if ($context['ridb_statuses']): ?>
+                <h3>Linked RIDB facilities</h3>
+                <ul>
+                <?php foreach ($context['ridb_statuses'] as $sourceStatus): ?>
+                    <li>RIDB #<?= moderation_e($sourceStatus['id']) ?>: <?= moderation_e($sourceStatus['status']) ?>
+                        <a href="/ridb-facility.php?id=<?= rawurlencode($sourceStatus['id']) ?>" target="_blank" rel="noopener noreferrer">Inspect</a></li>
+                <?php endforeach; ?>
+                </ul>
                 <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="research_action" value="refresh_ridb">
+                    <label for="refresh-ridb-id">Facility to refresh</label>
+                    <select id="refresh-ridb-id" name="ridb_id">
+                        <?php foreach ($context['ridb_ids'] as $linkedId): ?>
+                            <option value="<?= moderation_e($linkedId) ?>">RIDB #<?= moderation_e($linkedId) ?></option>
+                        <?php endforeach; ?>
+                    </select>
                     <button type="submit" class="admin-button is-muted">Fetch latest official RIDB record</button>
                 </form>
-                <p>Uses the linked RIDB API record, not the consumer booking website. Fresh source text stays in this Admin session for 30 minutes; no AI call is made.</p>
+                <p>All available linked cached records are included automatically. Refresh an individual record through the official API if needed. Each refreshed record stays in this Admin session for 30 minutes; no AI call is made.</p>
             <?php endif; ?>
-            <details><summary>Source material (<?= count($context['sources']) ?> passages)</summary>
+            <details><summary>Source material (<?= count($context['sources']) ?> passages; 42 KB total limit)</summary>
                 <?php foreach ($context['sources'] as $source): ?>
                     <h3><?= moderation_e($source['label']) ?></h3><p><?= nl2br(moderation_e($source['text'])) ?></p>
                 <?php endforeach; ?>
