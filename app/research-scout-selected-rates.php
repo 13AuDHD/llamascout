@@ -18,7 +18,7 @@ function llama_research_selected_operation(array $item,array $season): array
     if ($item['kind']==='reservation' && in_array($item['reservation_method'],['reservable','first_come','not_reservable'],true)) {
         $pattern=match ($item['reservation_method']) {
             'reservable'=>'/\b(?:reservable|reservations? (?:accepted|available|required)|can be reserved)\b/i',
-            'first_come'=>'/\b(?:first[\s-]+come[\s,/-]+first[\s-]+served|fcfs)\b/i',
+            'first_come'=>'~\b(?:first[\s-]+come[\s,/-]+first[\s-]+served|fcfs)\b~i',
             'not_reservable'=>'/\b(?:not reservable|cannot be reserved|no reservations? (?:accepted|available))\b/i',
         };
         if (!preg_match($pattern,$item['evidence']) || preg_match('/\b(?:except|unless|subject to|may be)\b/i',$item['evidence'])
