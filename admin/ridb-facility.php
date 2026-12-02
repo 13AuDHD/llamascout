@@ -1029,7 +1029,7 @@ require __DIR__ . '/_header.php';
                                         $facilityId
                                     ) ?>&amp;campsite=<?= rawurlencode(
                                         $siteId
-                                    ) ?>#ridb-campsite-detail"
+                                    ) ?>&amp;return_url=<?= rawurlencode($catalogReturn) ?>#ridb-campsite-detail"
                                 >
                                     Inspect
                                 </a>
