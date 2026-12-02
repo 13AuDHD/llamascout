@@ -213,6 +213,9 @@ require __DIR__ . '/_header.php';
         <?php if ($selectedRun !== null): ?>
             <p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?> · <?= moderation_e($selectedRun['model_id']) ?>
                 · <?= (int)$selectedRun['site_count'] ?> Sites at research time.</p>
+            <?php if (in_array($selectedRun['status'],['completed','partial'],true) && $result['proposals']): ?>
+                <p><a class="admin-button" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Review proposed answers</a></p>
+            <?php endif; ?>
             <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
             <?php if ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
                 <p>Current research context differs from this snapshot or could not be loaded. Recheck evidence and existing answers before applying anything.</p>
@@ -228,7 +231,7 @@ require __DIR__ . '/_header.php';
             <p>Successful-pass estimated costs: imported data <?= moderation_e('$'.number_format($result['local_cost']/1000000,6)) ?>;
                 web <?= moderation_e('$'.number_format($result['web_cost']/1000000,6)) ?>.</p>
         <?php endif; ?>
-        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. Saved previews remain in research history; they are not approved or published facts.</p>
+        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. Nothing is saved to the questionnaire. Saved previews remain in research history. Review decisions are recorded separately; no proposals are published here.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
                 <p><strong><?= moderation_e(($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
