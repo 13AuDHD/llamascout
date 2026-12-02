@@ -241,7 +241,8 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
         };
     }
 
-    $context = llama_pricing_site_context($site);
+    $effectiveContexts = llama_pricing_effective_site_contexts($db, $placeId, [$site], $document);
+    $context = llama_pricing_site_context($effectiveContexts[$siteId] ?? $site);
     $matched = [];
     $best = -1;
     foreach ($document['rows'] as $row) {
