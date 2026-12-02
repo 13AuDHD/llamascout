@@ -337,6 +337,49 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout Rates and Closures evidence preserves mixed scope and quoted prices', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-rates.php';
+    $mixed = 'Single sites cost $15 per night; group sites cost $30-$40 per night. Extra vehicles are $5 per day. Some sites are reservable and others are first-come, first-served.';
+    $closure = 'Closed December 1, 2026 through March 1, 2027. Dates may change with weather.';
+    $scan = llama_research_rates_findings([
+        ['label'=>'Cached RIDB facility #123','text'=>$mixed],
+        ['label'=>'Cached RIDB facility #456','text'=>$mixed],
+        ['label'=>'Cached RIDB notices #123','text'=>$closure],
+        ['label'=>'Existing Place description','text'=>'Views of the mountain and river.'],
+    ]);
+    $assert(count($scan['findings']) === 2,'Only matching passages should be retained and duplicates combined');
+    $fee = $scan['findings'][0];
+    $assert($fee['evidence'] === $mixed && in_array('fees',$fee['tags'],true)
+        && in_array('reservations',$fee['tags'],true),'Mixed fees and reservation qualifiers must remain together');
+    foreach (['$15 per night','$30-$40 per night','$5 per day'] as $amount) {
+        $assert(in_array($amount,$fee['amounts'],true),'Quoted price expression lost: '.$amount);
+    }
+    $assert(str_contains($fee['source_label'],'#123') && str_contains($fee['source_label'],'#456'),
+        'Identical passages retain both source identities');
+    $assert($scan['findings'][1]['evidence'] === $closure && in_array('closures',$scan['findings'][1]['tags'],true),
+        'Dated closure qualifiers must be preserved verbatim');
+    $assert(!isset($fee['price'],$fee['scope'],$scan['findings'][1]['is_closed']),
+        'Evidence must not become a universal rate or live closure status');
+    $assert(llama_research_rates_findings([['text'=>'No relevant information.']])['findings'] === [],
+        'Missing evidence cannot establish a free rate or open status');
+    $large = llama_research_rates_findings([['label'=>'Fixture','text'=>str_repeat('Camping fee $15. ',3000)]]);
+    $assert($large['omitted'] && !$large['findings'],'Oversized passages must be omitted, not misleadingly shortened');
+    $result = json_decode(llama_research_run_encode(['proposals'=>[],'diagnostics'=>['questions'=>[]],
+        'rate_closure_findings'=>$scan['findings'],'rate_closure_omitted'=>false,'rate_closure_cache_status'=>'Cached',
+        'estimated_microusd'=>0,'raw_provider_body'=>'do not save']),true,512,JSON_THROW_ON_ERROR);
+    $assert($result['rate_closure_findings'] === $scan['findings'] && !isset($result['raw_provider_body']),
+        'Free findings must persist through the existing saved-run envelope');
+    $source = file_get_contents(dirname(__DIR__).'/app/research-scout-rates.php');
+    $page = file_get_contents(dirname(__DIR__).'/admin/research-rates.php');
+    $assert(!str_contains($source,'llama_research_pilot_run(')
+        && !str_contains($source,'admin_cpr_save_rate_group(')
+        && !str_contains($source,'admin_cpr_save_season(')
+        && !str_contains($source,'admin_cpr_save_profile('),'Evidence scan must not charge credits or publish rates');
+    $assert(strpos($page,'moderation_require_admin()') < strpos($page,'llama_research_rates_save(')
+        && strpos($page,'moderation_verify_csrf(') < strpos($page,'llama_research_rates_save('),
+        'Saved evidence writes must require Admin and CSRF');
+});
+
 $check('Research Scout AI Site extraction excludes free facts and binds results to one verified Site', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-site-ai.php';
     $identity = ['site_id'=>11,'site_label'=>'Site 7','ridb_site_id'=>'456','ridb_facility_id'=>'123'];
