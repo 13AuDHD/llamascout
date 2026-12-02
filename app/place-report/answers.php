@@ -157,9 +157,14 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
         if ($type === 'select' && $clockValue === null && empty($field['allow_custom'])
             && !array_key_exists($text, (array) ($field['options'] ?? []))
             && !array_key_exists($text, (array) ($field['legacy_values'] ?? []))) {
-            // Imported physical measurements can fall between dropdown increments.
-            if (!str_ends_with($key, '_feet') || !is_numeric($text)
-                || !is_finite((float) $text) || (float) $text < 0 || (float) $text > 10000) {
+            // Imported physical measurements and group occupancy can fall
+            // between preset dropdown increments. Preserve real counts,
+            // including the 60-person capacity of a RIDB group shelter.
+            $validMeasurement = str_ends_with($key, '_feet') && is_numeric($text)
+                && is_finite((float) $text) && (float) $text >= 0 && (float) $text <= 10000;
+            $validCapacity = $key === 'max_people' && ctype_digit($text)
+                && (float) $text >= 1 && (float) $text <= 100000;
+            if (!$validMeasurement && !$validCapacity) {
                 $invalid('Choose an available answer.');
             }
         }
