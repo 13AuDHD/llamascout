@@ -192,6 +192,12 @@ function llama_research_auto_eligible(array $item,array $linkedIds): bool
 {
     if (!in_array($item['scope'] ?? '',['place','site'],true)
         || trim((string)($item['evidence'] ?? '')) === '') return false;
+    // Notes and contact links are preserved as research candidates, but
+    // free-form generated text or contact details require review. Numeric
+    // and enumerated facts still follow the automatic path.
+    $field = llama_report_question((string)($item['key'] ?? ''));
+    if ($field && (in_array($field['type'],['text','textarea','url','email'],true)
+        && !in_array($item['key'],['season_begins','season_ends'],true))) return false;
     if (empty($item['external'])) return true;
     if ($item['scope'] === 'site') {
         return in_array((string)($item['ridb_facility_id'] ?? ''),$linkedIds,true)
