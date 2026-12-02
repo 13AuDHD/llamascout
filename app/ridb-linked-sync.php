@@ -19,9 +19,16 @@ function llama_ridb_link_plan(array $a,array $b): ?array
     $from = (string)$incoming['ridb_facility_id'];
     $to = (string)$linked['ridb_facility_id'];
     if ($from === $to || !preg_match('/^[0-9]{1,20}$/D',$from) || !preg_match('/^[0-9]{1,20}$/D',$to)) return null;
+    // The review UI attaches assessment/manual keys; exclude those from
+    // the fingerprint so a fresh database read produces the same snapshot.
+    $snapshot = static function(array $row): array {
+        unset($row['assessment'],$row['manual']);
+        ksort($row);
+        return $row;
+    };
     return ['incoming_id'=>$from,'linked_id'=>$to,'place_id'=>(int)$target['place_id'],
         'place_name'=>(string)$target['name'],
-        'fingerprint'=>hash('sha256',serialize([$linked,$incoming]))];
+        'fingerprint'=>hash('sha256',serialize([$snapshot($linked),$snapshot($incoming)]))];
 }
 
 /** Normalize Site labels only for conservative collision screening, not matching. */
