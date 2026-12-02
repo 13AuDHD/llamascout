@@ -951,6 +951,44 @@ function llama_place_report_current_answer_contract_issues(): array
             'Current-answer imported baseline contract mismatch.';
     }
 
+    // A group shelter can have a legitimate imported capacity that does
+    // not match a preset select option. Exercise the actual canonical read
+    // and submission adapters, not a synthetic permissive field.
+    $capacityField = llama_place_report_fields()['max_people'] ?? null;
+    if (!is_array($capacityField)) {
+        $issues[] = 'Site maximum-people field is missing.';
+    } else {
+        $baseline = llama_place_report_campsite_imported_form_values([
+            'site_code' => 'GS1',
+            'raw_site_type' => 'GROUP SHELTER ELECTRIC',
+            'max_people' => 60,
+        ]);
+        foreach ([$baseline['max_people'] ?? '', '63', '125'] as $capacity) {
+            try {
+                $answer = llama_place_report_current_answer_envelope(
+                    $capacityField, true, $capacity, $siteTarget,
+                    ['scope'=>'site','source'=>'campsite_record','id'=>2,
+                        'origin_type'=>'campsite_baseline','imported'=>true]
+                );
+                $submission = llama_place_report_parse_answer($capacityField, $capacity);
+                if ($answer['state'] !== 'answered' || $answer['value'] !== $capacity
+                    || $submission['value'] !== $capacity) {
+                    $issues[] = 'Group Site capacity was not preserved: ' . $capacity;
+                }
+            } catch (InvalidArgumentException $exception) {
+                $issues[] = 'Valid group Site capacity rejected: ' . $capacity;
+            }
+        }
+        foreach (['0', '-1', '63.5', 'not a number', '100001'] as $invalidCapacity) {
+            try {
+                llama_place_report_parse_answer($capacityField, $invalidCapacity);
+                $issues[] = 'Invalid Site capacity was accepted: ' . $invalidCapacity;
+            } catch (InvalidArgumentException) {
+                // Expected: capacity is a bounded positive whole number.
+            }
+        }
+    }
+
     $projectionAnswers = [
         'unknown_field' =>
             $unknown,
