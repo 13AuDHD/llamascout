@@ -151,6 +151,54 @@ $check('Research Scout accounts for every eligible question and serializes numer
         'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
+$check('Research Scout combined mode preserves local answers and searches only remaining questions', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+    $context = ['source'=>'Fixture description','fields'=>[
+        'amenity_toilets'=>['label'=>'Toilets','scope'=>'place'],
+        'all_sites:amenity_picnic_table'=>['label'=>'Picnic Table','scope'=>'all_sites'],
+        'amenity_potable_water'=>['label'=>'Water','scope'=>'place'],
+    ]];
+    $local = ['proposals'=>[
+        ['key'=>'amenity_toilets','scope'=>'place','value'=>'flush'],
+        ['key'=>'amenity_picnic_table','scope'=>'all_sites','value'=>'1'],
+    ],'diagnostics'=>['returned'=>3,'unrecognized'=>0,'questions'=>[
+        'amenity_toilets'=>['status'=>'accepted'],
+        'all_sites:amenity_picnic_table'=>['status'=>'accepted'],
+        'amenity_potable_water'=>['status'=>'unsupported'],
+    ],'counts'=>['accepted'=>2,'unsupported'=>1]],'input_tokens'=>100,'output_tokens'=>50,
+        'estimated_microusd'=>40,'web_calls'=>0,'web_mode'=>false];
+    $remaining = llama_research_pilot_remaining($context,$local);
+    $assert(array_keys($remaining['fields']) === ['amenity_potable_water'], 'Resolved Place and universal Site keys must not reach web pass');
+    $assert(count($context['fields']) === 3, 'Original context must be preserved');
+    // No database or network calls: inject deterministic pass fixtures.
+    $db = new class extends PDO { public function __construct() {} };
+    $calls = [];
+    $runner = static function (array $input,bool $web) use (&$calls,$local,$assert): array {
+        $calls[] = $web;
+        if (!$web) return $local;
+        $assert(array_keys($input['fields']) === ['amenity_potable_water'], 'Web pass must use reduced context');
+        return ['proposals'=>[['key'=>'amenity_potable_water','scope'=>'place','value'=>'1']],
+            'diagnostics'=>['returned'=>1,'unrecognized'=>0,'questions'=>['amenity_potable_water'=>['status'=>'web_review']],'counts'=>['web_review'=>1]],
+            'input_tokens'=>200,'output_tokens'=>60,'estimated_microusd'=>10060,'web_calls'=>1,'web_mode'=>true];
+    };
+    $result = llama_research_pilot_run_workflow($db,$context,$runner);
+    $assert($calls === [false,true] && count($result['proposals']) === 3
+        && $result['estimated_microusd'] === 10100 && $result['web_calls'] === 1
+        && $result['diagnostics']['counts'] === ['accepted'=>2,'web_review'=>1], 'Combined results or usage incorrect');
+    $failed = llama_research_pilot_run_workflow($db,$context,static function (array $input,bool $web) use ($local): array {
+        if ($web) throw new RuntimeException('fixture failure');
+        return $local;
+    });
+    $assert($failed['proposals'] === $local['proposals'] && $failed['web_error'] !== '', 'Web failure must preserve local results');
+    $onlyLocal = $context;
+    unset($onlyLocal['fields']['amenity_potable_water']);
+    $calls = [];
+    $result = llama_research_pilot_run_workflow($db,$onlyLocal,$runner);
+    $assert($calls === [false] && !$result['web_attempted'], 'No web call when all fields are resolved');
+    $assert(llama_research_pilot_workflow_reservation(true) === 1470000
+        && llama_research_pilot_workflow_reservation(false) === 1200000, 'Combined preflight budget incorrect');
+});
+
 $check('Research Scout official web mode bounds tool costs and requires consulted official URLs', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
     $context = ['name'=>'Fixture Campground','locality'=>'Flagstaff, Arizona','ridb_id'=>'123',

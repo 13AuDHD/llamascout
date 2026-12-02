@@ -207,6 +207,10 @@ function llama_research_pilot_web_domains(): array
     return ['recreation.gov','fs.usda.gov','usda.gov','nps.gov','blm.gov','usace.army.mil','fws.gov'];
 }
 function llama_research_pilot_web_limit(): int { return 3; }
+function llama_research_pilot_workflow_reservation(bool $hasLocal): int
+{
+    return llama_research_pilot_reservation(true) + ($hasLocal ? llama_research_pilot_reservation() : 0);
+}
 function llama_research_pilot_reservation(bool $web = false): int
 {
     // Allow a full model context per tool round plus the final answer, and
@@ -392,6 +396,55 @@ function llama_research_pilot_validate(array $context, array $decoded, ?array &$
     }
     $diagnostics['counts'] = array_count_values(array_column($diagnostics['questions'],'status'));
     return array_values($valid);
+}
+
+/** Local evidence is retained; only unresolved keys can be sent to the web pass. */
+function llama_research_pilot_remaining(array $context, array $local): array
+{
+    foreach ($local['proposals'] as $proposal) {
+        $key = $proposal['scope'] === 'all_sites' ? 'all_sites:'.$proposal['key'] : $proposal['key'];
+        unset($context['fields'][$key]);
+    }
+    return $context;
+}
+
+/** Two independent, budget-reserved requests. Never retry a failed pass. */
+function llama_research_pilot_run_workflow(PDO $db, array $context, ?callable $runner = null): array
+{
+    $runner ??= static fn(array $input,bool $web): array => llama_research_pilot_run($db,$input,$web);
+    $local = $context['source'] !== '' ? $runner($context,false) : [
+        'proposals'=>[], 'diagnostics'=>['returned'=>0,'unrecognized'=>0,'questions'=>[],'counts'=>[]],
+        'input_tokens'=>0,'output_tokens'=>0,'estimated_microusd'=>0,'web_calls'=>0,'web_mode'=>false,
+    ];
+    $result = $local;
+    $result['local_count'] = count($local['proposals']);
+    $result['web_count'] = 0;
+    $result['local_cost'] = $local['estimated_microusd'];
+    $result['web_cost'] = 0;
+    $result['web_error'] = '';
+    $result['web_attempted'] = false;
+    $remaining = llama_research_pilot_remaining($context,$local);
+    $result['web_question_count'] = count($remaining['fields']);
+    if (!$remaining['fields']) return $result;
+    $result['web_attempted'] = true;
+    try {
+        $web = $runner($remaining,true);
+    } catch (Throwable $e) {
+        $result['web_error'] = 'Web research did not complete. Local results are shown below. Check the usage ledger for recorded costs or outstanding reservations before retrying.';
+        return $result;
+    }
+    $result['proposals'] = array_merge($local['proposals'],$web['proposals']);
+    $result['web_count'] = count($web['proposals']);
+    $result['web_cost'] = $web['estimated_microusd'];
+    foreach (['input_tokens','output_tokens','estimated_microusd','web_calls'] as $key) {
+        $result[$key] += $web[$key];
+    }
+    $result['web_mode'] = true;
+    $result['diagnostics']['questions'] = array_replace($local['diagnostics']['questions'],$web['diagnostics']['questions']);
+    $result['diagnostics']['returned'] += $web['diagnostics']['returned'];
+    $result['diagnostics']['unrecognized'] += $web['diagnostics']['unrecognized'];
+    $result['diagnostics']['counts'] = array_count_values(array_column($result['diagnostics']['questions'],'status'));
+    return $result;
 }
 
 /** Paid pilot. A committed reservation must precede the only network request. */
