@@ -1,0 +1,185 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/research-scout-reviews.php';
+
+/** Plan only canonical, active campsite records. Effective inherited answers,
+ * direct overrides, explicit Unknown, and imported baselines are protected. */
+function llama_research_apply_site_plan(array $models,array $proposals,array $states): array
+{
+    $allowed = llama_research_pilot_site_fields();
+    $editable = array_fill_keys(admin_place_campsite_field_keys(),true);
+    $rows = []; $candidates = []; $writes = [];
+    foreach ($proposals as $hash=>$item) {
+        if ($item['scope'] !== 'all_sites') continue;
+        $key = $item['key'];
+        $state = $states[$hash] ?? [];
+        $row = ['key'=>$key,'label'=>$item['label'],'answer_label'=>$item['answer_label'],
+            'status'=>'not_approved','ready'=>0,'recorded'=>0,'inapplicable'=>0,'sites'=>[]];
+        if (!empty($state['applied_at'])) {
+            $row['status'] = 'applied';
+        } elseif (($state['decision'] ?? '') === 'approved') {
+            $row['status'] = 'invalid_value';
+            $question = $allowed['all_sites:'.$key] ?? null;
+            $field = llama_report_question($key);
+            try {
+                if (!$question || !$field || !isset($editable[$key]) || !empty($field['derived'])
+                    || !empty($field['location_field']) || !empty($field['pricing_managed'])
+                    || (in_array($question['type'],['tri','select'],true) && !array_key_exists($item['value'],$question['options']))
+                    || llama_place_report_parse_answer($field,$item['value'])['state'] !== 'answered') {
+                    throw new InvalidArgumentException('Invalid Site answer.');
+                }
+                $row['status'] = 'eligible';
+                $candidates[$key][] = $hash;
+            } catch (InvalidArgumentException $e) { /* Invalid proposals are never written. */ }
+        }
+        $rows[$hash] = $row;
+    }
+    foreach ($candidates as $key=>$hashes) {
+        if (count($hashes) !== 1) {
+            foreach ($hashes as $hash) $rows[$hash]['status'] = 'conflicting';
+            unset($candidates[$key]);
+        }
+    }
+    ksort($models);
+    foreach ($models as $siteId=>$model) {
+        $values = $model['values'];
+        $form = admin_place_site_applicability_input($values);
+        $input = [];
+        foreach ($candidates as $key=>$hashes) {
+            $hash = $hashes[0];
+            if (array_key_exists($key,$values) || array_key_exists($key,$model['overrides'])
+                || array_key_exists($key,$model['baseline']) || array_key_exists($key,$model['imported'])) {
+                $rows[$hash]['recorded']++;
+                continue;
+            }
+            $input[$key] = $proposals[$hash]['value'];
+        }
+        // Evaluate the prospective answers together, removing inapplicable
+        // children and repeating until the remaining input is consistent.
+        do {
+            $removed = false;
+            $effective = array_replace($form,$input);
+            foreach ($input as $key=>$value) {
+                if (!llama_place_report_question_applicable($effective,$key)) {
+                    $rows[$candidates[$key][0]]['inapplicable']++;
+                    unset($input[$key]);
+                    $removed = true;
+                }
+            }
+        } while ($removed);
+        if (!$input) continue;
+        ksort($input);
+        foreach ($input as $key=>$value) {
+            $hash = $candidates[$key][0];
+            $rows[$hash]['ready']++;
+            $rows[$hash]['sites'][] = (int)$siteId;
+            $writes[(int)$siteId][$key] = ['hash'=>$hash,'value'=>$value];
+        }
+    }
+    foreach ($rows as &$row) {
+        if ($row['status'] === 'eligible') $row['status'] = $row['ready'] ? 'ready' : 'no_targets';
+    }
+    unset($row);
+    ksort($rows);
+    $siteIds = array_map('intval',array_keys($models));
+    $count = array_sum(array_map('count',$writes));
+    return ['rows'=>$rows,'writes'=>$writes,'site_ids'=>$siteIds,'site_count'=>count($siteIds),
+        'write_count'=>$count,'version'=>hash('sha256',serialize([
+            llama_research_review_version($proposals,$states),$siteIds,$rows,$writes]))];
+}
+
+/** Use the existing batched scoped model plus the imported campsite baseline. */
+function llama_research_apply_site_models(PDO $db,int $placeId): array
+{
+    $sites = llama_place_campsites($db,$placeId);
+    if (count($sites)>1000) throw new RuntimeException('Site inventory exceeds the current application limit.');
+    $targets = [];
+    foreach ($sites as $site) {
+        $id = (int)$site['id'];
+        $targets[$id] = llama_report_verified_target($db,$placeId,'site','campsite_record',$id);
+    }
+    $values = llama_place_report_current_answer_values(llama_place_report_current_place_answers($db,$placeId));
+    $resolved = llama_scoped_report_effective_answers_for_targets($db,$placeId,$values,array_values($targets));
+    $models = [];
+    foreach ($sites as $site) {
+        $id = (int)$site['id'];
+        $model = llama_place_report_with_campsite_baseline($resolved['site:campsite_record:'.$id],$site);
+        $imported = admin_place_campsite_imported_form_values($site);
+        $model['imported'] = array_filter($imported,static fn($value): bool =>
+            $value !== null && $value !== '' && $value !== llama_place_report_unanswered_token());
+        $models[$id] = $model;
+    }
+    return $models;
+}
+
+function llama_research_apply_site_preview(PDO $db,int $placeId,string $runId): array
+{
+    $run = llama_research_run_get($db,$placeId,$runId);
+    if (!$run || !is_array($run['result']) || !in_array($run['status'],['completed','partial'],true)) {
+        throw new InvalidArgumentException('No saved research for this Place.');
+    }
+    if (!llama_report_current_store_available($db)) throw new RuntimeException('Canonical current answers unavailable.');
+    $proposals = llama_research_review_proposals($run['result']);
+    $states = llama_research_review_states($db,$runId,$proposals);
+    $plan = llama_research_apply_site_plan(llama_research_apply_site_models($db,$placeId),$proposals,$states);
+    $plan['original_site_count'] = (int)$run['site_count'];
+    return $plan;
+}
+
+/** One atomic batch. An applied proposal is not replayed against future Sites. */
+function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed): array
+{
+    if ($placeId<1 || $actor<1 || !$confirmed || !preg_match('/^[a-f0-9]{32}$/D',$runId)
+        || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Confirm the Site application preview.');
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $lock = $db->prepare('SELECT run_id FROM research_scout_runs WHERE run_id=? AND place_id=? FOR UPDATE');
+        $lock->execute([$runId,$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Research run not found.');
+        $lock = $db->prepare('SELECT id FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');
+        $lock->execute([$placeId]);
+        $lock->fetchAll(PDO::FETCH_COLUMN);
+        $plan = llama_research_apply_site_preview($db,$placeId,$runId);
+        if (!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Site inventory, answers or approvals changed. Review again.');
+        if (!$plan['write_count']) throw new InvalidArgumentException('No approved unanswered Site fields are ready.');
+        if ($plan['write_count']>5000) throw new InvalidArgumentException('Batch exceeds 5,000 answers. Approve a smaller group first.');
+        foreach ($plan['writes'] as $siteId=>$answers) {
+            foreach ($answers as $key=>$entry) {
+                llama_scoped_report_save($db,$placeId,'site',$siteId,'campsite_record',$key,$entry['value']);
+            }
+        }
+        $after = llama_research_apply_site_models($db,$placeId);
+        foreach ($plan['writes'] as $siteId=>$answers) {
+            foreach ($answers as $key=>$entry) {
+                $field = llama_report_question($key);
+                $expected = llama_place_report_parse_answer($field,$entry['value'])['value'];
+                if (!array_key_exists($key,$after[$siteId]['overrides'] ?? [])
+                    || !llama_place_report_values_equal($after[$siteId]['overrides'][$key],$expected,$field)) {
+                    throw new RuntimeException('Site answer verification failed.');
+                }
+            }
+        }
+        $mark = $db->prepare("UPDATE research_scout_reviews SET applied_at=UTC_TIMESTAMP(),applied_by_user_id=?
+            WHERE run_id=? AND proposal_hash=? AND decision='approved' AND applied_at IS NULL");
+        $applied = [];
+        foreach ($plan['rows'] as $hash=>$row) {
+            if ($row['status'] !== 'ready') continue;
+            $mark->execute([$actor,$runId,$hash]);
+            if ($mark->rowCount() !== 1) throw new RuntimeException('Application state changed.');
+            $applied[] = ['proposal_hash'=>$hash,'key'=>$row['key'],'site_ids'=>$row['sites'],
+                'recorded_skipped'=>$row['recorded'],'inapplicable_skipped'=>$row['inapplicable']];
+        }
+        admin_users_audit($db,$actor,null,'research_scout.site_answers_applied',
+            'Applied reviewed universal Site facts to unanswered Site fields.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'proposals'=>$applied,'answer_count'=>$plan['write_count']]);
+        $db->commit();
+        return ['answers'=>$plan['write_count'],'sites'=>count($plan['writes']),'proposals'=>count($applied)];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
