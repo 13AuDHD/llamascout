@@ -43,6 +43,25 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('Research Scout pilot budget uses exact money and protects outstanding requests', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-budget.php';
+    foreach (['0'=>0, '5'=>5000000, '5.01'=>5010000, '0.09'=>90000, '1000.00'=>1000000000] as $input=>$expected) {
+        $assert(llama_research_budget_parse((string)$input) === $expected, 'Incorrect microdollar conversion');
+    }
+    foreach (['-1','1.001','1e2','1000.01','10000','1x50',''] as $input) {
+        $rejected = false;
+        try { llama_research_budget_parse($input); }
+        catch (InvalidArgumentException $e) { $rejected = true; }
+        $assert($rejected, 'Invalid budget accepted: ' . $input);
+    }
+    $assert(llama_research_budget_available(5000000,1000000,500000) === 3500000, 'Reservations must reduce remaining funds');
+    $assert(llama_research_budget_available(0,1000000,0) === 0, 'Zero budget must prevent new paid requests');
+    $assert(llama_research_budget_available(5000000,5100000,100000) === 0, 'Overrun cannot grant credit');
+    $source = file_get_contents(dirname(__DIR__) . '/app/research-scout-budget.php');
+    $assert(str_contains($source, 'FOR UPDATE') && str_contains($source, "status IN ('reserved','uncertain')"), 'Budget must serialize reservations and retain uncertain costs');
+    $assert(!str_contains($source, 'curl_exec') && !str_contains($source, '/v1/responses'), 'Budget stage must not run inference');
+});
+
 $check('Research Scout discovery protects credentials and never runs inference', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-openai.php';
     $assert(llama_research_openai_key([]) === null, 'Missing key must disable discovery');
