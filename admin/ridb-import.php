@@ -184,28 +184,35 @@ if (
                         'new';
                 }
 
-                $useful =
-                    llama_ridb_useful_sync(
-                        $mainDb,
-                        $ridbDb,
-                        (int) (
-                            $result['place_id']
-                            ?? 0
-                        ),
-                        $facilityId
+                // Multi-source Places use conservative additive sync. The
+                // single-facility enrichment helpers replace shared metadata.
+                if (($result['sync_mode'] ?? '') !== 'linked') {
+                    $useful =
+                        llama_ridb_useful_sync(
+                            $mainDb,
+                            $ridbDb,
+                            (int) (
+                                $result['place_id']
+                                ?? 0
+                            ),
+                            $facilityId
+                        );
+
+                    $result =
+                        array_merge(
+                            $result,
+                            $useful
+                        );
+
+                    // Enrich only after the source import has finalized its
+                    // persisted coordinates. Applies to new and repeat imports.
+                    $result['nearest_services'] = admin_place_nearest_after_import(
+                        $mainDb, (int) ($result['place_id'] ?? 0), $userId
                     );
 
-                $result =
-                    array_merge(
-                        $result,
-                        $useful
-                    );
-
-                // Enrich only after the source import has finalized its
-                // persisted coordinates. Applies to new and repeat imports.
-                $result['nearest_services'] = admin_place_nearest_after_import(
-                    $mainDb, (int) ($result['place_id'] ?? 0), $userId
-                );
+                } else {
+                    $result['nearest_services'] = null;
+                }
 
                 $results[] =
                     array_merge(
@@ -338,12 +345,9 @@ require __DIR__ . '/_header.php';
 
 <td data-label="Mode">
     <?php if (!empty($result['ok'])): ?>
-        <?= (
-            $result['sync_mode']
-            ?? ''
-        ) === 'safe'
-            ? 'Safe source sync'
-            : 'New import' ?>
+        <?= match ($result['sync_mode'] ?? '') {
+            'safe'=>'Safe source sync','linked'=>'Linked source sync',default=>'New import',
+        } ?>
     <?php endif; ?>
 </td>
 
@@ -361,6 +365,9 @@ require __DIR__ . '/_header.php';
             (int) $result['campsites']
         )
         : '' ?>
+    <?php if (($result['sync_mode'] ?? '') === 'linked'): ?>
+        <small><?= (int)$result['existing_sites'] ?> existing retained; <?= (int)$result['review_sites'] ?> potential conflicts skipped.</small>
+    <?php endif; ?>
 </td>
 
 <td data-label="Attributes">
