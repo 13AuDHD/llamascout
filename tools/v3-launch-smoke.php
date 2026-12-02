@@ -43,6 +43,49 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+$check('Expanded Research Scout separates universal Site facts and named RIDB evidence', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+    $sources = llama_research_pilot_sources(
+        ['description'=>'<h2>Facilities</h2><p>Each site has picnic tables &amp; fire rings.</p><p>The campground has 44 sites.</p>'],
+        ['source_provider'=>'Recreation.gov / RIDB','fee_description'=>'Extra vehicles cost $10 per night.'],
+        ['FacilityDescription'=>'<p>Flush toilets are provided.</p>','FacilityDirections'=>'Follow the paved road.',
+            'private_key'=>'not-public'],
+        ['FacilityImportantNotices'=>'Each site has a grill.']
+    );
+    $joined = implode("\n",array_column($sources,'text'));
+    $assert(str_contains($joined,'picnic tables & fire rings.') && !str_contains($joined,'<p>'), 'HTML must be readable plain text');
+    $assert(str_contains($joined,'Extra vehicles cost $10 per night.') && str_contains($joined,'Follow the paved road.')
+        && str_contains($joined,'Each site has a grill.') && !str_contains($joined,'not-public'), 'Public-source allowlist failed');
+    $siteFields = llama_research_pilot_site_fields();
+    $assert(isset($siteFields['all_sites:amenity_picnic_table'],$siteFields['all_sites:amenity_fire_ring'],$siteFields['all_sites:amenity_grill'])
+        && !isset($siteFields['amenity_picnic_table'],$siteFields['all_sites:site_rating']), 'Site scope separation failed');
+    $context = ['name'=>'Fixture Campground','source'=>$joined,'sources'=>$sources,'fields'=>[
+        'all_sites:amenity_picnic_table'=>$siteFields['all_sites:amenity_picnic_table'],
+        'all_sites:amenity_grill'=>$siteFields['all_sites:amenity_grill'],
+        'campsite_count'=>llama_research_pilot_question(llama_report_question('campsite_count'),'place'),
+        'amenity_toilets'=>llama_research_pilot_question(llama_report_question('amenity_toilets'),'place'),
+    ]];
+    $results = llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'all_sites:amenity_picnic_table','value'=>'1','evidence'=>'Each site has picnic tables & fire rings.'],
+        ['key'=>'all_sites:amenity_grill','value'=>'1','evidence'=>'Each site has a grill.'],
+        ['key'=>'campsite_count','value'=>'44','evidence'=>'The campground has 44 sites.'],
+        ['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets are provided.'],
+        ['key'=>'amenity_picnic_table','value'=>'1','evidence'=>'Each site has picnic tables & fire rings.'],
+        ['key'=>'campsite_count','value'=>'-100','evidence'=>'The campground has 44 sites.'],
+    ]]);
+    $byKey = array_column($results,null,'key');
+    $assert(count($results) === 4 && $byKey['amenity_picnic_table']['scope'] === 'all_sites'
+        && $byKey['campsite_count']['scope'] === 'place' && $byKey['campsite_count']['value'] === '44',
+        'Universal and Place numeric proposals did not validate');
+    $assert(str_contains($byKey['amenity_grill']['source_label'],'Fresh RIDB')
+        && str_contains($byKey['amenity_toilets']['source_label'],'Cached RIDB'), 'Evidence attribution lost');
+    $assert(!llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Extra vehicles cost $10 per night.'."\n".'Flush toilets are provided.'],
+    ]]), 'Evidence may not span source passages');
+    $payload = llama_research_pilot_payload($context);
+    $assert(!isset($payload['tools']) && str_contains($payload['input'],'Fresh RIDB'), 'Source expansion must not enable paid tools');
+});
+
 $check('Research Scout extraction pilot validates evidence and bounds paid calls', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
     $context = ['name'=>'Test Campground','source'=>'Flush toilets are provided. Drinking water is seasonal.',
