@@ -550,8 +550,10 @@ function llama_research_pilot_validate(array $context, array $decoded, ?array &$
                         if (in_array($type,['text','textarea','url','email'],true) && strlen($value)>1500) {
                             throw new InvalidArgumentException('Research text too long.');
                         }
-                        if (in_array($type,['url','email'],true) && !str_contains($evidence,$value)
-                            && $value !== $webUrl) throw new InvalidArgumentException('Contact or link not supported.');
+                        if ((in_array($type,['url','email'],true) || $canonicalKey === 'contact_phone')
+                            && !str_contains($evidence,$value) && $value !== $webUrl) {
+                            throw new InvalidArgumentException('Contact or link not supported.');
+                        }
                         $parsed = llama_place_report_parse_answer($field,$raw);
                         if ($parsed['state'] === 'answered') {
                             $status = $external ? 'web_review' : 'accepted';
