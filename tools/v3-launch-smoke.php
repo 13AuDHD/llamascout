@@ -374,6 +374,8 @@ $check('Research Scout selected Site pricing and seasonal operations preserve ex
         array_replace($booking,['reservation_method'=>'reservable','evidence'=>'Sites are not reservable.']),
         array_replace($closed,['date_kind'=>'none','start'=>'','end'=>'']),
         array_replace($closed,['evidence'=>'The road is closed annually May 1 through September 30.']),
+        array_replace($closed,['evidence'=>'Sites may be closed annually May 1 through September 30.']),
+        array_replace($closed,['evidence'=>'Sites are not closed annually May 1 through September 30.']),
     ] as $invalid) {
         $blocked=false;
         try { llama_research_selected_operation($invalid,$season); }
@@ -621,6 +623,10 @@ $check('Research Scout individual RIDB facts preserve target identity and reject
     $assert(llama_research_individual_value('feet','12 m') === null
         && llama_research_individual_value('electric','20/50 amp') === null
         && llama_research_individual_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
+    $assert(llama_research_individual_value('electric','30 amp') === '30a'
+        && llama_research_individual_value('electric','30/50 amp') === '30-50a'
+        && llama_research_individual_value('electric','20, 30, 50 amps') === '20-30-50a',
+        'Explicit supported amperage values must survive validation');
     $item = ['key'=>'amenity_picnic_table','scope'=>'site','label'=>'Picnic Table','value'=>'1',
         'answer_label'=>'Yes','evidence'=>'Picnic Table: Yes','source_label'=>'Cached RIDB facility #123 / Site #456',
         'source_url'=>'','external'=>false,'site_id'=>11,'site_label'=>'Site 1',
