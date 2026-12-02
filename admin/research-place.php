@@ -93,7 +93,7 @@ require __DIR__ . '/_header.php';
         <p>This pilot sends the Place name, public description, available official RIDB facts and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. No general web search, Resource edits or publishing.</p>
         <?php if ($context !== null): ?>
             <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
-            <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna. Maximum reserved per request: $0.27; unused reservation is released when usage is returned.</p>
+            <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Maximum reserved per request: $0.27; unused reservation is released when usage is returned.</p>
             <p><?= moderation_e($context['cache_status']) ?></p>
             <?php if (preg_match('/^[0-9]{1,20}$/D',$context['ridb_id'])): ?>
                 <form method="post" action="/research-place.php?id=<?= $placeId ?>">
@@ -142,6 +142,26 @@ require __DIR__ . '/_header.php';
             </div>
         <?php endforeach; ?>
         <?php if (!$result['proposals']): ?><p>No supported answers passed validation.</p><?php endif; ?>
+        <?php
+        $diagnosticLabels = [
+            'accepted'=>'Accepted proposal','unsupported'=>'Model reported insufficient or ambiguous evidence',
+            'omitted'=>'Model did not answer','invalid_format'=>'Invalid result format',
+            'evidence_rejected'=>'Evidence did not match source text','choice_rejected'=>'Answer not in available choices',
+            'canonical_rejected'=>'Failed canonical question validation','conflicting'=>'Conflicting proposals',
+        ];
+        $diagnostics = $result['diagnostics'];
+        ?>
+        <h3>Extraction coverage</h3>
+        <p><?= (int)$diagnostics['returned'] ?> entries returned for <?= count($diagnostics['questions']) ?> eligible questions.
+            <?= (int)$diagnostics['unrecognized'] ?> entries did not identify an eligible question.</p>
+        <details open><summary>Question-by-question results</summary>
+            <ul>
+            <?php foreach ($diagnostics['questions'] as $question): ?>
+                <li><?= moderation_e(($question['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $question['label']) ?>:
+                    <?= moderation_e($diagnosticLabels[$question['status']] ?? 'Not available') ?></li>
+            <?php endforeach; ?>
+            </ul>
+        </details>
     </div>
 </section>
 <?php endif; ?>

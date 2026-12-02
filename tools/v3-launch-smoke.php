@@ -108,10 +108,10 @@ $check('Research Scout extraction pilot validates evidence and bounds paid calls
     ]]);
     $assert(!$duplicates, 'Conflicting proposals must be excluded');
     $payload = llama_research_pilot_payload($context);
-    $assert($payload['model'] === 'gpt-6-luna' && $payload['max_output_tokens'] === 4096
+    $assert($payload['model'] === 'gpt-6-luna' && $payload['max_output_tokens'] === 8192 && $payload['reasoning']['effort'] === 'medium'
         && $payload['store'] === false && !isset($payload['tools']), 'Unexpected pilot model or tool use');
     $assert(llama_research_pilot_cost(8000,1000) === 1500, 'Incorrect conservative cost estimate');
-    $assert(llama_research_pilot_cost(1050000,4096) <= llama_research_pilot_reservation(), 'Maximum context cost exceeds reservation');
+    $assert(llama_research_pilot_cost(1050000,8192) <= llama_research_pilot_reservation(), 'Maximum context cost exceeds reservation');
     $source = file_get_contents(dirname(__DIR__) . '/app/research-scout-pilot.php');
     $assert(strpos($source,'$id = llama_research_budget_reserve(') < strpos($source,'if (curl_exec($curl)'),
         'Paid call must follow committed budget reservation');
@@ -121,6 +121,34 @@ $check('Research Scout extraction pilot validates evidence and bounds paid calls
         && strpos($page, 'moderation_verify_csrf(') < strpos($page, 'llama_research_pilot_run(')
         && strpos($page, "unset(\$_SESSION['research_pilot_nonce'])") < strpos($page, 'llama_research_pilot_run('),
         'Paid pilot must require admin, CSRF and one-time submission');
+});
+
+$check('Research Scout accounts for every eligible question and serializes numeric choice keys', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/research-scout-pilot.php';
+    $context = ['name'=>'Fixture','source'=>'Each site has a picnic table. Flush toilets are provided.',
+        'fields'=>[
+            'all_sites:amenity_picnic_table'=>llama_research_pilot_question(llama_report_question('amenity_picnic_table'),'all_sites'),
+            'amenity_toilets'=>llama_research_pilot_question(llama_report_question('amenity_toilets'),'place'),
+            'amenity_potable_water'=>llama_research_pilot_question(llama_report_question('amenity_potable_water'),'place'),
+            'amenity_showers'=>llama_research_pilot_question(llama_report_question('amenity_showers'),'place'),
+            'amenity_laundry'=>llama_research_pilot_question(llama_report_question('amenity_laundry'),'place'),
+        ]];
+    $payload = json_decode(llama_research_pilot_payload($context)['input'],true);
+    $choices = $payload['questions'][0]['options'];
+    $assert(in_array(['value'=>'1','label'=>'Yes'],$choices,true)
+        && in_array(['value'=>'0','label'=>'No'],$choices,true), 'Binary values must be explicit strings');
+    $diagnostics = null;
+    $proposals = llama_research_pilot_validate($context,['proposals'=>[
+        ['key'=>'all_sites:amenity_picnic_table','value'=>'1','evidence'=>'Each site has a picnic table.'],
+        ['key'=>'all_sites:amenity_picnic_table','value'=>'1','evidence'=>'Each site has a picnic table.'],
+        ['key'=>'amenity_toilets','value'=>'Flush toilet','evidence'=>'Flush toilets are provided.'],
+        ['key'=>'amenity_potable_water','value'=>'','evidence'=>''],
+        ['key'=>'amenity_showers','value'=>'1','evidence'=>'Invented evidence.'],
+        ['key'=>'not_eligible','value'=>'1','evidence'=>'Each site has a picnic table.'],
+    ]],$diagnostics);
+    $assert(count($proposals) === 1 && $diagnostics['unrecognized'] === 1
+        && $diagnostics['counts'] === ['accepted'=>1,'choice_rejected'=>1,'unsupported'=>1,'evidence_rejected'=>1,'omitted'=>1],
+        'Coverage must distinguish valid, rejected, unsupported and omitted questions');
 });
 
 $check('Research Scout pilot budget uses exact money and protects outstanding requests', static function () use ($assert): void {
