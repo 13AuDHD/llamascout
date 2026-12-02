@@ -18,7 +18,8 @@ function llama_research_batch_merge(array $base,array $next,int $siteId): array
     $base['request_ids'] = array_merge($base['request_ids'],$next['request_ids'] ?? []);
     $base['web_mode'] = $base['web_mode'] || !empty($next['web_mode']);
     foreach ($next['diagnostics']['questions'] ?? [] as $key=>$question) {
-        $base['diagnostics']['questions'][$siteId.':'.$key] = $question;
+        $canonicalKey = preg_replace('/^(?:site:)?'.preg_quote((string)$siteId,'/').':/','',(string)$key);
+        $base['diagnostics']['questions'][$siteId.':'.$canonicalKey] = $question;
     }
     $base['diagnostics']['returned'] += (int)($next['diagnostics']['returned'] ?? 0);
     $base['diagnostics']['unrecognized'] += (int)($next['diagnostics']['unrecognized'] ?? 0);
@@ -180,10 +181,11 @@ function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $clai
         $context['fields'] = array_filter($context['fields'],static fn(array $f): bool => $f['scope'] === 'place');
     } else {
         try {
-            $free = llama_research_individual_preview($db,$cache,$placeId,$siteId);
+            $models = llama_research_apply_site_models($db,$placeId);
+            $free = llama_research_individual_preview($db,$cache,$placeId,$siteId,$models);
             $result = $free['result'];
             if ($mode !== 'free') {
-                $context = llama_research_site_ai_context($db,$cache,$placeId,$siteId);
+                $context = llama_research_site_ai_context($db,$cache,$placeId,$siteId,$models);
                 foreach ($result['proposals'] as $proposal) unset($context['fields'][$proposal['key']]);
             }
         } catch (InvalidArgumentException $e) {
