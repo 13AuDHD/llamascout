@@ -478,6 +478,48 @@ $check('Research Scout selected Site pricing and seasonal operations preserve ex
         'Selection must be all-or-nothing, authorized and atomic');
 });
 
+$check('Official web pricing binds evidence to exact campground and preserves disagreements', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $url='https://www.recreation.gov/camping/campgrounds/123';
+    $agency='https://www.fs.usda.gov/r02/example/recreation/fixture-campground';
+    $context=['name'=>'Fixture Campground','locality'=>'Colorado','sources'=>[],
+        'ridb_ids'=>['123'],'official_web_pages'=>[['url'=>$agency]],'official_pages'=>[$url,$agency]];
+    $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
+        'amount_min'=>'18','amount_max'=>'18','unit'=>'night','date_kind'=>'none','start'=>'','end'=>'',
+        'reservation_method'=>'none','qualifiers'=>'','source_index'=>-1,'evidence'=>'All campsites cost $18 per night.',
+        'source_url'=>$url];
+    $payload=llama_research_rates_ai_payload($context,true);
+    $assert(isset($payload['tools']) && in_array('source_url',$payload['text']['format']['schema']['properties']['proposals']['items']['required'],true),
+        'Web mode requires consulted source URLs and budgeted search');
+    $valid=llama_research_rates_ai_validate($context,['proposals'=>[$item]],true,[$url=>true]);
+    $assert(count($valid['items'])===1 && llama_research_batch_rate_eligible($valid['items'][0],['123']),
+        'Exact consulted official page may support an automatic rate');
+    $assert(!llama_research_rates_ai_validate($context,['proposals'=>[$item]],true,[])['items'],
+        'Unconsulted URL must not qualify');
+    foreach (['https://www.recreation.gov/camping/campgrounds/124','https://www.recreation.gov/camping/campsites/123',
+        'https://www.fs.usda.gov/r02/example','https://thedyrt.com/camping/fixture'] as $wrong) {
+        $assert(!llama_research_rates_ai_validate($context,['proposals'=>[array_replace($item,['source_url'=>$wrong])]],true,[$wrong=>true])['items'],
+            'Wrong Place or unapproved domain must not qualify');
+    }
+    $assert(llama_research_rate_source_bound($agency,['123'],$context['official_web_pages'])
+        && !llama_research_rate_source_bound($agency,['123'],[]),
+        'Agency URL must still be bound to the Place at application');
+    $local=llama_research_batch_empty();
+    $cached=$item; unset($cached['source_url']); $cached['source_index']=0; $cached['source_label']='Cached RIDB facility fees';
+    $local['rate_closure_proposals']=[$cached];
+    $web=llama_research_batch_empty();
+    $web['rate_closure_proposals']=[$valid['items'][0],array_replace($valid['items'][0],
+        ['amount_min'=>'20','amount_max'=>'20','evidence'=>'All campsites cost $20 per night.'])];
+    $combined=llama_research_batch_merge_rates($local,$web);
+    $assert(count($combined['rate_closure_proposals'])===2 && $combined['web_mode'],
+        'Identical evidence is deduplicated; contradictory prices survive');
+    $rows=llama_research_rates_review_proposals($combined);
+    $hash=array_key_first($rows);
+    $plan=llama_research_rates_apply_plan($rows,[$hash=>['decision'=>'approved']],llama_pricing_empty(),[],[],[],
+        [''=>['ids'=>[1],'uncertain'=>0]],true);
+    $assert(!$plan['rows'][$hash]['action'],'Disagreement must prevent automatic price application');
+});
+
 $check('Campground research automatically saves only eligible cached official rate findings', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
