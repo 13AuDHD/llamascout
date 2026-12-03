@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/research-scout-site-ai.php';
 require_once __DIR__ . '/research-scout-apply-place.php';
 require_once __DIR__ . '/research-scout-apply-rates.php';
+require_once __DIR__ . '/research-scout-resources.php';
 
 /** The parent run is a durable queue; normal review runs hold actual proposals. */
 function llama_research_batch_empty(): array
@@ -41,6 +42,8 @@ function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode
         // Rates depend on the Site facts applied earlier in this batch.
         $queue[] = -1;
     }
+    // Resource discovery reuses recorded Place facts, with no paid request.
+    $queue[] = -2;
     $context = ['id'=>$placeId,'site_count'=>count($models),'queue'=>$queue,'batch_mode'=>$mode,'auto_apply'=>$autoApply];
     $result = llama_research_batch_empty();
     $result['campground_batch'] = ['mode'=>$mode,'queue'=>$queue,'cursor'=>0,'revision'=>0,
@@ -112,7 +115,7 @@ function llama_research_batch_claim(PDO $db,int $placeId,string $id,int $actor,i
         llama_research_run_save($db,$placeId,$id,$result,'partial');
         $db->commit();
         return ['site_id'=>$siteId,'mode'=>$batch['mode'],'token'=>$batch['inflight']['token'],
-            'kind'=>$batch['inflight']['kind'],'pending_apply'=>$pending];
+            'kind'=>$batch['inflight']['kind'],'pending_apply'=>$pending,'parent_run_id'=>$id];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -162,7 +165,14 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
         if ($pause) {
             $batch['paused'] = $status;
         } else {
-            if ($claim['site_id'] === -1) {
+            if ($claim['site_id'] === -2) {
+                $findings = $next['resource_findings'] ?? [];
+                $batch['resource_findings'] = $findings;
+                if (!empty($batch['auto_apply']) && $findings) {
+                    $batch['pending_apply'] = ['run_id'=>$id,'site_id'=>-2,'hashes'=>array_keys($findings)];
+                }
+                $count = count($findings);
+            } elseif ($claim['site_id'] === -1) {
                 $rates = llama_research_rates_review_proposals($next+['rate_closure_proposals'=>[]]);
                 if ($rates) {
                     $rateId = llama_research_run_start($db,$placeId,$actor,!empty($next['web_mode']) ? 'web':'local',
@@ -247,6 +257,11 @@ function llama_research_batch_apply(PDO $db,int $placeId,int $actor,array $pendi
     if (!$run || (int)$run['actor_user_id'] !== $actor || !is_array($run['result'])) {
         throw new RuntimeException('Saved application group unavailable.');
     }
+    if ($pending['site_id'] === -2) {
+        $findings = $run['result']['campground_batch']['resource_findings'] ?? [];
+        if (array_keys($findings) !== $pending['hashes']) throw new RuntimeException('Saved Resource findings changed.');
+        return llama_research_resource_apply($db,$placeId,$actor,$findings);
+    }
     if ($pending['site_id'] === -1) return llama_research_batch_apply_rates($db,$placeId,$actor,$pending,$run);
     $proposals = llama_research_review_proposals($run['result']);
     $states = llama_research_review_states($db,$id,$proposals);
@@ -326,6 +341,11 @@ function llama_research_batch_apply_finish(PDO $db,int $placeId,string $id,int $
 function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $claim,?callable $runner=null): array
 {
     $siteId = $claim['site_id']; $mode = $claim['mode'];
+    if ($siteId === -2) {
+        $result = llama_research_batch_empty();
+        $result['resource_findings'] = llama_research_resource_discover($db,$placeId,$claim['parent_run_id']);
+        return ['result'=>$result,'status'=>count($result['resource_findings']).' shared amenity Resource candidates','pause'=>false];
+    }
     if ($siteId === -1) return llama_research_batch_rates_target($db,$placeId,$mode);
     $result = llama_research_batch_empty();
     $context = null;
