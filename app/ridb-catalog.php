@@ -427,6 +427,8 @@ function llama_ridb_catalog_sync_batch(
         }
     }
 
+    if ($complete) llama_ridb_catalog_repair_state_index($ridbDb);
+
     $stmt =
         $ridbDb->prepare(
             'UPDATE ridb_catalog_sync_state
@@ -631,13 +633,10 @@ function llama_ridb_catalog_facilities(
             )
         ) !== ''
     ) {
-        $where[] =
-            'f.state_code = ?';
-
-        $params[] =
-            trim(
-                (string) $filters['state']
-            );
+        $code=llama_ridb_catalog_state_code((string)$filters['state']);
+        $where[]='UPPER(TRIM(f.state_code)) IN (?, ?)';
+        $params[]=$code;
+        $params[]=strtoupper(llama_ridb_catalog_state_options()[$code]??$code);
     }
 
     if (
