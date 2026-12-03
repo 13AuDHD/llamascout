@@ -183,15 +183,18 @@ function admin_cpr_insert_research_document(PDO $db,int $placeId,array $candidat
 
 function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
 {
-    $stmt = $db->prepare('SELECT id FROM places WHERE id = ? LIMIT 1');
+    $stmt = $db->prepare('SELECT id,type FROM places WHERE id = ? LIMIT 1');
     $stmt->execute([$placeId]);
-    if (!$stmt->fetchColumn()) {
+    $parent = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$parent) {
         throw new InvalidArgumentException('Place not found.');
     }
     $site = llama_place_campsites($db, $placeId, $siteId)[0] ?? null;
     if (!is_array($site)) {
         throw new InvalidArgumentException('The Site does not belong to this Place.');
     }
+    $site['place_type'] = $parent['type'] ?? '';
+    $unit = llama_pricing_site_unit($site);
     $document = llama_pricing_document($db, ['id' => $placeId]);
     if (!empty($document['invalid'])) {
         throw new InvalidArgumentException(
@@ -246,7 +249,7 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
     $matched = [];
     $best = -1;
     foreach ($document['rows'] as $row) {
-        if (($row['unit'] ?? 'night') !== 'night') {
+        if (($row['unit'] ?? 'night') !== $unit) {
             continue;
         }
         $score = llama_pricing_match($row['match'] ?? [], $context);
@@ -270,7 +273,7 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
         $topScore = -1;
         $bestRates = [];
         foreach ($document['rows'] as $row) {
-            if (($row['unit'] ?? 'night') !== 'night') continue;
+            if (($row['unit'] ?? 'night') !== $unit) continue;
             $score = llama_pricing_match($row['match'] ?? [], $context);
             if ($score === null || $score < 0) continue;
 
@@ -323,6 +326,7 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
 
     $version = hash('sha256', json_encode([
         'document' => $document,
+        'unit' => $unit,
         'statuses' => $statuses,
         'bookings' => $bookings,
         'seasons' => array_map(static fn (array $s): array => [
@@ -337,11 +341,12 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
 
     return [
         'site' => $site,
+        'unit' => $unit,
         'document' => $document,
         'seasons' => $seasons,
         'availability' => $availability,
         'rates_by_season' => $ratesBySeason,
-        'vehicle_by_season' => admin_cpr_vehicle_amounts($document, $context, $seasons),
+        'vehicle_by_season' => $unit === 'day' ? [] : admin_cpr_vehicle_amounts($document, $context, $seasons),
         'rate_conflict' => $rateConflict,
         'rate' => $rate,
         'version' => $version,
@@ -463,11 +468,12 @@ function admin_cpr_merge_rates(
     array $changes
 ): array {
     $rowIndex = null;
-    $dedicatedId = 'cpr-site-' . $siteId;
+    $unit = llama_pricing_site_unit($site);
+    $dedicatedId = ($unit === 'day' ? 'cpr-day-site-' : 'cpr-site-') . $siteId;
     $siteRows = [];
 
     foreach ($document['rows'] as $index => $row) {
-        if (($row['unit'] ?? 'night') !== 'night') {
+        if (($row['unit'] ?? 'night') !== $unit) {
             continue;
         }
         $match = (array) ($row['match'] ?? []);
@@ -531,7 +537,7 @@ function admin_cpr_merge_rates(
                 'site_ids' => [$siteId], 'feature_ids' => [], 'area_ids' => [],
                 'site_selection' => true,
             ],
-            'unit' => 'night',
+            'unit' => $unit,
             'price' => null,
             'weekend_price' => null,
             'holiday_price' => null,
@@ -647,6 +653,7 @@ function admin_cpr_save(
                 $change['rates'] = $rates;
             }
             if (array_key_exists('vehicle', $item)) {
+                if ($before['unit'] === 'day') throw new InvalidArgumentException('Overnight vehicle fees do not apply to day-use Sites.');
                 $change['vehicle'] = llama_pricing_amount($item['vehicle']);
             }
             if (array_key_exists('availability', $item)) {
@@ -673,7 +680,7 @@ function admin_cpr_save(
             'loop' => '', 'site_ids' => [$siteId],
             'feature_ids' => [], 'area_ids' => [], 'site_selection' => true,
         ];
-        $updated = admin_cpr_merge_vehicle(
+        if ($before['unit'] !== 'day') $updated = admin_cpr_merge_vehicle(
             $updated, 'cpr-vehicle-site-' . $siteId, $match,
             trim((string) ($before['site']['site_name'] ?? '')) ?: 'Site #' . $siteId,
             array_values($changes)
@@ -986,7 +993,7 @@ function admin_cpr_paid_site_queue(
         $top = -1;
         $matching = [];
         foreach ((array) ($doc['rows'] ?? []) as $row) {
-            if (($row['unit'] ?? 'night') !== 'night') continue;
+            if (($row['unit'] ?? 'night') !== llama_pricing_site_unit($context)) continue;
             $score = llama_pricing_match((array) ($row['match'] ?? []), $context);
             if ($score === null || $score < 0) continue;
             if ($score > $top) {
@@ -1159,8 +1166,7 @@ function admin_cpr_group_catalog(PDO $db, int $placeId, array $sites): array
         $match = (array) ($row['match'] ?? []);
         $matched = 0;
         foreach ($sites as $site) {
-            if (preg_match('/PICNIC|SHELTER|DAY USE/i',
-                (string) ($site['raw_site_type'] ?? ''))) {
+            if (llama_pricing_site_unit($site) === 'day') {
                 continue;
             }
             $context = llama_pricing_site_context(
@@ -1190,8 +1196,7 @@ function admin_cpr_group_catalog(PDO $db, int $placeId, array $sites): array
         $match = (array) ($vehicleRow['match'] ?? []);
         $matched = 0;
         foreach ($sites as $site) {
-            if (preg_match('/PICNIC|SHELTER|DAY USE/i',
-                (string) ($site['raw_site_type'] ?? ''))) {
+            if (llama_pricing_site_unit($site) === 'day') {
                 continue;
             }
             $context = llama_pricing_site_context(
@@ -1238,8 +1243,7 @@ function admin_cpr_matching_sites(
         // The public nightly pricing resolver already excludes day-use Sites.
         // Admin matching must not silently set campground rates or overnight
         // availability on those non-overnight records.
-        if (preg_match('/PICNIC|SHELTER|DAY USE/i',
-            (string) ($site['raw_site_type'] ?? ''))) {
+        if (llama_pricing_site_unit($site) === 'day') {
             continue;
         }
         $context = $contexts[(int) ($site['id'] ?? 0)] ?? $site;
@@ -1483,7 +1487,7 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
     llama_season_verified_place($db, $placeId, $seasonId);
     $ids = [];
     foreach (llama_place_campsites($db, $placeId) as $site) {
-        if (preg_match('/PICNIC|SHELTER|DAY USE/i', (string) ($site['raw_site_type'] ?? ''))) continue;
+        if (llama_pricing_site_unit($site) === 'day') continue;
         $ids[] = (int) $site['id'];
     }
     $snapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
