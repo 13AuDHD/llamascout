@@ -6,7 +6,8 @@ declare(strict_types=1);
 // The Resource editor is a separate form, never embedded in the Place form.
 $isResourcePage = !empty($contributionPickerResourcePage);
 $isAdminPlacePage = !$isResourcePage && (int) ($contributionAdminPlaceId ?? 0) > 0;
-$isNewContribution = $isResourcePage || isset($areaInitialTab);
+$isUpdateNavigation = isset($contributionUpdatePlaceUrl) || !empty($contributionResourceUpdateOnly);
+$isNewContribution = !$isUpdateNavigation && ($isResourcePage || isset($areaInitialTab));
 $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
     ? '&draft=' . (int) $contributionReturnDraft
     : '';
@@ -18,7 +19,13 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
     role="group" aria-label="Contribution type"
     data-contribution-picker
     <?= $isResourcePage ? 'data-contribution-resource-page' : 'hidden' ?>>
-    <?php if ($isResourcePage): ?>
+    <?php if (!empty($contributionUpdateResourceMode) && isset($contributionUpdatePlaceUrl)): ?>
+        <a href="<?= htmlspecialchars($contributionUpdatePlaceUrl,ENT_QUOTES,'UTF-8') ?>">Place</a>
+        <a href="<?= htmlspecialchars($contributionUpdatePlaceUrl.'&mode=site',ENT_QUOTES,'UTF-8') ?>">Site</a>
+        <span class="contribution-current-resource is-facility" aria-current="page">Resource</span>
+    <?php elseif (!empty($contributionResourceUpdateOnly)): ?>
+        <span class="contribution-current-resource" aria-current="page">Resource</span>
+    <?php elseif ($isResourcePage): ?>
         <a href="/add-place.php?tab=place<?= $placeDraftSuffix ?>">Place</a>
         <?php if (!empty($contributionIsSite)): ?>
             <span class="contribution-current-resource is-site" aria-current="page">Site</span>
@@ -40,6 +47,9 @@ $placeDraftSuffix = $isResourcePage && !empty($contributionReturnDraft)
             <a href="/resource-contribution.php<?= !empty($draftId) ? '?return_draft=' . (int) $draftId : '' ?>"
                data-contribution-resource-link
                title="Add a standalone or Place-linked Resource">Resource</a>
+        <?php elseif (isset($contributionUpdatePlaceUrl)): ?>
+            <a href="<?= htmlspecialchars($contributionUpdatePlaceUrl.'&mode=resource',ENT_QUOTES,'UTF-8') ?>"
+                data-update-resource-navigation>Resource</a>
         <?php else: ?>
             <button type="button" data-contribution-mode="area" aria-pressed="false">Resource</button>
         <?php endif; ?>
