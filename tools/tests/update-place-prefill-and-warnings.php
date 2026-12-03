@@ -64,10 +64,10 @@ $scoped = $read('app/place-report/scoped-update-review.php');
 $immutable = $read('app/place-report/immutable-history.php');
 $moderate = $read('admin/moderate-update.php');
 
-$assert(str_contains($page, "\$currentValues,\n    \$publishedUnknownFields")
+$assert(str_contains($page, "\$placeReportValues = llama_place_update_shared_form_values(\n    [],\n    [],")
     && str_contains($page, '$placeReportInitiallyTouchedKeys = [];')
     && str_contains($form, '$placeReportInitiallyTouchedKeys ?? array_keys($placeReportValues)'),
-    'Prefilled published answers must not turn into automatically submitted Place changes.');
+    'New Place observations begin blank; contributor revisions retain touched markers.');
 $assert(str_contains($form, "'initial_answer_keys' => array_values(")
     && str_contains($form, "\$placeReportMode === 'update-report'")
     && str_contains($form, "if (\$placeReportMode === 'update-report') {\n            return '';"),
@@ -109,15 +109,15 @@ $assert(isset($siteRules['pets_allowed'], $siteRules['generator_prohibited'])
 $assert(str_contains($tabs, 'data-contribution-mode="area" aria-pressed="false">Resource</button>')
     && str_contains($page, "'area' => 'Resources'"),
     'Public Update navigation must say Resource while retaining legacy target IDs.');
-$assert(str_contains($js, 'function prefillRecordedFact(field)')
-    && str_contains($js, 'FRESH_OBSERVATION_GROUPS')
-    && str_contains($js, "'sensory_environment'")
-    && str_contains($js, "'connectivity_services'")
-    && str_contains($js, "'experience_recommendations'")
+$assert(!str_contains($js, 'function prefillRecordedFact(field)')
+    && !str_contains($js, 'FRESH_OBSERVATION_GROUPS')
+    && str_contains($js, "normalizedControlValue(f, values.get(f.key)) : ''")
+    && str_contains($page, "\$placeReportOnlyScope = 'place';")
+    && str_contains($page, 'llama_scoped_update_missing_field_templates([])')
     && str_contains($js, "scope.value === 'area'")
     && !str_contains($js, 'data.scopedExisting')
     && str_contains($js, 'identityDrafts.set(activeTarget, changes)'),
-    'Site and Facility policies must be prefilled, personal observations must start fresh, and duplicated answer notes must be absent.');
+    'All new scoped observations must start blank; current context and identity corrections remain separate.');
 $assert(str_contains($page, 'data-place-update-site-identity')
     && str_contains($page, 'data-site-identity-coordinates')
     && str_contains($page, "'site_identity' => \$siteIdentity"),

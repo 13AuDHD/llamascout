@@ -711,13 +711,13 @@ $placeReportReferenceValues =
  * REPORT DRAFT VALUES
  * =========================================================
  *
- * Show current Place answers in the form so contributors can correct them
- * or fill unanswered fields. A populated value alone is never a proposal.
- * Moderator-requested revisions keep the contributor's proposed answers.
+ * New observations begin unanswered. Only the contributor's own submitted
+ * revision or failed POST restores answer values. Published values stay
+ * server-side for validation and moderation comparisons.
  */
 $placeReportValues = llama_place_update_shared_form_values(
-    $currentValues,
-    $publishedUnknownFields,
+    [],
+    [],
     $isNeedsChanges ? $editProposed : [],
     $isNeedsChanges ? $editProposedUnknownFields : []
 );
@@ -905,6 +905,8 @@ if (!$isNeedsChanges) {
 
 $placeReportMode =
     'update-report';
+$placeReportOnlyScope = 'place';
+$placeReportShowFieldHelp = true;
 // Place type is normally read-only on Update, but the canonical dependency
 // engine still needs its published value. A revision's editable control wins.
 $placeReportContextKeys = ['type'];
@@ -1288,14 +1290,14 @@ $e =
              * selected target's controls into the scoped report section.
              */
             require_once dirname(__DIR__) . '/app/place-report/update-field-templates.php';
-            $scopedUpdateTemplates = llama_scoped_update_missing_field_templates(
-                $placeReportVisibleFields
-            );
+            // Build an independent library from the scoped inventory, not
+            // from Place markup (which can contain compound controls).
+            $scopedUpdateTemplates = llama_scoped_update_missing_field_templates([]);
             ?>
             <?php if ($scopedUpdateTemplates): ?>
                 <fieldset data-scoped-field-templates hidden disabled aria-hidden="true">
                     <?php foreach ($scopedUpdateTemplates as $scopedField): ?>
-                        <?php $renderField($scopedField); ?>
+                        <?php $renderField($scopedField, 'scoped-template-'); ?>
                     <?php endforeach; ?>
                 </fieldset>
             <?php endif; ?>
@@ -1396,7 +1398,9 @@ $e =
                         'unknown' => !empty($field['allow_unknown']),
                         'derived' => !empty($field['derived']),
                         'location' => !empty($field['location_field']),
-                        'excluded' => in_array($field['key'], $placeReportExternalFieldKeys, true),
+                        'excluded' => in_array($field['key'], $placeReportExternalFieldKeys, true)
+                            || !empty($field['pricing_managed'])
+                            || !llama_place_update_allows_field($field),
                     ];
                 },
                 llama_report_questions()

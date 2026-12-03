@@ -198,17 +198,20 @@
         syncSiteIdentity();
     }
     // Every control type is validated by the same canonical PHP parser.
-    const supported = new Set(['tri', 'permission', 'rating', 'select', 'text', 'textarea', 'number', 'date', 'url', 'checkbox', 'multiselect']);
+    const supported = new Set(['tri', 'permission', 'rating', 'select', 'text', 'textarea', 'number', 'date', 'url', 'checkbox', 'multiselect', 'email', 'time', 'month_day']);
 
     // The Place form was rendered by the canonical PHP field renderer.
     // Capture its field elements before the Place section is hidden. These
     // are the ONLY source for scoped control markup, including labels,
     // options, help text and validation attributes.
     const sharedFieldTemplates = new Map();
-    const named = [...placeFields.querySelectorAll('input[name], select[name], textarea[name]')];
+    const library = placeFields.querySelector('[data-scoped-field-templates]');
+    const wrappers = [...(library || placeFields).querySelectorAll('[data-report-field]')];
+    const named = [...(library || placeFields).querySelectorAll('input[name], select[name], textarea[name]')];
     for (const f of fields) {
+        const direct = wrappers.find(el => el.dataset.reportField === f.key);
         const control = named.find(el => (el.name === f.key || el.name === `${f.key}[]`));
-        const wrapper = control?.closest('.contribution-field, .contribution-check');
+        const wrapper = direct || control?.closest('.contribution-field, .contribution-check');
         if (wrapper) sharedFieldTemplates.set(f.key, wrapper.cloneNode(true));
     }
     const absentTemplates = new Set();
@@ -343,27 +346,27 @@
             let sectionState = sections.get(sectionKey);
 
             if (!sectionState) {
-                const section = make('section', 'place-report-flow-group');
-                section.append(make(
-                    'h3',
-                    'place-report-flow-heading',
-                    sectionLabel
-                ));
+                const section = make('details', 'contribution-section');
+                section.dataset.scopedMainSection = sectionKey;
+                section.open = true;
+                section.append(make('summary', '', sectionLabel));
+                const body = make('div', 'contribution-section-body');
+                section.append(body);
                 questions.append(section);
-                sectionState = {element: section, groups: new Map()};
+                sectionState = {element: body, groups: new Map()};
                 sections.set(sectionKey, sectionState);
             }
 
             let grid = sectionState.groups.get(groupKey);
             if (!grid) {
-                const group = make('section', 'place-report-flow-group');
-                group.append(make(
-                    'h4',
-                    'place-report-flow-heading',
-                    groupLabel
-                ));
+                const group = make('details', 'contribution-section');
+                group.dataset.scopedSubsection = groupKey;
+                group.open = groupKey === 'site_info' || groupKey === 'rules_public';
+                group.append(make('summary', '', groupLabel));
+                const body = make('div', 'contribution-section-body');
                 grid = make('div', 'contribution-grid');
-                group.append(grid);
+                body.append(grid);
+                group.append(body);
                 sectionState.element.append(group);
                 sectionState.groups.set(groupKey, grid);
             }
@@ -473,10 +476,7 @@
                     }
                 }
                 const value = scopedValue(card, f);
-                const reference = currentReference(f);
-                const unchangedFact = prefillRecordedFact(f) && reference
-                    && equalRecordedValue(f, value, reference.value);
-                if (value !== '' && !unchangedFact) values.set(f.key, value);
+                if (value !== '') values.set(f.key, value);
                 else values.delete(f.key);
                 draftsByTarget.set(activeTarget, new Map(values));
                 sync();
@@ -559,50 +559,16 @@
         return null;
     }
 
-    // Structural facts, rules and policies must be selected in the actual
-    // control for updates. A fresh visit should ask for the Scout's own
-    // sensory, connectivity, experience, recommendations and notes.
-    // Layout comes from the canonical registry; scopes stay unchanged.
-    const FRESH_OBSERVATION_GROUPS = new Set([
-        'sensory_environment',
-        'connectivity_services',
-        'experience_recommendations',
-        'site_photos'
-    ]);
-    function prefillRecordedFact(field) {
-        return (scope.value === 'site' || scope.value === 'area')
-            && !FRESH_OBSERVATION_GROUPS.has(field.layout_group);
-    }
-
-    function equalRecordedValue(field, candidate, recorded) {
-        const a = normalizedControlValue(field, candidate);
-        const b = normalizedControlValue(field, recorded);
-        if (Array.isArray(a) || Array.isArray(b)) {
-            if (!Array.isArray(a) || !Array.isArray(b)) return false;
-            const left = a.map(String).sort();
-            const right = b.map(String).sort();
-            return left.length === right.length
-                && left.every((item, index) => item === right[index]);
-        }
-        return String(a ?? '') === String(b ?? '');
-    }
-
     function showExisting() {
         for (const f of fields.filter(eligible)) {
             const card = [...questions.querySelectorAll('[data-scoped-question]')]
                 .find(el => el.dataset.scopedQuestion === f.key);
             if (!card) continue;
-            const reference = currentReference(f);
-            const hasDraft = values.has(f.key);
-            const displayValue = hasDraft
-                ? normalizedControlValue(f, values.get(f.key))
-                : (prefillRecordedFact(f) && reference
-                    ? normalizedControlValue(f, reference.value)
-                    : '');
+            const displayValue = values.has(f.key)
+                ? normalizedControlValue(f, values.get(f.key)) : '';
 
-            // Existing Yes/No (1/0), options and multiselects are all
-            // selected using the same canonical field renderer controls.
-            // They do not become proposed answers until actually changed.
+            // Only this contributor's draft is shown. Current and inherited
+            // values remain context for applicability, never selected answers.
             setScopedValue(card, f, displayValue);
         }
     }
@@ -715,6 +681,11 @@
             for (const input of scopedControls(card)) input.disabled = !allowed;
         }
 
+        // Do not leave empty headings for inapplicable question groups.
+        for (const group of [...questions.querySelectorAll('[data-scoped-subsection], [data-scoped-main-section]')].reverse()) {
+            group.hidden = ![...group.querySelectorAll('[data-scoped-question]')].some(card => !card.hidden)
+                && !group.querySelector('.place-report-answer-context');
+        }
         sync();
     }
 
@@ -802,6 +773,7 @@
             if (scoped || (field && !field.scopes.includes('place'))) card.hidden = true;
         }
         for (const input of placeFields.querySelectorAll('input, select, textarea, button')) {
+            if (input.closest('[data-scoped-field-templates]')) { input.disabled = true; continue; }
             const card = input.closest('[data-report-field]');
             const field = card ? fields.find(f => f.key === card.dataset.reportField) : null;
             input.disabled = scoped || Boolean(field && !field.scopes.includes('place'));
