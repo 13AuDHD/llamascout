@@ -1140,10 +1140,10 @@ function admin_cpr_save_review(
 
 
 /** Group rates reuse the existing category / hookups / layout selectors. */
-function admin_cpr_group_key(string $category, string $hookups, string $layout): string
+function admin_cpr_group_key(string $category, string $hookups, string $layout, string $siteType = ''): string
 {
     return 'cpr-group-' . $category . '-' .
-        ($hookups ?: 'any') . '-' . ($layout ?: 'any');
+        ($hookups ?: 'any') . '-' . ($layout ?: 'any') . ($siteType !== '' ? '-'.$siteType : '');
 }
 
 /** Read all reusable campground rate groups and their actual Site coverage. */
@@ -1183,6 +1183,7 @@ function admin_cpr_group_catalog(PDO $db, int $placeId, array $sites): array
             'category' => (string) ($match['category'] ?? ''),
             'hookups' => (string) ($match['hookups'] ?? ''),
             'layout' => (string) ($match['layout'] ?? ''),
+            'site_type' => (string) ($match['site_type'] ?? ''),
             'matched_sites' => $matched,
             'seasons' => array_values((array) ($row['seasons'] ?? [])),
             'vehicle_seasons' => array_values((array) (
@@ -1212,6 +1213,7 @@ function admin_cpr_group_catalog(PDO $db, int $placeId, array $sites): array
             'category' => (string) ($match['category'] ?? ''),
             'hookups' => (string) ($match['hookups'] ?? ''),
             'layout' => (string) ($match['layout'] ?? ''),
+            'site_type' => (string) ($match['site_type'] ?? ''),
             'matched_sites' => $matched, 'seasons' => [],
             'vehicle_seasons' => (array) ($vehicleRow['seasons'] ?? []),
         ];
@@ -1226,12 +1228,13 @@ function admin_cpr_group_catalog(PDO $db, int $placeId, array $sites): array
 /** Return only Sites whose imported/recorded attributes definitively match. */
 function admin_cpr_matching_sites(
     PDO $db, int $placeId,
-    string $category, string $hookups, string $layout
+    string $category, string $hookups, string $layout, string $siteType = ''
 ): array {
     $match = [
         'category' => $category,
         'hookups' => $hookups,
         'layout' => $layout,
+        'site_type' => $siteType,
         'site_ids' => [], 'feature_ids' => [], 'area_ids' => [],
     ];
     $matching = [];
@@ -1268,9 +1271,11 @@ function admin_cpr_save_rate_group(
     $category = (string) ($request['category'] ?? '');
     $hookups = (string) ($request['hookups'] ?? '');
     $layout = (string) ($request['layout'] ?? '');
+    $siteType = (string) ($request['site_type'] ?? '');
     if (!in_array($category, ['', 'single', 'double', 'group'], true)
         || !in_array($hookups, ['', 'none', 'electric', 'full'], true)
-        || !in_array($layout, ['', 'pull_through', 'back_in', 'pull_in', 'parallel'], true)) {
+        || !in_array($layout, ['', 'pull_through', 'back_in', 'pull_in', 'parallel'], true)
+        || !in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site'], true)) {
         throw new InvalidArgumentException('Select a valid Site size, utility type, and parking style.');
     }
     $seasonId = (int) ($request['season_id'] ?? 0);
@@ -1307,9 +1312,9 @@ function admin_cpr_save_rate_group(
             throw new InvalidArgumentException('Review invalid Place pricing before adding groups.');
         }
         $matched = admin_cpr_matching_sites(
-            $db, $placeId, $category, $hookups, $layout
+            $db, $placeId, $category, $hookups, $layout, $siteType
         );
-        $id = admin_cpr_group_key($category, $hookups, $layout);
+        $id = admin_cpr_group_key($category, $hookups, $layout, $siteType);
         $hasAmounts = array_filter($rates, static fn ($v): bool => $v !== null);
         $existingRate = false;
         foreach ((array) $doc['rows'] as $row) {
@@ -1337,6 +1342,9 @@ function admin_cpr_save_rate_group(
             'loop' => '', 'site_ids' => [], 'feature_ids' => [],
             'area_ids' => [], 'site_selection' => false,
         ];
+        if ($siteType !== '') $match['site_type'] = $siteType;
+        $typeLabel = match($siteType) {'tent_site'=>'Tent only','rv_site'=>'RV','mixed_site'=>'Tent / RV',default=>''};
+        $groupName = trim(($typeLabel !== '' ? $typeLabel.' · ' : '').ucfirst($category ?: 'All Sites'));
         $hasNightRate = $rates['weekday'] !== null
             || $rates['weekend'] !== null || $rates['holiday'] !== null;
         $index = null;
@@ -1354,7 +1362,7 @@ function admin_cpr_save_rate_group(
             if ($index === null) {
                 $doc['rows'][] = [
                     'id' => $id,
-                    'name' => ucfirst($category ?: 'All Sites') . ' · '
+                    'name' => $groupName . ' · '
                         . ($hookups === '' ? 'All utilities' : ucfirst($hookups))
                         . ($layout === '' ? '' : ' · ' . $layout),
                     'match' => $match,
@@ -1405,7 +1413,7 @@ function admin_cpr_save_rate_group(
         }
         if ($editRates) $doc = admin_cpr_merge_vehicle(
             $doc, 'cpr-vehicle-' . $id, $match,
-            ucfirst($category ?: 'All Sites'), [
+            $groupName, [
                 ['season_id' => $seasonId, 'vehicle' => $rates['vehicle']],
             ]
         );
