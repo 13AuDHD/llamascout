@@ -641,6 +641,31 @@ $check('Research Scout Rates and Closures evidence preserves mixed scope and quo
         'Saved evidence writes must require Admin and CSRF');
 });
 
+$check('Research Scout uses exact imported agency campground pages, not entire agency domains', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $url = 'https://www.fs.usda.gov/r02/sanjuan/recreation/junction-creek-campground';
+    $nps = 'https://www.nps.gov/example/planyourvisit/junction-creek-campground.htm';
+    $pages = llama_research_linked_agency_pages('Junction Creek Campground',['links'=>[
+        ['url'=>$url,'title'=>'Official website'],
+        ['url'=>$nps,'title'=>'Campground information'],
+        ['url'=>'https://www.fs.usda.gov/r02/sanjuan','title'=>'San Juan National Forest'],
+        ['url'=>'https://www.nps.gov/','title'=>'Junction Creek Campground'],
+        ['url'=>'https://www.fs.usda.gov.evil.example/junction-creek-campground','title'=>'Junction Creek Campground'],
+        ['url'=>'https://thedyrt.com/camping/junction-creek-campground','title'=>'Junction Creek Campground'],
+    ]]);
+    $assert(array_column($pages,'url') === [$url,$nps],'Only exact imported official campground links qualify');
+    $item = ['scope'=>'place','key'=>'amenity_wifi','value'=>'1','evidence'=>'Wi-Fi is provided.',
+        'external'=>true,'source_url'=>$url];
+    $assert(llama_research_auto_eligible($item,[],$pages),'Bound agency Place fact can be saved automatically');
+    $assert(llama_research_auto_eligible(array_replace($item,['source_url'=>$url.'#amenities']),[],$pages),
+        'Same page fragment is not a different facility');
+    $assert(!llama_research_auto_eligible(array_replace($item,['source_url'=>$url.'?id=123']),[],$pages)
+        && !llama_research_auto_eligible(array_replace($item,['source_url'=>'https://www.fs.usda.gov/r02/sanjuan']),[],$pages),
+        'Different or unbound page stays a review candidate');
+    $assert(!llama_research_auto_eligible(array_replace($item,['scope'=>'site','ridb_site_id'=>'123','ridb_facility_id'=>'456']),['456'],$pages),
+        'Place-level agency links must not authorize individual Site facts');
+});
+
 $check('Research Scout auto enrichment accepts scoped factual sources and preserves application checkpoints', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $item = ['scope'=>'site','key'=>'step_free_access','value'=>'0','evidence'=>'Access is by steps.',
