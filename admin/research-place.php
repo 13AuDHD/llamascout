@@ -233,7 +233,28 @@ require __DIR__ . '/_header.php';
             <p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?> · <?= moderation_e($selectedRun['model_id']) ?>
                 · <?= (int)$selectedRun['site_count'] ?> Sites at research time.</p>
             <?php if (in_array($selectedRun['status'],['completed','partial'],true) && $result['proposals']): ?>
-                <p><a class="admin-button" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Choose and save suggested answers</a></p>
+                <?php
+                    $directProposals=[]; $directStates=[]; $directCount=0;
+                    try {
+                        require_once dirname(__DIR__).'/app/research-scout-reviews.php';
+                        $directProposals=llama_research_review_proposals($result);
+                        $directStates=llama_research_review_states($db,$selectedRun['run_id'],$directProposals);
+                        foreach ($directProposals as $hash=>$item) {
+                            if (empty($directStates[$hash]['applied_at']) && in_array($directStates[$hash]['decision']??'pending',['pending','approved'],true)) $directCount++;
+                        }
+                    } catch (Throwable $e) { $directCount=0; }
+                ?>
+                <div class="admin-user-form-actions">
+                    <?php if ($directCount>0): ?>
+                        <form method="post" action="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">
+                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($directProposals,$directStates)) ?>">
+                            <button class="admin-button" type="submit" name="decision" value="save_all">Save all <?= $directCount ?> remaining suggestions to Place / Sites</button>
+                        </form>
+                    <?php endif; ?>
+                    <a class="admin-button is-secondary" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Choose individual answers to save</a>
+                </div>
+                <p>Saving writes to the questionnaires, not just the research history. Review the evidence below before saving all. Previously recorded answers are protected.</p>
             <?php endif; ?>
             <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
             <?php if (!empty($result['campground_batch'])): ?>
@@ -254,7 +275,7 @@ require __DIR__ . '/_header.php';
             <p>Successful-pass estimated costs: imported data <?= moderation_e('$'.number_format($result['local_cost']/1000000,6)) ?>;
                 web <?= moderation_e('$'.number_format($result['web_cost']/1000000,6)) ?>.</p>
         <?php endif; ?>
-        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. For saved research, use Choose and save suggested answers to write selected or all remaining answers directly to the questionnaires. Saved suggestions remain in research history.</p>
+        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. For saved research, use the save buttons above to write selected or all remaining answers directly to the questionnaires. Saved suggestions remain in research history.</p>
         <?php foreach ($result['proposals'] as $item): ?>
             <div class="admin-panel">
                 <p><strong><?= moderation_e(($item['scope'] === 'site' ? $item['site_label'].': ' : ($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ')) . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
