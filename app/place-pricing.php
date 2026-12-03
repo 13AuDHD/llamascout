@@ -142,6 +142,9 @@ function llama_pricing_validate(mixed $raw): array
             if (!in_array($v, $allowed, true)) throw new InvalidArgumentException('Invalid Site ' . $key . '.');
             $cleanMatch[$key] = $v;
         }
+        $siteType = (string) ($match['site_type'] ?? '');
+        if (!in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site'], true)) throw new InvalidArgumentException('Invalid camping Site type.');
+        if ($siteType !== '') $cleanMatch['site_type'] = $siteType;
         foreach (['raw_type', 'legacy_category', 'legacy_site', 'loop'] as $key) $cleanMatch[$key] = mb_substr(trim((string) ($match[$key] ?? '')), 0, 120);
         foreach (['site_ids', 'feature_ids', 'area_ids'] as $key) {
             $ids = $match[$key] ?? [];
@@ -295,7 +298,7 @@ function llama_pricing_match(array $match, array $site): ?int
         // of per-Site seasonal overrides in the canonical v2 document.
         $score += count($match['site_ids']) === 1 ? 1100 : 1000;
     }
-    foreach (['category' => 'pricing_category', 'layout' => 'parking_style', 'raw_type' => 'raw_site_type', 'loop' => 'pricing_loop', 'legacy_site' => 'site_code', 'legacy_category' => 'raw_site_type'] as $key => $source) {
+    foreach (['category' => 'pricing_category', 'site_type' => 'site_type', 'layout' => 'parking_style', 'raw_type' => 'raw_site_type', 'loop' => 'pricing_loop', 'legacy_site' => 'site_code', 'legacy_category' => 'raw_site_type'] as $key => $source) {
         $wanted = (string) ($match[$key] ?? '');
         if ($wanted === '') continue;
         $actual = llama_pricing_token($site[$source] ?? '');
@@ -498,6 +501,7 @@ function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSi
         }
         $conditions = array_filter([
             ucfirst((string) ($match['category'] ?? '')),
+            match ($match['site_type'] ?? '') { 'tent_site'=>'Tent only', 'rv_site'=>'RV', 'mixed_site'=>'Tent / RV', default=>'' },
             match ($match['hookups'] ?? '') {
                 'none'=>'Non-electric', 'electric'=>'Electric', 'full'=>'Full hookups', default=>'',
             },
