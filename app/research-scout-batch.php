@@ -382,33 +382,53 @@ function llama_research_batch_rates_target(PDO $db,int $placeId,string $mode,?ca
     $scan = llama_research_rates_findings($sources);
     $sources = array_map(static fn(array $f): array =>
         ['label'=>$f['source_label'],'text'=>$f['evidence']],$scan['findings']);
-    if (!$sources || $mode === 'free') {
+    $pages = $context['official_web_pages'] ?? [];
+    $linkedIds = $context['ridb_ids'] ?? [];
+    $web = $mode === 'web' && ($pages || $linkedIds);
+    if ((!$sources && !$web) || $mode === 'free') {
         return ['result'=>$result,'status'=>'No eligible cached official pricing or seasonal passages','pause'=>false];
     }
     $budget = llama_research_budget_snapshot($db);
-    if ($budget['model_id'] !== 'gpt-6-luna' || $budget['available'] < llama_research_pilot_reservation()
+    $reserve = ($sources ? llama_research_pilot_reservation() : 0) + ($web ? llama_research_pilot_reservation(true) : 0);
+    if ($budget['model_id'] !== 'gpt-6-luna' || $budget['available'] < $reserve
         || llama_research_openai_key(app_config()) === null || !function_exists('curl_init')) {
         return ['result'=>$result,'status'=>'Paused: insufficient budget or research configuration for Rates & Closures.','pause'=>true];
     }
     $input = ['id'=>$placeId,'name'=>$context['name'],'site_count'=>$context['site_count'],
         'rates_ai'=>true,'sources'=>$sources,'source'=>implode("\n",array_column($sources,'text')),
-        'fields'=>['rates_ai'=>true]];
+        'fields'=>['rates_ai'=>true],'locality'=>$context['locality'] ?? '',
+        'ridb_ids'=>$linkedIds,'official_web_pages'=>$pages,
+        'official_pages'=>llama_research_rates_official_pages($linkedIds,$pages)];
+    $runner ??= static fn(array $input,bool $search): array => llama_research_pilot_run($db,$input,$search);
     try {
-        $runner ??= static fn(array $input): array => llama_research_pilot_run($db,$input,false);
-        $result = $runner($input);
-        return ['result'=>$result,'status'=>count($result['rate_closure_proposals'] ?? []).' Rates & Closures findings from cached official data','pause'=>false];
+        if ($sources) $result = $runner($input,false);
     } catch (Throwable $e) {
         return ['result'=>$result,'status'=>'Rates & Closures research did not complete; not retried. Check usage ledger.','pause'=>false];
     }
+    if ($web) {
+        $input['already_found'] = array_map(static function(array $item): array {
+            unset($item['evidence'],$item['source_label'],$item['source_index'],$item['source_url']);
+            return $item;
+        },$result['rate_closure_proposals'] ?? []);
+        try {
+            $online = $runner($input,true);
+            $result = llama_research_batch_merge_rates($result,$online);
+        } catch (Throwable $e) {
+            return ['result'=>$result,'status'=>'Partial: official web pricing unavailable; cached findings retained.','pause'=>false];
+        }
+    }
+    return ['result'=>$result,'status'=>count($result['rate_closure_proposals'] ?? []).' Rates & Closures findings from official data','pause'=>false];
 }
 
 /** Only the existing exact, supported operations qualify for automatic
  * acceptance. Other findings remain pending for the owner's review.
  */
-function llama_research_batch_rate_eligible(array $item): bool
+function llama_research_batch_rate_eligible(array $item,array $linkedIds=[],array $agencyPages=[]): bool
 {
     if (trim((string)($item['evidence'] ?? '')) === '' || ($item['qualifiers'] ?? null) !== '') return false;
-    if (!preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/',(string)($item['source_label'] ?? ''))) return false;
+    if (isset($item['source_url'])) {
+        if (!llama_research_rate_source_bound($item['source_url'],$linkedIds,$agencyPages)) return false;
+    } elseif (!preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/',(string)($item['source_label'] ?? ''))) return false;
     if ($item['kind'] === 'rate') {
         return llama_research_rates_category($item) !== null
             && $item['fee_kind'] === 'camping' && $item['unit'] === 'night'
@@ -433,12 +453,16 @@ function llama_research_batch_apply_rates(PDO $db,int $placeId,int $actor,array 
         throw new RuntimeException('Saved Rates & Closures findings unavailable.');
     }
     $items = llama_research_rates_review_proposals($run['result']);
+    $place = admin_place_get($db,$placeId);
+    if (!$place) throw new RuntimeException('Place unavailable.');
+    $linkedIds = llama_research_pilot_linked_ids($db,$placeId);
+    $agencyPages = llama_research_linked_agency_pages((string)$place['name'],llama_place_facility_public_data($db,$placeId));
     $states = llama_research_review_states($db,$id,$items);
     $selected = [];
     foreach ($pending['hashes'] as $hash) {
         $item = $items[$hash] ?? null;
         if (!$item) throw new RuntimeException('Saved rate finding changed.');
-        if (($states[$hash]['decision'] ?? 'pending') === 'pending' && llama_research_batch_rate_eligible($item)) {
+        if (($states[$hash]['decision'] ?? 'pending') === 'pending' && llama_research_batch_rate_eligible($item,$linkedIds,$agencyPages)) {
             $selected[] = $hash;
         }
     }
@@ -449,7 +473,7 @@ function llama_research_batch_apply_rates(PDO $db,int $placeId,int $actor,array 
         (int)($items[$b]['kind'] === 'operating_season') <=> (int)($items[$a]['kind'] === 'operating_season'));
     foreach ($ordered as $hash) {
         $plan = llama_research_rates_apply_preview($db,$placeId,$id);
-        if (!llama_research_batch_rate_eligible($items[$hash]) || empty($plan['rows'][$hash]['action'])) continue;
+        if (!llama_research_batch_rate_eligible($items[$hash],$linkedIds,$agencyPages) || empty($plan['rows'][$hash]['action'])) continue;
         // Do not auto-create one of several disagreeing operating windows.
         if ($items[$hash]['kind'] === 'operating_season') {
             foreach ($items as $otherHash=>$other) {
@@ -465,4 +489,29 @@ function llama_research_batch_apply_rates(PDO $db,int $placeId,int $actor,array 
     $applied = 0;
     foreach ($pending['hashes'] as $hash) if (!empty($states[$hash]['applied_at'])) $applied++;
     return ['applied'=>$applied,'remaining'=>count($pending['hashes'])-$applied];
+}
+
+
+/** Identical facts from the two passes do not become competing rates.
+ * Distinct values/qualifiers remain available to the conflict checks.
+ */
+function llama_research_batch_merge_rates(array $local,array $web): array
+{
+    $items = [];
+    foreach (array_merge($local['rate_closure_proposals'] ?? [],$web['rate_closure_proposals'] ?? []) as $item) {
+        $identity = $item;
+        unset($identity['evidence'],$identity['source_label'],$identity['source_url'],$identity['source_index']);
+        foreach (['target','qualifiers'] as $key) $identity[$key] = strtolower(trim($identity[$key]));
+        foreach (['amount_min','amount_max'] as $key) if ($identity[$key] !== '') $identity[$key] = (float)$identity[$key];
+        ksort($identity);
+        $key = hash('sha256',serialize($identity));
+        if (!isset($items[$key])) $items[$key] = $item;
+    }
+    $local['rate_closure_proposals'] = array_values($items);
+    foreach (['input_tokens','output_tokens','estimated_microusd','web_calls'] as $key) {
+        $local[$key] = (int)($local[$key] ?? 0)+(int)($web[$key] ?? 0);
+    }
+    $local['web_mode'] = true;
+    $local['request_ids'] = array_merge($local['request_ids'] ?? [],$web['request_ids'] ?? []);
+    return $local;
 }
