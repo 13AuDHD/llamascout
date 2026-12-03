@@ -161,6 +161,29 @@ $check('RIDB state browsing uses complete choices and repairs missing cached add
         'Complete state selector, guarded repair and state filter must be wired into the real importer');
 });
 
+$check('Research direct save selects only requested and unsaved suggestions', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-direct-save.php';
+    $a=str_repeat('a',64); $b=str_repeat('b',64); $c=str_repeat('c',64); $d=str_repeat('d',64);
+    $items=[$a=>['scope'=>'place'],$b=>['scope'=>'site'],$c=>['scope'=>'place'],$d=>['scope'=>'site']];
+    $states=[$b=>['decision'=>'approved'],$c=>['decision'=>'rejected'],$d=>['decision'=>'approved','applied_at'=>'2026-12-02']];
+    $assert(llama_research_direct_selection($items,$states,[],true)===[$a,$b],
+        'Save all includes pending and approved but never rejected or applied');
+    $assert(llama_research_direct_selection($items,$states,[$b],false)===[$b],
+        'Save selected does not include unrelated approved answers');
+    $blocked=false;
+    try { llama_research_direct_selection($items,$states,[$d],false); } catch (InvalidArgumentException $e) { $blocked=true; }
+    $assert($blocked,'Applied answers cannot be replayed');
+    $root=dirname(__DIR__);
+    $source=file_get_contents($root.'/app/research-scout-direct-save.php');
+    $page=file_get_contents($root.'/admin/research-review.php');
+    $assert(str_contains($source,'llama_research_apply_place($db,$placeId,$runId,$actor,$plan[\'version\'],true,false,$placeHashes)')
+        && str_contains($source,'llama_research_apply_sites($db,$placeId,$runId,$actor,$plan[\'version\'],true,false,$siteHashes)'),
+        'Direct save must invoke both existing protected questionnaire writers');
+    $assert(str_contains($page,'value="save_selected"') && str_contains($page,'value="save_all"')
+        && strpos($page,'moderation_verify_csrf(')<strpos($page,'llama_research_direct_save('),
+        'Actual save actions are available on the authorized review screen');
+});
+
 $check('RIDB catalog browsing filters and direct navigation preserve selected search context', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/ridb-status.php';
     $default=llama_ridb_browse_filters([]);

@@ -111,7 +111,7 @@ require __DIR__ . '/_header.php';
             <?php if ($batch['review_runs']): ?>
                 <h3>Saved answer groups</h3>
                 <?php foreach ($batch['review_runs'] as $i=>$groupId): ?>
-                    <p><a class="admin-button is-muted" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($groupId) ?>">Review answers<?= count($batch['review_runs'])>1 ? ' (group '.($i+1).')':'' ?></a></p>
+                    <p><a class="admin-button is-muted" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($groupId) ?>">Choose and save remaining answers<?= count($batch['review_runs'])>1 ? ' (group '.($i+1).')':'' ?></a></p>
                 <?php endforeach; ?>
                 <p><?= !empty($batch['auto_apply']) ? 'See saved evidence, applied answers and remaining exceptions.':'Review and apply supported answers through the existing Place and Site workflows.' ?> Groups split automatically at the existing review limit.</p>
             <?php endif; ?>
