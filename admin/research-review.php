@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once dirname(__DIR__) . '/app/research-scout-reviews.php';
+require_once dirname(__DIR__) . '/app/research-scout-direct-save.php';
 
 $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
@@ -24,14 +24,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     } else {
         try {
             if (!admin_place_get($db,$placeId)) throw new InvalidArgumentException('Place not found.');
+            if (in_array($_POST['decision'],['save_selected','save_all'],true)) {
+                $out=llama_research_direct_save($db,$placeId,$runId,(int)$adminUser['id'],$_POST['selected']??[],
+                    $_POST['decision']==='save_all',$_POST['version']);
+                $notice=$out['place'].' Place answers and '.$out['site_answers'].' Site answers saved to the questionnaires'
+                    .($out['sites'] ? ' across '.$out['sites'].' Sites':'').'. '.$out['remaining'].' selected suggestions not saved.';
+                if ($out['errors']) $error=implode(' ',$out['errors']);
+                elseif ($out['remaining']) $notice.=' Existing answers, conflicting or inapplicable suggestions were protected.';
+            } else {
             $count = llama_research_review_save($db,$placeId,$runId,(int)$adminUser['id'],$_POST['selected'] ?? [],
                 $_POST['decision'],($_POST['confirm_review'] ?? '') === '1',$_POST['version']);
             header('Location: /research-review.php?id='.$placeId.'&run='.$runId.'&saved='.$count,true,303);
             exit;
+            }
         } catch (InvalidArgumentException $e) {
             $error = $e->getMessage();
         } catch (Throwable $e) {
-            $error = 'Review decisions could not be saved. No partial batch was committed. Verify the reviews migration.';
+            $error = 'Could not complete the save. Reload to check which answers are already saved; no new research is needed.';
         }
     }
 }
@@ -66,7 +75,7 @@ foreach ($proposals as $hash=>$item) {
     if (in_array($item['scope'],['all_sites','site'],true) && $decision === 'applied') $siteApplied++;
     if (isset($counts[$decision])) $counts[$decision]++;
 }
-$adminPageTitle = 'Review research proposals';
+$adminPageTitle = 'Save research answers';
 $adminPageEyebrow = 'Research Scout';
 $adminActiveNav = 'research-scout';
 require __DIR__ . '/_header.php';
@@ -78,15 +87,10 @@ require __DIR__ . '/_header.php';
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <?php if ($notice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></div><?php endif; ?>
-        <p>Review the exact saved answer and evidence. Approval records your decision only. Use the separate Place and Site application previews to save approved, still-unanswered facts. Neither action makes an AI request.</p>
+        <p>Choose the suggestions you agree with and select <strong>Save selected answers</strong>, or save all remaining suggestions. This writes directly to the Place and Site questionnaires. Existing answers are protected; no new AI request is made.</p>
         <?php if ($ready): ?>
-            <p><?= (int)$counts['pending'] ?> pending · <?= (int)$counts['approved'] ?> approved · <?= (int)$counts['rejected'] ?> rejected · <?= (int)$counts['applied'] ?> applied</p>
-            <?php if ($placeApproved || $placeApplied): ?>
-                <p><a class="admin-button" href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Apply approved Place answers</a></p>
-            <?php endif; ?>
-            <?php if ($siteApproved || $siteApplied): ?>
-                <p><a class="admin-button" href="/research-apply-sites.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Apply approved Site answers</a></p>
-            <?php endif; ?>
+            <p><?= (int)$counts['pending'] ?> pending · <?= (int)$counts['approved'] ?> approved · <?= (int)$counts['rejected'] ?> rejected · <?= (int)$counts['applied'] ?> saved</p>
+            <p><a href="/place.php?id=<?= $placeId ?>">Open Place questionnaire</a></p>
             <p>Research saved <?= moderation_e($run['created_at']) ?>; <?= (int)$run['site_count'] ?> Sites at research time.
                 <?php if ($run['status'] === 'partial'): ?>Partial snapshot: a later research pass may add proposals.<?php endif; ?></p>
             <p>Check official web sources directly. All Sites proposals must apply to every eligible Site, not merely a subset. The Site application preview checks current individual, imported and inherited answers and applicability before any writes.</p>
@@ -94,6 +98,13 @@ require __DIR__ . '/_header.php';
                 <form method="post" action="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($proposals,$states)) ?>">
+                    <div class="admin-user-form-actions">
+                        <button class="admin-button" type="submit" name="decision" value="save_selected">Save selected answers</button>
+                        <?php if ($counts['pending']+$counts['approved']>0): ?>
+                            <button class="admin-button" type="submit" name="decision" value="save_all">Save all <?= (int)($counts['pending']+$counts['approved']) ?> remaining suggestions</button>
+                        <?php endif; ?>
+                    </div>
+                    <p>Save all includes pending and previously approved suggestions, but excludes rejected and already saved answers. Review the evidence below before saving.</p>
                     <?php foreach (['place'=>'Place proposals','all_sites'=>'All Sites proposals','site'=>'Individual Site proposals'] as $scope=>$heading): ?>
                         <h3><?= moderation_e($heading) ?></h3>
                         <?php foreach ($proposals as $hash=>$item): ?>
@@ -102,7 +113,7 @@ require __DIR__ . '/_header.php';
                                 <p><label><input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>" <?= !empty($state['applied_at']) ? 'disabled' : '' ?>>
                                     <?php if ($scope === 'site'): ?><strong><?= moderation_e($item['site_label']) ?> (#<?= (int)$item['site_id'] ?>):</strong> <?php endif; ?>
                                     <strong><?= moderation_e($item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></label></p>
-                                <p>Status: <?= moderation_e(!empty($state['applied_at']) ? 'Applied' : ucfirst($state['decision'] ?? 'pending')) ?>
+                                <p>Status: <?= moderation_e(!empty($state['applied_at']) ? 'Saved to questionnaire' : ucfirst($state['decision'] ?? 'pending')) ?>
                                     <?php if ($state): ?> · Admin #<?= (int)$state['reviewer_user_id'] ?> · <?= moderation_e($state['reviewed_at']) ?><?php endif; ?>
                                     <?php if (!empty($state['applied_at'])): ?> · Applied by Admin #<?= (int)$state['applied_by_user_id'] ?> on <?= moderation_e($state['applied_at']) ?><?php endif; ?></p>
                                 <p><?= nl2br(moderation_e($item['evidence'])) ?></p>
@@ -113,17 +124,19 @@ require __DIR__ . '/_header.php';
                             </article>
                         <?php endforeach; ?>
                     <?php endforeach; ?>
-                    <p><label><input type="checkbox" name="confirm_review" value="1">
-                        I reviewed the evidence and scope of every proposal I am approving, including any web sources.</label></p>
                     <div class="admin-user-form-actions">
-                        <button class="admin-button" type="submit" name="decision" value="approved">Approve selected</button>
+                        <button class="admin-button" type="submit" name="decision" value="save_selected">Save selected answers</button>
+                        <?php if ($counts['pending']+$counts['approved']>0): ?>
+                            <button class="admin-button" type="submit" name="decision" value="save_all">Save all remaining suggestions</button>
+                        <?php endif; ?>
                         <button class="admin-button is-secondary" type="submit" name="decision" value="rejected">Reject selected</button>
                         <button class="admin-button is-secondary" type="submit" name="decision" value="pending">Return selected to pending</button>
-                        <?php if ($counts['pending'] > 0): ?>
-                            <button class="admin-button" type="submit" name="decision" value="approve_pending">Approve all <?= (int)$counts['pending'] ?> pending</button>
-                        <?php endif; ?>
                     </div>
-                    <p>Approve all pending ignores the individual checkboxes and approves every pending proposal shown above. Previously rejected proposals are not included.</p>
+                    <details><summary>Advanced application previews</summary>
+                        <p>For previously approved answers, inspect the exact eligible targets and reasons an answer cannot be saved.</p>
+                        <?php if ($placeApproved || $placeApplied): ?><p><a href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Place application details</a></p><?php endif; ?>
+                        <?php if ($siteApproved || $siteApplied): ?><p><a href="/research-apply-sites.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Site application details</a></p><?php endif; ?>
+                    </details>
                 </form>
             <?php endif; ?>
         <?php endif; ?>
