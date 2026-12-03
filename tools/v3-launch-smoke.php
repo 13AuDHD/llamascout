@@ -560,6 +560,36 @@ $check('Official web pricing binds evidence to exact campground and preserves di
     $assert(!$plan['rows'][$hash]['action'],'Disagreement must prevent automatic price application');
 });
 
+$check('Resource-first reconciliation uses original source identity and explicit co-located Services', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/resource-reconciliation.php';
+    $base=['name'=>'RV dump station','osm_type'=>'node','osm_id'=>12410159151,'latitude'=>34.005,'longitude'=>-112.005];
+    $r=['name'=>'RV dump station (Arizona node 12410159151)','source_external_id'=>'node/12410159151',
+        'source_provider'=>'OpenStreetMap','latitude'=>'34.0050000','longitude'=>'-112.0050000',
+        'is_active'=>1,'verified_at'=>null,'parent_place_id'=>null];
+    $assert(llama_resource_reconcile_name($r,$base,['name'=>'Speedway #1234'])==='Speedway #1234',
+        'An actual source name replaces an import-generated title');
+    $assert(llama_resource_reconcile_name(array_replace($r,['name'=>'Curated facility']),$base,['name'=>'Speedway #1234'])===null,
+        'Curated title is preserved');
+    $assert(llama_resource_reconcile_name($r,$base,['brand'=>'Speedway'])===null,
+        'A brand alone does not establish the actual location identity');
+    $assert(llama_resource_reconcile_name($r,$base,['addr:street'=>'Main Street','addr:housenumber'=>'123','addr:city'=>'Example'])===
+        'RV dump station - 123 Main Street, Example','Exact address is a useful generic-name qualifier');
+    $services=llama_resource_reconcile_services(['drinking_water'=>'yes','toilets'=>'yes','shower'=>'no','sanitary_dump_station'=>'yes','fuel:propane'=>'yes'],
+        ['dump_station'=>true,'toilet'=>true]);
+    $assert($services===['potable_water'=>'drinking_water','propane'=>'fuel:propane'],
+        'Only explicit positive same-object tags add Services; existing and inactive rows are protected');
+    $assert(llama_resource_reconcile_source_valid($r,$base,[])
+        && !llama_resource_reconcile_source_valid(array_replace($r,['latitude'=>'35.0']),$base,[])
+        && !llama_resource_reconcile_source_valid($r,$base,['access'=>'private'])
+        && !llama_resource_reconcile_source_valid(array_replace($r,['verified_at'=>'2026-12-02']),$base,[]),
+        'Changed, verified and restricted records are not automatically edited');
+    $source=file_get_contents(dirname(__DIR__).'/app/resource-reconciliation.php');
+    $assert(str_contains($source,'r.id>?') && str_contains($source,'ORDER BY r.id LIMIT 25')
+        && str_contains($source,'llama_research_resource_link_mapped(')
+        && str_contains($source,'INSERT INTO resource_services')
+        && !str_contains($source,'DELETE FROM resource_services'),'Bounded batch reuses existing records and never replaces Services');
+});
+
 $check('Campground Resource reconciliation preserves distinct mapped facilities and rejects ambiguous ownership', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-resource-matching.php';
     $ring=[[-112.01,34],[-112,34],[-112,34.01],[-112.01,34.01],[-112.01,34]];
