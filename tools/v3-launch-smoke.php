@@ -478,6 +478,34 @@ $check('Research Scout selected Site pricing and seasonal operations preserve ex
         'Selection must be all-or-nothing, authorized and atomic');
 });
 
+$check('Published Standard Electric and Standard Nonelectric rates stay separate in one dated season', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-apply-rates.php';
+    $base=['kind'=>'rate','scope'=>'site_group','target'=>'Standard Electric','fee_kind'=>'camping',
+        'amount_min'=>'24','amount_max'=>'24','unit'=>'night','date_kind'=>'dated','start'=>'2027-05-15','end'=>'2027-09-14',
+        'reservation_method'=>'none','qualifiers'=>'','source_index'=>0,'source_label'=>'Official fixture',
+        'evidence'=>'Standard Electric $24 per night May 15 through September 14, 2027.'];
+    $other=array_replace($base,['target'=>'Standard Nonelectric','amount_min'=>'18','amount_max'=>'18',
+        'evidence'=>'Standard Nonelectric $18 per night May 15 through September 14, 2027.']);
+    $season=['id'=>9,'is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-15','ends_on'=>'2027-09-14'];
+    $rows=llama_research_rates_review_proposals(['rate_closure_proposals'=>[$base,$other]]);
+    $hashes=array_keys($rows);
+    $states=array_fill_keys($hashes,['decision'=>'approved']);
+    $coverage=['standard_electric'=>['ids'=>[1],'uncertain'=>0],'standard_nonelectric'=>['ids'=>[2],'uncertain'=>0]];
+    $doc=llama_pricing_empty();
+    $plan=llama_research_rates_apply_plan($rows,$states,$doc,[$season],[],[],$coverage,true);
+    $assert($plan['rows'][$hashes[0]]['action'] && $plan['rows'][$hashes[1]]['action'],'Disjoint electrical groups must not conflict');
+    $doc=$plan['rows'][$hashes[0]]['action']['document'];
+    $plan=llama_research_rates_apply_plan($rows,$states,$doc,[$season],[],[],$coverage,true);
+    $doc=$plan['rows'][$hashes[1]]['action']['document'];
+    $assert($doc['rows'][0]['match']['raw_type']==='STANDARD ELECTRIC'
+        && $doc['rows'][1]['match']['raw_type']==='STANDARD NONELECTRIC'
+        && $doc['rows'][0]['seasons'][0]['price']===24.0
+        && $doc['rows'][1]['seasons'][0]['price']===18.0,'Exact Site type and published seasonal price must be preserved');
+    $coverage['standard_nonelectric']['uncertain']=1;
+    $plan=llama_research_rates_apply_plan($rows,$states,llama_pricing_empty(),[$season],[],[],$coverage,true);
+    $assert(!$plan['rows'][$hashes[1]]['action'],'Ambiguous Site coverage remains an exception');
+});
+
 $check('Official web pricing binds evidence to exact campground and preserves disagreements', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $url='https://www.recreation.gov/camping/campgrounds/123';
