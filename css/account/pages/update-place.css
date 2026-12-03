@@ -435,3 +435,19 @@
         gap: 8px;
     }
 }
+
+/* Update uses the same section card as Add. A target selector has no summary,
+ * so its body must not draw a second top divider over the rounded border. */
+.place-update-page .place-update-report-target > .contribution-section-body {
+    border-top: 0;
+}
+.place-update-page [data-scoped-field-templates],
+.place-update-page [data-place-update-place-fields][hidden],
+.place-update-page [data-place-update-scoped-fields][hidden],
+.place-update-page [data-scoped-question][hidden],
+.place-update-page [data-scoped-subsection][hidden],
+.place-update-page [data-scoped-main-section][hidden] {
+    display: none !important;
+}
+.place-update-page .place-update-report-target { overflow: hidden; }
+.place-update-page [data-scoped-report-questions] { display: grid; gap: 12px; }
