@@ -107,7 +107,7 @@ $hoursModeValue =
     );
 
 if ($hoursModeValue === '') {
-    $hoursModeValue = '24_hours';
+    $hoursModeValue = !empty($resourcePartialObservation) ? '' : '24_hours';
 }
 
 $fixedOpenValue =
@@ -210,7 +210,7 @@ $datetimeLocal =
                         <span><?= $e($facilityLabel) ?> type</span>
                         <select
                             name="resource_type"
-                            required
+                            <?= empty($resourcePartialObservation) ? 'required' : '' ?>
                         >
                             <option value="">Choose type</option>
 
@@ -231,12 +231,12 @@ $datetimeLocal =
                     </label>
 
                     <label class="contribution-field">
-                        <span><?= $e($facilityLabel) ?> name *</span>
+                        <span><?= $e($facilityLabel) ?> name<?= empty($resourcePartialObservation) ? ' *' : '' ?></span>
                         <input
                             type="text"
                             name="name"
                             maxlength="160"
-                            required
+                            <?= empty($resourcePartialObservation) ? 'required' : '' ?>
                             value="<?= $e($form['name'] ?? '') ?>"
                             placeholder="Highway Market"
                         >
@@ -264,7 +264,7 @@ $datetimeLocal =
                     <div class="contribution-field add-place-coordinate-field">
                         <label class="place-report-field-label" for="resource-coordinates">Coordinates</label>
                         <div class="add-place-coordinate-row">
-                            <input id="resource-coordinates" type="text" name="coordinates" <?= !empty($resource['id']) && array_key_exists('latitude', $resource) && array_key_exists('longitude', $resource) && $resource['latitude'] === null && $resource['longitude'] === null ? '' : 'required' ?>
+                            <input id="resource-coordinates" type="text" name="coordinates" <?= !empty($resourcePartialObservation) || (!empty($resource['id']) && array_key_exists('latitude', $resource) && array_key_exists('longitude', $resource) && $resource['latitude'] === null && $resource['longitude'] === null) ? '' : 'required' ?>
                                 value="<?= $e($coordinatesValue) ?>" placeholder="37.2694035, -107.9126176"
                                 inputmode="decimal" autocomplete="off" spellcheck="false">
                             <button class="add-place-coordinate-search" type="button" data-resource-search disabled>Search</button>
@@ -326,7 +326,7 @@ $datetimeLocal =
                             type="text"
                             name="country_code"
                             maxlength="2"
-                            value="<?= $e($form['country_code'] ?? 'US') ?>"
+                            value="<?= $e($form['country_code'] ?? (!empty($resourcePartialObservation) ? '' : 'US')) ?>"
                             placeholder="US"
                         >
                     </label>
@@ -360,7 +360,7 @@ $datetimeLocal =
                 <label class="resource-primary-service" data-resource-primary-service <?= $enabledServices ? '' : 'hidden' ?>>
                     <span>Primary service</span>
                     <select name="marker_service_type">
-                        <option value="">Auto: first enabled service</option>
+                        <option value=""><?= !empty($resourcePartialObservation) ? 'Unanswered' : 'Auto: first enabled service' ?></option>
                         <?php foreach ($enabledServices as $serviceType => $serviceLabel): ?>
                             <option value="<?= $e($serviceType) ?>" <?= ($form['marker_service_type'] ?? '') === $serviceType ? 'selected' : '' ?>>
                                 <?= $e($serviceLabel) ?>
@@ -387,13 +387,14 @@ $datetimeLocal =
                     <label class="contribution-field">
                         <span>Overall status</span>
                         <select name="status">
+                            <?php if (!empty($resourcePartialObservation)): ?><option value="">Unanswered</option><?php endif; ?>
                             <?php foreach (
                                 llama_resource_statuses()
                                 as $value => $label
                             ): ?>
                             <option
                                 value="<?= $e($value) ?>"
-                                <?= (string) ($form['status'] ?? 'unknown') === $value
+                                <?= (string) ($form['status'] ?? (!empty($resourcePartialObservation) ? '' : 'unknown')) === $value
                                     ? 'selected'
                                     : '' ?>
                             >
@@ -407,8 +408,9 @@ $datetimeLocal =
                     <label class="contribution-field">
                         <span>Who can use this Resource?</span>
                         <select name="access_policy">
+                            <?php if (!empty($resourcePartialObservation)): ?><option value="">Unanswered</option><?php endif; ?>
                             <?php foreach (llama_resource_access_options() as $value => $label): ?>
-                                <option value="<?= $e($value) ?>" <?= ($form['access_policy'] ?? 'unknown') === $value ? 'selected' : '' ?>><?= $e($label) ?></option>
+                                <option value="<?= $e($value) ?>" <?= ($form['access_policy'] ?? (!empty($resourcePartialObservation) ? '' : 'unknown')) === $value ? 'selected' : '' ?>><?= $e($label) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>
@@ -419,8 +421,9 @@ $datetimeLocal =
                         <select
                             name="hours_mode"
                             data-resource-hours-mode
-                            required
+                            <?= empty($resourcePartialObservation) ? 'required' : '' ?>
                         >
+                            <?php if (!empty($resourcePartialObservation)): ?><option value="">Unanswered</option><?php endif; ?>
                             <?php foreach (
                                 llama_resource_hours_modes()
                                 as $value => $label
