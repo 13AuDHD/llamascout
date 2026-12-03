@@ -135,6 +135,32 @@ $check('RIDB duplicate review recognizes complementary records without treating 
         'Duplicate review must be Admin-only');
 });
 
+$check('RIDB state browsing uses complete choices and repairs missing cached address state codes', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-catalog.php';
+    $states=llama_ridb_catalog_state_options();
+    $assert(count($states)===56 && $states['CO']==='Colorado' && $states['AR']==='Arkansas'
+        && $states['AZ']==='Arizona' && $states['DC']==='District of Columbia',
+        'State choices must not depend on cached state counts');
+    $assert(llama_ridb_catalog_state_code(' Colorado ')==='CO'
+        && llama_ridb_catalog_state_code('ar')==='AR'
+        && llama_ridb_catalog_state_code('unknown')===''
+        && llama_ridb_catalog_filter(['state'=>'Colorado'])['state']==='CO',
+        'Normalize full state names and postal codes for browsing');
+    $root=dirname(__DIR__);
+    $source=file_get_contents($root.'/app/ridb-catalog.php');
+    $page=file_get_contents($root.'/admin/ridb.php');
+    $status=file_get_contents($root.'/app/ridb-status.php');
+    $assert(str_contains($source,'FROM ridb_facility_addresses a')
+        && str_contains($source,"a.feed='facility_addresses'")
+        && str_contains($source,'HAVING COUNT(DISTINCT code)=1')
+        && str_contains($source,"WHERE TRIM(COALESCE(f.state_code,''))=''"),
+        'Repair both address sources, leave conflicts and existing states alone');
+    $assert(str_contains($page,'$states = llama_ridb_catalog_state_options();')
+        && str_contains($page,'value="repair_state_index"')
+        && str_contains($status,'UPPER(TRIM(f.state_code)) IN (?, ?)'),
+        'Complete state selector, guarded repair and state filter must be wired into the real importer');
+});
+
 $check('RIDB catalog browsing filters and direct navigation preserve selected search context', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/ridb-status.php';
     $default=llama_ridb_browse_filters([]);

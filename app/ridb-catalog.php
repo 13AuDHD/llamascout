@@ -4,6 +4,72 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
 
+/** State choices are independent of the completeness of the local cache. */
+function llama_ridb_catalog_state_options(): array
+{
+    return [
+        'AL'=>'Alabama','AK'=>'Alaska','AZ'=>'Arizona','AR'=>'Arkansas','CA'=>'California',
+        'CO'=>'Colorado','CT'=>'Connecticut','DE'=>'Delaware','DC'=>'District of Columbia',
+        'FL'=>'Florida','GA'=>'Georgia','HI'=>'Hawaii','ID'=>'Idaho','IL'=>'Illinois','IN'=>'Indiana',
+        'IA'=>'Iowa','KS'=>'Kansas','KY'=>'Kentucky','LA'=>'Louisiana','ME'=>'Maine','MD'=>'Maryland',
+        'MA'=>'Massachusetts','MI'=>'Michigan','MN'=>'Minnesota','MS'=>'Mississippi','MO'=>'Missouri',
+        'MT'=>'Montana','NE'=>'Nebraska','NV'=>'Nevada','NH'=>'New Hampshire','NJ'=>'New Jersey',
+        'NM'=>'New Mexico','NY'=>'New York','NC'=>'North Carolina','ND'=>'North Dakota','OH'=>'Ohio',
+        'OK'=>'Oklahoma','OR'=>'Oregon','PA'=>'Pennsylvania','RI'=>'Rhode Island','SC'=>'South Carolina',
+        'SD'=>'South Dakota','TN'=>'Tennessee','TX'=>'Texas','UT'=>'Utah','VT'=>'Vermont','VA'=>'Virginia',
+        'WA'=>'Washington','WV'=>'West Virginia','WI'=>'Wisconsin','WY'=>'Wyoming',
+        'AS'=>'American Samoa','GU'=>'Guam','MP'=>'Northern Mariana Islands','PR'=>'Puerto Rico','VI'=>'U.S. Virgin Islands',
+    ];
+}
+
+function llama_ridb_catalog_state_code(string $value): string
+{
+    $value=strtoupper(trim($value));
+    $options=llama_ridb_catalog_state_options();
+    if (isset($options[$value])) return $value;
+    foreach ($options as $code=>$name) if (strtoupper($name)===$value) return $code;
+    return '';
+}
+
+/** The global facility-address feed is independent of the normalized
+ * facility catalog. Recover missing state codes without API requests.
+ * Conflicting valid states remain unresolved; never overwrite a saved state.
+ */
+function llama_ridb_catalog_repair_state_index(PDO $ridbDb): int
+{
+    $case='CASE UPPER(TRIM(address_state))';
+    foreach (llama_ridb_catalog_state_options() as $code=>$name) {
+        $case.=' WHEN '.$ridbDb->quote($code).' THEN '.$ridbDb->quote($code)
+            .' WHEN '.$ridbDb->quote(strtoupper($name)).' THEN '.$ridbDb->quote($code);
+    }
+    $case.=' ELSE NULL END';
+    $address=static function(string $json): string {
+        $paths=['AddressStateCode','State','stateCode','state_code'];
+        return 'COALESCE('.implode(',',array_map(static fn(string $key): string =>
+            "NULLIF(NULLIF(TRIM(JSON_UNQUOTE(JSON_EXTRACT($json,'$.".$key."'))),''),'null')",$paths)).')';
+    };
+    $related=$address('a.source_json');
+    $raw=$address('a.source_json');
+    $sql="UPDATE ridb_facilities f JOIN (
+        SELECT facility_id,MIN(code) AS state_code FROM (
+            SELECT facility_id,$case AS code FROM (
+                SELECT a.ridb_facility_id AS facility_id,$related AS address_state
+                FROM ridb_facility_addresses a
+                WHERE JSON_VALID(a.source_json)
+                UNION ALL
+                SELECT a.parent_id AS facility_id,$raw AS address_state
+                FROM ridb_raw_records a
+                WHERE a.feed='facility_addresses' AND a.parent_type='Facility' AND JSON_VALID(a.source_json)
+            ) address_rows
+        ) normalized
+        WHERE code IS NOT NULL AND facility_id<>''
+        GROUP BY facility_id HAVING COUNT(DISTINCT code)=1
+    ) states ON states.facility_id=f.ridb_facility_id
+    SET f.state_code=states.state_code
+    WHERE TRIM(COALESCE(f.state_code,''))=''";
+    return (int)$ridbDb->exec($sql);
+}
+
 function llama_ridb_catalog_embedded_addresses(
     array $facility
 ): array {
@@ -114,17 +180,13 @@ function llama_ridb_catalog_update_facility_index(
                 ]
             );
 
-        $state =
-            strtoupper(
-                llama_ridb_catalog_address_value(
-                    $address,
-                    [
-                        'AddressStateCode',
-                        'State',
-                        'stateCode',
-                    ]
-                )
-            );
+        $stateCodes=[];
+        foreach ($addresses as $record) {
+            $code=llama_ridb_catalog_state_code(llama_ridb_catalog_address_value(
+                $record,['AddressStateCode','State','stateCode','state_code']));
+            if ($code!=='') $stateCodes[$code]=true;
+        }
+        $state=count($stateCodes)===1 ? (string)array_key_first($stateCodes):'';
     }
 
     $stmt =
@@ -365,6 +427,8 @@ function llama_ridb_catalog_sync_batch(
         }
     }
 
+    if ($complete) llama_ridb_catalog_repair_state_index($ridbDb);
+
     $stmt =
         $ridbDb->prepare(
             'UPDATE ridb_catalog_sync_state
@@ -487,15 +551,7 @@ function llama_ridb_catalog_filter(
                 )
             ),
 
-        'state' =>
-            strtoupper(
-                trim(
-                    (string) (
-                        $input['state']
-                        ?? ''
-                    )
-                )
-            ),
+        'state' => llama_ridb_catalog_state_code((string)($input['state']??'')),
 
         'type' =>
             trim(
@@ -577,13 +633,10 @@ function llama_ridb_catalog_facilities(
             )
         ) !== ''
     ) {
-        $where[] =
-            'f.state_code = ?';
-
-        $params[] =
-            trim(
-                (string) $filters['state']
-            );
+        $code=llama_ridb_catalog_state_code((string)$filters['state']);
+        $where[]='UPPER(TRIM(f.state_code)) IN (?, ?)';
+        $params[]=$code;
+        $params[]=strtoupper(llama_ridb_catalog_state_options()[$code]??$code);
     }
 
     if (

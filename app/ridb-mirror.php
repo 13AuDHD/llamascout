@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
+require_once __DIR__ . '/ridb-catalog.php';
 
 /**
  * Lossless RIDB mirror helpers.
@@ -615,6 +616,10 @@ function llama_ridb_mirror_sync_feed_batch(
             $complete = true;
             break;
         }
+    }
+
+    if ($feed === 'facility_addresses' && $complete) {
+        llama_ridb_catalog_repair_state_index($ridbDb);
     }
 
     $update =
