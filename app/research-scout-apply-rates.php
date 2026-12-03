@@ -32,7 +32,32 @@ function llama_research_rates_category(array $item): ?string
     $target=strtolower(trim($item['target']));
     if ($item['scope']==='whole_place' && in_array($target,['','all sites','all campsites','campground','entire campground','each campsite','each site'],true)) return '';
     if ($item['scope']==='site_group' && preg_match('/^(single|double|group) (?:camp)?sites?$/D',$target,$m)) return $m[1];
+    if ($item['scope']==='site_group') {
+        $target=llama_pricing_token($target);
+        if (in_array($target,['standard electric','standard electric site','standard electric sites','standard electric campsite','standard electric campsites'],true)) return 'standard_electric';
+        if (in_array($target,['standard nonelectric','standard non electric','standard nonelectric site','standard non electric site','standard nonelectric sites','standard non electric sites','standard nonelectric campsite','standard non electric campsite','standard nonelectric campsites','standard non electric campsites'],true)) return 'standard_nonelectric';
+    }
     return null;
+}
+
+/** Exact RIDB Site types must not be generalized to every electric or
+ * non-electric Site. Use the ordinary hookup group only when its coverage
+ * exactly matches the published raw Site type. */
+function llama_research_rates_group_match(string $category): array
+{
+    return match($category) {
+        'standard_electric'=>['category'=>'','hookups'=>'electric','raw_type'=>'STANDARD ELECTRIC'],
+        'standard_nonelectric'=>['category'=>'','hookups'=>'none','raw_type'=>'STANDARD NONELECTRIC'],
+        default=>['category'=>$category,'hookups'=>'','raw_type'=>''],
+    };
+}
+
+function llama_research_rates_groups_overlap(array $a,array $b): bool
+{
+    if (($a['category']??'')!=='' && ($b['category']??'')!=='' && $a['category']!==$b['category']) return false;
+    $ah=$a['hookups']??''; $bh=$b['hookups']??'';
+    if (($ah==='none' && in_array($bh,['electric','full'],true)) || ($bh==='none' && in_array($ah,['electric','full'],true))) return false;
+    return true;
 }
 
 function llama_research_rates_same_period(array $item,array $season): bool
@@ -61,15 +86,16 @@ function llama_research_rates_rate_row(array $item,array $doc,array $seasons): a
     if (!empty($doc['invalid']) || $doc['profile']!==llama_pricing_empty()['profile']) {
         throw new InvalidArgumentException('Existing pricing profile is recorded. Preserve it in the manual editor.');
     }
-    $id=admin_cpr_group_key($category,'','');
+    $match=llama_research_rates_group_match($category);
+    $id=admin_cpr_group_key($match['category'],$match['hookups'],'');
     foreach ($doc['rows'] as $row) {
         if ($row['id']===$id) throw new InvalidArgumentException('A rate group already exists. Existing rates are protected.');
         if ($row['unit']!=='night') continue;
-        $other=$row['match']['category']??'';
-        if ($category==='' || $other==='' || $other===$category) throw new InvalidArgumentException('An existing nightly rate may overlap this proposal.');
+        if (llama_research_rates_groups_overlap($match,$row['match']??[])) throw new InvalidArgumentException('An existing nightly rate may overlap this proposal.');
     }
     $price=llama_pricing_amount($item['amount_min']);
-    $row=['id'=>$id,'name'=>ucfirst($category?:'All Sites').' · Research Scout','match'=>['category'=>$category],
+    $name=$match['raw_type']!=='' ? ucwords(strtolower($match['raw_type'])) : ucfirst($category?:'All Sites');
+    $row=['id'=>$id,'name'=>$name.' · Research Scout','match'=>array_filter($match,static fn(string $v):bool=>$v!==''),
         'unit'=>'night','price'=>null,'weekend_price'=>null,'holiday_price'=>null,'seasons'=>[],
         'notes'=>mb_substr($item['source_label'].': '.$item['evidence'],0,1000)];
     if ($item['date_kind']==='none' && $item['start']==='' && $item['end']==='') {
@@ -117,7 +143,8 @@ function llama_research_rates_competing(array $item,array $other): bool
     if ($item['kind']==='rate') {
         if ($other['fee_kind']!=='camping') return false;
         $a=llama_research_rates_category($item); $b=llama_research_rates_category($other);
-        return $a===null || $b===null || $a==='' || $b==='' || $a===$b;
+        return $a===null || $b===null || llama_research_rates_groups_overlap(
+            llama_research_rates_group_match($a),llama_research_rates_group_match($b));
     }
     return true;
 }
@@ -179,10 +206,23 @@ function llama_research_rates_apply_preview(PDO $db,int $placeId,string $runId):
     $states=llama_research_review_states($db,$runId,$proposals);
     $doc=llama_pricing_document($db,['id'=>$placeId]);
     $coverage=[];
-    foreach (['','single','double','group'] as $category) {
-        $match=admin_cpr_matching_sites($db,$placeId,$category,'','');
+    foreach (['','single','double','group','standard_electric','standard_nonelectric'] as $category) {
+        $selector=llama_research_rates_group_match($category);
+        $match=admin_cpr_matching_sites($db,$placeId,$selector['category'],$selector['hookups'],'');
         $ids=array_map('intval',array_column($match['sites'],'id')); sort($ids);
-        $coverage[$category]=['ids'=>$ids,'uncertain'=>$match['uncertain']];
+        $uncertain=$match['uncertain'];
+        if ($selector['raw_type']!=='') {
+            $raw=llama_pricing_token($selector['raw_type']);
+            $exact=[];
+            foreach (llama_place_campsites($db,$placeId) as $site) {
+                $type=llama_pricing_token($site['raw_site_type']??'');
+                if ($type===$raw) $exact[]=(int)$site['id'];
+            }
+            sort($exact);
+            // Refuse mismatched classifications or unrelated Sites in this group.
+            if ($exact!==$ids) $uncertain++;
+        }
+        $coverage[$category]=['ids'=>$ids,'uncertain'=>$uncertain];
     }
     $plan=llama_research_rates_apply_plan($proposals,$states,$doc,llama_seasons_for_place($db,$placeId,true),
         admin_place_shared_report_data($db,$placeId),llama_place_report_current_place_answers($db,$placeId),
