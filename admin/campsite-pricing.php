@@ -271,13 +271,15 @@ if (isset($_GET['ajax'])) {
             $category = (string) ($_GET['category'] ?? '');
             $hookups = (string) ($_GET['hookups'] ?? '');
             $layout = (string) ($_GET['layout'] ?? '');
+            $siteType = (string) ($_GET['site_type'] ?? '');
             if (!in_array($category, ['', 'single', 'double', 'group'], true)
                 || !in_array($hookups, ['', 'none', 'electric', 'full'], true)
-                || !in_array($layout, ['', 'pull_through', 'back_in', 'pull_in', 'parallel'], true)) {
+                || !in_array($layout, ['', 'pull_through', 'back_in', 'pull_in', 'parallel'], true)
+                || !in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site'], true)) {
                 $respond(['ok' => false, 'error' => 'Choose valid Site matching attributes.'], 400);
             }
             $matches = admin_cpr_matching_sites(
-                $db, $placeId, $category, $hookups, $layout
+                $db, $placeId, $category, $hookups, $layout, $siteType
             );
             $respond([
                 'ok' => true,
@@ -496,6 +498,11 @@ require __DIR__ . '/_header.php';
                     <p id="cpr-rate-help">Set separate prices for weekday, weekend, and holiday stays in this season.</p>
                     <div class="cpr-rate-types">
                         <span>Site / Rate Type</span>
+                        <div class="cpr-segments" role="group" aria-label="Camping Site type">
+                            <button type="button" data-equipment="tent_site" aria-pressed="false">Tent only</button>
+                            <button type="button" data-equipment="rv_site" aria-pressed="false">RV</button>
+                            <button type="button" data-equipment="mixed_site" aria-pressed="false">Tent / RV</button>
+                        </div>
                         <div class="cpr-segments" role="group" aria-label="Site capacity">
                             <button type="button" data-capacity="single" aria-pressed="false">Single</button>
                             <button type="button" data-capacity="double" aria-pressed="false">Double</button>
