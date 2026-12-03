@@ -560,6 +560,45 @@ $check('Official web pricing binds evidence to exact campground and preserves di
     $assert(!$plan['rows'][$hash]['action'],'Disagreement must prevent automatic price application');
 });
 
+$check('Research Scout creates only supported shared Resource candidates without invented GPS', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $answer=static fn($value):array=>['recorded'=>true,'state'=>'answered','value'=>$value];
+    $current=['amenity_toilets'=>$answer('pit'),'amenity_potable_water'=>$answer(2),
+        'amenity_water_filling_station'=>$answer(true),'amenity_showers'=>$answer(false),
+        'amenity_wifi'=>['recorded'=>true,'state'=>'unknown','value'=>null],
+        'amenity_laundry'=>$answer(true),'amenity_camp_store'=>$answer(true),
+        'amenity_fire_ring'=>$answer(true)];
+    $proposed=['amenity_wifi'=>['value'=>'1','source_label'=>'Example','source_url'=>'','evidence'=>'WiFi provided.'],
+        'amenity_dump_station'=>['value'=>'1','source_label'=>'Example','source_url'=>'','evidence'=>'Shared dump station.']];
+    $candidates=llama_research_resource_candidates($current,$proposed);
+    $assert(isset($candidates['amenity_toilets'],$candidates['amenity_potable_water'],$candidates['amenity_water_filling_station'],
+        $candidates['amenity_laundry'],$candidates['amenity_dump_station']),'Confirmed shared services and unrecorded research findings are discoverable');
+    $assert(!isset($candidates['amenity_showers'],$candidates['amenity_wifi'],$candidates['amenity_camp_store'],$candidates['amenity_fire_ring']),
+        'No, recorded Unknown, unspecified retail services and Site equipment cannot become new Resources');
+    $assert($candidates['amenity_potable_water']['status']==='seasonal' && !$candidates['amenity_dump_station']['confirmed'],
+        'Seasonal water and unapplied proposals retain their distinct states');
+    $assert(llama_research_resource_candidates($current+['amenity_none'=>$answer(true)],$proposed)===[],
+        'Contradictory no-shared-amenities answer blocks creation');
+    $existing=[['id'=>10,'name'=>'Bathhouse','resource_type'=>'restroom_facility','service_type'=>'toilet'],
+        ['id'=>11,'name'=>'Water spigot','resource_type'=>'water_station','service_type'=>'potable_water']];
+    $assert(llama_research_resource_duplicate($candidates['amenity_toilets'],$existing)
+        && llama_research_resource_duplicate($candidates['amenity_potable_water'],$existing)
+        && !llama_research_resource_duplicate($candidates['amenity_water_filling_station'],$existing),
+        'Existing services are preserved without suppressing a distinct filling service');
+    foreach (llama_research_resource_definitions() as $def) {
+        $assert(isset(llama_resource_types()[$def['type']],llama_resource_service_types()[$def['service']]),'Resource discovery uses actual type and service choices');
+    }
+    $source=file_get_contents(dirname(__DIR__).'/app/research-scout-resources.php');
+    $writer=file_get_contents(dirname(__DIR__).'/app/admin-resources.php');
+    $batch=file_get_contents(dirname(__DIR__).'/app/research-scout-batch.php');
+    $assert(str_contains($source,'admin_resource_save(') && str_contains($source,"'coordinates'=>''")
+        && str_contains($source,'FOR UPDATE') && str_contains($source,'$db->rollBack()')
+        && str_contains($writer,'$allowUnmappedLinkedCreate && $resourceId === 0 && $parentPlaceId > 0'),
+        'Only the explicit linked creator permits missing GPS; use locked existing writer');
+    $assert(str_contains($batch,'$queue[] = -2;') && str_contains($batch,'llama_research_resource_apply('),
+        'Resource discovery and application must be part of the campground run');
+});
+
 $check('Campground research automatically saves only eligible cached official rate findings', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
