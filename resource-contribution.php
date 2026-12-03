@@ -48,6 +48,21 @@ if ($isUpdate && !$contributionResource) {
     http_response_code(404);
     exit('Resource not found.');
 }
+// Linked Resource visibility is checked before displaying or accepting its
+// form; navigation is derived from the actual saved parent, never a URL slug.
+if ($isUpdate && (int)($contributionResource['parent_place_id'] ?? 0) > 0) {
+    $parentId = (int)$contributionResource['parent_place_id'];
+    $parentNavigation = $db->prepare('SELECT slug FROM places p WHERE p.id=? AND p.status IN ("active","featured")
+        AND '.llama_place_visibility_sql('p',$userId).' LIMIT 1');
+    $parentNavigation->execute([$parentId]);
+    $parentSlug = $parentNavigation->fetchColumn();
+    if (!$parentSlug) { http_response_code(404); exit('Resource not found.'); }
+    $contributionReturnPlace = (string)$parentSlug;
+    $contributionUpdatePlaceUrl = 'https://account.llamascout.com/update-place.php?slug='.rawurlencode($contributionReturnPlace);
+    $contributionUpdateResourceMode = true;
+} elseif ($isUpdate) {
+    $contributionResourceUpdateOnly = true;
+}
 // Only new contributions can choose their relationship here. Existing records
 // and revisions retain their reviewed target until the Admin relationship workflow.
 $unifiedResourceRelationship = !$isUpdate && !$revision;
