@@ -90,8 +90,12 @@
         // The Resource editor is a separate form. Never carry a Place/Site
         // draft or staged photos into it.
         const resourceLink = picker.querySelector('[data-update-resource-navigation]');
+        let edited = false;
+        form?.addEventListener('input', () => { edited = true; });
+        form?.addEventListener('change', event => { if (event.target !== search) edited = true; });
         resourceLink?.addEventListener('click', event => {
-            if (!window.confirm('Switch to Resources? Unsaved Place or Site answers and staged photos will not carry over.')) {
+            const stagedPhotos = form?.querySelector('[name="photos_json"]')?.value || '[]';
+            if ((edited || stagedPhotos.trim() !== '[]') && !window.confirm('Switch to Resources? Unsaved Place or Site answers and staged photos will not carry over.')) {
                 event.preventDefault();
             }
         });
