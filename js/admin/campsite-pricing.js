@@ -95,6 +95,7 @@
         return dateLabel(start) + ' – ' + dateLabel(end) + (repeat ? ' · annually' : '');
     };
     const selected = () => state.drafts.get(String(state.seasonId)) || null;
+    const rateUnit = () => state.sitePayload?.rate_unit === 'day' ? 'day' : 'night';
     const detailed = () => (state.profile?.profile?.mode || 'detailed') === 'detailed';
     const profileUnits = ['night','week','month'];
     const reportStatus = (message, error = false) => {
@@ -258,7 +259,7 @@
         $('profile-save').disabled = !profileDirty() || state.profileSaving || state.reportSaving || state.saving;
         $('profile-cancel').disabled = !profileDirty() || state.profileSaving || state.saving;
         $('exact-rates').hidden = !detailed();
-        $('rate-help').textContent = detailed() ? 'Set separate prices for weekday, weekend, and holiday stays in this season.'
+        $('rate-help').textContent = detailed() ? 'Set separate prices per ' + rateUnit() + ' for weekdays, weekends and holidays in this season.'
             : 'Exact rates are retained but inactive. Use these Site filters to edit seasonal availability.';
     };
     const renderProfile = () => {
@@ -596,7 +597,9 @@
             $(id).title = 'Use Edit Season above to change the season dates here in Campsite Pricing.';
         });
         root.querySelectorAll('[data-cpr-rate]').forEach(input => {
-            const supported = ['weekday', 'weekend', 'holiday', 'vehicle'].includes(input.dataset.cprRate);
+            const supported = ['weekday', 'weekend', 'holiday', 'vehicle'].includes(input.dataset.cprRate)
+                && !(rateUnit() === 'day' && input.dataset.cprRate === 'vehicle');
+            if (['vehicle','group'].includes(input.dataset.cprRate)) input.closest('.cpr-rate-row').hidden = rateUnit() === 'day';
             input.disabled = !enabled || !supported || state.saving || state.profileSaving || !detailed();
             if (!supported) {
                 input.title = 'Group surcharge will be connected after the base and vehicle rates.';
@@ -924,6 +927,7 @@
                 ? Number(draft[key]).toFixed(2) : '';
         });
         updateSegments('[data-availability]', enabled ? draft.availability : '');
+        syncProfile();
         renderPreview();
     };
     const renderPreview = () => {
@@ -942,10 +946,10 @@
             return;
         }
         $('preview').textContent = season.name + ': ' + availability +
-            '  ·  Weekday ' + money(draft.weekday) +
+            '  ·  Rates per ' + rateUnit() + ': Weekday ' + money(draft.weekday) +
             '  ·  Weekend ' + money(draft.weekend) +
             '  ·  Holiday ' + money(draft.holiday)
-            + '  ·  Extra vehicle ' + money(draft.vehicle)
+            + (rateUnit() === 'day' ? '' : '  ·  Extra vehicle ' + money(draft.vehicle))
             + (isMatching() ? ' · ' + state.matchingCount + ' matched Sites' : '');
         if (draft.holiday !== ''
             && !(isMatching() ? state.pricingHolidays.length
