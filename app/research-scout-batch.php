@@ -184,11 +184,11 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
 }
 
 /** Only exact, supported factual proposals qualify for automatic application.
- * Web Place evidence must resolve to a linked Recreation.gov facility.
- * Other official agency pages remain reviewable until their Place identity
- * is bound independently. Visitor observations are not enabled here.
+ * Web Place evidence must resolve to a linked Recreation.gov facility or
+ * an independently linked, exact agency campground page. Visitor observations
+ * are not enabled here.
  */
-function llama_research_auto_eligible(array $item,array $linkedIds): bool
+function llama_research_auto_eligible(array $item,array $linkedIds,array $agencyPages=[]): bool
 {
     if (!in_array($item['scope'] ?? '',['place','site'],true)
         || trim((string)($item['evidence'] ?? '')) === '') return false;
@@ -206,6 +206,10 @@ function llama_research_auto_eligible(array $item,array $linkedIds): bool
     $url = $item['source_url'] ?? null;
     if (!llama_research_pilot_web_url($url)) return false;
     $parts = parse_url($url);
+    $pageKey = llama_research_official_page_key($url);
+    foreach ($agencyPages as $page) {
+        if ($pageKey !== null && $pageKey === llama_research_official_page_key($page['url'] ?? null)) return true;
+    }
     if (!in_array(strtolower($parts['host'] ?? ''),['recreation.gov','www.recreation.gov'],true)
         || isset($parts['query']) || isset($parts['fragment'])
         || !preg_match('~^/camping/campgrounds/([0-9]{1,20})/?$~D',(string)($parts['path'] ?? ''),$m)) return false;
@@ -226,12 +230,15 @@ function llama_research_batch_apply(PDO $db,int $placeId,int $actor,array $pendi
     $proposals = llama_research_review_proposals($run['result']);
     $states = llama_research_review_states($db,$id,$proposals);
     $linked = llama_research_pilot_linked_ids($db,$placeId);
+    $place = admin_place_get($db,$placeId);
+    if (!$place) throw new RuntimeException('Place unavailable.');
+    $agencyPages = llama_research_linked_agency_pages((string)$place['name'],llama_place_facility_public_data($db,$placeId));
     $selected = [];
     foreach ($pending['hashes'] as $hash) {
         $item = $proposals[$hash] ?? null;
         if (!$item) throw new RuntimeException('Saved proposal changed.');
         if (($states[$hash]['decision'] ?? 'pending') === 'pending'
-            && llama_research_auto_eligible($item,$linked)) $selected[] = $hash;
+            && llama_research_auto_eligible($item,$linked,$agencyPages)) $selected[] = $hash;
     }
     if ($selected) {
         llama_research_review_save($db,$placeId,$id,$actor,$selected,'approved',true,
