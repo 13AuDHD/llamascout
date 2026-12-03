@@ -152,7 +152,7 @@ function llama_pricing_validate(mixed $raw): array
         $cleanMatch['site_selection'] = !empty($match['site_selection']);
         if ($cleanMatch['site_selection'] && !$cleanMatch['site_ids']) throw new InvalidArgumentException('Choose at least one Site, or select All matching Sites.');
         $unit = (string) ($row['unit'] ?? 'night');
-        if (!in_array($unit, ['night','week','month','stay','season','person_night','vehicle_night'], true)) throw new InvalidArgumentException('Invalid rate unit.');
+        if (!in_array($unit, ['night','day','week','month','stay','season','person_night','vehicle_night'], true)) throw new InvalidArgumentException('Invalid rate unit.');
         $out = ['id' => mb_substr((string) ($row['id'] ?? 'rate-' . $index), 0, 80), 'name' => mb_substr(trim((string) ($row['name'] ?? '')), 0, 120), 'match' => $cleanMatch, 'unit' => $unit];
         foreach (['price', 'weekend_price', 'holiday_price'] as $key) $out[$key] = llama_pricing_amount($row[$key] ?? null);
         $out['holiday_prices'] = [];
@@ -387,12 +387,27 @@ function llama_pricing_label(array $price, string $unit = 'night'): string
     return llama_pricing_money((float) $min) . ($max !== $min ? ' to ' . llama_pricing_money((float) $max) : '') . ' / ' . $suffix;
 }
 
+/** A day-use Site is not an overnight group campsite. Prefer explicit
+ * imported Site type or a day-use-only Parent Place; never infer from group size. */
+function llama_pricing_site_unit(array $site): string
+{
+    if (($site['place_type'] ?? '') === 'day-use') return 'day';
+    $raw = llama_pricing_token($site['raw_site_type'] ?? '');
+    $type = llama_pricing_token($site['site_type'] ?? '');
+    if (preg_match('/\b(?:picnic|shelter|pavilion|day use)\b/', $raw)
+        || in_array($type, ['day use','picnic area','picnic shelter','pavilion','group picnic area'], true)) return 'day';
+    return 'night';
+}
+
 /** Site conditions resolve once, then that row's own date schedule is applied. */
 function llama_pricing_for_site(array $doc, array $site, ?string $date = null, string $unit = 'night'): array
 {
     if ($date !== null) llama_pricing_date($date);
     if (!empty($doc['invalid'])) return ['state' => 'needs_review', 'label' => 'Needs pricing review'];
-    if (preg_match('/PICNIC|SHELTER|DAY USE/i', (string) ($site['raw_site_type'] ?? ''))) return ['state' => 'unknown', 'label' => 'No overnight rate', 'amount' => null];
+    $primaryUnit = llama_pricing_site_unit($site);
+    if (($primaryUnit === 'day' && $unit !== 'day') || ($primaryUnit !== 'day' && $unit === 'day')) {
+        return ['state'=>'unknown','label'=>$primaryUnit === 'day' ? 'No overnight rate':'No daily rate','amount'=>null,'unit'=>$unit];
+    }
     $site = llama_pricing_site_context($site); $best = -1; $bestSeason = false; $matches = []; $uncertain = false;
     foreach ($doc['rows'] as $row) {
         if (($row['unit'] ?? 'night') !== $unit) continue;
@@ -571,7 +586,7 @@ function llama_pricing_place_overview(array $doc, ?array $sitePrices = null): ar
     if (($doc['profile']['mode'] ?? 'detailed') === 'estimated') return llama_pricing_estimated_overview($doc);
     if (($doc['profile']['mode'] ?? 'detailed') === 'contact') return llama_pricing_contact_overview($doc);
     $explicit = llama_pricing_profile_status($doc);
-    $units = llama_pricing_overnight_units();
+    $units = [...llama_pricing_overnight_units(), 'day'];
     if ($sitePrices === null) {
         $sitePrices = [];
         foreach ($doc['rows'] as $row) {
@@ -631,7 +646,7 @@ function llama_pricing_public_place_overview(PDO $db, array $place, array $doc):
         unset($row);
     }
     foreach ($doc['rows'] as $row) {
-        if (!in_array($row['unit'] ?? 'night', llama_pricing_overnight_units(), true)
+        if (!in_array($row['unit'] ?? 'night', [...llama_pricing_overnight_units(), 'day'], true)
             || !llama_pricing_row_targets_sites($row)
             || llama_pricing_row_price($doc, $row, null)['state'] !== 'priced') continue;
 
@@ -653,7 +668,8 @@ function llama_pricing_public_place_overview(PDO $db, array $place, array $doc):
         $prices = [];
         foreach ($sites as $site) {
             $context = $contexts[(int) ($site['id'] ?? 0)] ?? $site;
-            foreach (llama_pricing_overnight_units() as $unit) {
+            $context['place_type'] = $place['type'] ?? '';
+            foreach ([...llama_pricing_overnight_units(), 'day'] as $unit) {
                 if (!in_array($unit, $usedUnits, true)) continue;
                 $prices[] = llama_pricing_for_site($doc, $context, null, $unit);
             }
@@ -770,7 +786,8 @@ function llama_pricing_enrich_sites(PDO $db, array $place, array $sites, ?array 
     );
     foreach ($sites as &$site) {
         $context = $contexts[(int) ($site['id'] ?? 0)] ?? $site;
-        $site['pricing'] = llama_pricing_for_site($doc, $context, $date);
+        $context['place_type'] = $place['type'] ?? '';
+        $site['pricing'] = llama_pricing_for_site($doc, $context, $date, llama_pricing_site_unit($context));
         $priceLabels = [];
         $closed = !empty($site['is_closed']) || !empty($site['place_verified_closed'])
             || ($site['seasonal_operating_status'] ?? '') === 'closed';
