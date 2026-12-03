@@ -67,7 +67,8 @@ require __DIR__ . '/_header.php';
                         <?php elseif ($item['kind']==='reservation'): ?><p><?= moderation_e($item['reservation_method']) ?></p><?php endif; ?>
                         <?php if ($item['date_kind']!=='none'): ?><p><?= moderation_e($item['date_kind']) ?>: <?= moderation_e($item['start']) ?> to <?= moderation_e($item['end']) ?></p><?php endif; ?>
                         <?php if ($item['qualifiers']!==''): ?><p>Qualifiers: <?= moderation_e($item['qualifiers']) ?></p><?php endif; ?>
-                        <p><?= moderation_e($item['source_label']) ?></p>
+                        <p><?= moderation_e($item['source_label']) ?><?php if (!empty($item['source_url']) && llama_research_pilot_web_url($item['source_url'])): ?>
+                            <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a><?php endif; ?></p>
                         <p><?= nl2br(moderation_e($item['evidence'])) ?></p>
                         <p><strong><?= moderation_e($plan['rows'][$hash]['status']) ?></strong></p>
                         <?php if (($state['decision']??'')==='approved' && empty($state['applied_at'])
