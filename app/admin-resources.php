@@ -274,7 +274,7 @@ function admin_resource_service_rows(array $input): array
     return $services;
 }
 
-function llama_resource_prepare_input(PDO $db, int $resourceId, array $input, int $pendingParentId = 0): array
+function llama_resource_prepare_input(PDO $db, int $resourceId, array $input, int $pendingParentId = 0, bool $allowUnmappedLinkedCreate = false): array
 {
     if (!admin_resources_tables_ready($db)) {
         throw new RuntimeException(
@@ -439,7 +439,7 @@ function llama_resource_prepare_input(PDO $db, int $resourceId, array $input, in
         $stored = $location->fetch(PDO::FETCH_ASSOC);
         $alreadyUnmapped = $stored && $stored['latitude'] === null && $stored['longitude'] === null;
     }
-    if ($alreadyUnmapped) {
+    if ($alreadyUnmapped || ($allowUnmappedLinkedCreate && $resourceId === 0 && $parentPlaceId > 0 && $coordinates === '')) {
         $latitude = $longitude = null;
     } else {
         $coordinateParts = array_map('trim', explode(',', $coordinates));
@@ -702,9 +702,10 @@ function admin_resource_save(
     PDO $db,
     int $actorUserId,
     int $resourceId,
-    array $input
+    array $input,
+    bool $allowUnmappedLinkedCreate = false
 ): int {
-    extract(llama_resource_prepare_input($db, $resourceId, $input), EXTR_SKIP);
+    extract(llama_resource_prepare_input($db, $resourceId, $input, 0, $allowUnmappedLinkedCreate), EXTR_SKIP);
 
     // Source provenance is not an editable Scout observation. In particular,
     // contribution forms may omit the Admin-only source fields.
