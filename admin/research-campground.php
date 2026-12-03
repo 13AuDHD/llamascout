@@ -126,13 +126,16 @@ require __DIR__ . '/_header.php';
                 <?php $resourceApplications = array_values(array_filter($batch['applications'] ?? [],static fn(array $a): bool => $a['site_id'] === -2));
                     $resourceResult = $resourceApplications ? end($resourceApplications) : null; ?>
                 <?php if ($resourceResult): ?>
-                    <p><?= (int)$resourceResult['applied'] ?> Resources created · <?= (int)$resourceResult['existing'] ?> existing or related Resources preserved · <?= (int)$resourceResult['remaining'] ?> unresolved.</p>
+                    <p><?= count($resourceResult['linked_ids'] ?? []) ?> existing mapped Resources linked · <?= (int)$resourceResult['applied'] ?> Resources created · <?= (int)$resourceResult['existing'] ?> matching amenity groups preserved · <?= (int)$resourceResult['remaining'] ?> unresolved.</p>
                     <?php if ($resourceResult['resource_ids']): ?><p>New Resources have no GPS pin until you locate them. <a href="/place.php?id=<?= $placeId ?>">Manage Resources from the Place</a>.</p><?php endif; ?>
                 <?php endif; ?>
                 <?php if (!$batch['resource_findings']): ?><p>No supported shared amenity candidates.</p><?php endif; ?>
                 <ul><?php foreach ($batch['resource_findings'] as $key=>$item): ?>
                     <li><strong><?= moderation_e($item['name']) ?></strong>: <?= moderation_e($resourceResult['outcomes'][$key] ?? ($item['confirmed'] ? 'Confirmed Place answer; not created in research-only mode or awaiting application.' : 'Research finding; Place answer not yet confirmed.')) ?>
-                        <br><?= moderation_e($item['source_label']) ?> · <?= moderation_e($item['evidence']) ?></li>
+                        <br><?= moderation_e($item['source_label']) ?> · <?= moderation_e($item['evidence']) ?>
+                        <?php if (!empty($item['mapped_matches'])): ?><ul><?php foreach ($item['mapped_matches'] as $match): ?>
+                            <li><?= moderation_e($match['name']) ?> (#<?= (int)$match['id'] ?>): <?= $match['decision']==='link' ? 'Mapped match':'Needs review' ?></li>
+                        <?php endforeach; ?></ul><?php endif; ?></li>
                 <?php endforeach; ?></ul>
             <?php endif; ?>
             <?php if ($complete): ?>
@@ -168,7 +171,7 @@ require __DIR__ . '/_header.php';
                 </details>
             <?php endif; ?>
         <?php elseif ($models && $nonce !== ''): ?>
-            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place, remaining eligible individual Site questions and published pricing and seasons from cached official data. The web mode uses exact Recreation.gov Site pages. Confirmed shared amenities are also checked for missing linked Resources without another paid request. Visitor-review ingestion is not enabled.</p>
+            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place, remaining eligible individual Site questions and published pricing and seasons from cached official data. The web mode uses exact Recreation.gov Site pages. Confirmed shared amenities are checked against existing mapped Resources first; missing linked Resources are created only when no plausible imported match is found, without another paid request. Visitor-review ingestion is not enabled.</p>
             <p>Paid requests use the existing shared budget and pause when the next conservative reservation cannot fit. Actual usage varies and a failed request may retain its reservation. This is not a fixed-price estimate.</p>
             <?php if ($budget): ?><p>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.</p><?php endif; ?>
             <form method="post" action="<?= moderation_e($url) ?>">
