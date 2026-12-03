@@ -510,8 +510,12 @@ $check('Official web pricing binds evidence to exact campground and preserves di
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $url='https://www.recreation.gov/camping/campgrounds/123';
     $agency='https://www.fs.usda.gov/r02/example/recreation/fixture-campground';
+    $seasonsUrl=$url.'?tab=seasons';
+    $pages=llama_research_rates_official_pages(['123'],[['url'=>$agency]]);
+    $assert($pages===[$seasonsUrl,$agency],'Open exact Seasons & Fees tab before agency sources');
+    $assert(llama_research_rates_official_pages(['10054678'],[])===['https://www.recreation.gov/camping/campgrounds/10054678?tab=seasons'],'Cherokee uses the exact consumer tab URL');
     $context=['name'=>'Fixture Campground','locality'=>'Colorado','sources'=>[],
-        'ridb_ids'=>['123'],'official_web_pages'=>[['url'=>$agency]],'official_pages'=>[$url,$agency]];
+        'ridb_ids'=>['123'],'official_web_pages'=>[['url'=>$agency]],'official_pages'=>$pages];
     $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
         'amount_min'=>'18','amount_max'=>'18','unit'=>'night','date_kind'=>'none','start'=>'','end'=>'',
         'reservation_method'=>'none','qualifiers'=>'','source_index'=>-1,'evidence'=>'All campsites cost $18 per night.',
@@ -522,6 +526,14 @@ $check('Official web pricing binds evidence to exact campground and preserves di
     $valid=llama_research_rates_ai_validate($context,['proposals'=>[$item]],true,[$url=>true]);
     $assert(count($valid['items'])===1 && llama_research_batch_rate_eligible($valid['items'][0],['123']),
         'Exact consulted official page may support an automatic rate');
+    $tabItem=array_replace($item,['source_url'=>$seasonsUrl]);
+    $tabResult=llama_research_rates_ai_validate($context,['proposals'=>[$tabItem]],true,[$seasonsUrl=>true]);
+    $assert(count($tabResult['items'])===1 && llama_research_batch_rate_eligible($tabResult['items'][0],['123']),
+        'Consulted exact Seasons & Fees tab qualifies at extraction and application');
+    $assert(!llama_research_rate_source_bound($url.'?tab=reviews',['123'],[])
+        && !llama_research_rate_source_bound($url.'?tab=seasons&extra=1',['123'],[])
+        && !llama_research_rate_source_bound('https://www.recreation.gov/camping/campgrounds/124?tab=seasons',['123'],[]),
+        'Unrelated tabs, query parameters and other campgrounds cannot qualify');
     $assert(!llama_research_rates_ai_validate($context,['proposals'=>[$item]],true,[])['items'],
         'Unconsulted URL must not qualify');
     foreach (['https://www.recreation.gov/camping/campgrounds/124','https://www.recreation.gov/camping/campsites/123',
