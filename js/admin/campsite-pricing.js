@@ -27,7 +27,7 @@
         groupPreviewSeq: 0,
         matchingCount: 0,
         matchingUnknown: 0,
-        matchingFilters: {capacity: '', layout: '', utility: ''},
+        matchingFilters: {capacity: '', layout: '', utility: '', equipment: ''},
         selectedChoice: '',
         bulk: null,
         bulkIds: new Set(),
@@ -453,14 +453,16 @@
     const matchingId = () => 'cpr-group-'
         + (state.matchingFilters.capacity || '') + '-'
         + (state.matchingFilters.utility || 'any') + '-'
-        + (state.matchingFilters.layout || 'any');
+        + (state.matchingFilters.layout || 'any')
+        + (state.matchingFilters.equipment ? '-' + state.matchingFilters.equipment : '');
     const matchingRule = () => state.rateGroups.find(group => group.id === matchingId());
     const updateSegments = (selector, active) => {
         root.querySelectorAll(selector).forEach(button => {
             const on = button.dataset.availability === active
                 || button.dataset.capacity === active
                 || button.dataset.layout === active
-                || button.dataset.utility === active;
+                || button.dataset.utility === active
+                || button.dataset.equipment === active;
             button.classList.toggle('is-selected', on);
             button.setAttribute('aria-pressed', String(on));
         });
@@ -607,7 +609,7 @@
                 input.removeAttribute('title');
             }
         });
-        root.querySelectorAll('[data-capacity], [data-layout], [data-utility]')
+        root.querySelectorAll('[data-capacity], [data-layout], [data-utility], [data-equipment]')
             .forEach(button => {
                 button.disabled = !isMatching() || !state.place || state.saving;
                 button.title = isMatching()
@@ -645,7 +647,7 @@
         state.groupVersion = null;
         state.pricingHolidays = [];
         state.matchingCount = 0;
-        state.matchingFilters = {capacity: '', layout: '', utility: ''};
+        state.matchingFilters = {capacity: '', layout: '', utility: '', equipment: ''};
         $('matching-count').textContent = '';
         renderReviewQueue();
         setEditorEnabled(false);
@@ -823,6 +825,7 @@
                 state.baselines.set(String(season.id), {...values});
             }
             state.seasonId = state.seasons[0]?.id ?? null;
+            updateSegments('[data-equipment]', state.site?.type || '');
             updateSegments('[data-capacity]', state.site?.type === 'group_site' ? 'group' : '');
             updateSegments('[data-layout]', state.site?.layout || '');
             updateSegments('[data-utility]', state.site?.hookups === 'full' ? 'full'
@@ -1243,6 +1246,7 @@
         state.seasonId = state.seasons.some(s =>
             String(s.id) === String(previousSeason))
             ? previousSeason : state.seasons[0]?.id ?? null;
+        updateSegments('[data-equipment]', state.matchingFilters.equipment);
         updateSegments('[data-capacity]', state.matchingFilters.capacity);
         updateSegments('[data-layout]', state.matchingFilters.layout);
         updateSegments('[data-utility]', state.matchingFilters.utility);
@@ -1268,6 +1272,7 @@
                 category: state.matchingFilters.capacity,
                 hookups: state.matchingFilters.utility,
                 layout: state.matchingFilters.layout,
+                site_type: state.matchingFilters.equipment,
             });
             if (request !== state.groupPreviewSeq || !isMatching()) return;
             state.matchingCount = Number(result.matched_count) || 0;
@@ -1286,12 +1291,13 @@
         }
     };
 
-    root.querySelectorAll('[data-capacity], [data-layout], [data-utility]')
+    root.querySelectorAll('[data-capacity], [data-layout], [data-utility], [data-equipment]')
         .forEach(button => {
             button.addEventListener('click', () => {
                 if (!isMatching() || !state.place || state.saving) return;
                 const field = button.dataset.capacity !== undefined ? 'capacity'
-                    : button.dataset.layout !== undefined ? 'layout' : 'utility';
+                    : button.dataset.layout !== undefined ? 'layout'
+                    : button.dataset.equipment !== undefined ? 'equipment' : 'utility';
                 const chosen = button.dataset[field];
                 if (changesForSave().length && !window.confirm(
                     'Changing the matching filters will discard unsaved prices and availability. Continue?'
@@ -1352,6 +1358,7 @@
                             category: filters.capacity,
                             hookups: filters.utility,
                             layout: filters.layout,
+                            site_type: filters.equipment,
                             season_id: Number(change.season_id),
                             rates,
                             apply_availability: Boolean(change.availability),
