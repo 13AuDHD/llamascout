@@ -228,7 +228,7 @@ const html = [
     assert.deepEqual(JSON.parse(report.value),[{key:'pets_allowed',value:'0'}], 'Hidden child draft must not submit');
     petYes.checked = true;
     petYes.dispatchEvent(new w.Event('change',{bubbles:true}));
-    assert.deepEqual(JSON.parse(report.value),[{key:'pets_allowed',value:'1'},{key:'dogs_required_to_be_leashed',value:'1'}], 'Restored parent reveals retained child draft');
+    assert.deepEqual(JSON.parse(report.value),[{key:'dogs_required_to_be_leashed',value:'1'},{key:'pets_allowed',value:'1'}], 'Restored parent reveals retained child draft');
     get('dogs_required_to_be_leashed').querySelector('input[value="1"]').checked = false;
     leash.dispatchEvent(new w.Event('change',{bubbles:true}));
     petYes.checked = false;
