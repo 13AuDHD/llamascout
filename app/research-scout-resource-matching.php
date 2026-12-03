@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/admin-resources.php';
+require_once __DIR__.'/admin-places.php';
 require_once __DIR__.'/place-map-features.php';
 
 /** Only generic source labels are eligible for generated display names.
@@ -52,13 +53,14 @@ function llama_research_resource_map_candidates(PDO $db,int $placeId): array
     $stmt=$db->prepare('SELECT ST_AsGeoJSON(geometry,7) AS shape FROM place_map_features
         WHERE place_id=? AND feature_type="place_boundary" AND geometry_type="polygon" AND is_active=1');
     $stmt->execute([$placeId]);
+    $invalidBoundary=false;
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $shape=json_decode((string)$row['shape'],true);
-        if (!is_array($shape)) continue;
+        if (!is_array($shape)) { $invalidBoundary=true; continue; }
         try {
             $normalized=llama_place_map_feature_validate_polygon($shape);
             $rings[]=$normalized['coordinates'][0];
-        } catch (InvalidArgumentException $e) { /* No ownership claim from invalid geometry. */ }
+        } catch (InvalidArgumentException $e) { $invalidBoundary=true; }
     }
     $bounds=llama_research_resource_near_bounds($place,$rings);
     if ($bounds===null) return ['rows'=>[],'complete'=>false,'place_name'=>(string)$place['name']];
@@ -78,7 +80,11 @@ function llama_research_resource_map_candidates(PDO $db,int $placeId): array
         ORDER BY r.id,s.service_type LIMIT 1001');
     $stmt->execute([$placeId,$placeId,...$bounds]);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    return ['rows'=>array_slice($rows,0,1000),'complete'=>count($rows)<=1000,'place_name'=>(string)$place['name']];
+    if (!$rings || $invalidBoundary || !in_array($place['status']??'',['active','featured'],true)) {
+        foreach ($rows as &$row) $row['inside_place']=0;
+        unset($row);
+    }
+    return ['rows'=>array_slice($rows,0,1000),'complete'=>count($rows)<=1000 && !$invalidBoundary,'place_name'=>(string)$place['name']];
 }
 
 /** Interior + exact active service + generic imported identity are required.
@@ -117,13 +123,18 @@ function llama_research_resource_match_findings(array $findings,array $map): arr
 function llama_research_resource_link_mapped(PDO $db,int $placeId,int $actor,array $row,string $placeName,array $candidate): ?int
 {
     if (!$db->inTransaction()) throw new LogicException('Place reconciliation must be locked.');
-    $stmt=$db->prepare('SELECT id,name,parent_place_id,latitude,longitude,source_provider,source_external_id,verified_at,is_active FROM resources WHERE id=? FOR UPDATE');
+    $access=llama_resource_access_ready($db) ? 'access_policy' : '"unknown" AS access_policy';
+    $stmt=$db->prepare('SELECT id,name,parent_place_id,latitude,longitude,source_provider,source_external_id,verified_at,is_active,'.$access.' FROM resources WHERE id=? FOR UPDATE');
     $stmt->execute([(int)$row['id']]);
     $current=$stmt->fetch(PDO::FETCH_ASSOC);
     if (!$current || !empty($current['parent_place_id']) || empty($current['is_active'])
         || !empty($current['verified_at']) || $current['source_provider']!=='OpenStreetMap'
         || $current['name']!==$row['name'] || $current['source_external_id']!==$row['source_external_id']
         || (string)$current['latitude']!==(string)$row['latitude'] || (string)$current['longitude']!==(string)$row['longitude']) return null;
+    if (!in_array($current['access_policy']??'unknown',['unknown','registered_guests','',null],true)) return null;
+    $service=$db->prepare('SELECT id FROM resource_services WHERE resource_id=? AND service_type=? AND is_active=1 FOR UPDATE');
+    $service->execute([$current['id'],$candidate['service']]);
+    if (!$service->fetchColumn()) return null;
     $label=llama_resource_service_types()[$candidate['service']];
     $base=mb_substr($placeName,0,110).' - '.$label;
     $check=$db->prepare('SELECT id FROM resources WHERE id<>? AND (slug=? OR (parent_place_id=? AND name=?)) LIMIT 1');
