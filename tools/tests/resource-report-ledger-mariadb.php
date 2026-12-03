@@ -1522,3 +1522,54 @@ $restoredPin=llama_resource_active_record($db,$resourcePinId);
 $check($restoredPin['has_coordinates'] && abs($restoredPin['latitude']-37.61)<0.0000001,
     'Unmapped Resource can be mapped again using the same record.');
 echo "PASS: Canonical Resource map creation, scoped movement, stale guard, pin removal and remapping.\n";
+
+
+// --- Resource reconciliation uses real MariaDB spatial geometry and preserves
+// every original Service, GPS coordinate and source identity.
+require_once $root.'/app/research-scout-resource-matching.php';
+$db->exec("ALTER TABLE places ADD COLUMN IF NOT EXISTS name VARCHAR(160) NOT NULL DEFAULT 'Fixture Campground',
+    ADD COLUMN IF NOT EXISTS latitude DECIMAL(10,7) NULL,
+    ADD COLUMN IF NOT EXISTS longitude DECIMAL(10,7) NULL");
+$db->exec("UPDATE places SET name='Fixture Campground',latitude=34.005,longitude=-112.005 WHERE id=42");
+$db->exec("CREATE TABLE IF NOT EXISTS place_map_features (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,place_id BIGINT UNSIGNED NOT NULL,
+    feature_type VARCHAR(40) NOT NULL,geometry_type VARCHAR(20) NOT NULL,geometry GEOMETRY,
+    is_active TINYINT NOT NULL DEFAULT 1) ENGINE=InnoDB");
+$db->exec("INSERT INTO place_map_features(place_id,feature_type,geometry_type,geometry)
+    VALUES (42,'place_boundary','polygon',ST_GeomFromText('POLYGON((-112.01 34,-112 34,-112 34.01,-112.01 34.01,-112.01 34))',4326))");
+$makeMapped=static function(string $id,string $lat,string $lon) use($db): int {
+    return admin_resource_save($db,8,0,[
+        'name'=>'RV dump station (Arizona node '.$id.')','resource_type'=>'dump_station',
+        'marker_service_type'=>'dump_station','coordinates'=>$lat.', '.$lon,'hours_mode'=>'unknown',
+        'status'=>'unknown','source_provider'=>'OpenStreetMap','source_external_id'=>'node/'.$id,
+        'source_url'=>'https://www.openstreetmap.org/node/'.$id,
+        'services'=>['dump_station'=>['enabled'=>'1','status'=>'unknown','fee_status'=>'unknown'],
+            'water_fill'=>['enabled'=>'1','status'=>'unknown','fee_status'=>'unknown']]
+    ]);
+};
+$mapped1=$makeMapped('910001','34.004','-112.004');
+$mapped2=$makeMapped('910002','34.006','-112.006');
+$edge=$makeMapped('910003','34.005','-112.000');
+$outside=$makeMapped('910004','34.005','-111.999');
+$map=llama_research_resource_map_candidates($db,42);
+$findings=llama_research_resource_match_findings(['dump'=>['service'=>'dump_station']],$map)['dump']['mapped_matches'];
+$check($findings[$mapped1]['decision']==='link' && $findings[$mapped2]['decision']==='link'
+    && $findings[$edge]['decision']==='review' && $findings[$outside]['decision']==='review',
+    'Actual stored polygon distinguishes interior points from boundary and nearby points: '.json_encode($findings,JSON_THROW_ON_ERROR));
+$beforeMapped=llama_resource_active_record($db,$mapped1);
+$db->beginTransaction();
+$db->query('SELECT id FROM places WHERE id=42 FOR UPDATE')->fetchColumn();
+$linked=llama_research_resource_link_mapped($db,42,8,$findings[$mapped1],$map['place_name'],['service'=>'dump_station']);
+$linked2=llama_research_resource_link_mapped($db,42,8,$findings[$mapped2],$map['place_name'],['service'=>'dump_station']);
+$db->commit();
+$afterMapped=llama_resource_active_record($db,$mapped1);
+$afterMapped2=llama_resource_active_record($db,$mapped2);
+$check($linked===$mapped1 && $linked2===$mapped2 && (int)$afterMapped['parent_place_id']===42
+    && (int)$afterMapped2['parent_place_id']===42
+    && $afterMapped['name']!==$afterMapped2['name']
+    && str_starts_with($afterMapped['name'],'Fixture Campground')
+    && $afterMapped['latitude']===$beforeMapped['latitude'] && $afterMapped['longitude']===$beforeMapped['longitude']
+    && $afterMapped['services']===$beforeMapped['services']
+    && $afterMapped['source_external_id']===$beforeMapped['source_external_id'],
+    'Reconciliation changes only ownership and display identity, retaining all original mapped points and Services.');
+echo "PASS: Existing mapped Resource reconciliation with MariaDB spatial boundaries.\n";
