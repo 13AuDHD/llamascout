@@ -9,7 +9,10 @@ $form = $contributionResourceInput ?? $resource;
 $resourceStaffFields = $contributionResourceAdmin ?? false;
 $resourcePartialObservation = !$resourceStaffFields && !empty($resource['id'])
     && ($resourcePartialObservation ?? true);
-if ($resourcePartialObservation) $form=llama_resource_observation_form($resource,$resourceObservationDraft??[]);
+if ($resourcePartialObservation) {
+    $photos = array_intersect_key($form,array_flip(['_photos','_published_photo_order']));
+    $form=llama_resource_observation_form($resource,$resourceObservationDraft??[])+$photos;
+}
 $resourceFormIsFacility = !empty($contributionIsFacility)
     || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0
     || preg_match('/^pending:[1-9][0-9]*$/D', (string) ($form['parent_place_id'] ?? '')) === 1;
