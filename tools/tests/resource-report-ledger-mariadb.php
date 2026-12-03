@@ -1555,7 +1555,7 @@ $map=llama_research_resource_map_candidates($db,42);
 $findings=llama_research_resource_match_findings(['dump'=>['service'=>'dump_station']],$map)['dump']['mapped_matches'];
 $check($findings[$mapped1]['decision']==='link' && $findings[$mapped2]['decision']==='link'
     && $findings[$edge]['decision']==='review' && $findings[$outside]['decision']==='review',
-    'Actual SQL contains/intersects distinguishes interior points from boundary and nearby points.');
+    'Actual stored polygon distinguishes interior points from boundary and nearby points: '.json_encode($findings,JSON_THROW_ON_ERROR));
 $beforeMapped=llama_resource_active_record($db,$mapped1);
 $db->beginTransaction();
 $db->query('SELECT id FROM places WHERE id=42 FOR UPDATE')->fetchColumn();
