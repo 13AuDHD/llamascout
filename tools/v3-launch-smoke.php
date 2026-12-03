@@ -478,6 +478,45 @@ $check('Research Scout selected Site pricing and seasonal operations preserve ex
         'Selection must be all-or-nothing, authorized and atomic');
 });
 
+$check('Campground research automatically saves only eligible cached official rate findings', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',
+        'amount_min'=>'18','amount_max'=>'18','unit'=>'night','date_kind'=>'none','start'=>'','end'=>'',
+        'reservation_method'=>'none','qualifiers'=>'','source_index'=>0,'evidence'=>'All campsites cost $18 per night.',
+        'source_label'=>'Cached RIDB facility fees (facility #123)'];
+    $assert(llama_research_batch_rate_eligible($item),'Exact official nightly price qualifies for the guarded writer');
+    foreach ([['source_label'=>'Existing Place description'],['amount_max'=>'25'],['unit'=>'day'],
+        ['qualifiers'=>'weekends'],['scope'=>'individual_sites','target'=>'Site 2'],['fee_kind'=>'extra_vehicle']] as $change) {
+        $assert(!llama_research_batch_rate_eligible(array_replace($item,$change)),
+            'Unverified source, ambiguous price or unsupported scope must remain an exception');
+    }
+    $season=array_replace($item,['kind'=>'operating_season','target'=>'','fee_kind'=>'none','unit'=>'none',
+        'amount_min'=>'','amount_max'=>'','date_kind'=>'annual','start'=>'04-01','end'=>'10-31',
+        'evidence'=>'Open annually from April 1 through October 31.']);
+    $assert(llama_research_batch_rate_eligible($season)
+        && !llama_research_batch_rate_eligible(array_replace($season,['kind'=>'closure'])),
+        'Operating season is distinct from a closure notice');
+    $reservation=array_replace($item,['kind'=>'reservation','fee_kind'=>'none','unit'=>'none',
+        'amount_min'=>'','amount_max'=>'','reservation_method'=>'required','evidence'=>'All campsites require reservations.']);
+    $assert(llama_research_batch_rate_eligible($reservation)
+        && !llama_research_batch_rate_eligible(array_replace($reservation,['reservation_method'=>'mixed'])),
+        'Mixed booking methods require exact Site matching, not universal changes');
+    $result=llama_research_batch_empty();
+    $result['rate_closure_proposals']=[$item,$season,$reservation];
+    $hashes=array_keys(llama_research_rates_review_proposals($result));
+    $parent=llama_research_batch_empty();
+    $parent['campground_batch']=['queue'=>[0,11,-1],'cursor'=>3,'auto_apply'=>true,
+        'pending_apply'=>['run_id'=>str_repeat('a',32),'site_id'=>-1,'hashes'=>$hashes]];
+    $assert(json_decode(llama_research_run_encode($parent),true,512,JSON_THROW_ON_ERROR)['campground_batch']
+        === $parent['campground_batch'],'Final rates application must survive interrupted processing');
+    $source=file_get_contents(dirname(__DIR__).'/app/research-scout-batch.php');
+    $assert(str_contains($source,'$queue[] = -1;')
+        && str_contains($source,'llama_research_batch_rates_target($db,$placeId,$mode)')
+        && str_contains($source,'llama_research_rates_apply_preview($db,$placeId,$id)')
+        && str_contains($source,'llama_research_rates_apply($db,$placeId,$id,$actor,$hash,$plan[\'version\'],true,true)'),
+        'Rate research must follow Sites and reuse the guarded pricing application path');
+});
+
 $check('Research Scout approved pricing application preserves existing rates and calendar scope', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-apply-rates.php';
     $item=['kind'=>'rate','scope'=>'whole_place','target'=>'All campsites','fee_kind'=>'camping',

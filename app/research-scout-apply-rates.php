@@ -190,7 +190,7 @@ function llama_research_rates_apply_preview(PDO $db,int $placeId,string $runId):
 }
 
 /** Apply one approved proposal, with exact preview revalidation and one audit transaction. */
-function llama_research_rates_apply(PDO $db,int $placeId,string $runId,int $actor,string $hash,string $version,bool $confirmed): void
+function llama_research_rates_apply(PDO $db,int $placeId,string $runId,int $actor,string $hash,string $version,bool $confirmed,bool $automatic=false): void
 {
     if (!$confirmed || $actor<1 || $placeId<1 || !preg_match('/^[a-f0-9]{32}$/D',$runId)
         || !preg_match('/^[a-f0-9]{64}$/D',$hash) || !preg_match('/^[a-f0-9]{64}$/D',$version))
@@ -225,8 +225,9 @@ function llama_research_rates_apply(PDO $db,int $placeId,string $runId,int $acto
             WHERE run_id=? AND proposal_hash=? AND decision='approved' AND applied_at IS NULL");
         $stmt->execute([$actor,$runId,$hash]);
         if ($stmt->rowCount()!==1) throw new RuntimeException('Review changed.');
-        admin_users_audit($db,$actor,null,'research_scout.rates_applied','Applied a reviewed pricing or season proposal.',
-            ['place_id'=>$placeId,'run_id'=>$runId,'proposal_hash'=>$hash,'action'=>$action['type']]+$detail);
+        admin_users_audit($db,$actor,null,'research_scout.rates_applied',
+            $automatic ? 'Automatically applied a supported pricing or season finding.':'Applied a reviewed pricing or season proposal.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'proposal_hash'=>$hash,'action'=>$action['type'],'automatic'=>$automatic]+$detail);
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();

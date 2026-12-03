@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/research-scout-site-ai.php';
 require_once __DIR__ . '/research-scout-apply-place.php';
+require_once __DIR__ . '/research-scout-apply-rates.php';
 
 /** The parent run is a durable queue; normal review runs hold actual proposals. */
 function llama_research_batch_empty(): array
@@ -35,12 +36,16 @@ function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode
     }
     // Site 0 is a distinct Place-wide pass; never generalize a Site fact.
     $queue = array_values(array_map('intval',array_keys($models)));
-    if ($mode !== 'free') array_unshift($queue,0);
+    if ($mode !== 'free') {
+        array_unshift($queue,0);
+        // Rates depend on the Site facts applied earlier in this batch.
+        $queue[] = -1;
+    }
     $context = ['id'=>$placeId,'site_count'=>count($models),'queue'=>$queue,'batch_mode'=>$mode,'auto_apply'=>$autoApply];
     $result = llama_research_batch_empty();
     $result['campground_batch'] = ['mode'=>$mode,'queue'=>$queue,'cursor'=>0,'revision'=>0,
         'inflight'=>null,'statuses'=>[],'review_runs'=>[],'paused'=>'',
-        'auto_apply'=>$autoApply,'pending_apply'=>null,'applications'=>[]];
+        'auto_apply'=>$autoApply,'pending_apply'=>null,'applications'=>[],'rates_runs'=>[]];
     $db->beginTransaction();
     try {
         $id = llama_research_run_start($db,$placeId,$actor,$mode === 'web' ? 'web':'local',$context,
@@ -157,12 +162,27 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
         if ($pause) {
             $batch['paused'] = $status;
         } else {
-            llama_research_batch_review_group($db,$placeId,$actor,$batch,$next,$claim['site_id'],(int)$run['site_count']);
-            if (!empty($batch['auto_apply']) && $next['proposals']) {
-                $batch['pending_apply'] = ['run_id'=>end($batch['review_runs']),'site_id'=>$claim['site_id'],
-                    'hashes'=>array_keys(llama_research_review_proposals($next))];
+            if ($claim['site_id'] === -1) {
+                $rates = llama_research_rates_review_proposals($next+['rate_closure_proposals'=>[]]);
+                if ($rates) {
+                    $rateId = llama_research_run_start($db,$placeId,$actor,!empty($next['web_mode']) ? 'web':'local',
+                        ['id'=>$placeId,'site_count'=>(int)$run['site_count'],'campground_parent'=>$id],'gpt-6-luna-rates');
+                    llama_research_run_save($db,$placeId,$rateId,$next,'completed');
+                    $batch['rates_runs'][] = $rateId;
+                    if (!empty($batch['auto_apply'])) {
+                        $batch['pending_apply'] = ['run_id'=>$rateId,'site_id'=>-1,'hashes'=>array_keys($rates)];
+                    }
+                }
+                $count = count($rates);
+            } else {
+                llama_research_batch_review_group($db,$placeId,$actor,$batch,$next,$claim['site_id'],(int)$run['site_count']);
+                if (!empty($batch['auto_apply']) && $next['proposals']) {
+                    $batch['pending_apply'] = ['run_id'=>end($batch['review_runs']),'site_id'=>$claim['site_id'],
+                        'hashes'=>array_keys(llama_research_review_proposals($next))];
+                }
+                $count = count($next['proposals']);
             }
-            $batch['statuses'][] = ['site_id'=>$claim['site_id'],'status'=>$status,'count'=>count($next['proposals'])];
+            $batch['statuses'][] = ['site_id'=>$claim['site_id'],'status'=>$status,'count'=>$count];
             $batch['cursor']++;
             foreach (['input_tokens','output_tokens','estimated_microusd','web_calls'] as $key) $result[$key] += (int)($next[$key] ?? 0);
             $result['web_mode'] = $result['web_mode'] || !empty($next['web_mode']);
@@ -227,6 +247,7 @@ function llama_research_batch_apply(PDO $db,int $placeId,int $actor,array $pendi
     if (!$run || (int)$run['actor_user_id'] !== $actor || !is_array($run['result'])) {
         throw new RuntimeException('Saved application group unavailable.');
     }
+    if ($pending['site_id'] === -1) return llama_research_batch_apply_rates($db,$placeId,$actor,$pending,$run);
     $proposals = llama_research_review_proposals($run['result']);
     $states = llama_research_review_states($db,$id,$proposals);
     $linked = llama_research_pilot_linked_ids($db,$placeId);
@@ -305,6 +326,7 @@ function llama_research_batch_apply_finish(PDO $db,int $placeId,string $id,int $
 function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $claim,?callable $runner=null): array
 {
     $siteId = $claim['site_id']; $mode = $claim['mode'];
+    if ($siteId === -1) return llama_research_batch_rates_target($db,$placeId,$mode);
     $result = llama_research_batch_empty();
     $context = null;
     if ($siteId === 0) {
@@ -342,4 +364,105 @@ function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $clai
     } catch (Throwable $e) {
         return ['result'=>$result,'status'=>'Paid research did not complete; cached facts retained. Check usage ledger; not retried.','pause'=>false];
     }
+}
+
+
+/** The price/season step is kept distinct from ordinary question answers.
+ * Source excerpts are validated by the existing rates extractor. No network
+ * request is repeated by the application step.
+ */
+function llama_research_batch_rates_target(PDO $db,int $placeId,string $mode,?callable $runner=null): array
+{
+    $result = llama_research_batch_empty();
+    $context = llama_research_pilot_context($db,$placeId);
+    // Never automatically treat previously edited descriptions as an
+    // official published price. Use the linked RIDB source passages.
+    $sources = array_values(array_filter($context['sources'],static fn(array $s): bool =>
+        preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/',(string)($s['label'] ?? '')) === 1));
+    $scan = llama_research_rates_findings($sources);
+    $sources = array_map(static fn(array $f): array =>
+        ['label'=>$f['source_label'],'text'=>$f['evidence']],$scan['findings']);
+    if (!$sources || $mode === 'free') {
+        return ['result'=>$result,'status'=>'No eligible cached official pricing or seasonal passages','pause'=>false];
+    }
+    $budget = llama_research_budget_snapshot($db);
+    if ($budget['model_id'] !== 'gpt-6-luna' || $budget['available'] < llama_research_pilot_reservation()
+        || llama_research_openai_key(app_config()) === null || !function_exists('curl_init')) {
+        return ['result'=>$result,'status'=>'Paused: insufficient budget or research configuration for Rates & Closures.','pause'=>true];
+    }
+    $input = ['id'=>$placeId,'name'=>$context['name'],'site_count'=>$context['site_count'],
+        'rates_ai'=>true,'sources'=>$sources,'source'=>implode("\n",array_column($sources,'text')),
+        'fields'=>['rates_ai'=>true]];
+    try {
+        $runner ??= static fn(array $input): array => llama_research_pilot_run($db,$input,false);
+        $result = $runner($input);
+        return ['result'=>$result,'status'=>count($result['rate_closure_proposals'] ?? []).' Rates & Closures findings from cached official data','pause'=>false];
+    } catch (Throwable $e) {
+        return ['result'=>$result,'status'=>'Rates & Closures research did not complete; not retried. Check usage ledger.','pause'=>false];
+    }
+}
+
+/** Only the existing exact, supported operations qualify for automatic
+ * acceptance. Other findings remain pending for the owner's review.
+ */
+function llama_research_batch_rate_eligible(array $item): bool
+{
+    if (trim((string)($item['evidence'] ?? '')) === '' || ($item['qualifiers'] ?? null) !== '') return false;
+    if (!preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/',(string)($item['source_label'] ?? ''))) return false;
+    if ($item['kind'] === 'rate') {
+        return llama_research_rates_category($item) !== null
+            && $item['fee_kind'] === 'camping' && $item['unit'] === 'night'
+            && $item['amount_min'] !== '' && $item['amount_max'] !== ''
+            && (float)$item['amount_min'] === (float)$item['amount_max'];
+    }
+    if ($item['kind'] === 'operating_season') return $item['scope'] === 'whole_place'
+        && in_array($item['date_kind'],['annual','dated'],true)
+        && $item['start'] !== '' && $item['end'] !== '';
+    return $item['kind'] === 'reservation' && $item['scope'] === 'whole_place'
+        && $item['reservation_method'] === 'required' && $item['date_kind'] === 'none';
+}
+
+/** Re-read the current rates after each transaction. Seasons go first so
+ * an explicitly seasonal price can use the newly saved exact period.
+ * Existing prices and conflicts are protected by the ordinary rate planner.
+ */
+function llama_research_batch_apply_rates(PDO $db,int $placeId,int $actor,array $pending,array $run): array
+{
+    $id = $pending['run_id'];
+    if ($run['model_id'] !== 'gpt-6-luna-rates' || $run['status'] !== 'completed') {
+        throw new RuntimeException('Saved Rates & Closures findings unavailable.');
+    }
+    $items = llama_research_rates_review_proposals($run['result']);
+    $states = llama_research_review_states($db,$id,$items);
+    $selected = [];
+    foreach ($pending['hashes'] as $hash) {
+        $item = $items[$hash] ?? null;
+        if (!$item) throw new RuntimeException('Saved rate finding changed.');
+        if (($states[$hash]['decision'] ?? 'pending') === 'pending' && llama_research_batch_rate_eligible($item)) {
+            $selected[] = $hash;
+        }
+    }
+    if ($selected) llama_research_review_save($db,$placeId,$id,$actor,$selected,'approved',true,
+        llama_research_review_version($items,$states),true);
+    $ordered = $pending['hashes'];
+    usort($ordered,static fn(string $a,string $b): int =>
+        (int)($items[$b]['kind'] === 'operating_season') <=> (int)($items[$a]['kind'] === 'operating_season'));
+    foreach ($ordered as $hash) {
+        $plan = llama_research_rates_apply_preview($db,$placeId,$id);
+        if (!llama_research_batch_rate_eligible($items[$hash]) || empty($plan['rows'][$hash]['action'])) continue;
+        // Do not auto-create one of several disagreeing operating windows.
+        if ($items[$hash]['kind'] === 'operating_season') {
+            foreach ($items as $otherHash=>$other) {
+                if ($otherHash !== $hash && $other['kind'] === 'operating_season'
+                    && ($plan['states'][$otherHash]['decision'] ?? 'pending') !== 'rejected'
+                    && [$other['date_kind'],$other['start'],$other['end']] !==
+                        [$items[$hash]['date_kind'],$items[$hash]['start'],$items[$hash]['end']]) continue 2;
+            }
+        }
+        llama_research_rates_apply($db,$placeId,$id,$actor,$hash,$plan['version'],true,true);
+    }
+    $states = llama_research_review_states($db,$id,$items);
+    $applied = 0;
+    foreach ($pending['hashes'] as $hash) if (!empty($states[$hash]['applied_at'])) $applied++;
+    return ['applied'=>$applied,'remaining'=>count($pending['hashes'])-$applied];
 }
