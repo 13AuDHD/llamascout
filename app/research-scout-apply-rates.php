@@ -8,7 +8,7 @@ require_once __DIR__ . '/research-scout-apply-place.php';
 function llama_research_rates_review_proposals(array $result): array
 {
     $items=$result['rate_closure_proposals']??null;
-    if (!is_array($items) || !array_is_list($items) || count($items)>60) throw new RuntimeException('Invalid rate proposals.');
+    if (!is_array($items) || !array_is_list($items) || count($items)>120) throw new RuntimeException('Invalid rate proposals.');
     $rows=[];
     foreach ($items as $item) {
         if (!is_array($item) || !is_string($item['source_label']??null)) throw new RuntimeException('Invalid rate proposal.');
@@ -17,6 +17,7 @@ function llama_research_rates_review_proposals(array $result): array
             if (($rule['type']==='integer'?!is_int($v):!is_string($v))
                 || (isset($rule['enum']) && !in_array($v,$rule['enum'],true))) throw new RuntimeException('Invalid rate proposal field.');
         }
+        if (isset($item['source_url']) && !llama_research_pilot_web_url($item['source_url'])) throw new RuntimeException('Invalid rate source URL.');
         $snapshot=$item; ksort($snapshot);
         $hash=hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
         if (isset($rows[$hash])) throw new RuntimeException('Duplicate rate proposal.');
