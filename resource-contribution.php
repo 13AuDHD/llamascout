@@ -84,6 +84,10 @@ $contributionResourceSnapshot = (string) (
 if ($revision) {
     $contributionResourceInput = json_decode($revision['form_data'], true, 512, JSON_THROW_ON_ERROR);
 }
+$resourcePartialObservation = $isUpdate && (!$revision || isset($contributionResourceInput['_resource_observation']));
+if ($resourcePartialObservation && $revision) {
+    $resourceObservationDraft=$contributionResourceInput['_resource_observation'];
+}
 $error = '';
 
 if ($posted) {
@@ -93,10 +97,16 @@ if ($posted) {
         }
         // Preserve the original reviewed photo evidence when a contributor
         // resubmits a corrected Resource form after validation errors.
-        $contributionResourceInput = array_replace(
-            (array) ($contributionResourceInput ?? []),
-            llama_resource_submission_input($_POST)
-        );
+        if ($resourcePartialObservation) {
+            // A new POST replaces the contributor draft, including cleared controls.
+            $resourceObservationDraft=llama_resource_submission_input($_POST);
+            $contributionResourceInput=array_replace((array)($contributionResourceInput??[]),$resourceObservationDraft);
+        } else {
+            $contributionResourceInput = array_replace(
+                (array) ($contributionResourceInput ?? []),
+                llama_resource_submission_input($_POST)
+            );
+        }
         if ($unifiedResourceRelationship && !in_array($resourceParentChoice, ['yes', 'no'], true)) {
             throw new InvalidArgumentException('Choose whether this Resource belongs to a Place.');
         }
@@ -126,7 +136,7 @@ if ($posted) {
         llama_resource_submit(
             $db,
             $userId,
-            $contributionResourceInput,
+            $resourcePartialObservation ? $resourceObservationDraft : $contributionResourceInput,
             $contributionResourceId,
             $contributionResourceSnapshot,
             $contributionRevisionId,
@@ -135,7 +145,8 @@ if ($posted) {
             is_array($_POST['resource_remove_photos'] ?? null)
                 ? $_POST['resource_remove_photos']
                 : [],
-            $publishedOrder
+            $publishedOrder,
+            $resourcePartialObservation
         );
         $kind = $revision ? 'resource-resubmitted' : ($isUpdate ? 'resource-update' : 'resource');
         header('Location: https://account.llamascout.com/contributions.php?submitted=' . $kind, true, 303);
