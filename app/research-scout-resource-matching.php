@@ -44,6 +44,32 @@ function llama_research_resource_near_bounds(array $place,array $rings): ?array
         max(-180,min($xs)-$lonPadding),min(180,max($xs)+$lonPadding)];
 }
 
+/** Explicit strict point-in-polygon test with a two-metre edge buffer.
+ * SQL spatial predicates can differ on coincident edges; an edge or an
+ * imprecise point is never enough evidence to assign a Parent Place.
+ * Rings are already validated GeoJSON longitude/latitude coordinates.
+ */
+function llama_research_resource_strict_interior(array $ring,float $lat,float $lon): bool
+{
+    if (count($ring)<4) return false;
+    $scaleX=111000.0*cos(deg2rad($lat));
+    if ($scaleX<1000.0) return false;
+    $inside=false;
+    for ($i=1;$i<count($ring);$i++) {
+        [$ax,$ay]=[($ring[$i-1][0]-$lon)*$scaleX,($ring[$i-1][1]-$lat)*111000.0];
+        [$bx,$by]=[($ring[$i][0]-$lon)*$scaleX,($ring[$i][1]-$lat)*111000.0];
+        $dx=$bx-$ax; $dy=$by-$ay;
+        $length=$dx*$dx+$dy*$dy;
+        if ($length>0.0) {
+            $t=max(0.0,min(1.0,-($ax*$dx+$ay*$dy)/$length));
+            $x=$ax+$t*$dx; $y=$ay+$t*$dy;
+            if ($x*$x+$y*$y<=4.0) return false;
+        }
+        if (($ay>0.0)!==($by>0.0) && $ax+($bx-$ax)*(-$ay)/($by-$ay)>0.0) $inside=!$inside;
+    }
+    return $inside;
+}
+
 /** Read the actual polygon, not the Place marker or map viewport. */
 function llama_research_resource_map_candidates(PDO $db,int $placeId): array
 {
@@ -80,10 +106,17 @@ function llama_research_resource_map_candidates(PDO $db,int $placeId): array
         ORDER BY r.id,s.service_type LIMIT 1001');
     $stmt->execute([$placeId,$placeId,...$bounds]);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    if (!$rings || $invalidBoundary || !in_array($place['status']??'',['active','featured'],true)) {
-        foreach ($rows as &$row) $row['inside_place']=0;
-        unset($row);
+    $activePlace=in_array($place['status']??'',['active','featured'],true);
+    foreach ($rows as &$row) {
+        $row['inside_place']=0;
+        if (!$activePlace || $invalidBoundary) continue;
+        foreach ($rings as $ring) {
+            if (llama_research_resource_strict_interior($ring,(float)$row['latitude'],(float)$row['longitude'])) {
+                $row['inside_place']=1; break;
+            }
+        }
     }
+    unset($row);
     return ['rows'=>array_slice($rows,0,1000),'complete'=>count($rows)<=1000 && !$invalidBoundary,'place_name'=>(string)$place['name']];
 }
 
