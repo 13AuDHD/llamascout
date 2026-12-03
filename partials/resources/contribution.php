@@ -91,7 +91,7 @@ $resourceEditorUrl = $resourceStaffFields
                         <input type="hidden" name="contribution_kind" value="<?= $resourceFormIsFacility ? 'facility' : 'resource' ?>">
                     <?php endif; ?>
                     <?php if ($resourcePartialObservation): ?>
-                        <p>Reporting: <strong><?= $e($resource['name']) ?></strong>. Answer only what you observed. Blank answers leave existing information unchanged.</p>
+                        <p>Reporting: <strong><?= $e($resource['name']) ?></strong>. Existing facts are filled in for reference. Correct anything that has changed, and answer only what you observed during your visit. Unchanged facts and blank answers leave existing information unchanged.</p>
                     <?php endif; ?>
                     <?php require __DIR__ . '/fields.php'; ?>
                     <?php if ($resourceStaffFields): ?>
