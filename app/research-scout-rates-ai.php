@@ -52,9 +52,21 @@ function llama_research_rates_ai_payload(array $context,bool $web=false): array
             ['from the exact linked public official campground pages supplied in official_pages only',
              'For every finding set source_index to -1 and source_url to the exact consulted official page URL. Provide a short factual paraphrase including the actual amounts, units, dates, exact group label and all material qualifiers; target and qualifiers must appear in that paraphrase. Do not copy long passages.'],
             $payload['instructions']);
-        $payload['instructions'] .= ' Open the exact Recreation.gov campground page first and inspect its Seasons & Fees tab, specifically Facility Rates and Booking Windows if those sections are available to the search tool. Prefer the actual published table over a general summary. Preserve each row's exact Site type (e.g. Standard Electric and Standard Nonelectric) and date window; use night only for overnight campsite rows, not day-use. The booking window is not proof that reservations are required, and a price window alone is not proof of closure. If the tab is not exposed, do not invent its contents. Look for missing rates, operating periods and reservation rules first, but include evidence of contradictory or changed prices or periods so they cannot be applied blindly. Do not repeat an identical cached finding merely to corroborate it. Keep electric, non-electric and other distinct Site categories separate. Do not infer the current price from a review, an unrelated campground, a checkout quote or an expired dated offer. If no permitted exact page can be accessed, return no findings. Do not bypass access restrictions or use visitor reviews.';
+        $payload['instructions'] .= ' Open the supplied exact Recreation.gov URL ending in ?tab=seasons first, rather than searching for the campground name or opening its default tab. Read Facility Rates and Booking Windows from that URL if available. Only consult the supplied agency pages for missing or conflicting details. Prefer the actual published table over a general summary. Preserve each row's exact Site type (e.g. Standard Electric and Standard Nonelectric) and date window; use night only for overnight campsite rows, not day-use. The booking window is not proof that reservations are required, and a price window alone is not proof of closure. If the tab is not exposed, do not invent its contents. Look for missing rates, operating periods and reservation rules first, but include evidence of contradictory or changed prices or periods so they cannot be applied blindly. Do not repeat an identical cached finding merely to corroborate it. Keep electric, non-electric and other distinct Site categories separate. Do not infer the current price from a review, an unrelated campground, a checkout quote or an expired dated offer. If no permitted exact page can be accessed, return no findings. Do not bypass access restrictions or use visitor reviews.';
     }
     return $payload;
+}
+
+/** The public consumer Seasons & Fees tab is the primary rate source. */
+function llama_research_rates_official_pages(array $linkedIds,array $agencyPages): array
+{
+    $urls = [];
+    foreach ($linkedIds as $id) {
+        if (preg_match('/^[0-9]{1,20}$/D',(string)$id)) {
+            $urls[] = 'https://www.recreation.gov/camping/campgrounds/'.$id.'?tab=seasons';
+        }
+    }
+    return array_values(array_unique(array_merge($urls,array_column($agencyPages,'url'))));
 }
 
 /** A web rate must belong to this exact campground, not merely its agency. */
@@ -63,7 +75,7 @@ function llama_research_rate_source_bound(mixed $url,array $linkedIds,array $age
     if (!llama_research_pilot_web_url($url)) return false;
     $p = parse_url($url);
     if (in_array(strtolower($p['host'] ?? ''),['recreation.gov','www.recreation.gov'],true)
-        && !isset($p['query']) && preg_match('~^/camping/campgrounds/([0-9]{1,20})/?$~D',(string)($p['path'] ?? ''),$m)) {
+        && (!isset($p['query']) || $p['query'] === 'tab=seasons') && preg_match('~^/camping/campgrounds/([0-9]{1,20})/?$~D',(string)($p['path'] ?? ''),$m)) {
         return in_array($m[1],$linkedIds,true);
     }
     $key = llama_research_official_page_key($url);
