@@ -332,3 +332,25 @@ check($bulkDoc['rows'][2]['seasons'][0] === $prior['rows'][2]['seasons'][0], 'Ot
 check($bulkDoc['rows'][2]['seasons'][1]['price'] === 0.0, 'Explicit free rate preserved');
 check($bulkDoc['rows'][3] === $prior['rows'][3], 'Other selected Site remains unchanged in later single-Site edit');
 echo "PASS: selected Site partial bulk rate patch, explicit zero, preserved individual baselines and seasons\n";
+
+
+// A reservable picnic pavilion and a group campsite have different rate units.
+$pavilion=['id'=>79,'site_name'=>'Pavilion','raw_site_type'=>'GROUP PICNIC AREA','site_type'=>'group_site'];
+$overnight=['id'=>78,'site_name'=>'Group Camp','raw_site_type'=>'GROUP STANDARD ELECTRIC','site_type'=>'group_site'];
+check(llama_pricing_site_unit($pavilion)==='day' && llama_pricing_site_unit($overnight)==='night'
+    && llama_pricing_site_unit(['place_type'=>'day-use'])==='day','Use actual day-use classification, not group capacity');
+$daily=llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['id'=>'camping','price'=>38],
+]]);
+$previous=$daily['rows'][0];
+$daily=admin_cpr_merge_rates($daily,79,$pavilion,[['season_id'=>7,'rates'=>['weekday'=>60,'weekend'=>75,'holiday'=>90]]]);
+check($daily['rows'][0]===$previous && $daily['rows'][1]['unit']==='day'
+    && $daily['rows'][1]['match']['site_ids']===[79],'Daily Site rates preserve the existing overnight schedule');
+check(llama_pricing_for_site($daily,$pavilion,null,'day')['label']==='$60 to $90 / day','Published pavilion rate uses day');
+check(llama_pricing_for_site($daily,$pavilion)['state']==='unknown'
+    && llama_pricing_for_site($daily,$overnight,null,'day')['state']==='unknown'
+    && llama_pricing_for_site($daily,$overnight)['label']==='$38 / night','Daily and overnight prices cannot cross Site types');
+$dailyOnly=llama_pricing_place_overview($daily,[llama_pricing_for_site($daily,$pavilion,null,'day')]);
+check($dailyOnly===['label'=>'From: $60 / day','status'=>'paid'],'Day-use-only public overview reports daily price and paid status');
+check(llama_pricing_place_overview($daily,[llama_pricing_for_site($daily,$pavilion,null,'day'),llama_pricing_for_site($daily,$overnight)])['label']==='From: $38 / night','Mixed campground overview retains overnight priority');
+echo "PASS: separate day-use Site pricing, overnight isolation and public daily price labels\n";
