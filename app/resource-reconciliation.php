@@ -113,7 +113,7 @@ function llama_resource_reconcile_parent(PDO $db,array $r,array $services,array 
 function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply): array
 {
     if ($actor<1 || $after<0 || !llama_resource_reconcile_ready($db)) throw new InvalidArgumentException('Resource reconciliation unavailable.');
-    $sql='SELECT r.*,p.region,p.source_snapshot,f.tags FROM osm_resource_publications p
+    $sql='SELECT r.*,p.region,p.source_snapshot,f.tags,f.review_reason AS source_review_reason FROM osm_resource_publications p
         JOIN resources r ON r.id=p.resource_id
         LEFT JOIN osm_resource_enrichment_facts f ON f.osm_type=p.osm_type AND f.osm_id=p.osm_id
         WHERE p.disposition="published" AND r.is_active=1 AND r.parent_place_id IS NULL AND r.id>?';
@@ -134,7 +134,8 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
             $lock->execute([$id]); $r=$lock->fetch(PDO::FETCH_ASSOC);
             $result=['id'=>$id,'name'=>$snapshot['name'],'changes'=>[],'reason'=>''];
-            if (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)) {
+            if (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
+                || in_array($snapshot['source_review_reason']??'',['Resource identity or status changed','Resource coordinates edited since import','OSM node moved; confirm location','Source indicates changed access or closure'],true)) {
                 $result['reason']='Changed, verified, restricted or inactive source record';
             } else {
                 $serviceStmt=$db->prepare('SELECT service_type,is_active,sort_order FROM resource_services WHERE resource_id=? FOR UPDATE');
