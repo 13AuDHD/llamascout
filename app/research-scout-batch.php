@@ -398,8 +398,7 @@ function llama_research_batch_rates_target(PDO $db,int $placeId,string $mode,?ca
         'rates_ai'=>true,'sources'=>$sources,'source'=>implode("\n",array_column($sources,'text')),
         'fields'=>['rates_ai'=>true],'locality'=>$context['locality'] ?? '',
         'ridb_ids'=>$linkedIds,'official_web_pages'=>$pages,
-        'official_pages'=>array_merge(array_column($pages,'url'),array_map(
-            static fn(string $id): string => 'https://www.recreation.gov/camping/campgrounds/'.$id,$linkedIds))];
+        'official_pages'=>llama_research_rates_official_pages($linkedIds,$pages)];
     $runner ??= static fn(array $input,bool $search): array => llama_research_pilot_run($db,$input,$search);
     try {
         if ($sources) $result = $runner($input,false);
