@@ -68,7 +68,8 @@ function llama_research_resource_discover(PDO $db,int $placeId,string $runId): a
         foreach ($items as $hash=>$item) {
             $key = $item['key'];
             if ($item['scope'] !== 'place' || !isset(llama_research_resource_definitions()[$key])
-                || ($states[$hash]['decision'] ?? '') === 'rejected') continue;
+                || ($states[$hash]['decision'] ?? '') === 'rejected'
+                || (!empty($batch['auto_apply']) && empty($states[$hash]['applied_at']))) continue;
             if (isset($evidence[$key]) && $evidence[$key]['value'] !== $item['value']) $conflicts[$key] = true;
             $evidence[$key] = $item;
         }
@@ -85,9 +86,11 @@ function llama_research_resource_duplicate(array $candidate,array $rows): bool
 {
     foreach ($rows as $row) {
         if (strcasecmp((string)$row['name'],$candidate['name'])===0
-            || ($candidate['type'] !== 'other' && $row['resource_type']===$candidate['type'])
             || ($candidate['service'] !== 'other' && $row['service_type']===$candidate['service'])
-            || ($candidate['type']==='other' && $row['resource_type']==='other')) return true;
+            || ($candidate['type'] !== 'other' && $row['resource_type']===$candidate['type']
+                && (in_array($candidate['type'],['restroom_facility','shower_facility','laundry','dump_station'],true)
+                    || empty($row['service_type'])))
+            || ($candidate['key']==='amenity_wifi' && preg_match('/\bwi[ -]?fi\b/i',(string)$row['name']))) return true;
     }
     return false;
 }
