@@ -190,6 +190,9 @@ require __DIR__ . '/partials/header.php';
     </header>
     <?php $contributionPickerResourcePage = true; ?>
     <?php require __DIR__ . '/partials/place-report/contribution-tabs.php'; ?>
+    <?php if (!$revision && isset($contributionUpdatePlaceUrl)): ?>
+        <p><a href="<?= $e($contributionUpdatePlaceUrl.'&mode=resource') ?>">Choose another Resource at this Place</a></p>
+    <?php endif; ?>
     <?php if ($revision && !empty($revision['review_notes'])): ?>
         <p class="contribution-message"><?= nl2br($e($revision['review_notes'])) ?></p>
     <?php endif; ?>
