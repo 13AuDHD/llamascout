@@ -73,7 +73,7 @@ function llama_research_apply_place_plan(array $base,array $current,array $propo
         'version'=>hash('sha256',serialize([llama_research_review_version($proposals,$states),$rows,$input]))];
 }
 
-function llama_research_apply_place_preview(PDO $db,int $placeId,string $runId): array
+function llama_research_apply_place_preview(PDO $db,int $placeId,string $runId,?array $selected=null): array
 {
     $run = llama_research_run_get($db,$placeId,$runId);
     if (!$run || !is_array($run['result']) || !in_array($run['status'],['completed','partial'],true)) {
@@ -81,6 +81,7 @@ function llama_research_apply_place_preview(PDO $db,int $placeId,string $runId):
     }
     $proposals = llama_research_review_proposals($run['result']);
     $states = llama_research_review_states($db,$runId,$proposals);
+    if ($selected !== null) $proposals = array_intersect_key($proposals,array_fill_keys($selected,true));
     if (!llama_report_current_store_available($db)) {
         throw new RuntimeException('Canonical current-answer storage is unavailable.');
     }
@@ -89,7 +90,7 @@ function llama_research_apply_place_preview(PDO $db,int $placeId,string $runId):
 }
 
 /** Apply only approved, still-unanswered Place facts in one audited transaction. */
-function llama_research_apply_place(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed,bool $automatic=false): int
+function llama_research_apply_place(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed,bool $automatic=false,?array $selected=null): int
 {
     if ($placeId<1 || $actor<1 || !$confirmed || !preg_match('/^[a-f0-9]{32}$/D',$runId)
         || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Confirm the application preview first.');
@@ -102,7 +103,7 @@ function llama_research_apply_place(PDO $db,int $placeId,string $runId,int $acto
         $lock = $db->prepare('SELECT run_id FROM research_scout_runs WHERE run_id=? AND place_id=? FOR UPDATE');
         $lock->execute([$runId,$placeId]);
         if (!$lock->fetchColumn()) throw new InvalidArgumentException('Saved research not found for this Place.');
-        $plan = llama_research_apply_place_preview($db,$placeId,$runId);
+        $plan = llama_research_apply_place_preview($db,$placeId,$runId,$selected);
         if (!hash_equals($plan['version'],$version)) {
             throw new InvalidArgumentException('Answers, approvals or applicability changed. Review the new preview before applying.');
         }
