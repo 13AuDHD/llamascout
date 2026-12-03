@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__.'/ridb-catalog.php';
+
 /**
  * Production/RIDB reconciliation.
  *
@@ -424,11 +426,9 @@ function llama_ridb_status_catalog_facilities(
         );
 
     if ($state !== '') {
-        $where[] =
-            'f.state_code = ?';
-
-        $params[] =
-            $state;
+        $where[] = 'UPPER(TRIM(f.state_code)) IN (?, ?)';
+        $params[] = $state;
+        $params[] = strtoupper(llama_ridb_catalog_state_options()[$state] ?? $state);
     }
 
     $type =
