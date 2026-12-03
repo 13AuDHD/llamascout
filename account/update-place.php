@@ -180,6 +180,59 @@ if (
 
 
 
+// Real Resource contributions have their own form and moderation target.
+ // A separate GET view keeps its controls and photos out of the Place/Site POST.
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+    && (($_GET['mode'] ?? '') === 'resource' || isset($_GET['resource_id']))) {
+    require_once dirname(__DIR__).'/app/resource-submissions.php';
+    $contributionResourceOptions = [];
+    if (admin_resources_tables_ready($db) && llama_resource_parent_place_ready($db)) {
+        $contributionResourceOptions = llama_resources($db, null, true, $placeId);
+    }
+    $contributionResourceId = filter_var($_GET['resource_id'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+    $contributionResource = [];
+    if ($contributionResourceId === false) {
+        http_response_code(404); exit('Resource not found for this Place.');
+    }
+    foreach ($contributionResourceOptions as $option) {
+        if ((int)$option['id'] === $contributionResourceId) { $contributionResource=$option; break; }
+    }
+    if ($contributionResourceId > 0 && !$contributionResource) {
+        http_response_code(404); exit('Resource not found for this Place.');
+    }
+    $contributionReturnPlace = $slug;
+    $contributionIsFacility = true;
+    $contributionParentPlaceName = (string)$place['name'];
+    $contributionResourceSnapshot = $contributionResource ? llama_resource_snapshot($contributionResource) : '';
+    $contributionUpdatePlaceUrl = 'https://account.llamascout.com/update-place.php?slug='.rawurlencode($slug);
+    $contributionUpdateResourceMode = true;
+    $contributionPickerResourcePage = true;
+    $standaloneResourceForm = true;
+    $pageTitle = 'Suggest a Resource Update | Llama Scout';
+    $pageStyles = ['site/pages/add-place.css','account/pages/update-place.css','site/features/place-report-form.css',
+        'site/features/contribution-tabs.css','site/features/resource-form.css','photo-uploader.css'];
+    $e = static fn(mixed $value):string => htmlspecialchars((string)$value,ENT_QUOTES,'UTF-8');
+    require dirname(__DIR__).'/partials/header.php';
+    ?>
+    <section class="contribution-page place-update-page">
+        <header class="contribution-header place-update-header">
+            <p class="eyebrow">Update this Place</p>
+            <h1><?= $e($place['name']) ?></h1>
+        </header>
+        <?php require dirname(__DIR__).'/partials/place-report/contribution-tabs.php'; ?>
+        <?php if (!$contributionResourceOptions): ?>
+            <section class="contribution-section"><div class="contribution-section-body">
+                <p>There are no Resources linked to this Place yet.</p>
+            </div></section>
+        <?php else: ?>
+            <?php require dirname(__DIR__).'/partials/resources/contribution.php'; ?>
+        <?php endif; ?>
+    </section>
+    <?php
+    require dirname(__DIR__).'/partials/footer.php';
+    exit;
+}
+
 /* Existing scoped answers and inherited Place/Area context for the report.
  * Auth and Complete Access are checked above. This is a read-only action.
  */
@@ -469,35 +522,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $reportTargetId =
         (int) $editScopedPayload['id'];
 } elseif (
-    $_SERVER['REQUEST_METHOD'] === 'GET'
-    && !$isNeedsChanges
+    $_SERVER['REQUEST_METHOD'] === 'GET' && !$isNeedsChanges
     && (string) ($_GET['report_scope'] ?? '') === 'area'
 ) {
-    // A Place page Area deep link opens a new report targeting that exact
-    // canonical Area. Never interpret a map feature ID as a Place or Site.
-    // Verify the Area belongs to this Place before rendering any form.
-    require_once dirname(__DIR__) . '/app/place-report/report-targets.php';
-    $requestedAreaId = filter_var(
-        $_GET['report_target'] ?? null,
-        FILTER_VALIDATE_INT,
-        ['options' => ['min_range' => 1]]
-    );
-    $requestedSource = (string) ($_GET['report_source'] ?? '');
-    if ($requestedSource !== 'map_feature' || $requestedAreaId === false) {
-        http_response_code(404);
-        exit('The requested Resource is invalid. Return to the Place page and select a Resource.');
+    // Legacy links must not interpret a map feature ID as a Resource ID.
+    header('Location: /update-place.php?slug='.rawurlencode($slug).'&mode=resource',true,303);
+    exit;
+} elseif (
+    $_SERVER['REQUEST_METHOD'] === 'GET' && !$isNeedsChanges
+    && (string) ($_GET['mode'] ?? '') === 'site'
+) {
+    require_once dirname(__DIR__).'/app/place-report/report-targets.php';
+    $siteTargets = array_values(array_filter(llama_report_targets($db,$placeId),
+        static fn(array $target):bool => $target['scope']==='site'));
+    if (!$siteTargets) {
+        header('Location: /update-place.php?slug='.rawurlencode($slug),true,303);
+        exit;
     }
-    try {
-        $verifiedArea = llama_report_verified_target(
-            $db, $placeId, 'area', 'map_feature', (int) $requestedAreaId
-        );
-    } catch (InvalidArgumentException) {
-        http_response_code(404);
-        exit('This Resource is no longer available for the selected Place.');
-    }
-    $reportTargetScope = 'area';
-    $reportTargetSource = 'map_feature';
-    $reportTargetId = (int) $verifiedArea['id'];
+    $reportTargetScope='site';
+    $reportTargetSource=(string)$siteTargets[0]['source'];
+    $reportTargetId=(int)$siteTargets[0]['id'];
 } else {
     $reportTargetScope =
         'place';
@@ -558,6 +602,9 @@ if (
                 exit;
             }
 
+            if ($reportTargetScope === 'area') {
+                throw new InvalidArgumentException('Select a real Resource using the Resource tab. Legacy Area reports are no longer accepted as new updates.');
+            }
             if ($reportTargetIsScoped) {
                 require_once dirname(__DIR__) . '/app/place-report/scoped-update-review.php';
 
@@ -1120,6 +1167,7 @@ $e =
         <div class="contribution-tab-shell" data-contribution-tabs
             data-contribution-initial="<?= $reportTargetIsScoped ? ((string) $reportTargetScope === 'area' ? 'area' : 'site') : 'place' ?>">
             <?php if (!$isScopedNeedsChanges): ?>
+                <?php $contributionUpdatePlaceUrl = 'https://account.llamascout.com/update-place.php?slug='.rawurlencode($slug); ?>
                 <?php require dirname(__DIR__) . '/partials/place-report/contribution-tabs.php'; ?>
             <?php endif; ?>
         <form
@@ -1177,7 +1225,9 @@ $e =
              */
             /* Reporting target is displayed inside the established report form. */
             require_once dirname(__DIR__) . '/app/place-report/report-targets.php';
-            $availableReportTargets = llama_report_targets(db(), $placeId);
+            $availableReportTargets = array_values(array_filter(llama_report_targets($db, $placeId),
+                static fn(array $target):bool => $target['scope'] !== 'area'
+                    || ($isScopedNeedsChanges && $reportTargetScope === 'area')));
 
             // Preserve canonical typed answers when a moderator requests
             // changes or a POST fails validation. Multi-select sets (including
@@ -1230,7 +1280,7 @@ $e =
                             data-report-target-search
                             <?= $isScopedNeedsChanges ? 'disabled' : '' ?>
                         >
-                            <?php foreach (['place' => 'Entire Place', 'area' => 'Resources', 'site' => 'Sites'] as $targetGroup => $targetGroupLabel): ?>
+                            <?php foreach (['place' => 'Entire Place', 'area' => 'Legacy Area (revision only)', 'site' => 'Sites'] as $targetGroup => $targetGroupLabel): ?>
                                 <?php
                                 $groupTargets = array_values(array_filter(
                                     $availableReportTargets,
