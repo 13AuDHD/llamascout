@@ -106,9 +106,11 @@ $siteRules = llama_report_questions_for_scope('site', true);
 $assert(isset($siteRules['pets_allowed'], $siteRules['generator_prohibited'])
     && in_array('site', (array) $siteRules['pets_allowed']['report_scopes'], true),
     'Rules must remain available to Site Update after hiding Place-form controls.');
-$assert(str_contains($tabs, 'data-contribution-mode="area" aria-pressed="false">Resource</button>')
-    && str_contains($page, "'area' => 'Resources'"),
-    'Public Update navigation must say Resource while retaining legacy target IDs.');
+$assert(str_contains($tabs, 'data-update-resource-navigation')
+    && str_contains($page, 'llama_resources($db, null, true, $placeId)')
+    && str_contains($page, "'area' => 'Legacy Area (revision only)'")
+    && str_contains($page, 'partials/resources/contribution.php'),
+    'Public Update must use real linked Resource records and retain legacy Area only for revisions.');
 $assert(!str_contains($js, 'function prefillRecordedFact(field)')
     && !str_contains($js, 'FRESH_OBSERVATION_GROUPS')
     && str_contains($js, "normalizedControlValue(f, values.get(f.key)) : ''")

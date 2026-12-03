@@ -36,6 +36,7 @@ $resourceEditorUrl = $resourceStaffFields
     <?php endif; ?>
 
     <?php if (!$resourceStaffFields && isset($contributionResourceOptions)): ?>
+        <?php $resourceServiceLabels = llama_resource_service_types(); ?>
         <form method="get" action="https://account.llamascout.com/update-place.php" class="resource-target-picker">
             <input type="hidden" name="slug" value="<?= $e($contributionReturnPlace) ?>">
             <input type="hidden" name="mode" value="resource">
@@ -45,7 +46,14 @@ $resourceEditorUrl = $resourceStaffFields
                     <option value="">Choose a Resource</option>
                     <?php foreach ($contributionResourceOptions as $option): ?>
                         <option value="<?= (int) $option['id'] ?>" <?= (int) ($resource['id'] ?? 0) === (int) $option['id'] ? 'selected' : '' ?>>
-                            <?= $e($option['name']) ?>
+                            <?php
+                            $labels = [];
+                            foreach ((array)($option['services'] ?? []) as $service) {
+                                $key = (string)($service['service_type'] ?? '');
+                                if (isset($resourceServiceLabels[$key]) && !empty($service['is_active'])) $labels[]=$resourceServiceLabels[$key];
+                            }
+                            ?>
+                            <?= $e($option['name'].($labels ? ' · '.implode(', ',array_unique($labels)) : '')) ?>
                         </option>
                     <?php endforeach; ?>
                 </select>

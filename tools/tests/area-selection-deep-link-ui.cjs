@@ -1,7 +1,8 @@
 'use strict';
 
 // The selected Area must be as durable and self-contained as a selected Site:
-// URL -> record ID -> canonical Area API -> Area answers -> Area update form.
+// URL -> record ID -> canonical Area API -> Area answers. Legacy update links
+// now lead to the real Resource selector, not an obsolete Area submission.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,11 +17,18 @@ const hero = read('partials/place/hero.php');
 const saveService = read('app/admin-place-areas.php');
 
 assert.match(hero, /data-place-suggest-update/);
-assert.match(updatePhp, /llama_report_verified_target\(/,
-    'The Area update link must be verified against the Place before use');
-assert.match(updatePhp, /\$reportTargetScope = 'area'/);
-assert.match(updatePhp, /\$reportTargetSource = 'map_feature'/);
-assert.match(updatePhp, /\$reportTargetId = \(int\) \$verifiedArea\['id'\]/);
+// Legacy Area read links remain supported, but must not open a new
+// Area contribution or reinterpret a map feature ID as a Resource ID.
+assert.match(updatePhp, /\$_GET\['report_scope'\] \?\? ''\) === 'area'/);
+assert.match(updatePhp, /header\('Location: \/update-place\.php\?slug='\.rawurlencode\(\$slug\)\.'&mode=resource',true,303\)/);
+assert.match(updatePhp, /llama_resources\(\$db, null, true, \$placeId\)/,
+    'The new Resource selector must use real active linked records');
+assert.match(updatePhp, /\$contributionResourceId > 0 && !\$contributionResource/,
+    'Reject a Resource that is not in the selected Place inventory');
+assert.match(updatePhp, /if \(\$reportTargetScope === 'area'\) \{\s*throw new InvalidArgumentException/,
+    'New legacy Area updates must not be accepted');
+assert.match(updatePhp, /\$isScopedNeedsChanges && \$reportTargetScope === 'area'/,
+    'Existing Area revisions must remain available');
 assert.match(areaApi, /llama_report_verified_target\(\s*\$db, \$placeId, 'area', 'map_feature', \$areaId/,
     'Area API must use canonical Area ownership, not the Place record');
 assert.match(saveService, /admin_place_save_area_answers\(/);
@@ -177,5 +185,5 @@ function setupExplorer(url) {
     assert.ok(requests.some(item => item.includes('area=56')));
     reportDom.window.close();
 
-    console.log('PASS: Area URL, reload, selection, isolated answers, stale-fetch safety, and target-specific updates');
+    console.log('PASS: Area URL, reload, selection, isolated answers, stale-fetch safety, and legacy update routing');
 })().catch(error => { console.error(error); process.exitCode = 1; });
