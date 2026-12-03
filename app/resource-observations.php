@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /** Convert a published record to the shared editor's complete input shape.
- * Keep this baseline server-side; a contributor never sees prefilled answers.
+ * Keep the complete baseline server-side for sparse moderation.
  */
 function llama_resource_observation_baseline(array $current): array
 {
@@ -19,6 +19,32 @@ function llama_resource_observation_baseline(array $current): array
     $base['experience']=$current['experience']??[];
     $base['experience_present']='1';
     return $base;
+}
+
+/** Published facts may be corrected; visit-specific answers remain fresh. */
+function llama_resource_observation_fact_keys(): array
+{
+    return ['name','resource_type','marker_service_type','access_policy','coordinates',
+        'street_address','city','county','state_region','postal_code','country_code',
+        'phone','website_url','hours_mode','fixed_open_hour','fixed_close_hour','weekly_hours'];
+}
+
+function llama_resource_observation_service_fact_keys(): array
+{
+    return ['fee_status','fee_description','access_notes'];
+}
+
+/** Compare browser scalars with DB scalars, ignoring representation types. */
+function llama_resource_observation_same($a,$b): bool
+{
+    if (is_array($a) || is_array($b)) {
+        if (!is_array($a) || !is_array($b) || count($a)!==count($b)) return false;
+        foreach ($a as $key=>$value) {
+            if (!array_key_exists($key,$b) || !llama_resource_observation_same($value,$b[$key])) return false;
+        }
+        return true;
+    }
+    return trim((string)$a)===trim((string)$b);
 }
 
 /** Explicit answers only. Empty string is omitted; zero and Unknown are
@@ -54,6 +80,23 @@ function llama_resource_observation_merge(array $current,array $input): array
             }
         }
     }
+    // Hours are one proposed schedule: compare the active fields only.
+    if (isset($patch['hours_mode']) && llama_resource_observation_same($patch['hours_mode'],$base['hours_mode']??null)) {
+        $same=true;
+        foreach (['fixed_open_hour','fixed_close_hour','weekly_hours'] as $key) {
+            if (!isset($patch[$key])) continue;
+            $old=$base[$key]??null;
+            if ($key==='weekly_hours' && is_array($old)) {
+                $old=array_map(static fn($row)=>array_intersect_key($row,array_flip(['open_hour','close_hour'])),$old);
+            }
+            if (!llama_resource_observation_same($patch[$key],$old)) $same=false;
+        }
+        if ($same) foreach (['hours_mode','fixed_open_hour','fixed_close_hour','weekly_hours'] as $key) unset($patch[$key]);
+    }
+    foreach (llama_resource_observation_fact_keys() as $key) {
+        if (in_array($key,['hours_mode','fixed_open_hour','fixed_close_hour','weekly_hours'],true)) continue;
+        if (isset($patch[$key]) && llama_resource_observation_same($patch[$key],$base[$key]??null)) unset($patch[$key]);
+    }
     $full=array_replace($base,$patch);
     foreach ($raw['services']??[] as $key=>$row) {
         if (!isset(llama_resource_service_types()[$key])) throw new InvalidArgumentException('Choose a valid Service.');
@@ -63,7 +106,12 @@ function llama_resource_observation_merge(array $current,array $input): array
         if (!isset($base['services'][$key])) {
             $full['services'][$key]=['enabled'=>'1','status'=>'unknown','fee_status'=>'unknown'];
             $patch['services'][$key]=['enabled'=>'1']+$values;
-        } elseif ($values) $patch['services'][$key]=$values;
+        } else {
+            foreach (llama_resource_observation_service_fact_keys() as $field) {
+                if (isset($values[$field]) && llama_resource_observation_same($values[$field],$base['services'][$key][$field]??null)) unset($values[$field]);
+            }
+            if ($values) $patch['services'][$key]=$values;
+        }
         $full['services'][$key]=array_replace($full['services'][$key],$values);
     }
     $experience=llama_resource_experience_clean($raw['experience']??[],array_keys($full['services']));
@@ -78,17 +126,19 @@ function llama_resource_observation_merge(array $current,array $input): array
     return ['full'=>$full,'patch'=>$patch];
 }
 
-/** Existing Service cards remain available as question scope, with no
- * preselected status, fee, or Experience answers. */
+/** Existing facts are editable context; operational status and Experience
+ * start unanswered. Revisions overlay the contributor's own proposal. */
 function llama_resource_observation_form(array $current,array $patch=[]): array
 {
-    $form=$patch;
+    $baseline=llama_resource_observation_baseline($current);
+    $form=array_replace(array_intersect_key($baseline,array_flip(llama_resource_observation_fact_keys())),$patch);
     $form['parent_place_id']=(int)($current['parent_place_id']??0);
     $form['experience']=$patch['experience']??[];
-    $form['weekly_hours']=$patch['weekly_hours']??[];
+    $form['weekly_hours']=$form['weekly_hours']??[];
     $form['services']=[];
-    foreach (llama_resource_observation_baseline($current)['services'] as $key=>$_) {
-        $form['services'][$key]=['enabled'=>'1']+($patch['services'][$key]??[]);
+    foreach ($baseline['services'] as $key=>$row) {
+        $facts=array_intersect_key($row,array_flip(llama_resource_observation_service_fact_keys()));
+        $form['services'][$key]=['enabled'=>'1']+array_replace($facts,$patch['services'][$key]??[]);
     }
     foreach ($patch['services']??[] as $key=>$row) {
         if (!isset($form['services'][$key])) $form['services'][$key]=['enabled'=>'1']+$row;
