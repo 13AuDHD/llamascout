@@ -560,6 +560,36 @@ $check('Official web pricing binds evidence to exact campground and preserves di
     $assert(!$plan['rows'][$hash]['action'],'Disagreement must prevent automatic price application');
 });
 
+$check('Campground Resource reconciliation preserves distinct mapped facilities and rejects ambiguous ownership', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-resource-matching.php';
+    $candidate=['service'=>'dump_station'];
+    $row=['id'=>12,'name'=>'RV dump station (Arizona node 12410159151)','source_external_id'=>'node/12410159151',
+        'source_provider'=>'OpenStreetMap','latitude'=>'35.1234567','longitude'=>'-112.1234567',
+        'is_active'=>1,'service_active'=>1,'service_type'=>'dump_station','inside_place'=>1,'other_place'=>0,
+        'verified_at'=>null,'parent_place_id'=>null,'access_policy'=>'unknown'];
+    $assert(llama_research_resource_match_decision($row,$candidate)==='link','Exact interior and generic service match qualifies');
+    foreach ([['inside_place'=>0],['other_place'=>1],['verified_at'=>'2026-12-01'],['is_active'=>0],
+        ['service_active'=>0],['name'=>'Speedway #1234'],['access_policy'=>'public'],['source_provider'=>'Manual']] as $change) {
+        $assert(llama_research_resource_match_decision(array_replace($row,$change),$candidate)==='review',
+            'Uncertain ownership and existing curated data must not be moved automatically');
+    }
+    $assert(llama_research_resource_match_decision(array_replace($row,['service_type'=>'toilet']),$candidate)==='unrelated',
+        'Matching must use individual Services');
+    $other=array_replace($row,['id'=>13,'source_external_id'=>'node/13','name'=>'RV dump station','longitude'=>'-112.1235000']);
+    $matches=llama_research_resource_match_findings(['dump'=>$candidate],['rows'=>[$row,$other],'complete'=>true]);
+    $assert(count($matches['dump']['mapped_matches'])===2,'Separate physical points remain separate records');
+    $assert(llama_research_resource_generic_name('RV dump station (Arizona node 12410159151)','dump_station','node/12410159151')
+        && !llama_research_resource_generic_name('Speedway #1234','dump_station','node/12410159151'),
+        'Only generic imported names are replaced');
+    $source=file_get_contents(dirname(__DIR__).'/app/research-scout-resource-matching.php');
+    $apply=file_get_contents(dirname(__DIR__).'/app/research-scout-resources.php');
+    $assert(str_contains($source,'ST_Contains(') && str_contains($source,'ST_Intersects(')
+        && str_contains($source,'UPDATE resources SET parent_place_id=?,name=?,slug=?,updated_by=?'),
+        'Boundary matching and narrow writes preserve the existing identity and service data');
+    $assert(strpos($apply,'llama_research_resource_link_mapped(')<strpos($apply,'admin_resource_save(')
+        && str_contains($apply,'no duplicate created.'),'Existing mapped Resources must be considered before creation');
+});
+
 $check('Research Scout creates only supported shared Resource candidates without invented GPS', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $answer=static fn($value):array=>['recorded'=>true,'state'=>'answered','value'=>$value];
