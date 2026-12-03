@@ -66,7 +66,7 @@ const html = [
     '<nav data-contribution-picker>',
     '<button data-contribution-mode="place" type="button">Place</button>',
     '<button data-contribution-mode="site" type="button">Site</button>',
-    '<button data-contribution-mode="area" type="button">Resource</button>',
+    '<a data-update-resource-navigation href="https://account.llamascout.com/update-place.php?slug=test&amp;mode=resource">Resource</a>',
     '</nav>',
     '<form class="place-update-form">',
     '<section class="place-update-report-target">',
@@ -152,7 +152,12 @@ const html = [
             }
         };
     };
+    let navigationWarnings=0;
+    w.confirm=()=>{navigationWarnings++;return false;};
     w.eval(script);
+    const resourceLink=d.querySelector('[data-update-resource-navigation]');
+    assert.ok(resourceLink.href.endsWith('&mode=resource'),'Real Resource tab is a separate navigation link.');
+    assert.equal(resourceLink.hasAttribute('disabled'),false,'Resource navigation must not depend on legacy Area availability.');
     const flush = async () => { await Promise.resolve(); await new Promise(resolve=>setTimeout(resolve, 20)); };
     const get = key => d.querySelector('[data-scoped-question="' + key + '"]');
     const value = key => get(key)?.querySelector('input, select, textarea')?.value;
@@ -241,6 +246,11 @@ const html = [
     name.dispatchEvent(new w.Event('input',{bubbles:true}));
     assert.deepEqual(JSON.parse(report.value),[{key:'site_number',value:'14B'}]);
     assert.deepEqual(JSON.parse(identity.value),{name:'Rocky Camp East'});
+    const switchResource = new w.MouseEvent('click',{bubbles:true,cancelable:true});
+    resourceLink.dispatchEvent(switchResource);
+    assert.equal(navigationWarnings,1,'Switching with a Site draft must warn before navigation.');
+    assert.ok(switchResource.defaultPrevented,'Cancel keeps the exact Site draft in place.');
+    assert.deepEqual(JSON.parse(report.value),[{key:'site_number',value:'14B'}]);
 
     selected.value='site:campsite_record:11';
     selected.dispatchEvent(new w.Event('change',{bubbles:true}));
