@@ -354,3 +354,27 @@ $dailyOnly=llama_pricing_place_overview($daily,[llama_pricing_for_site($daily,$p
 check($dailyOnly===['label'=>'From: $60 / day','status'=>'paid'],'Day-use-only public overview reports daily price and paid status');
 check(llama_pricing_place_overview($daily,[llama_pricing_for_site($daily,$pavilion,null,'day'),llama_pricing_for_site($daily,$overnight)])['label']==='From: $38 / night','Mixed campground overview retains overnight priority');
 echo "PASS: separate day-use Site pricing, overnight isolation and public daily price labels\n";
+
+
+// Equipment-specific prices are independent of capacity and hookups.
+$tent=['id'=>91,'site_type'=>'tent_site','raw_site_type'=>'TENT ONLY NONELECTRIC'];
+$rv=['id'=>92,'site_type'=>'rv_site','raw_site_type'=>'RV NONELECTRIC'];
+$mixed=['id'=>93,'site_type'=>'mixed_site','raw_site_type'=>'STANDARD NONELECTRIC'];
+$equipmentRates=llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['id'=>admin_cpr_group_key('','none','','tent_site'),'name'=>'Tent only','match'=>['site_type'=>'tent_site','hookups'=>'none'],'seasons'=>[
+        ['name'=>'Peak 2026','start'=>'2026-08-15','end'=>'2026-12-31','recurring'=>false,'price'=>24],
+        ['name'=>'Peak 2027','start'=>'2027-01-01','end'=>'2027-04-15','recurring'=>false,'price'=>24]]],
+    ['id'=>admin_cpr_group_key('','none','','rv_site'),'name'=>'RV','match'=>['site_type'=>'rv_site','hookups'=>'none'],'seasons'=>[
+        ['name'=>'Peak 2026','start'=>'2026-08-15','end'=>'2026-12-31','recurring'=>false,'price'=>28],
+        ['name'=>'Peak 2027','start'=>'2027-01-01','end'=>'2027-04-15','recurring'=>false,'price'=>28]]],
+]]);
+foreach (['2026-12-31','2027-01-01','2027-04-15'] as $date) {
+    check(llama_pricing_for_site($equipmentRates,$tent,$date)['label']==='$24 / night','Tent only receives its published rate');
+    check(llama_pricing_for_site($equipmentRates,$rv,$date)['label']==='$28 / night','RV receives its published rate');
+    check(llama_pricing_for_site($equipmentRates,$mixed,$date)['state']==='unknown','Mixed Site does not inherit either restricted rate');
+}
+check(llama_pricing_for_site($equipmentRates,['raw_site_type'=>'UNKNOWN'],'2027-01-01')['state']==='needs_review','Unknown equipment type must not receive an arbitrary rate');
+check(llama_pricing_for_site($equipmentRates,array_replace($rv,['electric_hookup'=>true]),'2027-01-01')['state']==='unknown','Equipment and hookup selectors combine');
+check(admin_cpr_group_key('','none','')==='cpr-group--none-any','Old rate group identifiers stay unchanged');
+check($equipmentRates['rows'][0]['match']['site_type']==='tent_site' && $equipmentRates['rows'][1]['match']['site_type']==='rv_site','Validated rows retain independent Site type selectors');
+echo "PASS: Tent-only, RV and mixed Site pricing, cross-year seasons and legacy group identity\n";
