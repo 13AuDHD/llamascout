@@ -114,6 +114,12 @@ require __DIR__ . '/_header.php';
                 <?php endforeach; ?>
                 <p><?= !empty($batch['auto_apply']) ? 'See saved evidence, applied answers and remaining exceptions.':'Review and apply supported answers through the existing Place and Site workflows.' ?> Groups split automatically at the existing review limit.</p>
             <?php endif; ?>
+            <?php if (!empty($batch['rates_runs'])): ?>
+                <h3>Rates &amp; Closures</h3>
+                <?php foreach ($batch['rates_runs'] as $rateId): ?>
+                    <p><a class="admin-button is-muted" href="/research-rates-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($rateId) ?>">View researched pricing and seasons</a></p>
+                <?php endforeach; ?>
+            <?php endif; ?>
             <?php if ($complete): ?>
                 <p><strong><?= !empty($batch['auto_apply']) ? 'Research and automatic enrichment complete.':'Research queue complete.' ?></strong> Unavailable or interrupted sources are listed below, not assumed to be No answers.</p>
             <?php elseif ($batch['inflight'] !== null): ?>
@@ -142,12 +148,12 @@ require __DIR__ . '/_header.php';
             <?php if ($batch['statuses']): ?>
                 <details><summary>Completed target results (<?= count($batch['statuses']) ?>)</summary>
                     <ul><?php foreach ($batch['statuses'] as $status): ?>
-                        <li><?= (int)$status['site_id'] === 0 ? 'Place':'Site record #'.(int)$status['site_id'] ?>: <?= moderation_e($status['status']) ?> · <?= (int)$status['count'] ?> proposed answers</li>
+                        <li><?= (int)$status['site_id'] === -1 ? 'Rates &amp; Closures' : ((int)$status['site_id'] === 0 ? 'Place':'Site record #'.(int)$status['site_id']) ?>: <?= moderation_e($status['status']) ?> · <?= (int)$status['count'] ?> proposed answers</li>
                     <?php endforeach; ?></ul>
                 </details>
             <?php endif; ?>
         <?php elseif ($models && $nonce !== ''): ?>
-            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place and remaining eligible individual Site questions. The web mode uses exact Recreation.gov Site pages. Visitor-review ingestion is not enabled.</p>
+            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place, remaining eligible individual Site questions and published pricing and seasons from cached official data. The web mode uses exact Recreation.gov Site pages. Visitor-review ingestion is not enabled.</p>
             <p>Paid requests use the existing shared budget and pause when the next conservative reservation cannot fit. Actual usage varies and a failed request may retain its reservation. This is not a fixed-price estimate.</p>
             <?php if ($budget): ?><p>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.</p><?php endif; ?>
             <form method="post" action="<?= moderation_e($url) ?>">
@@ -160,7 +166,7 @@ require __DIR__ . '/_header.php';
                     <option value="local">Cached facts + AI for Place and Sites</option>
                     <option value="web" selected>Cached facts + AI + official web research</option>
                 </select>
-                <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically fill supported unanswered Place and Site questions using saved evidence. Preserve existing answers; leave uncertain or unmatched web sources for review.</label></p>
+                <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically fill supported unanswered Place and Site questions, eligible published nightly rates and operating seasons using saved evidence. Preserve existing answers; leave uncertain or unmatched web sources for review.</label></p>
                 <p><label><input type="checkbox" name="confirm" value="1" required> Start the selected research mode for this campground. Paid modes may use the configured Research Scout budget without another Site confirmation.</label></p>
                 <button class="admin-button" type="submit">Start campground research</button>
             </form>
