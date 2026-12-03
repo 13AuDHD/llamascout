@@ -153,7 +153,7 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
     return $models;
 }
 
-function llama_research_apply_site_preview(PDO $db,int $placeId,string $runId): array
+function llama_research_apply_site_preview(PDO $db,int $placeId,string $runId,?array $selected=null): array
 {
     $run = llama_research_run_get($db,$placeId,$runId);
     if (!$run || !is_array($run['result']) || !in_array($run['status'],['completed','partial'],true)) {
@@ -162,13 +162,14 @@ function llama_research_apply_site_preview(PDO $db,int $placeId,string $runId): 
     if (!llama_report_current_store_available($db)) throw new RuntimeException('Canonical current answers unavailable.');
     $proposals = llama_research_review_proposals($run['result']);
     $states = llama_research_review_states($db,$runId,$proposals);
+    if ($selected !== null) $proposals = array_intersect_key($proposals,array_fill_keys($selected,true));
     $plan = llama_research_apply_site_plan(llama_research_apply_site_models($db,$placeId),$proposals,$states);
     $plan['original_site_count'] = (int)$run['site_count'];
     return $plan;
 }
 
 /** One atomic batch. An applied proposal is not replayed against future Sites. */
-function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed,bool $automatic=false): array
+function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $actor,string $version,bool $confirmed,bool $automatic=false,?array $selected=null): array
 {
     if ($placeId<1 || $actor<1 || !$confirmed || !preg_match('/^[a-f0-9]{32}$/D',$runId)
         || !preg_match('/^[a-f0-9]{64}$/D',$version)) throw new InvalidArgumentException('Confirm the Site application preview.');
@@ -183,7 +184,7 @@ function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $acto
         $lock = $db->prepare('SELECT id FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');
         $lock->execute([$placeId]);
         $lock->fetchAll(PDO::FETCH_COLUMN);
-        $plan = llama_research_apply_site_preview($db,$placeId,$runId);
+        $plan = llama_research_apply_site_preview($db,$placeId,$runId,$selected);
         if (!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Site inventory, answers or approvals changed. Review again.');
         if (!$plan['write_count']) throw new InvalidArgumentException('No approved unanswered Site fields are ready.');
         if ($plan['write_count']>5000) throw new InvalidArgumentException('Batch exceeds 5,000 answers. Approve a smaller group first.');
