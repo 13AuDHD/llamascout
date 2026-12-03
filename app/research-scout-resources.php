@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/admin-resources.php';
 require_once __DIR__.'/research-scout-reviews.php';
+require_once __DIR__.'/research-scout-resource-matching.php';
 
 /** A positive shared amenity proves presence, not its location, quantity,
  * access policy, fee, or that several services share one building. */
@@ -75,7 +76,9 @@ function llama_research_resource_discover(PDO $db,int $placeId,string $runId): a
         }
     }
     foreach ($conflicts as $key=>$_) unset($evidence[$key]);
-    return llama_research_resource_candidates(llama_place_report_current_place_answers($db,$placeId),$evidence);
+    return llama_research_resource_match_findings(
+        llama_research_resource_candidates(llama_place_report_current_place_answers($db,$placeId),$evidence),
+        llama_research_resource_map_candidates($db,$placeId));
 }
 
 /** Any existing matching service, type, or name (including archived records)
@@ -114,14 +117,44 @@ function llama_research_resource_apply(PDO $db,int $placeId,int $actor,array $fi
             LEFT JOIN resource_services s ON s.resource_id=r.id WHERE r.parent_place_id=? FOR UPDATE');
         $stmt->execute([$placeId]);
         $rows=$stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        $created=[]; $remaining=0; $existing=0; $outcomes=[];
+        $map=llama_research_resource_map_candidates($db,$placeId);
+        $live=llama_research_resource_match_findings($confirmed,$map);
+        $created=[]; $linked=[]; $remaining=0; $existing=0; $outcomes=[];
         foreach ($findings as $key=>$item) {
             if (!isset($confirmed[$key]) || $confirmed[$key]['value'] !== $item['value'] || empty($item['confirmed'])) {
                 $remaining++; $outcomes[$key]='Not saved: Place answer is missing or changed.'; continue;
             }
             $candidate=$confirmed[$key];
-            if (llama_research_resource_duplicate($candidate,$rows)) {
-                $existing++; $outcomes[$key]='Existing Resource or related service; preserved.'; continue;
+            $matches=$live[$key]['mapped_matches']??[];
+            $previous=$item['mapped_matches']??[];
+            $linkedHere=0; $uncertain=false;
+            foreach ($matches as $id=>$match) {
+                if (isset($linked[$id])) continue;
+                // Discovery must be saved before application. A changed or
+                // newly appearing candidate is held for review, not guessed.
+                if (!$map['complete'] || $match['decision']!=='link' || ($previous[$id]??null)!==$match) {
+                    $uncertain=true; continue;
+                }
+                $resourceId=llama_research_resource_link_mapped($db,$placeId,$actor,$match,$map['place_name'],$candidate);
+                if (!$resourceId) { $uncertain=true; continue; }
+                $linked[$resourceId]=$resourceId; $linkedHere++;
+                foreach ($map['rows'] as $sourceRow) {
+                    if ((int)$sourceRow['id']===$resourceId) $rows[]=$sourceRow;
+                }
+            }
+            // Existing matching facilities may be separate physical sites;
+            // retain all of them. Never create an unmapped duplicate when a
+            // nearby or changed imported record could already be the facility.
+            $hasExisting=llama_research_resource_duplicate($candidate,$rows);
+            if ($uncertain || !$map['complete'] || ($previous && !$matches && !$hasExisting)) {
+                $remaining++;
+                $outcomes[$key]=($linkedHere ? $linkedHere.' mapped Resources linked. ':'').'Nearby or changed Resources need review; no duplicate created.';
+                continue;
+            }
+            if ($hasExisting) {
+                $existing++;
+                $outcomes[$key]=$linkedHere ? $linkedHere.' existing mapped Resources linked; GPS preserved.':'Existing Resource or related service; preserved.';
+                continue;
             }
             $url=$item['source_url'] ?? '';
             if ($url!=='' && !llama_research_pilot_web_url($url)) $url='';
@@ -130,7 +163,7 @@ function llama_research_resource_apply(PDO $db,int $placeId,int $actor,array $fi
                 .($item['source_label'] ?? 'Current Place Scout Report').'. '
                 .($item['evidence'] ?? '');
             $resourceId=admin_resource_save($db,$actor,0,[
-                'parent_place_id'=>$placeId,'name'=>$candidate['name'],'resource_type'=>$candidate['type'],
+                'parent_place_id'=>$placeId,'name'=>mb_substr($map['place_name'],0,110).' - '.$candidate['name'],'resource_type'=>$candidate['type'],
                 'coordinates'=>'','marker_service_type'=>$service,'status'=>$candidate['status'],
                 'hours_mode'=>'unknown','access_policy'=>'unknown',
                 'services'=>[$service=>['enabled'=>'1','status'=>$candidate['status'],'fee_status'=>'unknown']],
@@ -141,12 +174,15 @@ function llama_research_resource_apply(PDO $db,int $placeId,int $actor,array $fi
             $rows[]=['id'=>$resourceId,'name'=>$candidate['name'],'resource_type'=>$candidate['type'],'service_type'=>$service];
             $outcomes[$key]='Created; GPS pin needed.';
         }
+        if ($linked) admin_users_audit($db,$actor,null,'research_scout.mapped_resources_linked',
+            'Linked existing mapped OSM Resources to their supported Parent Place.',
+            ['place_id'=>$placeId,'resource_ids'=>array_values($linked),'outcomes'=>$outcomes]);
         if ($created) admin_users_audit($db,$actor,null,'research_scout.linked_resources_created',
             'Created unmapped linked Resources from confirmed Place answers.',
             ['place_id'=>$placeId,'resource_ids'=>$created,'outcomes'=>$outcomes]);
         $db->commit();
         return ['applied'=>count($created),'remaining'=>$remaining,'existing'=>$existing,
-            'resource_ids'=>$created,'outcomes'=>$outcomes];
+            'resource_ids'=>$created,'linked_ids'=>array_values($linked),'outcomes'=>$outcomes];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
