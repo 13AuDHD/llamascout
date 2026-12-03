@@ -1,0 +1,192 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__.'/research-scout-resources.php';
+require_once __DIR__.'/research-scout-pilot.php';
+
+/** Reuse the retained OSM publication and enrichment facts; no external calls. */
+function llama_resource_reconcile_ready(PDO $db): bool
+{
+    try {
+        $db->query('SELECT source_snapshot FROM osm_resource_publications LIMIT 0');
+        $db->query('SELECT tags FROM osm_resource_enrichment_facts LIMIT 0');
+        $db->query('SELECT parent_place_id FROM resources LIMIT 0');
+        return true;
+    } catch (PDOException $e) { return false; }
+}
+
+/** Only an import-generated title can be changed automatically. */
+function llama_resource_reconcile_name(array $r,array $baseline,array $tags): ?string
+{
+    $original=trim((string)($baseline['name']??''));
+    $current=trim((string)($r['name']??''));
+    $identity=(string)($r['source_external_id']??'');
+    if ($original==='' || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$identity,$m)) return null;
+    $stripped=preg_replace('/ \([^()]+ '.preg_quote($m[1],'/').' '.preg_quote($m[2],'/').'\)$/i','',$current);
+    if ($stripped!==$original) return null; // Curated or previously reconciled name.
+    $name=trim((string)($tags['name']??''));
+    if ($name!=='' && $name!==$current && mb_strlen($name)<=160) return $name;
+    if ($name==='' && $stripped!==$current) {
+        // A location qualifier, not a source ID, distinguishes generic names.
+        $street=trim((string)($tags['addr:street']??''));
+        $number=trim((string)($tags['addr:housenumber']??''));
+        $city=trim((string)($tags['addr:city']??$tags['addr:town']??$tags['addr:village']??''));
+        if ($street!=='' && $number!=='' && $city!=='') {
+            $title=$original.' - '.$number.' '.$street.', '.$city;
+            if (mb_strlen($title)<=160) return $title;
+        }
+    }
+    return null;
+}
+
+/** Only explicit positive tags on the same OSM object establish additional
+ * Services. No inference from a brand, nearby object, or absence of a tag. */
+function llama_resource_reconcile_services(array $tags,array $existing): array
+{
+    $map=['drinking_water'=>'potable_water','toilets'=>'toilet','shower'=>'shower',
+        'sanitary_dump_station'=>'dump_station','fuel:propane'=>'propane','propane'=>'propane'];
+    $out=[];
+    foreach ($map as $tag=>$service) {
+        if (strtolower(trim((string)($tags[$tag]??'')))==='yes' && !isset($existing[$service])
+            && isset(llama_resource_service_types()[$service])) $out[$service]=$tag;
+    }
+    return $out;
+}
+
+function llama_resource_reconcile_source_valid(array $r,array $baseline,array $tags): bool
+{
+    if (empty($r['is_active']) || !empty($r['parent_place_id']) || !empty($r['verified_at'])
+        || ($r['source_provider']??'')!=='OpenStreetMap'
+        || !isset($baseline['osm_type'],$baseline['osm_id'],$baseline['latitude'],$baseline['longitude'])
+        || $r['source_external_id']!==$baseline['osm_type'].'/'.$baseline['osm_id']
+        || !llama_resource_coordinates_valid($r['latitude'],$r['longitude'])
+        || abs((float)$r['latitude']-(float)$baseline['latitude'])>0.000001
+        || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001) return false;
+    foreach (['disused','abandoned','construction','demolished'] as $key) if (($tags[$key]??'')==='yes') return false;
+    return !in_array($tags['access']??'',['private','no','customers','permit','members','residents','employees'],true)
+        && ($tags['opening_hours']??'')!=='closed';
+}
+
+/** Geometry narrows the candidate list; the existing matching policy still
+ * requires a confirmed shared Place Service, strict interior, and no overlap. */
+function llama_resource_reconcile_parent(PDO $db,array $r,array $services,array $tags): array
+{
+    $lat=(float)$r['latitude']; $lon=(float)$r['longitude'];
+    $point='POINT('.$lon.' '.$lat.')';
+    $stmt=$db->prepare('SELECT f.place_id,ST_AsGeoJSON(f.geometry,7) AS shape
+        FROM place_map_features f JOIN places p ON p.id=f.place_id
+        WHERE f.feature_type="place_boundary" AND f.geometry_type="polygon" AND f.is_active=1
+        AND p.status IN ("active","featured")
+        AND MBRIntersects(f.geometry,ST_GeomFromText(?,ST_SRID(f.geometry))) LIMIT 101');
+    $stmt->execute([$point]);
+    $matches=[];
+    $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
+    if (count($rows)>100) return ['reason'=>'Too many overlapping boundaries'];
+    foreach ($rows as $boundary) {
+        $shape=json_decode((string)$boundary['shape'],true);
+        try {
+            $ring=llama_place_map_feature_validate_polygon($shape??[])['coordinates'][0];
+        } catch (InvalidArgumentException $e) { return ['reason'=>'Invalid candidate boundary']; }
+        // Count bounding-box candidates conservatively; no competing owner.
+        $id=(int)$boundary['place_id'];
+        $inside=llama_research_resource_strict_interior($ring,$lat,$lon);
+        $matches[$id]=($matches[$id]??false)||$inside;
+    }
+    if (!$matches) return [];
+    if (count($matches)!==1 || !reset($matches)) return ['reason'=>'Overlapping or edge boundary'];
+    $placeId=(int)array_key_first($matches);
+    $current=llama_place_report_current_place_answers($db,$placeId);
+    $confirmed=llama_research_resource_candidates($current);
+    foreach ($confirmed as $candidate) {
+        if (empty($services[$candidate['service']]) || $candidate['service']==='other') continue;
+        // A genuine source business name must not become a campground facility.
+        $name=trim((string)($tags['name']??''));
+        if ($name!=='' && !llama_research_resource_generic_name($name,$candidate['service'],$r['source_external_id'])) continue;
+        $row=$r+['inside_place'=>1,'other_place'=>0,'service_active'=>1,'service_type'=>$candidate['service']];
+        if (llama_research_resource_match_decision($row,$candidate)==='link') {
+            return ['place_id'=>$placeId,'candidate'=>$candidate];
+        }
+    }
+    return ['reason'=>'Inside a Place; ownership or matching Service not confirmed'];
+}
+
+function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply): array
+{
+    if ($actor<1 || $after<0 || !llama_resource_reconcile_ready($db)) throw new InvalidArgumentException('Resource reconciliation unavailable.');
+    $sql='SELECT r.*,p.region,p.source_snapshot,f.tags,f.review_reason AS source_review_reason FROM osm_resource_publications p
+        JOIN resources r ON r.id=p.resource_id
+        LEFT JOIN osm_resource_enrichment_facts f ON f.osm_type=p.osm_type AND f.osm_id=p.osm_id
+        WHERE p.disposition="published" AND r.is_active=1 AND r.parent_place_id IS NULL AND r.id>?';
+    $params=[$after];
+    if ($region!=='') { $sql.=' AND p.region=?'; $params[]=$region; }
+    $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT 25');
+    $stmt->execute($params);
+    $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
+    $results=[];
+    foreach ($rows as $snapshot) {
+        $id=(int)$snapshot['id'];
+        $after=$id;
+        $db->beginTransaction();
+        try {
+            $baseline=json_decode((string)$snapshot['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
+            $tags=json_decode((string)($snapshot['tags']??'{}'),true,32,JSON_THROW_ON_ERROR);
+            // Lock the Resource, then recheck the exact source identity and state.
+            $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
+            $lock->execute([$id]); $r=$lock->fetch(PDO::FETCH_ASSOC);
+            $result=['id'=>$id,'name'=>$snapshot['name'],'changes'=>[],'reason'=>''];
+            if (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
+                || in_array($snapshot['source_review_reason']??'',['Resource identity or status changed','Resource coordinates edited since import','OSM node moved; confirm location','Source indicates changed access or closure'],true)) {
+                $result['reason']='Changed, verified, restricted or inactive source record';
+            } else {
+                $serviceStmt=$db->prepare('SELECT service_type,is_active,sort_order FROM resource_services WHERE resource_id=? FOR UPDATE');
+                $serviceStmt->execute([$id]); $existing=[]; $active=[]; $order=0;
+                foreach ($serviceStmt->fetchAll(PDO::FETCH_ASSOC) as $s) {
+                    $existing[$s['service_type']]=true;
+                    if ($s['is_active']) $active[$s['service_type']]=true;
+                    $order=max($order,(int)$s['sort_order']+1);
+                }
+                $parent=llama_resource_reconcile_parent($db,$r,$active,$tags);
+                if (isset($parent['place_id'])) {
+                    $pid=$parent['place_id'];
+                    $place=$db->prepare('SELECT name FROM places WHERE id=? AND status IN ("active","featured") FOR UPDATE');
+                    $place->execute([$pid]); $placeName=$place->fetchColumn();
+                    $again=llama_resource_reconcile_parent($db,$r,$active,$tags);
+                    if (!$placeName || $again!==$parent) $result['reason']='Place match changed';
+                    elseif (!$apply || llama_research_resource_link_mapped($db,$pid,$actor,$r,(string)$placeName,$parent['candidate'])) {
+                        $result['changes'][]='Link to '.$placeName;
+                    } else $result['reason']='Link could not be safely saved';
+                } else {
+                    $result['reason']=$parent['reason']??'';
+                    $name=llama_resource_reconcile_name($r,$baseline,$tags);
+                    if ($name!==null) {
+                        $slug=llama_resource_slug($name);
+                        $dup=$db->prepare('SELECT id FROM resources WHERE id<>? AND (slug=? OR (parent_place_id IS NULL AND name=?)) LIMIT 1');
+                        $dup->execute([$id,$slug,$name]);
+                        if ($slug==='' || strlen($slug)>190 || $dup->fetchColumn()) $result['reason']='Name collision; review physical identity';
+                        else {
+                            if ($apply) $db->prepare('UPDATE resources SET name=?,slug=?,updated_by=? WHERE id=?')->execute([$name,$slug,$actor,$id]);
+                            $result['changes'][]='Rename to '.$name;
+                        }
+                    }
+                }
+                foreach (llama_resource_reconcile_services($tags,$existing) as $service=>$tag) {
+                    if ($apply) $db->prepare('INSERT INTO resource_services
+                        (resource_id,service_type,status,fee_status,sort_order,is_active)
+                        VALUES (?,?,"unknown","unknown",?,1)')->execute([$id,$service,$order++]);
+                    $result['changes'][]='Add '.llama_resource_service_types()[$service].' ('.$tag.'=yes)';
+                }
+                if (!$result['changes'] && $result['reason']==='') $result['reason']='No supported changes in cached data';
+                if ($apply && $result['changes']) admin_users_audit($db,$actor,null,'research_scout.resource_reconciled',
+                    'Reconciled existing Resource using local source evidence.',
+                    ['resource_id'=>$id,'source_external_id'=>$r['source_external_id'],'region'=>$snapshot['region'],
+                        'changes'=>$result['changes']]);
+            }
+            $db->commit();
+            $results[]=$result;
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+    }
+    return ['after'=>$after,'done'=>count($rows)<25,'results'=>$results];
+}
