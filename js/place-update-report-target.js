@@ -83,8 +83,18 @@
     }
 
     if (picker && initial.locked !== true) {
-        picker.querySelector('[data-contribution-mode="site"]').disabled = !lastByScope.site;
-        picker.querySelector('[data-contribution-mode="area"]').disabled = !lastByScope.area;
+        const siteButton = picker.querySelector('[data-contribution-mode="site"]');
+        const areaButton = picker.querySelector('[data-contribution-mode="area"]');
+        if (siteButton) siteButton.disabled = !lastByScope.site;
+        if (areaButton) areaButton.disabled = !lastByScope.area;
+        // The Resource editor is a separate form. Never carry a Place/Site
+        // draft or staged photos into it.
+        const resourceLink = picker.querySelector('[data-update-resource-navigation]');
+        resourceLink?.addEventListener('click', event => {
+            if (!window.confirm('Switch to Resources? Unsaved Place or Site answers and staged photos will not carry over.')) {
+                event.preventDefault();
+            }
+        });
         shell.addEventListener('llama:contribution-mode', event => showMode(event.detail.mode));
     }
 
