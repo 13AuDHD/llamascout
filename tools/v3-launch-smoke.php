@@ -562,6 +562,12 @@ $check('Official web pricing binds evidence to exact campground and preserves di
 
 $check('Campground Resource reconciliation preserves distinct mapped facilities and rejects ambiguous ownership', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-resource-matching.php';
+    $ring=[[-112.01,34],[-112,34],[-112,34.01],[-112.01,34.01],[-112.01,34]];
+    $assert(llama_research_resource_strict_interior($ring,34.005,-112.005)
+        && !llama_research_resource_strict_interior($ring,34.005,-112)
+        && !llama_research_resource_strict_interior($ring,34.005,-111.999)
+        && !llama_research_resource_strict_interior($ring,34.005,-112.000005),
+        'Strict interior test rejects coincident and near-boundary points');
     $candidate=['service'=>'dump_station'];
     $row=['id'=>12,'name'=>'RV dump station (Arizona node 12410159151)','source_external_id'=>'node/12410159151',
         'source_provider'=>'OpenStreetMap','latitude'=>'35.1234567','longitude'=>'-112.1234567',
