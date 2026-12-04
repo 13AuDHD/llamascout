@@ -71,4 +71,12 @@ if ($new) {
     $assert(llama_place_report_display_value(['connectivity'=>['overall'=>0]],'connectivity_overall')==='0/5',
         'Public rating displays zero instead of treating it as missing.');
 }
+// Render the actual shared Site form under the same settings marker.
+$argv[1] = 'site';
+ob_start();
+require __DIR__ . '/guided-questionnaire-render-fixture.php';
+$html = ob_get_clean();
+$assert(str_contains($html, 'data-rating-min="' . $min . '"'), 'Actual shared renderer declares the active range.');
+preg_match_all('/name="site_wifi_rating"\s+value="([0-5])"/', $html, $rendered);
+$assert($rendered[1] === array_map('strval',range($min,5)), 'Actual WiFi rating radios match the active scale.');
 echo 'PASS: rating scale version ' . ($new ? '2 (0–5)' : '1 (1–5)') . PHP_EOL;
