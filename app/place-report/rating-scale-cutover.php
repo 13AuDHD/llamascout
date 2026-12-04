@@ -154,7 +154,7 @@ function llama_rating_cutover_missing_restore_sql(PDO $db,array $journal): strin
 
 function llama_rating_cutover_storage(PDO $db): array
 {
-    $ops=llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory());
+    $ops=llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory(), $db);
     $required=[
         'site_settings'=>['setting_key','setting_value'],
         'places'=>['id','place_report_answer_state'],
