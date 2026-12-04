@@ -117,6 +117,47 @@ function llama_place_update_current_value(PDO $db, int $placeId, string $path, b
  */
 
 
+/**
+ * Published facts are editable context, not new observations. Keep a
+ * conservative question-level policy; mixed groups need explicit exceptions.
+ */
+function llama_place_update_prefill_fact(array $field): bool
+{
+    $key = (string) ($field['key'] ?? '');
+    if (in_array($key, [
+        'site_number', 'site_loop', 'site_type_of_use', 'tent_camping_suitable',
+        'rv_suitable', 'max_people', 'vehicle_capacity', 'site_length_feet',
+        'site_width_feet', 'overhead_clearance_feet', 'parking_surface',
+        'back_in', 'pull_through', 'turnaround_space', 'parking_length_feet',
+        'max_vehicle_length_feet', 'max_rv_length_feet', 'parking_clearance_feet',
+        'approach_road_type', 'approach_permit_required', 'approach_fee_required',
+        'approach_road_fee', 'road_surface', 'road_width', 'seasonal_closure',
+        'season_begins', 'season_ends', 'approach_winter_maintenance',
+        'approach_snow_chains', 'fee', 'site_reservation_method',
+    ], true)) {
+        return true;
+    }
+    if (in_array($key, ['site_wifi_rating', 'accessible_picnic_table',
+        'site_amenities_notes', 'current_fire_restrictions_url'], true)
+        || ($field['type'] ?? '') === 'rating') {
+        return false;
+    }
+    return in_array($field['approved_question_group'] ?? '', [
+        'basic', 'location', 'amenities', 'operating', 'gate_access',
+        'nearest_services', 'fees', 'rules_public', 'site_amenities',
+    ], true);
+}
+
+/** Filter only the published side; all of the contributor's revision answers
+ * must still be restored, including fresh observations and Unknown. */
+function llama_place_update_fact_baseline(array $currentValues): array
+{
+    return array_filter($currentValues, static function ($path): bool {
+        $field = llama_place_update_definitions()[$path]['shared'] ?? [];
+        return llama_place_update_prefill_fact($field);
+    }, ARRAY_FILTER_USE_KEY);
+}
+
 function llama_place_update_shared_form_values(array $currentValues, array $currentUnknownFields = [],
     array $proposedValues = [], array $proposedUnknownFields = []): array
 {

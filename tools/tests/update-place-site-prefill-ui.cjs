@@ -19,6 +19,7 @@ const field = (key, group, type, label = key) => ({
     layout_section_label:'Site', layout_group_label:group,
     scopes:['site'], type, options:type === 'select'
         ? {gravel:'Gravel', dirt:'Dirt', one:'One', two:'Two', three:'Three'} : {},
+    prefill_fact:['site_number','parking_surface','overnight_camping_allowed','pets_allowed','dogs_required_to_be_leashed'].includes(key),
     derived:false, location:false, excluded:false
 });
 const fields = [
@@ -175,14 +176,14 @@ const html = [
         new w.CustomEvent('llama:contribution-mode', {detail:{mode:'site'}}));
     await flush();
     assert.deepEqual(seen,[10]);
-    assert.equal(value('site_number'),'', 'Site question starts unanswered.');
-    assert.equal(value('parking_surface'),'','Site surface starts unanswered.');
-    assert.equal(value('overnight_camping_allowed'),'',
-        'Inherited Place policy is not preselected.');
+    assert.equal(value('site_number'),'14', 'Site number carries forward.');
+    assert.equal(value('parking_surface'),'gravel','Site surface carries forward.');
+    assert.equal(value('overnight_camping_allowed'),'1',
+        'Inherited Place policy is displayed.');
     assert.ok(get('overnight_camping_allowed').closest('details[data-scoped-subsection]'),
         'Questions are inside independent collapsible sections.');
     const selectedPet = () => get('pets_allowed').querySelector('input[type="radio"]:checked')?.value;
-    assert.equal(selectedPet(),undefined,'Inherited Pets Allowed must not select Yes.');
+    assert.equal(selectedPet(),'1','Inherited Pets Allowed displays Yes.');
     assert.equal(get('site_wifi_rating').hidden,false,'Inherited WiFi Yes reveals Site WiFi');
     assert.equal(get('dogs_required_to_be_leashed').hidden,false,'Inherited Pets Yes reveals leash question');
     assert.equal(value('daytime_noise'),'','Daytime ratings must start fresh.');
@@ -194,6 +195,12 @@ const html = [
     assert.deepEqual(JSON.parse(report.value),[],
         'Prefilled physical Site facts must not be submitted until edited.');
     assert.equal(identity.value,'', 'Displayed identity must not submit without edits.');
+    const noise = get('daytime_noise').querySelector('select');
+    noise.value='two';
+    noise.dispatchEvent(new w.Event('change',{bubbles:true}));
+    assert.deepEqual(JSON.parse(report.value),[{key:'daytime_noise',value:'two'}], 'A fresh observation can confirm a previous rating.');
+    noise.value='';
+    noise.dispatchEvent(new w.Event('change',{bubbles:true}));
     assert.equal(d.querySelector('[data-scoped-existing]'),null,
         'Do not show redundant Previous report or Current Answer notes anywhere.');
 
@@ -207,8 +214,8 @@ const html = [
     ]);
     overnight.value = '1';
     overnight.dispatchEvent(new w.Event('change',{bubbles:true}));
-    assert.deepEqual(JSON.parse(report.value),[{key:'overnight_camping_allowed',value:'1'}],
-        'An intentional answer is distinct from an untouched control.');
+    assert.deepEqual(JSON.parse(report.value),[],
+        'Restoring an inherited fact must not create a Site override.');
     overnight.value = '';
     overnight.dispatchEvent(new w.Event('change',{bubbles:true}));
     const petNo = [...get('pets_allowed').querySelectorAll('input[type="radio"]')]
@@ -222,8 +229,8 @@ const html = [
         .find(input=>input.value==='1');
     petYes.checked = true;
     petYes.dispatchEvent(new w.Event('change',{bubbles:true}));
-    assert.deepEqual(JSON.parse(report.value),[{key:'pets_allowed',value:'1'}],
-        'Explicit Yes is an intentional observation.');
+    assert.deepEqual(JSON.parse(report.value),[],
+        'Restoring an inherited fact is not a new observation.');
     assert.equal(get('dogs_required_to_be_leashed').hidden,false,'Restored parent Yes reveals leash question');
     const leash = get('dogs_required_to_be_leashed').querySelector('input[value="1"]');
     leash.checked = true;
@@ -233,7 +240,7 @@ const html = [
     assert.deepEqual(JSON.parse(report.value),[{key:'pets_allowed',value:'0'}], 'Hidden child draft must not submit');
     petYes.checked = true;
     petYes.dispatchEvent(new w.Event('change',{bubbles:true}));
-    assert.deepEqual(JSON.parse(report.value),[{key:'dogs_required_to_be_leashed',value:'1'},{key:'pets_allowed',value:'1'}], 'Restored parent reveals retained child draft');
+    assert.deepEqual(JSON.parse(report.value),[{key:'dogs_required_to_be_leashed',value:'1'}], 'Restored parent reveals retained child draft');
     get('dogs_required_to_be_leashed').querySelector('input[value="1"]').checked = false;
     leash.dispatchEvent(new w.Event('change',{bubbles:true}));
     petYes.checked = false;
@@ -255,11 +262,12 @@ const html = [
     selected.value='site:campsite_record:11';
     selected.dispatchEvent(new w.Event('change',{bubbles:true}));
     await flush();
-    assert.equal(value('site_number'),'','Different Site starts blank.');
+    assert.equal(value('site_number'),'15','Different Site loads its own facts.');
+    assert.equal(value('parking_surface'),'dirt');
     assert.equal(name.value,'Pine Camp', 'Different Site must load its own identity.');
     assert.equal(value('daytime_noise'),'');
-    assert.equal(value('overnight_camping_allowed'),'');
-    assert.equal(selectedPet(),undefined);
+    assert.equal(value('overnight_camping_allowed'),'0');
+    assert.equal(selectedPet(),'0');
     assert.equal(get('site_wifi_rating').hidden,true,'Other target inherited No hides Site WiFi');
     assert.equal(get('dogs_required_to_be_leashed').hidden,true,'Other target Pets No hides leash');
     assert.deepEqual(JSON.parse(report.value),[], 'One Site draft must not leak to another.');
@@ -269,11 +277,11 @@ const html = [
     selected.dispatchEvent(new w.Event('change',{bubbles:true}));
     await flush();
     assert.equal(value('site_number'),'14B','Returning must restore first Site draft.');
-    assert.equal(value('overnight_camping_allowed'),'');
-    assert.equal(selectedPet(),undefined);
+    assert.equal(value('overnight_camping_allowed'),'1');
+    assert.equal(selectedPet(),'1');
     assert.equal(name.value,'Rocky Camp East','Identity correction draft must survive Site switch.');
     assert.deepEqual(JSON.parse(identity.value),{name:'Rocky Camp East'});
 
     dom.window.close();
-    console.log('PASS: Blank Site observations, collapsible groups, GPS editable, Site drafts isolated.');
+    console.log('PASS: Site factual prefill, fresh observations, collapsible groups, GPS editable, Site drafts isolated.');
 })().catch(err => {console.error(err);process.exitCode=1;});
