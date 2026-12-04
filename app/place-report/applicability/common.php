@@ -407,7 +407,7 @@ function llama_place_report_apply_common_applicability(
         $fields,
         ['accessible_picnic_table'],
         [[
-            'field' => 'amenity_shared_picnic_table',
+            'field' => 'amenity_picnic_table',
             'operator' => 'equals',
             'value' => '1',
         ]]
