@@ -62,7 +62,7 @@ $manifest=llama_resource_experience_manifest();
 $question=$manifest['shower']['general']['questions']['facility_cleanliness'];
 $assert($question['rating_min']===$min && array_keys(llama_place_report_rating_options($question)) === range($min,5),
     'Resource uses shared range and endpoint labels.');
-$raw=['shower'=>['general'=>['facility_cleanliness'=>(string)$min,'facility_shower_stalls'=>'1']]];
+$raw=['shower'=>['general'=>['facility_shower_stalls'=>'1','facility_cleanliness'=>(string)$min]]];
 $assert(llama_resource_experience_clean($raw,['shower'])===$raw,'Resource preserves the lowest explicit rating.');
 if ($new) {
     $assert($fields['daytime_noise']['low']==='Silent' && $fields['daytime_privacy']['low']==='None'
