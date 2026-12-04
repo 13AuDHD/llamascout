@@ -7,6 +7,15 @@ require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
 $db = db();
+require_once dirname(__DIR__).'/app/maintenance-runner.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+    && llama_maintenance_runner_mode(llama_config()) === 'dashboard') {
+    try {
+        llama_run_maintenance_workers($db);
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception,'maintenance.dashboard');
+    }
+}
 $maintenanceState = llama_maintenance_state($db);
 
 $stats = admin_dashboard_stats($db);
