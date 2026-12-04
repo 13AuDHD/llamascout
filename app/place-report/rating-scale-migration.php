@@ -148,3 +148,39 @@ function llama_rating_scale_snapshot_rating_keys(array $schema): array
     }
     return $keys;
 }
+
+/** Legacy submission payloads carry a nested storage tree and Unknown keys. */
+function llama_rating_scale_convert_legacy_report_data(array $data, array $fields): array
+{
+    $unknown = array_fill_keys(llama_place_report_unknown_fields($data), true);
+    foreach ($unknown as $key => $_) {
+        if (!isset($fields[$key]) || empty($fields[$key]['storage'])) {
+            throw new LogicException('Unknown answer without a verified schema definition: ' . $key);
+        }
+    }
+    foreach ($fields as $key => $field) {
+        $path = (string) ($field['storage'] ?? '');
+        if ($path === '') continue;
+        $value = llama_place_report_get_path($data, $path);
+        if (isset($unknown[$key]) || $value === llama_place_report_unknown_token()) {
+            llama_place_report_set_path($data, $path, null);
+        } elseif ($value !== null && ($field['type'] ?? '') === 'rating') {
+            llama_place_report_set_path($data, $path, llama_rating_scale_convert_legacy_value($value, true));
+        }
+    }
+    unset($data['_answer_state']);
+    return $data;
+}
+
+/** Row-based canonical current/history ledgers have explicit answer state.
+ * The caller must handle removal and recompute any immutable report digest
+ * as part of the eventual transactional migration. Never write these here.
+ */
+function llama_rating_scale_convert_legacy_answer(string $state, mixed $value, bool $isRating): ?array
+{
+    if ($state === 'unknown' || $state === 'unanswered') return null;
+    if ($state !== 'answered') {
+        throw new InvalidArgumentException('Unrecognized legacy answer state: ' . $state);
+    }
+    return ['state' => 'answered', 'value' => llama_rating_scale_convert_legacy_value($value, $isRating)];
+}
