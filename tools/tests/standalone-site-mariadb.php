@@ -543,7 +543,7 @@ echo "PASS: Site submit, revision, rejection, one-target approval, immutable/cur
  $write = static function ($proof=null) use ($db,$keys): void {
      for ($id=10000; $id<10079; $id++) {
          foreach ($keys as $key=>$value) {
-             llama_scoped_report_save($db,400,'site','campsite_record',$id,$key,$value,$proof);
+             llama_scoped_report_save($db,400,'site',$id,'campsite_record',$key,$value,$proof);
          }
      }
  };
