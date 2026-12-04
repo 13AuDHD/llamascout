@@ -1002,6 +1002,7 @@ $renderCompoundValue =
 
 $renderContributionPrompt =
     static function (
+        string $sectionKey,
         string $sectionLabel,
         int $missingCount,
         bool $empty
@@ -1009,6 +1010,7 @@ $renderContributionPrompt =
         $placeReportUpdateUrl,
         $e
     ): void {
+        if ($missingCount < 1) return;
         if ($empty) {
             $message =
                 'No one has reported '
@@ -1040,11 +1042,13 @@ $renderContributionPrompt =
 
             <?php if ($placeReportUpdateUrl !== ''): ?>
                 <a
-                    href="<?= $e($placeReportUpdateUrl) ?>"
+                    href="<?= $e($placeReportUpdateUrl . '&section=' . rawurlencode($sectionKey)) ?>"
                     class="scout-report-contribution-action"
+                    data-update-section="<?= $e($sectionKey) ?>"
+                    data-update-section-label="<?= $e($sectionLabel) ?>"
                 >
                     <?= llama_icon('edit') ?>
-                    Update this Place
+                    Update <?= $e($sectionLabel) ?>
                 </a>
             <?php endif; ?>
         </div>
@@ -1394,15 +1398,7 @@ foreach (
             $placeReportReadMode === 'scout-report'
             && !$sectionHasReportedData
         ): ?>
-            <?php if ($switchableApplicableCount < 1): ?>
-                <?php
-                $renderContributionPrompt(
-                    (string) $section['label'],
-                    count($applicableFields),
-                    true
-                );
-                ?>
-            <?php endif; ?>
+            
 
         <?php elseif ($sectionKey === 'sensory'): ?>
             <?php foreach (
@@ -1483,19 +1479,7 @@ foreach (
                 </div>
             <?php endif; ?>
 
-            <?php if (
-                $placeReportReadMode === 'scout-report'
-                && $missingApplicableCount > 0
-                && $switchableApplicableCount < 1
-            ): ?>
-                <?php
-                $renderContributionPrompt(
-                    (string) $section['label'],
-                    $missingApplicableCount,
-                    false
-                );
-                ?>
-            <?php endif; ?>
+            
 
         <?php elseif ($sectionKey === 'scout_notes'): ?>
             <ul class="scout-report-notes-list">
@@ -1609,21 +1593,13 @@ foreach (
                 </div>
             <?php endforeach; ?>
 
-            <?php if (
-                $placeReportReadMode === 'scout-report'
-                && $missingApplicableCount > 0
-                && $switchableApplicableCount < 1
-            ): ?>
-                <?php
-                $renderContributionPrompt(
-                    (string) $section['label'],
-                    $missingApplicableCount,
-                    false
-                );
-                ?>
-            <?php endif; ?>
+            
         <?php endif; ?>
 
+        <?php if ($placeReportReadMode === 'scout-report' && $switchableApplicableCount < 1 && $missingApplicableCount > 0): ?>
+            <?php $renderContributionPrompt((string) $sectionKey, (string) $section['label'],
+                $missingApplicableCount, $missingApplicableCount >= count($applicableFields)); ?>
+        <?php endif; ?>
         <?php if (
             $placeReportReadMode === 'scout-report'
             && $switchableApplicableCount > 0
@@ -1677,11 +1653,13 @@ foreach (
 
                 <?php if ($placeReportUpdateUrl !== ''): ?>
                     <a
-                        href="<?= $e($placeReportUpdateUrl) ?>"
+                        href="<?= $e($placeReportUpdateUrl . '&section=' . rawurlencode((string) $sectionKey)) ?>"
                         class="scout-report-contribution-action"
+                        data-update-section="<?= $e((string) $sectionKey) ?>"
+                        data-update-section-label="<?= $e((string) $section['label']) ?>"
                     >
                         <?= llama_icon('edit') ?>
-                        Update this Place
+                        Update <?= $e((string) $section['label']) ?>
                     </a>
                 <?php endif; ?>
             </div>
