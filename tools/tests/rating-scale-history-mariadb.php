@@ -218,7 +218,9 @@ $assert((int)$scalar('SELECT overall FROM place_connectivity WHERE id=1')===1
     && llama_rating_cutover_setting($db,'place_report_rating_scale_version')===null
     && llama_rating_cutover_setting($db,'rating_scale_migration_phase')==='prepared','Failure rolls back mutable values and activation.');
 $db->prepare('UPDATE scout_reports SET content_sha256=? WHERE id=?')->execute([$placeBefore['content_sha256'],$place]);
-$result=llama_rating_cutover_apply($db,$load,$hash);
+$stages=[];
+$result=llama_rating_cutover_apply($db,$load,$hash,static function(string $stage) use(&$stages):void {$stages[]=$stage;});
+$assert($stages===['checking original guard journal','checking storage','starting conversion transaction','converting current answers and submissions','converting historical reports','verifying mutable conversion','verifying historical conversion','committing verified conversion'],'Progress checkpoints cover the complete transaction.');
 $assert($result['historical']['place']['reports']===1 && $result['historical']['resource']['reports']===1
     && (int)$scalar('SELECT overall FROM place_connectivity WHERE id=1')===0
     && (int)$scalar('SELECT unrelated_count FROM place_connectivity WHERE id=1')===1
