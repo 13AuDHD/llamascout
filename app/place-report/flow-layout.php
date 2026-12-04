@@ -195,6 +195,8 @@ function llama_place_report_layout_assignments(): array
 
         'place:shared_amenities' => [
             'amenity_toilets',
+            'amenity_accessible_restrooms',
+            'amenity_shared_picnic_table',
             'amenity_potable_water',
             'amenity_trash',
             'amenity_picnic_shelter',
@@ -241,6 +243,7 @@ function llama_place_report_layout_assignments(): array
             'connectivity_verizon',
             'connectivity_att',
             'connectivity_other_cell',
+            'site_wifi_rating',
             'connectivity_satellite',
             'connectivity_services_tested',
             'connectivity_starlink_note',
@@ -340,6 +343,7 @@ function llama_place_report_layout_assignments(): array
             'amenity_fire_ring',
             'amenity_grill',
             'amenity_picnic_table',
+            'accessible_picnic_table',
             'amenity_lantern_post',
             'tent_pad',
             'tent_pad_width_feet',
@@ -349,7 +353,6 @@ function llama_place_report_layout_assignments(): array
             'site_lake_access',
             'site_river_access',
             'site_trail_access',
-            'site_wifi_rating',
             'site_amenities_notes',
         ],
 
@@ -395,7 +398,6 @@ function llama_place_report_layout_assignments(): array
 
         'site:site_accessibility' => [
             'site_accessible',
-            'accessible_picnic_table',
             'accessible_toilet',
             'wheelchair_friendly',
             'mobility_device_friendly',
