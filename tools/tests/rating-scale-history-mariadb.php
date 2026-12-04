@@ -69,6 +69,8 @@ $placePhoto=$row('SELECT * FROM scout_report_photos WHERE report_id='.$place);
 $placeEvent=$row("SELECT * FROM scout_report_moderation_events WHERE report_id=$place AND event_type='approved'");
 $resourceEvent=$row("SELECT * FROM resource_scout_report_events WHERE report_id=$resource AND event_type='approved'");
 $ratingId=(int)$scalar("SELECT id FROM scout_report_answers WHERE report_id=$place AND question_key='site_wifi_rating'");
+$originalCount=$scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='max_people'");
+$assert(in_array(llama_rating_history_decode($originalCount),[1,'1',1.0],true),'Fixture starts with explicit count 1.');
 $guardNames=llama_rating_history_guard_names();
 $db->beginTransaction();
 $blocked=false;
@@ -98,7 +100,7 @@ try {
     $assert(llama_rating_history_decode($scalar("SELECT value_json FROM scout_report_answers WHERE id=$ratingId"))===0,'Place rating becomes 0.');
     $assert((int)$scalar("SELECT COUNT(*) FROM scout_report_answers WHERE report_id=$place AND answer_state='unknown'")===0,'Place Unknown removed.');
     $assert(llama_rating_history_decode($scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='site_potable_water'"))===false,'Place No preserved.');
-    $assert(llama_rating_history_decode($scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='max_people'"))===1,'Place count preserved.');
+    $assert($scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='max_people'")===$originalCount,'Place count preserved.');
     $assert($row('SELECT * FROM scout_report_photos WHERE report_id='.$place)===$placePhoto,'Photo evidence untouched.');
     $assert($row("SELECT * FROM scout_report_moderation_events WHERE report_id=$place AND event_type='approved'")===$placeEvent
         && $row("SELECT * FROM resource_scout_report_events WHERE report_id=$resource AND event_type='approved'")===$resourceEvent,'Approval events unchanged.');
