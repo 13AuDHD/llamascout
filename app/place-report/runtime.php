@@ -69,17 +69,17 @@ function llama_place_report_quick_warnings(array $data): array
     };
 
     /*
-     * A 1/5 overall connectivity rating means no usable cellular service.
-     * Keep this explicit so it cannot be mistaken for merely weak service.
+     * Warn at both 0 and 1; preserve the legacy meaning of 1 until cutover.
      */
     if (
         $state('connectivity_overall') === 'answered'
         && is_numeric($value('connectivity_overall'))
-        && (int) $value('connectivity_overall') === 1
+        && in_array((int) $value('connectivity_overall'), [0,1], true)
     ) {
         $add(
             'warning_no_cell_service',
-            'No cell service',
+            (int) $value('connectivity_overall') === 0 || llama_place_report_rating_min() === 1
+                ? 'No cell service' : 'Very poor cell service',
             'warning_no_cell_service'
         );
     }
