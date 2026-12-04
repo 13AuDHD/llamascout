@@ -82,102 +82,47 @@ function llama_database_connection(
     return $pdo;
 }
 
-function db(): PDO
+/** Request-local, nonpersistent PDO handles. Never share across requests. */
+function &llama_database_handles(): array
 {
-    static $pdo = null;
-
-    if ($pdo instanceof PDO) {
-        return $pdo;
-    }
-
-    $pdo =
-        llama_database_connection(
-            (array) (
-                llama_config()['database']
-                ?? []
-            ),
-            'Primary'
-        );
-
-    return $pdo;
+    static $handles = [];
+    return $handles;
 }
 
-
-/* =========================================================
-   CELL COVERAGE DATABASE
-   ========================================================= */
-
-function cell_db(): PDO
+function llama_database_primary_connection_failed(?bool $failed=null): bool
 {
-    static $pdo = null;
-
-    if ($pdo instanceof PDO) {
-        return $pdo;
-    }
-
-    $pdo =
-        llama_database_connection(
-            (array) (
-                llama_config()['cell_database']
-                ?? []
-            ),
-            'Cell coverage'
-        );
-
-    return $pdo;
+    static $state = false;
+    if ($failed !== null) $state = $failed;
+    return $state;
 }
 
-
-/* =========================================================
-   REFERENCE DATABASE
-   ========================================================= */
-
-function reference_db(): PDO
+function llama_database_handle(string $key,string $label): PDO
 {
-    static $pdo = null;
-
-    if ($pdo instanceof PDO) {
-        return $pdo;
+    $handles =& llama_database_handles();
+    if (isset($handles[$key])) return $handles[$key];
+    try {
+        $pdo = llama_database_connection((array)(llama_config()[$key] ?? []),$label);
+    } catch (Throwable $e) {
+        if ($key === 'database') llama_database_primary_connection_failed(true);
+        throw $e;
     }
-
-    $pdo =
-        llama_database_connection(
-            (array) (
-                llama_config()['reference_database']
-                ?? []
-            ),
-            'Reference'
-        );
-
-    return $pdo;
+    if ($key === 'database') llama_database_primary_connection_failed(false);
+    return $handles[$key] = $pdo;
 }
 
+function db(): PDO { return llama_database_handle('database','Primary'); }
+function cell_db(): PDO { return llama_database_handle('cell_database','Cell coverage'); }
+function reference_db(): PDO { return llama_database_handle('reference_database','Reference'); }
+function ridb_db(): PDO { return llama_database_handle('ridb_database','RIDB'); }
 
-/* =========================================================
-   RIDB DATABASE
-
-   Recreation.gov / Recreation Information Database source
-   records live in their own database so imported federal
-   reference data never has to be mixed into the primary
-   Llama Scout application database.
-   ========================================================= */
-
-function ridb_db(): PDO
+/** Drop idle secondary references before long external research waits.
+ * Any caller-owned PDO/statement stays alive; never disconnect a transaction.
+ * The primary connection remains with the calling request.
+ */
+function llama_database_release_idle_secondaries(): void
 {
-    static $pdo = null;
-
-    if ($pdo instanceof PDO) {
-        return $pdo;
+    $handles =& llama_database_handles();
+    foreach (['cell_database','reference_database','ridb_database'] as $key) {
+        if (isset($handles[$key]) && !$handles[$key]->inTransaction()) unset($handles[$key]);
     }
-
-    $pdo =
-        llama_database_connection(
-            (array) (
-                llama_config()['ridb_database']
-                ?? []
-            ),
-            'RIDB'
-        );
-
-    return $pdo;
 }
