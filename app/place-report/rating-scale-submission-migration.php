@@ -283,6 +283,16 @@ function llama_rating_migration_published_unknown(PDO $db,array $fields): int
             if (!$storage || !empty($field['scoped_only_storage'])) continue;
             $table=$storage['table']; $column=$storage['column'];
             if (llama_rating_migration_absent_scoped_mirror($db,$table,$column)) continue;
+            if (!empty($field['migration_retired'])) {
+                // Do not erase another active question's published value
+                // when a stale retired flag shares its storage destination.
+                foreach ($fields as $otherKey=>$other) {
+                    if ($otherKey!==$key && empty($other['migration_retired'])
+                        && ($other['storage']??'')===$field['storage']) {
+                        throw new LogicException('Retired Unknown shares active storage: '.$key.'/'.$otherKey);
+                    }
+                }
+            }
             llama_rating_migration_assert_storage($db,[$table=>[$column=>false]]);
             $identity=$table==='places' ? 'id' : 'place_id';
             $where="`$identity`=?";
@@ -350,7 +360,7 @@ function llama_rating_scale_migrate_mutable_and_submissions(PDO $db,callable $lo
         'resource_submissions'=>array_fill_keys(['id','form_data','target_resource_id','base_snapshot','status'],false),
     ];
     llama_rating_migration_assert_storage($db,$required);
-    $fields=llama_place_report_fields();
+    $fields=llama_rating_migration_fields();
     $manifest=llama_resource_experience_manifest();
     $matched=llama_rating_migration_capture_resource_baselines($db,$load,$hash);
     $counts=['published_unknown'=>llama_rating_migration_published_unknown($db,$fields)];
