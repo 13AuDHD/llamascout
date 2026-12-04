@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+/* Isolated settings fixture: use the same DB marker lookup as production.
+ * No database connection or global configuration is changed. */
+final class RatingScaleSettingStatement {
+    private array $params = [];
+    public function execute(array $params): bool { $this->params = $params; return true; }
+    public function fetchColumn(): mixed {
+        return $this->params === ['place_report_rating_scale_version'] ? ($GLOBALS['argv'][1] ?? '1') : false;
+    }
+}
+final class RatingScaleSettingDatabase {
+    public function prepare(string $sql): RatingScaleSettingStatement { return new RatingScaleSettingStatement(); }
+}
+function db(): RatingScaleSettingDatabase { return new RatingScaleSettingDatabase(); }
+
+require_once dirname(__DIR__,2) . '/app/place-report.php';
+require_once dirname(__DIR__,2) . '/app/resource-experience.php';
+require_once dirname(__DIR__,2) . '/app/place-report/scoped-warnings.php';
+
+$assert = static function (bool $condition, string $message): void {
+    if (!$condition) throw new RuntimeException($message);
+};
+$new = ($argv[1] ?? '1') === '2';
+$min = $new ? 0 : 1;
+$assert(llama_place_report_rating_min() === $min, 'Settings marker selects the intended scale.');
+$fields = llama_place_report_fields();
+foreach ($fields as $key => $field) {
+    if ($field['type'] !== 'rating') continue;
+    $assert($field['rating_min'] === $min && $field['rating_max'] === 5, 'Schema must declare rating endpoints: ' . $key);
+    foreach (range($min,5) as $rating) {
+        $answer = llama_place_report_submission_answer($field,(string)$rating);
+        $assert($answer['recorded'] && $answer['value'] === $rating, 'Valid rating: ' . $key);
+    }
+    $answer = llama_place_report_submission_answer($field,'');
+    $assert(!$answer['recorded'] && $answer['value']===null, 'Blank never becomes a rating.');
+    foreach ([-1,6,...($new ? [] : [0])] as $invalid) {
+        $rejected = false;
+        try { llama_place_report_parse_answer($field,(string)$invalid); }
+        catch (InvalidArgumentException) { $rejected=true; }
+        $assert($rejected,'Reject out-of-range rating.');
+    }
+}
+$assert(llama_place_report_submission_answer($fields['amenity_wifi'],'1')['value'] === true
+    && llama_place_report_submission_answer($fields['amenity_wifi'],'0')['value'] === false,
+    'Rating cutover must never change Yes or No.');
+foreach ([null,0,1,2,5] as $rating) {
+    $data = ['type'=>'developed-campground','connectivity'=>['overall'=>$rating,'satellite'=>5]];
+    $warnings = llama_place_report_quick_warnings($data);
+    $warning = $warnings['warning_no_cell_service'] ?? null;
+    $assert(($warning !== null) === in_array($rating,[0,1],true), 'Only confirmed zero or one triggers cellular warning.');
+    if ($warning) {
+        $assert($warning['label'] === ($rating===1 && $new ? 'Very poor cell service' : 'No cell service'),
+            'Warning wording reflects old/new rating meaning.');
+    }
+}
+$scoped=llama_scoped_report_quick_warnings(['type'=>'developed-campground','connectivity_overall'=>'0']);
+$assert(isset($scoped['warning_no_cell_service']), 'Scoped zero triggers warning.');
+$manifest=llama_resource_experience_manifest();
+$question=$manifest['shower']['general']['questions']['facility_cleanliness'];
+$assert($question['rating_min']===$min && array_keys(llama_place_report_rating_options($question)) === range($min,5),
+    'Resource uses shared range and endpoint labels.');
+$raw=['shower'=>['general'=>['facility_cleanliness'=>(string)$min,'facility_shower_stalls'=>'1']]];
+$assert(llama_resource_experience_clean($raw,['shower'])===$raw,'Resource preserves the lowest explicit rating.');
+if ($new) {
+    $assert($fields['daytime_noise']['low']==='Silent' && $fields['daytime_privacy']['low']==='None'
+        && $fields['site_wifi_rating']['low']==='No signal' && $question['low']==='Extremely dirty',
+        'Endpoint labels distinguish absence, silence and poor quality.');
+    $assert(llama_place_report_display_value(['connectivity'=>['overall'=>0]],'connectivity_overall')==='0/5',
+        'Public rating displays zero instead of treating it as missing.');
+}
+echo 'PASS: rating scale version ' . ($new ? '2 (0–5)' : '1 (1–5)') . PHP_EOL;
