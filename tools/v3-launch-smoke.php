@@ -5301,7 +5301,6 @@ $check('Guided Place inline answer help and outer-only accent', static function 
     $css = file_get_contents($root . '/css/site/features/place-report-form.css');
     $pageCss = file_get_contents($root . '/css/site/pages/add-place.css');
     $assert(substr_count($form, 'class="scout-card-answer-help"') === 1
-        && str_contains($form, 'class="scout-card-unknown-label">Unknown</span>')
         && str_contains($form, 'class="add-place-radio-help'),
         'Guided inline descriptions and full-view help must both exist');
     $assert(str_contains($css, '.place-report-form.is-scout-card-view .add-place-radio-help')
@@ -5311,21 +5310,29 @@ $check('Guided Place inline answer help and outer-only accent', static function 
         'Nested section accents must exclude guided cards');
 });
 
-$check('Guided Unknown labels cover both radio rendering paths', static function () use ($assert): void {
+$check('Shared questionnaires omit Unknown choices and retain Clear', static function () use ($assert): void {
     $root = dirname(__DIR__);
     $yesNo = file_get_contents($root . '/partials/place-report/yes-no-control.php');
     $form = file_get_contents($root . '/partials/place-report/form.php');
-    $css = file_get_contents($root . '/css/site/features/place-report-form.css');
     foreach ([$yesNo, $form] as $renderer) {
-        $assert(str_contains($renderer, 'class="scout-card-unknown-symbol">?</span>')
-            && str_contains($renderer, 'class="scout-card-unknown-label">Unknown</span>'),
-            'Both shared radio renderers must support explicit guided Unknown labels');
+        $assert(!str_contains($renderer, 'scout-card-unknown-symbol')
+            && !str_contains($renderer, 'scout-card-unknown-label')
+            && !str_contains($renderer, '? = Unknown')
+            && str_contains($renderer, 'data-place-report-clear'),
+            'Shared controls must omit Unknown while retaining Clear.');
     }
     $assert(str_contains($form, "require __DIR__ . '/yes-no-control.php'"),
-        'Shared Yes/No control must be covered by guided label regression');
-    $assert(str_contains($css, '.place-report-form.is-scout-card-view .add-place-radio-option .scout-card-unknown-symbol')
-        && str_contains($css, '.place-report-form.is-scout-card-view .add-place-radio-option .scout-card-unknown-label'),
-        'Guided mode must switch from symbol to Unknown');
+        'Shared Yes/No renderer remains in use.');
+    $assert(!llama_place_report_is_answered_input(['amenity_wifi'=>llama_place_report_unknown_token()], 'amenity_wifi')
+        && llama_place_report_is_answered_input(['amenity_wifi'=>false], 'amenity_wifi')
+        && llama_place_report_is_answered_input(['site_wifi_rating'=>0], 'site_wifi_rating'),
+        'Unknown earns no credit, explicit No and rating zero remain answered.');
+    foreach (['developed-campground', 'rv-park'] as $type) {
+        $input = ['type'=>$type,'amenity_wifi'=>'1','site_wifi_rating'=>llama_place_report_unknown_token()];
+        $assert(!llama_place_report_question_answered($input,'site_wifi_rating'), 'Unknown rating is not a completed question.');
+        $input['site_wifi_rating']='0';
+        $assert(llama_place_report_question_answered($input,'site_wifi_rating'), 'Zero is a completed rating.');
+    }
 });
 
 $check('Contribution intro boxes contain descriptions only', static function () use ($assert): void {
