@@ -627,8 +627,15 @@ const setStatus = (
 message,
 isError = false
 ) => {
+// Update forms keep their submit bar focused on the answer count.
+// Continue saving local drafts, but display recovery errors and actual
+// restoration notices instead of repeating the routine backup message.
 status.textContent =
-message;
+form.classList.contains('place-update-form')
+&& !isError
+&& message === 'Unsaved changes backed up on this device.'
+? ''
+: message;
 
 status.classList.toggle(
 'is-error',
