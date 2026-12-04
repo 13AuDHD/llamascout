@@ -276,7 +276,7 @@
     function optionValues(f) {
         if (f.type === 'tri') return {'1': 'Yes', '0': 'No'};
         if (f.type === 'permission') return {'1': 'Yes', '0': 'No', '2': 'Permit', '3': 'Conditional'};
-        if (f.type === 'rating') return {'1':'1','2':'2','3':'3','4':'4','5':'5'};
+        if (f.type === 'rating') return Object.fromEntries(Array.from({length: 6 - Number(f.rating_min ?? 1)}, (_, i) => { const n = String(i + Number(f.rating_min ?? 1)); return [n,n]; }));
         if (f.type === 'select') return f.options || {};
         return null;
     }
