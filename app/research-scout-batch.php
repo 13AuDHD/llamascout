@@ -338,7 +338,7 @@ function llama_research_batch_apply_finish(PDO $db,int $placeId,string $id,int $
 /** Free exact structured facts first; paid passes only for missing candidates.
  * Save evidence before attempting any automatic database application.
  */
-function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $claim,?callable $runner=null): array
+function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $claim,?callable $runner=null): array
 {
     $siteId = $claim['site_id']; $mode = $claim['mode'];
     if ($siteId === -2) {
@@ -346,7 +346,12 @@ function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $clai
         $result['resource_findings'] = llama_research_resource_discover($db,$placeId,$claim['parent_run_id']);
         return ['result'=>$result,'status'=>count($result['resource_findings']).' shared amenity Resource candidates','pause'=>false];
     }
-    if ($siteId === -1) return llama_research_batch_rates_target($db,$placeId,$mode);
+    if ($siteId === -1) {
+        if (function_exists('llama_database_handles')
+            && (llama_database_handles()['ridb_database'] ?? null) === $cache
+            && !$cache->inTransaction()) unset($cache);
+        return llama_research_batch_rates_target($db,$placeId,$mode);
+    }
     $result = llama_research_batch_empty();
     $context = null;
     if ($siteId === 0) {
@@ -376,8 +381,15 @@ function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $clai
         return ['result'=>llama_research_batch_empty(),'status'=>'Paused: model, API configuration or remaining budget unavailable. Current target has not been charged.','pause'=>true];
     }
     try {
-        $runner ??= static fn(array $input,string $mode): array => $mode === 'web'
-            ? llama_research_pilot_run_workflow($db,$input) : llama_research_pilot_run($db,$input,false);
+        // The RIDB evidence is materialized; do not keep a second local
+        // reference to an idle cache PDO when the pilot releases its pool.
+        if (function_exists('llama_database_handles')
+            && (llama_database_handles()['ridb_database'] ?? null) === $cache
+            && !$cache->inTransaction()) unset($cache);
+        $runner ??= static function(array $input,string $mode) use (&$db): array {
+            return $mode === 'web' ? llama_research_pilot_run_workflow($db,$input)
+                : llama_research_pilot_run($db,$input,false);
+        };
         $paid = $runner($context,$mode);
         $merged = llama_research_batch_merge($result,$paid,$siteId);
         return ['result'=>$merged,'status'=>!empty($paid['web_error']) ? 'Partial: official web pass unavailable; cached results retained' : 'Research completed','pause'=>false];
@@ -391,7 +403,7 @@ function llama_research_batch_target(PDO $db,PDO $cache,int $placeId,array $clai
  * Source excerpts are validated by the existing rates extractor. No network
  * request is repeated by the application step.
  */
-function llama_research_batch_rates_target(PDO $db,int $placeId,string $mode,?callable $runner=null): array
+function llama_research_batch_rates_target(PDO &$db,int $placeId,string $mode,?callable $runner=null): array
 {
     $result = llama_research_batch_empty();
     $context = llama_research_pilot_context($db,$placeId);
@@ -419,7 +431,9 @@ function llama_research_batch_rates_target(PDO $db,int $placeId,string $mode,?ca
         'fields'=>['rates_ai'=>true],'locality'=>$context['locality'] ?? '',
         'ridb_ids'=>$linkedIds,'official_web_pages'=>$pages,
         'official_pages'=>llama_research_rates_official_pages($linkedIds,$pages)];
-    $runner ??= static fn(array $input,bool $search): array => llama_research_pilot_run($db,$input,$search);
+    $runner ??= static function(array $input,bool $search) use (&$db): array {
+        return llama_research_pilot_run($db,$input,$search);
+    };
     try {
         if ($sources) $result = $runner($input,false);
     } catch (Throwable $e) {

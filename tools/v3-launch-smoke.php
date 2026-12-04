@@ -388,8 +388,13 @@ $check('Research Scout extraction pilot validates evidence and bounds paid calls
     $assert(llama_research_pilot_cost(8000,1000) === 1500, 'Incorrect conservative cost estimate');
     $assert(llama_research_pilot_cost(1050000,8192) <= llama_research_pilot_reservation(), 'Maximum context cost exceeds reservation');
     $source = file_get_contents(dirname(__DIR__) . '/app/research-scout-pilot.php');
-    $assert(strpos($source,'$id = llama_research_budget_reserve(') < strpos($source,'if (curl_exec($curl)'),
-        'Paid call must follow committed budget reservation');
+    $reserveAt = strpos($source,'$id = llama_research_budget_reserve(');
+    $detachAt = strpos($source,'$http = llama_database_wait_without_idle_primary(');
+    $httpAt = strpos($source,'curl_exec($curl)');
+    $finishAt = strpos($source,'llama_research_budget_finish($db,$id,$cost');
+    $assert($reserveAt !== false && $detachAt !== false && $httpAt !== false && $finishAt !== false
+        && $reserveAt < $detachAt && $detachAt < $httpAt && $httpAt < $finishAt,
+        'Paid call must follow committed budget reservation and reconnect before settlement');
     $assert(!str_contains($source, 'llama_place_report_publish_data('), 'Pilot must not publish answers');
     $page = file_get_contents(dirname(__DIR__) . '/admin/research-place.php');
     $paidEntry = strpos($page, '$result = llama_research_run_execute(');

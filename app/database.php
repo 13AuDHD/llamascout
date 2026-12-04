@@ -126,3 +126,29 @@ function llama_database_release_idle_secondaries(): void
         if (isset($handles[$key]) && !$handles[$key]->inTransaction()) unset($handles[$key]);
     }
 }
+
+/**
+ * Execute an external wait without retaining the request's idle primary PDO.
+ * The caller and every forwarding layer must share the same variable by
+ * reference, and the callback must not capture the old PDO or a statement.
+ * Unpooled caller-owned connections and active transactions are not detached.
+ * A failed reconnect leaves the caller's variable null: never retry a paid
+ * request merely because the subsequent database connection failed.
+ */
+function llama_database_wait_without_idle_primary(
+    PDO &$connection,
+    callable $wait,
+    ?callable $reconnect = null
+): mixed {
+    $handles =& llama_database_handles();
+    if (($handles['database'] ?? null) !== $connection || $connection->inTransaction()) {
+        return $wait();
+    }
+    unset($handles['database']);
+    $connection = null;
+    try {
+        return $wait();
+    } finally {
+        $connection = $reconnect === null ? db() : $reconnect();
+    }
+}

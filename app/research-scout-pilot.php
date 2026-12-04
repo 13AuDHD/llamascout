@@ -651,9 +651,11 @@ function llama_research_pilot_remaining(array $context, array $local): array
 }
 
 /** Two independent, budget-reserved requests. Never retry a failed pass. */
-function llama_research_pilot_run_workflow(PDO $db, array $context, ?callable $runner = null): array
+function llama_research_pilot_run_workflow(PDO &$db, array $context, ?callable $runner = null): array
 {
-    $runner ??= static fn(array $input,bool $web): array => llama_research_pilot_run($db,$input,$web);
+    $runner ??= static function(array $input,bool $web) use (&$db): array {
+        return llama_research_pilot_run($db,$input,$web);
+    };
     $local = $context['source'] !== '' ? $runner($context,false) : [
         'proposals'=>[], 'diagnostics'=>['returned'=>0,'unrecognized'=>0,'questions'=>[],'counts'=>[]],
         'input_tokens'=>0,'output_tokens'=>0,'estimated_microusd'=>0,'web_calls'=>0,'web_mode'=>false,
@@ -691,7 +693,7 @@ function llama_research_pilot_run_workflow(PDO $db, array $context, ?callable $r
 }
 
 /** Paid pilot. A committed reservation must precede the only network request. */
-function llama_research_pilot_run(PDO $db, array $context, bool $web = false): array
+function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): array
 {
     if (!$context['fields'] || (!$web && $context['source'] === '')) throw new InvalidArgumentException('No eligible questions or description.');
     $key = llama_research_openai_key(app_config());
@@ -723,7 +725,12 @@ function llama_research_pilot_run(PDO $db, array $context, bool $web = false): a
         // Cached official facts are already materialized. Free idle secondary
         // handles rather than retain them throughout the 45/90-second wait.
         if (function_exists('llama_database_release_idle_secondaries')) llama_database_release_idle_secondaries();
-        if (curl_exec($curl) === false || (int)curl_getinfo($curl,CURLINFO_HTTP_CODE) !== 200) {
+        // Reservation is committed; no database work is needed during HTTP.
+        // Reacquire only after the single provider call, including failures.
+        $http = llama_database_wait_without_idle_primary($db,static function() use ($curl): array {
+            return [curl_exec($curl),(int)curl_getinfo($curl,CURLINFO_HTTP_CODE)];
+        });
+        if ($http[0] === false || $http[1] !== 200) {
             throw new RuntimeException('Provider request failed; reservation retained.');
         }
         $reply = json_decode($body,true,512,JSON_THROW_ON_ERROR);
@@ -761,7 +768,7 @@ function llama_research_pilot_run(PDO $db, array $context, bool $web = false): a
             $web ? llama_research_pilot_web_sources($reply) : []);
         return ['proposals'=>$proposals,'diagnostics'=>$diagnostics,'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
     } catch (Throwable $e) {
-        if ($id !== null && !$settled) {
+        if ($id !== null && !$settled && $db !== null) {
             try { llama_research_budget_finish($db,$id,null); } catch (Throwable $ignored) { /* reserved row remains */ }
         }
         // No provider body, key, prompt or exception details reach logs or UI.
