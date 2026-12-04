@@ -1582,7 +1582,7 @@ $e =
             </details>
 
 
-            <section class="contribution-section place-update-photo-section" id="contribution-photos">
+            <section class="contribution-section place-update-photo-section" id="contribution-photos" data-update-evidence-section>
                 <div class="photo-fallback-card">
                     <img src="<?= $e(llama_contribution_photo_url($db)) ?>" alt="" loading="lazy">
                     <div>
