@@ -138,16 +138,36 @@ echo "PASS: original and converted immutable report digests, schemas, preserved 
 // Final release integration: run the actual combined orchestrator against
 // both real ledgers and the mutable stores in a single disposable database.
 $db->exec('ALTER TABLE places ADD COLUMN place_report_answer_state JSON NULL');
-$ops=llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory());
-$tables=[];
-foreach($ops as $op) $tables[$op['table']][$op['column']]=true;
+// Independent production-derived physical column fixture, not generated
+// from the migration inventory (which previously hid absent columns).
+// Only rating candidates, relevant boolean mirrors and unrelated controls.
+$tables=[
+    'place_details'=>'levelness site_open_sky tree_cover site_shade site_access_difficulty road_overall_difficulty road_difficulty road_stress rocks washboards potholes mud_risk steep_grades drop_off_exposure wind_exposure sun_exposure environment_shade environment_open_sky road_exposure critter_activity approach_width_restricted approach_turnaround_available approach_overhead_obstacles approach_road_condition approach_deep_ruts approach_permit_required approach_fee_required approach_gate_present approach_year_round approach_seasonal_closure site_wifi_rating sand_depth water_crossing_depth downed_tree_severity wildlife bugs',
+    'place_connectivity'=>'overall t_mobile verizon att other_cell starlink satellite starlink_tested amazon_leo_tested',
+    'place_sensory'=>'noise traffic crowds privacy light_pollution sensory_comfort social_interaction_likelihood felt_safe_rating',
+    'place_sensory_details'=>'dust_from_traffic generator_noise aircraft_noise road_noise human_activity wildlife_noise wind_noise smoke_risk strong_odors visual_exposure predictability train_noise dog_barking',
+    'place_experience'=>'sunrise_view sunset_view mountain_view forest_view night_sky stargazing quiet_evening overnight_comfort extended_stay_comfort sensory_retreat remote_work overall_scenery recommended_overnight_stop recommended_quiet_evening recommended_extended_stay recommended_sensory_retreat recommended_stargazing recommended_remote_work',
+    'place_rules'=>'snow_risk mud_season_risk monsoon_risk tornado_risk hurricane_risk heat_season_risk',
+];
 foreach($tables as $table=>$columns) {
     $defs=['id INT NOT NULL AUTO_INCREMENT PRIMARY KEY','place_id INT NULL'];
     if($table==='place_sensory') $defs[]='period VARCHAR(16) NULL';
-    foreach($columns as $column=>$_) $defs[]="`$column` TINYINT NULL";
+    foreach(explode(' ',$columns) as $column) $defs[]="`$column` TINYINT NULL";
     if($table==='place_connectivity') $defs[]='unrelated_count INT NULL';
     $db->exec("CREATE TABLE `$table` (".implode(',',$defs).") ENGINE=InnoDB");
 }
+$inventory=llama_rating_scale_migration_inventory();
+$allOps=llama_rating_migration_legacy_column_operations($inventory);
+$actualOps=llama_rating_migration_legacy_column_operations($inventory,$db);
+$missing=array_keys(array_diff_key($allOps,$actualOps));
+sort($missing,SORT_STRING);
+$assert($missing===['place_details.bug_nuisance:','place_details.wildlife_activity:'],
+    'Only the two audited absent Site mirrors may be omitted.');
+// A physical mirror, if present on another installation, is not skipped.
+$db->exec('ALTER TABLE place_details ADD COLUMN wildlife_activity TINYINT NULL');
+$assert(count(llama_rating_migration_legacy_column_operations($inventory,$db))===count($actualOps)+1,
+    'Present optional mirror remains a conversion destination.');
+$db->exec('ALTER TABLE place_details DROP COLUMN wildlife_activity');
 $db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_season_answers (id INT PRIMARY KEY,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,target_scope VARCHAR(16)) ENGINE=InnoDB");
@@ -157,6 +177,10 @@ $db->exec("CREATE TABLE place_site_submissions (id INT PRIMARY KEY,submission_da
 $db->exec("CREATE TABLE place_area_submissions (id INT PRIMARY KEY,answers_json JSON) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_update_submissions (id INT PRIMARY KEY,proposed_changes JSON,original_values JSON,revision_history JSON) ENGINE=InnoDB");
 $db->exec('INSERT INTO place_connectivity (id,place_id,overall,att,unrelated_count) VALUES (1,42,1,2,1)');
+$db->exec('INSERT INTO place_details (id,place_id,wildlife,bugs) VALUES (1,42,1,1)');
+$db->exec("INSERT INTO place_report_scoped_answers VALUES (42,'site','campsite_record',5,'environment_wildlife_activity','1'),(42,'site','campsite_record',5,'environment_bug_nuisance','1')");
+$db->exec("UPDATE places SET place_report_answer_state='[\"environment_wildlife_activity\",\"environment_bug_nuisance\"]' WHERE id=42");
+
 $load=static function(PDO $db,int $id):array {
     $q=$db->prepare('SELECT experience_json FROM resources WHERE id=?'); $q->execute([$id]);
     $v=$q->fetchColumn(); return $v===false?[]:['experience'=>json_decode($v,true,512,JSON_THROW_ON_ERROR)];
@@ -166,6 +190,11 @@ $reject=static function(callable $action,string $message) use($assert):void {
     $blocked=false; try {$action();} catch(Throwable $e) {$blocked=true;}
     $assert($blocked,$message);
 };
+// Unexpected missing rating columns must still fail closed.
+$db->exec('ALTER TABLE place_connectivity DROP COLUMN att');
+$reject(static fn()=>llama_rating_cutover_preflight($db),'Missing real rating column blocks preflight.');
+$db->exec('ALTER TABLE place_connectivity ADD COLUMN att TINYINT NULL');
+$db->exec('UPDATE place_connectivity SET att=2 WHERE id=1');
 $preflight=llama_rating_cutover_preflight($db);
 $assert($preflight['guards']===20 && $preflight['legacy_column_values']===1
     && $preflight['historical']['place']['reports']===1 && $preflight['historical']['resource']['reports']===1
@@ -196,6 +225,11 @@ $assert($result['historical']['place']['reports']===1 && $result['historical']['
     && llama_rating_cutover_setting($db,'place_report_rating_scale_version')==='2'
     && llama_rating_cutover_setting($db,'rating_scale_migration_phase')==='committed'
     && llama_rating_cutover_setting($db,'rating_scale_migration_lock')==='1','Both ledgers and mutable stores commit atomically with marker, but site stays locked.');
+$assert((int)$scalar("SELECT COUNT(*) FROM place_report_scoped_answers WHERE value_json='0' AND field_key IN ('environment_wildlife_activity','environment_bug_nuisance')")===2
+    && (int)$scalar('SELECT wildlife FROM place_details WHERE id=1')===1
+    && (int)$scalar('SELECT bugs FROM place_details WHERE id=1')===1
+    && $scalar('SELECT place_report_answer_state FROM places WHERE id=42')==='[]',
+    'Scoped ratings convert, obsolete Unknown flags clear, legacy wildlife and bugs booleans stay unchanged.');
 $assert($scalar("SELECT answer_state FROM resource_scout_current_answers WHERE question_key='service_access_notes'")==='answered'
     && llama_rating_history_decode($scalar("SELECT value_json FROM resource_scout_current_answers WHERE question_key='service_access_notes'"))==='unknown',
     'Resource note retained in current ledger as literal text.');

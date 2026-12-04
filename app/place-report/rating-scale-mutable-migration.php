@@ -93,7 +93,7 @@ function llama_rating_migration_resource_map(array $data, array $manifest): arra
 
 /** Only the registered rating destinations; period-specific columns are
  * independently addressed. No blanket UPDATE by a column name substring. */
-function llama_rating_migration_legacy_column_operations(array $inventory): array
+function llama_rating_migration_legacy_column_operations(array $inventory, ?PDO $db = null): array
 {
     $operations = [];
     foreach ($inventory['columns'] as $id => $definition) {
@@ -103,6 +103,9 @@ function llama_rating_migration_legacy_column_operations(array $inventory): arra
             if (!preg_match('/^[a-z][a-z0-9_]*$/D', $identifier)) {
                 throw new LogicException('Invalid migration identifier.');
             }
+        }
+        if ($db !== null && llama_rating_migration_absent_scoped_mirror($db, $table, $column)) {
+            continue;
         }
         $where = "`$column` = 1";
         $params = [];
@@ -119,6 +122,25 @@ function llama_rating_migration_legacy_column_operations(array $inventory): arra
     return $operations;
 }
 
+/**
+ * Production schema audit (#367, 2026-12-04): these two Site-owned
+ * question paths have no physical legacy rating mirror. Their actual
+ * answers remain in the typed scoped/current/submission/history stores.
+ * A deployment that does have either mirror still converts it. A missing
+ * table or any other missing column remains a preflight error.
+ */
+function llama_rating_migration_absent_scoped_mirror(PDO $db, string $table, string $column): bool
+{
+    if ($table !== 'place_details' || !in_array($column, ['wildlife_activity','bug_nuisance'], true)) {
+        return false;
+    }
+    $stmt=$db->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+    $stmt->execute([$table]);
+    $columns=$stmt->fetchAll(PDO::FETCH_COLUMN);
+    return in_array('place_id',$columns,true) && !in_array($column,$columns,true);
+}
+
 /** All these mutations must be transactional. Reject missing columns and
  * nontransactional tables before the first write, rather than silently skip. */
 function llama_rating_migration_assert_storage(PDO $db, array $required): void
@@ -126,22 +148,31 @@ function llama_rating_migration_assert_storage(PDO $db, array $required): void
     $stmt = $db->prepare('SELECT t.ENGINE, c.COLUMN_NAME, c.DATA_TYPE FROM information_schema.TABLES t
         JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA=t.TABLE_SCHEMA AND c.TABLE_NAME=t.TABLE_NAME
         WHERE t.TABLE_SCHEMA=DATABASE() AND t.TABLE_NAME=?');
+    $errors=[];
     foreach ($required as $table=>$columns) {
         $stmt->execute([$table]);
         $found = [];
+        $engine = null;
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            if (strcasecmp((string)$row['ENGINE'], 'InnoDB') !== 0) {
-                throw new RuntimeException('Nontransactional rating migration table: ' . $table);
-            }
+            $engine=(string)$row['ENGINE'];
             $found[$row['COLUMN_NAME']] = $row['DATA_TYPE'];
         }
+        if ($found===[]) {
+            $errors[]='Missing or inaccessible migration table: '.$table;
+            continue;
+        }
+        if (strcasecmp((string)$engine,'InnoDB')!==0) {
+            $errors[]='Nontransactional rating migration table: '.$table;
+        }
         foreach ($columns as $column=>$numeric) {
-            if (!isset($found[$column])) throw new RuntimeException('Missing migration column: ' . $table . '.' . $column);
-            if ($numeric && !in_array($found[$column], ['tinyint','smallint','mediumint','int','bigint','decimal','float','double'], true)) {
-                throw new RuntimeException('Non-numeric rating destination: ' . $table . '.' . $column);
+            if (!isset($found[$column])) {
+                $errors[]='Missing migration column: '.$table.'.'.$column;
+            } elseif ($numeric && !in_array($found[$column], ['tinyint','smallint','mediumint','int','bigint','decimal','float','double'], true)) {
+                $errors[]='Non-numeric rating destination: '.$table.'.'.$column;
             }
         }
     }
+    if ($errors) throw new RuntimeException(implode('; ',$errors));
 }
 
 function llama_rating_migration_row_where(array $row, array $keys): array
@@ -246,7 +277,7 @@ function llama_rating_scale_migrate_mutable_current(PDO $db): array
     if (!$db->inTransaction()) throw new LogicException('Rating migration requires a caller-owned transaction.');
     $fields = llama_place_report_fields();
     $manifest = llama_resource_experience_manifest();
-    $operations = llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory());
+    $operations = llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory(), $db);
     $required = [
         'site_settings'=>['setting_key'=>false,'setting_value'=>false],
         'place_report_current_answers'=>array_fill_keys(['place_id','target_scope','target_source','target_id','question_key','answer_state','value_json'],false),
