@@ -60,12 +60,20 @@ function llama_report_current_store_save(
     string $source,
     int $targetId,
     string $key,
-    mixed $raw
+    mixed $raw,
+    ?LlamaLockedReportSites $lockedSites = null
 ): void {
     if (!$db->inTransaction()) {
         throw new RuntimeException('Current-answer publication requires a transaction.');
     }
-    llama_report_current_store_target($db, $placeId, $scope, $source, $targetId);
+    if ($lockedSites !== null) {
+        $lockedSites->assertTarget($db,$placeId,$scope,$source,$targetId);
+        // The locked catalogue establishes canonical identity. The current
+        // row still must belong to the Place and remain active.
+        llama_scoped_report_assert_owner($db,$placeId,$scope,$targetId,$source);
+    } else {
+        llama_report_current_store_target($db, $placeId, $scope, $source, $targetId);
+    }
     $field = llama_report_question((string) $key);
     if (!is_array($field) || !empty($field['derived'])
         || ($scope !== 'place' && !empty($field['location_field']))
