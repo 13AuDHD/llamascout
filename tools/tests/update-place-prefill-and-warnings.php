@@ -34,6 +34,30 @@ $assert(($revision['description'] ?? null) === 'Suggested edit',
 
 // Use canonical storage paths and option values, not invented field aliases.
 $fields = llama_report_questions();
+$groups = llama_place_report_approved_question_groups();
+$assert(array_search('site_wifi_rating', $groups['connectivity_public'][1], true) + 1
+    === array_search('connectivity_satellite', $groups['connectivity_public'][1], true),
+    'Site WiFi quality must immediately precede satellite service.');
+$assert(array_search('amenity_toilets', $groups['amenities'][1], true) + 1
+    === array_search('amenity_accessible_restrooms', $groups['amenities'][1], true),
+    'Accessible restrooms must immediately follow the shared toilet question.');
+$assert($fields['amenity_accessible_restrooms']['report_scopes'] === ['place']
+    && $fields['amenity_shared_picnic_table']['report_scopes'] === ['place']
+    && $fields['accessible_picnic_table']['report_scopes'] === ['site']
+    && !isset($fields['accessible_toilet']),
+    'Keep accessibility scope distinct without reinterpreting historic Site restroom records.');
+foreach (['fairgrounds','public-parking','retail-parking','rv-park-resort'] as $type) {
+    $assert(llama_place_report_question_applicable(['type'=>$type,'amenity_wifi'=>'1'], 'site_wifi_rating'),
+        'WiFi quality must be applicable to supported non-dispersed Sites: ' . $type);
+}
+$assert(!llama_place_report_question_applicable(['type'=>'dispersed-camping','amenity_wifi'=>'1'], 'site_wifi_rating'),
+    'Dispersed camping must exclude WiFi.');
+$assert(llama_place_report_question_applicable(['type'=>'developed-campground','amenity_toilets'=>'flush'], 'amenity_accessible_restrooms')
+    && !llama_place_report_question_applicable(['type'=>'developed-campground','amenity_toilets'=>'no'], 'amenity_accessible_restrooms'),
+    'Restroom accessibility requires a present shared toilet.');
+$assert(llama_place_report_question_applicable(['type'=>'developed-campground','amenity_shared_picnic_table'=>'1'], 'accessible_picnic_table')
+    && !llama_place_report_question_applicable(['type'=>'developed-campground','amenity_shared_picnic_table'=>'0','amenity_picnic_table'=>'1'], 'accessible_picnic_table'),
+    'Site picnic table accessibility follows the Place parent, not Site table availability.');
 foreach (['name','contact_email','amenity_wifi','place_opening_time','road_surface','site_width_feet','parking_surface','pets_allowed'] as $key) {
     $assert(llama_place_update_prefill_fact($fields[$key]), 'Published fact must prefill: ' . $key);
 }
