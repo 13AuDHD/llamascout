@@ -97,6 +97,28 @@ if ($new) unset($expectedResource['toilet']['men']['facility_toilet_paper']);
 $assert(llama_resource_experience_clean($resourceRaw,['toilet'])===$expectedResource,
     'Resource skips Unknown but retains the explicit count and rating.');
 $assert(llama_place_report_submission_answer_contract_issues()===[], 'Shared answer diagnostics agree with the active contract.');
+// Completion and research must distinguish unknown choices from literal text.
+require_once dirname(__DIR__,2).'/app/place-report/season-builder.php';
+require_once dirname(__DIR__,2).'/app/research-scout-pilot.php';
+foreach (['place','area','site'] as $scope) {
+    foreach (llama_season_builder_questions($scope) as $field) {
+        $assert(!array_key_exists('unknown',$field['options']) && !array_key_exists('__UNKNOWN__',$field['options']),
+            'Season editor no longer offers Unknown: '.$field['key']);
+    }
+}
+$assert(llama_place_report_is_answered_input(['description'=>'unknown'],'description'),
+    'Literal free text is not a retired choice.');
+$assert(!llama_place_report_is_answered_input(['amenity_wifi'=>'unknown'],'amenity_wifi')
+    && !llama_place_report_is_answered_input(['amenity_wifi'=>llama_place_report_unknown_token()],'amenity_wifi'),
+    'Unknown choices never earn credit.');
+$assert(llama_place_report_is_answered_input(['connectivity_overall'=>'0'],'connectivity_overall')
+    && llama_place_report_is_answered_input(['amenity_wifi'=>false],'amenity_wifi'),
+    'Explicit zero and No remain meaningful.');
+$research = llama_research_pilot_question($select,'place');
+$assert(!isset($research['options']['unknown']) && isset($research['options']['present_unknown_type']),
+    'Research excludes Unknown but retains confirmed presence with unspecified subtype.');
+$assert(llama_research_inventory_question($fields['connectivity_overall'],'place')===null,
+    'Research never invents firsthand rating values.');
 // A missing version denotes a genuinely legacy form/draft, never version 2.
 $assert(llama_place_report_rating_scale_version()===($new ? 2 : 1), 'Version matches the configured scale.');
 $assert(llama_place_report_rating_version_matches([])===!$new, 'Unversioned form is legacy only.');
