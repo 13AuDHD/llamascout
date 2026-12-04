@@ -1398,43 +1398,37 @@ $e =
                 <?= $initialScopedAnswers ? 'open' : '' ?> hidden>
                 <summary><span data-contribution-scoped-title>Site details</span></summary>
                 <div class="contribution-section-body">
+                    <details class="contribution-section place-update-site-identity" data-place-update-site-identity hidden>
+                        <summary><span>Site name, type &amp; location</span></summary>
+                        <div class="contribution-section-body">
+                            <div class="contribution-grid">
+                                <label class="contribution-field">
+                                    <span>Site name</span>
+                                    <input type="text" maxlength="160" autocomplete="off"
+                                           data-site-identity-name>
+                                </label>
+                                <label class="contribution-field">
+                                    <span>Type of camping / Site</span>
+                                    <select data-site-identity-type>
+                                        <option value="">Not recorded</option>
+                                        <?php foreach (llama_update_site_identity_types() as $typeKey => $typeLabel): ?>
+                                            <option value="<?= $e($typeKey) ?>"><?= $e($typeLabel) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                                <label class="contribution-field contribution-field-wide">
+                                    <span>Site coordinates (latitude, longitude)</span>
+                                    <input type="text" inputmode="decimal" autocomplete="off"
+                                           placeholder="37.2522200, -107.2192000"
+                                           data-site-identity-coordinates>
+                                </label>
+                            </div>
+                            <input type="hidden" name="site_identity_json" value=""
+                                   data-site-identity-json>
+                        </div>
+                    </details>
                     <div data-scoped-report-questions></div>
                     <input type="hidden" name="scoped_answers_json" value="" data-scoped-answers-json>
-                    <p data-scoped-field-notice role="status"></p>
-                </div>
-            </details>
-            <details class="contribution-section place-update-site-identity" data-place-update-site-identity hidden>
-                <summary><span>Site name, type &amp; location</span></summary>
-                <div class="contribution-section-body">
-                    <p class="place-report-answer-context">
-                        Existing Site details are filled in for comparison. Only the fields
-                        you change are proposed, and changes require moderator approval.
-                    </p>
-                    <div class="contribution-grid">
-                        <label class="contribution-field">
-                            <span>Site name</span>
-                            <input type="text" maxlength="160" autocomplete="off"
-                                   data-site-identity-name>
-                        </label>
-                        <label class="contribution-field">
-                            <span>Type of camping / Site</span>
-                            <select data-site-identity-type>
-                                <option value="">Not recorded</option>
-                                <?php foreach (llama_update_site_identity_types() as $typeKey => $typeLabel): ?>
-                                    <option value="<?= $e($typeKey) ?>"><?= $e($typeLabel) ?></option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-                        <label class="contribution-field contribution-field-wide">
-                            <span>Site coordinates (latitude, longitude)</span>
-                            <input type="text" inputmode="decimal" autocomplete="off"
-                                   placeholder="37.2522200, -107.2192000"
-                                   data-site-identity-coordinates>
-                        </label>
-                    </div>
-                    <small data-site-identity-status role="status"></small>
-                    <input type="hidden" name="site_identity_json" value=""
-                           data-site-identity-json>
                 </div>
             </details>
             <?php
@@ -1698,7 +1692,7 @@ $e =
 
 
             <div class="contribution-actions add-place-submit-bar" data-contribution-actions>
-                <span data-update-action-copy>Updates are reviewed before they appear.</span>
+                <span data-scoped-field-notice role="status" aria-live="polite" hidden></span>
 
 
                 <button

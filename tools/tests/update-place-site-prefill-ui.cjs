@@ -31,15 +31,17 @@ const fields = [
     {...field('site_wifi_rating','connectivity_services','select','Site WiFi'),
         applicable_if:[{field:'type',operator:'in',value:['developed-campground']},
             {field:'amenity_wifi',operator:'equals',value:'1'}]},
-    {...field('dogs_required_to_be_leashed','place_rules','tri','Leash required'),
+    {...field('dogs_required_to_be_leashed','place_rules','tri','Leash required'), approved_group:'rules_public',
         applicable_if:[{field:'pets_allowed',operator:'equals',value:'1'}]},
     field('site_number','selection_type','text','Site number'),
+    field('max_people','selection_type','text','Max People'),
+    field('reservation_required','reservations_pricing','tri','Reservation required'),
     field('parking_surface','parking_maneuvering','select','Parking surface'),
     {...field('overnight_camping_allowed','place_rules','select','Overnight stay permitted?'),
-        layout_section:'place', layout_section_label:'Place', scopes:['place','site'],
+        approved_group:'rules_public', layout_section:'place', layout_section_label:'Place', scopes:['place','site'],
         options:{'1':'Yes','0':'No'}},
     {...field('pets_allowed','place_rules','tri','Pets Allowed'),
-        layout_section:'place', layout_section_label:'Place', scopes:['place','site']},
+        approved_group:'rules_public', layout_section:'place', layout_section_label:'Place', scopes:['place','site']},
     field('daytime_noise','sensory_environment','select','Daytime noise'),
     field('connectivity_verizon','connectivity_services','select','Verizon signal'),
     field('experience_summary','experience_recommendations','textarea','Experience'),
@@ -83,23 +85,22 @@ const html = [
     '<input data-report-target-id name="report_target_id" value="1">',
     '<p data-report-target-status></p>',
     '<input data-confirm-all-sites name="confirm_all_sites">',
-    '<span data-update-action-copy>Updates are reviewed before they appear.</span>',
-    '<button type="submit"><span data-update-submit-label>Submit Update</span></button>',
+    '<div class="add-place-submit-bar"><span data-scoped-field-notice hidden></span>',
+    '<button type="submit"><span data-update-submit-label>Submit Update</span></button></div>',
     '<section data-update-evidence-section><input name="photo_dummy"></section>',
     '<div data-place-update-place-fields>' + editable + '</div>',
     '<details data-place-update-scoped-fields hidden>',
     '<summary data-contribution-scoped-title></summary>',
-    '<div data-scoped-report-questions></div>',
-    '<input data-scoped-answers-json name="scoped_answers_json" value="">',
-    '<small data-scoped-field-notice></small>',
-    '</details>',
+    '<div class="contribution-section-body">',
     '<details data-place-update-site-identity hidden>',
     '<input data-site-identity-name><select data-site-identity-type>',
     '<option value=""></option><option value="tent_site">Tent</option><option value="rv_site">RV</option>',
     '</select><input data-site-identity-coordinates>',
     '<input type="hidden" name="site_identity_json" data-site-identity-json value="">',
-    '<p data-site-identity-status></p>',
     '</details>',
+    '<div data-scoped-report-questions></div>',
+    '<input data-scoped-answers-json name="scoped_answers_json" value="">',
+    '</div></details>',
     '</form>',
     '<script id="place-update-report-target-data" type="application/json">' + escape(targets) + '</script>',
     '<script id="place-update-scoped-fields-data" type="application/json">' + escape(fields) + '</script>',
@@ -194,6 +195,17 @@ const html = [
         'Questions are inside independent collapsible sections.');
     assert.equal(d.querySelector('[data-scoped-main-section="site"]'),null,
         'Site details must not contain a redundant nested Site section.');
+    const identityPanel=d.querySelector('[data-place-update-site-identity]');
+    const questionPanel=d.querySelector('[data-scoped-report-questions]');
+    assert.equal(identityPanel.parentElement,questionPanel.parentElement,'Identity is nested in Site details.');
+    assert.equal(identityPanel.nextElementSibling,questionPanel,'Identity precedes all Site questions.');
+    const groupOrder=[...questionPanel.children].map(el=>el.dataset.scopedSubsection);
+    assert.ok(groupOrder.indexOf('selection_type')>=0 && groupOrder.indexOf('rules_public')===groupOrder.indexOf('selection_type')+1
+        && groupOrder.indexOf('rules_public')<groupOrder.indexOf('reservations_pricing'),
+        'Site & Capacity precedes Rules & Restrictions, then Fees & Reservations.');
+    const reviewCount=d.querySelector('[data-scoped-field-notice]');
+    assert.equal(reviewCount.nextElementSibling.type,'submit','Answer count belongs directly above Submit Update.');
+    assert.equal(reviewCount.textContent,'0 answers ready for review.');
     assert.equal(selected.querySelector('option[value="place:place:1"]').disabled,true,
         'Safari cannot select Entire Place from the Site picker.');
     selected.value='place:place:1';
@@ -216,6 +228,7 @@ const html = [
     noise.value='two';
     noise.dispatchEvent(new w.Event('change',{bubbles:true}));
     assert.deepEqual(JSON.parse(report.value),[{key:'daytime_noise',value:'two'}], 'A fresh observation can confirm a previous rating.');
+    assert.equal(reviewCount.textContent,'1 answer ready for review.');
     noise.value='';
     noise.dispatchEvent(new w.Event('change',{bubbles:true}));
     assert.equal(d.querySelector('[data-scoped-existing]'),null,
@@ -270,6 +283,7 @@ const html = [
     name.dispatchEvent(new w.Event('input',{bubbles:true}));
     assert.deepEqual(JSON.parse(report.value),[{key:'site_number',value:'14B'}]);
     assert.deepEqual(JSON.parse(identity.value),{name:'Rocky Camp East'});
+    assert.equal(reviewCount.textContent,'2 answers ready for review.','The single count includes Site identity corrections.');
     const switchResource = new w.MouseEvent('click',{bubbles:true,cancelable:true});
     resourceLink.dispatchEvent(switchResource);
     assert.equal(navigationWarnings,1,'Switching with a Site draft must warn before navigation.');
@@ -311,11 +325,13 @@ const html = [
     assert.equal(value('parking_surface'),'','Mixed Site surfaces must remain blank.');
     assert.equal(get('site_wifi_rating').hidden,false);
     assert.equal(d.querySelector('[data-update-submit-label]').textContent,'Save All Sites');
+    assert.equal(reviewCount.textContent,'0 answers to save to 2 Sites.');
     assert.equal(d.querySelector('[name="all_sites_count"]').value,'2');
     const bulkSurface=get('parking_surface').querySelector('select');
     bulkSurface.value='gravel';
     bulkSurface.dispatchEvent(new w.Event('change',{bubbles:true}));
     assert.deepEqual(JSON.parse(report.value),[{key:'parking_surface',value:'gravel'}]);
+    assert.equal(reviewCount.textContent,'1 answer to save to 2 Sites.');
     const cancelBulk=new w.Event('submit',{cancelable:true,bubbles:true});
     form.dispatchEvent(cancelBulk);
     assert.equal(cancelBulk.defaultPrevented,true,'Admin must explicitly confirm the direct bulk save.');
