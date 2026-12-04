@@ -12,9 +12,7 @@
     const queueInput = q('[data-scoped-answers-json]');
     const notice = q('[data-scoped-field-notice]');
     const bulkConfirmation = q('[data-confirm-all-sites]');
-    const actionCopy = q('[data-update-action-copy]');
     const submitLabel = q('[data-update-submit-label]');
-    const normalActionCopy = actionCopy?.textContent;
     const normalSubmitLabel = submitLabel?.textContent;
     const bulkCountInput = document.createElement('input');
     bulkCountInput.type = 'hidden';
@@ -25,7 +23,6 @@
     let bulkCount = 0;
     const siteIdentityPanel = q('[data-place-update-site-identity]');
     const siteIdentityOutput = q('[data-site-identity-json]');
-    const siteIdentityStatus = q('[data-site-identity-status]');
     const identityControls = {
         name: q('[data-site-identity-name]'),
         type: q('[data-site-identity-type]'),
@@ -170,12 +167,7 @@
         }
         siteIdentityOutput.value = Object.keys(changes).length > 0
             ? JSON.stringify(changes) : '';
-        if (siteIdentityStatus && scope.value === 'site') {
-            const n = Object.keys(changes).length;
-            siteIdentityStatus.textContent = n
-                ? `${n} Site detail${n === 1 ? '' : 's'} proposed for review.`
-                : 'Current Site name, type and coordinates are shown above. Change a field to propose a correction.';
-        }
+        updateNotice();
         return Object.keys(changes).length;
     }
 
@@ -199,7 +191,6 @@
                 }
             }
             if (siteIdentityOutput) siteIdentityOutput.value = '';
-            if (siteIdentityStatus) siteIdentityStatus.textContent = 'Loading this Site’s current details…';
             return;
         }
         for (const oldOption of identityControls.type?.querySelectorAll('[data-site-existing-type]') || []) {
@@ -537,6 +528,16 @@
             grid.append(card);
         }
 
+        if (scope.value === 'site') {
+            // The shared registry preserves the question order within each
+            // group. Move only the Update rules section after Site & Capacity.
+            const groups = [...questions.children];
+            const rules = groups.find(group => group.dataset.scopedSubsection === 'rules_public');
+            const capacity = groups.find(group => group.dataset.scopedSubsection === 'selection_type');
+            const fees = groups.find(group => group.dataset.scopedSubsection === 'reservations_pricing');
+            if (rules && capacity) capacity.after(rules);
+            else if (rules && fees) fees.before(rules);
+        }
         showExisting();
         applyDependencies();
         if (absentTemplates.size) {
@@ -782,10 +783,23 @@
 
         queueInput.value = JSON.stringify(entries);
 
-        if (notice) {
-            notice.textContent = entries.length > 50
-                ? 'This report has more than 50 answers. Please submit a maximum of 50.'
-                : `${entries.length} answer${entries.length === 1 ? '' : 's'} ready for review. Unanswered questions are not submitted.`;
+        updateNotice();
+    }
+
+    function updateNotice() {
+        if (!notice) return;
+        notice.hidden = scope.value === 'place';
+        if (notice.hidden) { notice.textContent = ''; return; }
+        const count = JSON.parse(queueInput.value || '[]').length;
+        const identityCount = scope.value === 'site' && source.value !== 'all_sites'
+            ? Object.keys(identityChanges()).length : 0;
+        const total = count + identityCount;
+        if (count > 50) {
+            notice.textContent = 'Maximum 50 answers per update.';
+        } else if (source.value === 'all_sites') {
+            notice.textContent = `${count} answer${count === 1 ? '' : 's'} to save to ${bulkCount} Site${bulkCount === 1 ? '' : 's'}.`;
+        } else {
+            notice.textContent = `${total} answer${total === 1 ? '' : 's'} ready for review.`;
         }
     }
 
@@ -839,8 +853,6 @@
             bulkCountInput.value = '';
             bulkTargetsInput.value = '';
         }
-        if (actionCopy) actionCopy.textContent = bulk
-            ? 'Admin/Owner edit: changes publish directly to every Site after confirmation.' : normalActionCopy;
         if (submitLabel) submitLabel.textContent = bulk ? 'Save All Sites' : normalSubmitLabel;
         for (const panel of form?.querySelectorAll('.place-update-observation-section, [data-update-evidence-section]') || []) {
             panel.hidden = bulk;
@@ -901,6 +913,7 @@
         if (scoped && absentTemplates.size) {
             status.textContent = `${absentTemplates.size} shared question control(s) could not be loaded. Submit is disabled until they are corrected.`;
         }
+        updateNotice();
         form?.dispatchEvent(new Event('llama:place-update-target-changed'));
     }
 
