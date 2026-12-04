@@ -34,6 +34,47 @@ $assert(($revision['description'] ?? null) === 'Suggested edit',
 
 // Use canonical storage paths and option values, not invented field aliases.
 $fields = llama_report_questions();
+require_once $root . '/app/place-report/review.php';
+foreach (['name','type','description','latitude','longitude','road','city','county','state',
+    'elevation_feet','land_type','land_manager','region','contact_mailing_address','contact_phone',
+    'contact_email','contact_website_url','contact_reservations_url','contact_related_links'] as $key) {
+    $assert(llama_place_update_allows_field($fields[$key])
+        && isset($definitions[$fields[$key]['storage']]), 'Missing Place correction: ' . $key);
+}
+$contactPath = $fields['contact_phone']['storage'];
+$websitePath = $fields['contact_website_url']['storage'];
+$assert(!empty($definitions[$contactPath]['ledger_only'])
+    && llama_place_report_storage_definition($fields['contact_phone']) === null,
+    'Contact corrections must never acquire a legacy SQL destination.');
+$base = llama_place_update_contact_values(['name'=>'Original campground','type'=>'developed-campground',
+    'latitude'=>37.25,'longitude'=>-107.25], [
+    'contact_phone'=>['state'=>'answered','value'=>'970-555-0199'],
+], ['contact_phone'=>'970-555-0100','contact_website_url'=>'https://example.org']);
+$assert($base[$contactPath]==='970-555-0199' && $base[$websitePath]==='https://example.org',
+    'Approved contact corrections take priority over the untouched official source.');
+$input = ['_report_partial'=>'1','_report_touched'=>['name'=>1,'latitude'=>1,'contact_phone'=>1,
+    'contact_website_url'=>1,'site_number'=>1], 'name'=>'Corrected campground',
+    'latitude'=>'37.26','contact_phone'=>'970-555-0199','contact_website_url'=>'https://example.org/new',
+    'site_number'=>'18'];
+$change = llama_place_update_build_changes($input,$base,[],true);
+$assert(count($change['proposed'])===3 && $change['proposed']['name']==='Corrected campground'
+    && (float)$change['proposed']['latitude']===37.26
+    && $change['proposed'][$websitePath]==='https://example.org/new'
+    && $change['original'][$websitePath]==='https://example.org',
+    'Only changed Place facts are proposed; unchanged phone and unrelated Site identity are omitted.');
+llama_place_update_assert_applicable($base,[],$change['proposed'],[]);
+$reviewRows = llama_place_report_review_changes($change['proposed'],$change['original']);
+$assert(count($reviewRows)===3 && in_array($websitePath,array_column($reviewRows,'path'),true),
+    'The moderator must see contact corrections and their original source value.');
+$cleared = llama_place_update_build_changes(['_report_partial'=>'1','_report_touched'=>['name'=>1,'contact_phone'=>1],
+    'name'=>'','contact_phone'=>''],$base,[],true);
+$assert($cleared['proposed']===[], 'Clearing a fact omits the proposal, not the published fact.');
+foreach ([['latitude'=>91], ['latitude'=>0,'longitude'=>0], ['longitude'=>null]] as $bad) {
+    $failed=false;
+    try { llama_place_update_assert_applicable($base,[],$bad,[]); }
+    catch (InvalidArgumentException $e) { $failed=true; }
+    $assert($failed,'Invalid coordinate corrections must not enter moderation.');
+}
 $groups = llama_place_report_approved_question_groups();
 $assert(array_search('site_wifi_rating', $groups['connectivity_public'][1], true) + 1
     === array_search('connectivity_satellite', $groups['connectivity_public'][1], true),
