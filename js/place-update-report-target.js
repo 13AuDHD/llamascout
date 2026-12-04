@@ -819,9 +819,11 @@
         const scoped = t.scope !== 'place';
         const bulk = t.source === 'all_sites';
         if (bulkConfirmation) bulkConfirmation.value = '';
-        bulkCount = 0;
-        bulkCountInput.value = '';
-        bulkTargetsInput.value = '';
+        if (switched) {
+            bulkCount = 0;
+            bulkCountInput.value = '';
+            bulkTargetsInput.value = '';
+        }
         if (actionCopy) actionCopy.textContent = bulk
             ? 'Admin/Owner edit: changes publish directly to every Site after confirmation.' : normalActionCopy;
         if (submitLabel) submitLabel.textContent = bulk ? 'Save All Sites' : normalSubmitLabel;
