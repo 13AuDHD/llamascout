@@ -539,9 +539,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: /update-place.php?slug='.rawurlencode($slug),true,303);
         exit;
     }
+    $requestedSite = $_GET['report_target'] ?? null;
+    $requestedSource = $_GET['report_source'] ?? 'campsite_record';
+    $selectedSite = $siteTargets[0];
+    if ($requestedSite !== null) {
+        if (!is_string($requestedSite) || !ctype_digit($requestedSite)
+            || (int)$requestedSite < 1 || !is_string($requestedSource)
+            || !in_array($requestedSource, ['campsite_record', 'map_feature'], true)) {
+            http_response_code(400);
+            exit('Invalid Site reporting target.');
+        }
+        try {
+            $selectedSite = llama_report_verified_target(
+                $db, $placeId, 'site', $requestedSource, (int)$requestedSite
+            );
+        } catch (InvalidArgumentException $e) {
+            http_response_code(404);
+            exit('The requested Site is not available for this Place.');
+        }
+    }
     $reportTargetScope='site';
-    $reportTargetSource=(string)$siteTargets[0]['source'];
-    $reportTargetId=(int)$siteTargets[0]['id'];
+    $reportTargetSource=(string)$selectedSite['source'];
+    $reportTargetId=(int)$selectedSite['id'];
 } else {
     $reportTargetScope =
         'place';
