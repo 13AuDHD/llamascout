@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/place-update.php';
 require_once dirname(__DIR__) . '/app/place-report/scoped-update-form-values.php';
 require_once dirname(__DIR__) . '/app/place-report/site-identity-update.php';
+require_once dirname(__DIR__) . '/app/place-report/update-all-sites.php';
 require_once dirname(__DIR__) . '/app/contribution-presentation.php';
 
 require_verified_email();
@@ -246,6 +247,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['scoped_report_context']
 
         if ($scope === 'place') {
             throw new InvalidArgumentException('Select a Resource or Site.');
+        }
+        if ($scope === 'site' && $source === 'all_sites') {
+            if ($targetId !== $placeId || !llama_update_all_sites_allowed($userId)) {
+                throw new InvalidArgumentException('Only Admin and Owner may update all Sites.');
+            }
+            echo json_encode(llama_update_all_sites_context($db,$placeId), JSON_THROW_ON_ERROR);
+            exit;
         }
 
         $currentModel =
@@ -621,6 +629,14 @@ if (
                 exit;
             }
 
+            if ($reportTargetScope === 'site' && $reportTargetSource === 'all_sites') {
+                if ($isNeedsChanges || $reportTargetId !== $placeId || !llama_update_all_sites_allowed($userId)) {
+                    throw new InvalidArgumentException('Only Admin and Owner may bulk edit Sites on an unlocked report.');
+                }
+                llama_update_all_sites_save($db,$userId,$placeId,$_POST);
+                header('Location: /update-place.php?slug='.rawurlencode($slug).'&bulk_saved=1',true,303);
+                exit;
+            }
             if ($reportTargetScope === 'area') {
                 throw new InvalidArgumentException('Select a real Resource using the Resource tab. Legacy Area reports are no longer accepted as new updates.');
             }
@@ -1245,6 +1261,11 @@ $e =
             $availableReportTargets = array_values(array_filter(llama_report_targets($db, $placeId),
                 static fn(array $target):bool => $target['scope'] !== 'area'
                     || ($isScopedNeedsChanges && $reportTargetScope === 'area')));
+            if (!$isNeedsChanges && llama_update_all_sites_allowed($userId)
+                && array_filter($availableReportTargets, static fn(array $t):bool => $t['scope']==='site')) {
+                $availableReportTargets[] = ['scope'=>'site','source'=>'all_sites','id'=>$placeId,
+                    'label'=>'All Sites (Admin / Owner)'];
+            }
 
             // Preserve canonical typed answers when a moderator requests
             // changes or a POST fails validation. Multi-select sets (including
@@ -1287,6 +1308,10 @@ $e =
             ];
             ?>
             <div class="contribution-update-content" data-contribution-update>
+            <?php if (($_GET['bulk_saved'] ?? '') === '1' && llama_update_all_sites_allowed($userId)): ?>
+                <p role="status">All Sites update saved.</p>
+            <?php endif; ?>
+            <input type="hidden" name="confirm_all_sites" value="" data-confirm-all-sites>
             <section class="contribution-section place-update-report-target">
                 <div class="contribution-section-body">
                     <div class="contribution-field contribution-field-wide">
@@ -1557,7 +1582,7 @@ $e =
             </details>
 
 
-            <section class="contribution-section place-update-photo-section" id="contribution-photos">
+            <section class="contribution-section place-update-photo-section" id="contribution-photos" data-update-evidence-section>
                 <div class="photo-fallback-card">
                     <img src="<?= $e(llama_contribution_photo_url($db)) ?>" alt="" loading="lazy">
                     <div>
@@ -1673,7 +1698,7 @@ $e =
 
 
             <div class="contribution-actions add-place-submit-bar" data-contribution-actions>
-                <span>Updates are reviewed before they appear.</span>
+                <span data-update-action-copy>Updates are reviewed before they appear.</span>
 
 
                 <button
@@ -1686,9 +1711,9 @@ $e =
                     ><?= llama_icon('send') ?></i>
 
 
-                    <?= $isNeedsChanges
+                    <span data-update-submit-label><?= $isNeedsChanges
                         ? 'Resubmit Update'
-                        : 'Submit Update' ?>
+                        : 'Submit Update' ?></span>
 
                 </button>
 

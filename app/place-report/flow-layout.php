@@ -118,7 +118,6 @@ function llama_place_report_layout_groups(): array
             'site_dimensions' => 'Site Dimensions',
             'parking_maneuvering' => 'Parking & Maneuvering',
             'camping_equipment' => 'Site Amenities',
-            'site_features' => 'Site Amenities (continued)',
             'sensory_environment' => 'Sensory & Environment',
             'safety_hazards' => 'Safety & Hazards',
             'site_accessibility' => 'Accessibility',
@@ -332,13 +331,11 @@ function llama_place_report_layout_assignments(): array
         ],
 
         'site:camping_equipment' => [
+            'site_potable_water',
             'site_hookups_available',
             'hookup_electric_service',
             'hookup_water',
             'hookup_sewer',
-        ],
-
-        'site:site_features' => [
             'amenity_fire_ring',
             'amenity_grill',
             'amenity_picnic_table',
@@ -347,11 +344,10 @@ function llama_place_report_layout_assignments(): array
             'tent_pad',
             'tent_pad_width_feet',
             'tent_pad_length_feet',
-            'amenity_bear_box',
-            'site_potable_water',
-            'site_lake_access',
-            'site_river_access',
             'site_trail_access',
+            'site_river_access',
+            'site_lake_access',
+            'amenity_bear_box',
             'site_amenities_notes',
         ],
 

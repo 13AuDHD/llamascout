@@ -189,7 +189,7 @@ function llama_place_report_flow_metadata(): array
         ],
 
         'connectivity_satellite' => [
-            'label' => 'Satellite System',
+            'label' => 'Satellite Service',
             'help' =>
                 'Record satellite connectivity generally. This is not limited to Starlink; current and future satellite systems can be represented separately as the service inventory expands.',
         ],

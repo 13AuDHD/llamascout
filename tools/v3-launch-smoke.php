@@ -2951,7 +2951,7 @@ $check('Connectivity stays provider-neutral and notes stay independent', static 
 
     llama_place_report_apply_flow_metadata($raw);
 
-    $assert(($raw['connectivity_satellite']['label'] ?? '') === 'Satellite System',
+    $assert(($raw['connectivity_satellite']['label'] ?? '') === 'Satellite Service',
         'Satellite question is not provider-neutral');
     $assert(($raw['connectivity_other_cell']['label'] ?? '') === 'Other Cellular',
         'Other Cellular label changed unexpectedly');
@@ -2963,8 +2963,8 @@ $check('Connectivity stays provider-neutral and notes stay independent', static 
     $fields = llama_place_report_fields();
     $assert(($fields['connectivity_starlink_note']['label'] ?? '') === 'Connectivity Notes',
         'Final registry does not expose Connectivity Notes');
-    $assert(($fields['connectivity_satellite']['label'] ?? '') === 'Satellite System',
-        'Final registry does not expose Satellite System');
+    $assert(($fields['connectivity_satellite']['label'] ?? '') === 'Satellite Service',
+        'Final registry does not expose Satellite Service');
     $assert(isset($fields['connectivity_starlink_tested'], $fields['connectivity_amazon_leo_tested']),
         'Satellite tested-service inventory lost Starlink or Amazon Leo support');
 });
@@ -3400,6 +3400,7 @@ $check('Final Place Area Site ownership model matches owner review', static func
 
     foreach ([
         'name',
+        'amenity_wifi',
         'type',
         'description',
         'latitude',
@@ -3463,7 +3464,6 @@ $check('Final Place Area Site ownership model matches owner review', static func
         'amenity_dump_station',
         'amenity_showers',
         'amenity_picnic_shelter',
-        'amenity_wifi',
         'amenity_laundry',
         'amenity_dishwashing_station',
         'amenity_playground',

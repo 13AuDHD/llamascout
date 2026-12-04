@@ -35,7 +35,7 @@ function llama_place_report_apply_site_equipment_metadata(
             'Sewer Hookup',
 
         'amenity_fire_ring' =>
-            'Fire Ring',
+            'Metal Fire Ring',
 
         'amenity_grill' =>
             'Grill',
@@ -80,7 +80,7 @@ function llama_place_report_apply_site_equipment_metadata(
             'Sewer connection available directly at this Site, not a shared dump station.',
 
         'amenity_fire_ring' =>
-            'A permanent or designated fire ring belonging to this Site.',
+            'A metal fire ring provided at this Site. Do not count a ring made only of rocks.',
 
         'amenity_grill' =>
             'A permanent grill provided at this Site.',

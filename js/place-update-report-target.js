@@ -11,6 +11,18 @@
     const questions = q('[data-scoped-report-questions]');
     const queueInput = q('[data-scoped-answers-json]');
     const notice = q('[data-scoped-field-notice]');
+    const bulkConfirmation = q('[data-confirm-all-sites]');
+    const actionCopy = q('[data-update-action-copy]');
+    const submitLabel = q('[data-update-submit-label]');
+    const normalActionCopy = actionCopy?.textContent;
+    const normalSubmitLabel = submitLabel?.textContent;
+    const bulkCountInput = document.createElement('input');
+    bulkCountInput.type = 'hidden';
+    bulkCountInput.name = 'all_sites_count';
+    const bulkTargetsInput = document.createElement('input');
+    bulkTargetsInput.type = 'hidden';
+    bulkTargetsInput.name = 'all_sites_targets';
+    let bulkCount = 0;
     const siteIdentityPanel = q('[data-place-update-site-identity]');
     const siteIdentityOutput = q('[data-site-identity-json]');
     const siteIdentityStatus = q('[data-site-identity-status]');
@@ -52,6 +64,7 @@
     if (initial.locked === true) search.disabled = true;
 
     const form = search.closest('form');
+    form?.append(bulkCountInput, bulkTargetsInput);
     const shell = form?.closest('[data-contribution-tabs]');
     const picker = shell?.querySelector('[data-contribution-picker]');
     const targetPanel = search.closest('.place-update-report-target');
@@ -73,7 +86,8 @@
 
         for (const option of search.options) {
             const targetScope = labels.get(option.value)?.scope;
-            option.hidden = mode !== 'place' && targetScope !== mode;
+            option.hidden = targetScope !== mode;
+            option.disabled = targetScope !== mode;
         }
         const target = mode === 'area' || mode === 'site' ? lastByScope[mode] : place;
         if (!target) return;
@@ -167,7 +181,7 @@
 
     function showSiteIdentity(target) {
         if (!siteIdentityPanel) return;
-        const active = Boolean(target && target.scope === 'site');
+        const active = Boolean(target && target.scope === 'site' && target.source !== 'all_sites');
         siteIdentityPanel.hidden = !active;
         if (!active) {
             if (siteIdentityOutput) siteIdentityOutput.value = '';
@@ -239,6 +253,7 @@
     function eligible(f) {
         if (f.derived || f.location || f.excluded
             || !f.scopes.includes(scope.value) || !supported.has(f.type)) return false;
+        if (source.value === 'all_sites' && ['site_number','site_loop','visited_at'].includes(f.key)) return false;
         // The same verified feature-type restriction is applied in PHP
         // moderation. Never display camping/parking Area questions on a
         // Facility marker, or vice versa.
@@ -360,13 +375,18 @@
             let sectionState = sections.get(sectionKey);
 
             if (!sectionState) {
-                const section = make('details', 'contribution-section');
-                section.dataset.scopedMainSection = sectionKey;
-                section.open = true;
-                section.append(make('summary', '', sectionLabel));
-                const body = make('div', 'contribution-section-body');
-                section.append(body);
-                questions.append(section);
+                // Site details already owns the top-level section. Avoid
+                // another nested Site heading and its extra indentation.
+                const body = sectionKey === 'site' && scope.value === 'site'
+                    ? questions : make('div', 'contribution-section-body');
+                if (body !== questions) {
+                    const section = make('details', 'contribution-section');
+                    section.dataset.scopedMainSection = sectionKey;
+                    section.open = true;
+                    section.append(make('summary', '', sectionLabel));
+                    section.append(body);
+                    questions.append(section);
+                }
                 sectionState = {element: body, groups: new Map()};
                 sections.set(sectionKey, sectionState);
             }
@@ -636,6 +656,12 @@
             };
             contextReady = true;
             identityCurrent = data.site_identity || {};
+            if (target.source === 'all_sites') {
+                bulkCount = Number(data.site_count || 0);
+                bulkCountInput.value = String(bulkCount);
+                bulkTargetsInput.value = JSON.stringify(data.site_targets || []);
+                status.textContent = `Editing ${bulkCount} Sites. Only changed answers will be applied; mixed answers start blank.`;
+            }
             showSiteIdentity(target);
 
             showExisting();
@@ -714,6 +740,21 @@
             for (const input of scopedControls(card)) input.disabled = !allowed;
         }
 
+        // The Place and Site submissions are independent. An unapproved
+        // change to Place WiFi must not masquerade as a published fact.
+        const wifiCard = questions.querySelector('[data-scoped-question="site_wifi_rating"]');
+        if (wifiCard && contextReady) {
+            const group = wifiCard.closest('[data-scoped-subsection]');
+            group?.querySelector('[data-wifi-context-note]')?.remove();
+            const draftWifi = placeFields.querySelector('[data-report-field="amenity_wifi"] input[type="radio"]:checked');
+            if (wifiCard.hidden && draftWifi?.value === '1'
+                && String(applicabilityValue('type') || '') !== 'dispersed-camping') {
+                const note = make('p','place-report-answer-context',
+                    'Save the Place WiFi availability as Yes first. Once that correction is approved, the Site WiFi rating will be available.');
+                note.dataset.wifiContextNote = '';
+                group?.querySelector('.contribution-section-body')?.append(note);
+            }
+        }
         // Do not leave empty headings for inapplicable question groups.
         for (const group of [...questions.querySelectorAll('[data-scoped-subsection], [data-scoped-main-section]')].reverse()) {
             group.hidden = ![...group.querySelectorAll('[data-scoped-question]')].some(card => !card.hidden)
@@ -791,6 +832,20 @@
         id.value = String(t.id);
 
         const scoped = t.scope !== 'place';
+        const bulk = t.source === 'all_sites';
+        if (bulkConfirmation) bulkConfirmation.value = '';
+        if (switched) {
+            bulkCount = 0;
+            bulkCountInput.value = '';
+            bulkTargetsInput.value = '';
+        }
+        if (actionCopy) actionCopy.textContent = bulk
+            ? 'Admin/Owner edit: changes publish directly to every Site after confirmation.' : normalActionCopy;
+        if (submitLabel) submitLabel.textContent = bulk ? 'Save All Sites' : normalSubmitLabel;
+        for (const panel of form?.querySelectorAll('.place-update-observation-section, [data-update-evidence-section]') || []) {
+            panel.hidden = bulk;
+            for (const control of panel.querySelectorAll('input,select,textarea,button')) control.disabled = bulk;
+        }
 
         placeFields.hidden = scoped;
         scopedFields.hidden = !scoped;
@@ -851,7 +906,13 @@
 
     search.addEventListener('change', () => {
         const target = labels.get(search.value);
-        if (target && scopedTarget(target)) lastByScope[target.scope] = target;
+        // Safari may still expose a hidden native option. Never permit
+        // selecting the Place record from within the Site picker.
+        if (!target || (scope.value !== 'place' && target.scope !== scope.value)) {
+            search.value = activeTarget;
+            return;
+        }
+        if (scopedTarget(target)) lastByScope[target.scope] = target;
         update();
     });
 
@@ -878,7 +939,20 @@
             sync();
 
             const count = JSON.parse(queueInput.value).length;
-            const identityCount = t.scope === 'site' ? syncSiteIdentity() : 0;
+            const identityCount = t.scope === 'site' && t.source !== 'all_sites' ? syncSiteIdentity() : 0;
+            if (t.source === 'all_sites' && count > 0 && count <= 50) {
+                const photos = form?.querySelector('[name="photos_json"]')?.value || '[]';
+                if (!bulkCount || (photos.trim() !== '[]' && photos.trim() !== '')) {
+                    event.preventDefault();
+                    status.textContent = 'Bulk editing cannot include individual Site photos. Remove the photos or select one Site.';
+                    return;
+                }
+                if (!window.confirm(`Save these answers to all ${bulkCount} Sites? Existing differing answers will be replaced. This is an administrative edit and will publish immediately.`)) {
+                    event.preventDefault();
+                    return;
+                }
+                if (bulkConfirmation) bulkConfirmation.value = '1';
+            }
 
             if (count + identityCount === 0 || count > 50) {
                 event.preventDefault();

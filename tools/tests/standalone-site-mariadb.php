@@ -15,6 +15,13 @@ function community_role_at_submission(int $userId): string
 {
     return $userId === 7 ? 'scout' : 'user';
 }
+// Isolated authentication fixture for the real Admin/Owner bulk endpoint.
+function db(): PDO { return $GLOBALS['db']; }
+function user_has_role(string $role, ?int $userId = null): bool
+{
+    return ($userId === 9 && $role === 'admin') || ($userId === 10 && $role === 'owner')
+        || ($userId === 7 && $role === 'scout');
+}
 require_once dirname(__DIR__, 2) . '/app/site-submissions.php';
 
 $db = new PDO(
@@ -94,7 +101,32 @@ $db->exec('CREATE TABLE place_campsites (
     latitude DECIMAL(10,7) NULL, longitude DECIMAL(11,7) NULL,
     map_feature_id BIGINT UNSIGNED NULL,
     raw_site_type VARCHAR(150), source_provider VARCHAR(80),
-    source_external_id VARCHAR(160), is_active TINYINT DEFAULT 1
+    source_external_id VARCHAR(160), is_active TINYINT DEFAULT 1,
+    site_type VARCHAR(64), parking_style VARCHAR(64), hookup_status VARCHAR(64), accessible_status VARCHAR(64)
+) ENGINE=InnoDB');
+// The scoped Update reader joins real campsite facts and features. Use the
+// read columns as fixture schema, leaving imported facts absent by default.
+$factColumns = ['site_length_ft','site_width_ft','driveway_length_ft','driveway_grade','driveway_surface',
+    'overhead_clearance_ft','max_vehicle_length_ft','max_people','max_vehicles','min_people','min_vehicles',
+    'tent_pad','tent_pad_length_ft','tent_pad_width_ft','electric_hookup','electric_service','water_hookup',
+    'sewer_hookup','checkin_time','checkout_time','proximity_to_water','shade_source_value','privacy_source_value',
+    'quiet_area_source_value','max_horses','bed_type','bed_count','bedroom_count','room_count','shower_bath_type',
+    'internal_map_x','internal_map_y','internal_map_placed','source_provider','source_external_id','source_updated_at','source_url'];
+$db->exec('CREATE TABLE place_campsite_facts (campsite_id BIGINT UNSIGNED PRIMARY KEY, '
+    .implode(',',array_map(static fn(string $key):string=>"`$key` TEXT NULL",$factColumns)).') ENGINE=InnoDB');
+$db->exec('CREATE TABLE place_campsite_features (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, campsite_id BIGINT UNSIGNED,
+    feature_key VARCHAR(100), feature_value TEXT, qualifier VARCHAR(100),
+    source_provider VARCHAR(100), source_external_id VARCHAR(100), source_updated_at DATETIME NULL,
+    is_active TINYINT DEFAULT 1, sort_order INT DEFAULT 0
+) ENGINE=InnoDB');
+$db->exec('CREATE TABLE roles (id INT PRIMARY KEY, slug VARCHAR(30)) ENGINE=InnoDB');
+$db->exec('CREATE TABLE user_roles (user_id BIGINT, role_id INT) ENGINE=InnoDB');
+$db->exec("INSERT INTO roles VALUES (1,'admin'),(2,'owner')");
+$db->exec('INSERT INTO user_roles VALUES (9,1),(10,2)');
+$db->exec('CREATE TABLE admin_audit_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY, actor_user_id BIGINT, target_user_id BIGINT NULL,
+    action VARCHAR(100), summary TEXT, metadata LONGTEXT, ip_address VARCHAR(100) NULL
 ) ENGINE=InnoDB');
 $db->exec('CREATE TABLE place_campsite_area_links (
     place_id BIGINT UNSIGNED, campsite_id BIGINT UNSIGNED, area_feature_id BIGINT UNSIGNED
@@ -266,6 +298,7 @@ $check((string) $db->query(
 // filtering is not the security boundary and a fresh matching observation
 // must remain independent of prefilled physical facts.
 require_once dirname(__DIR__, 2) . '/app/place-report/scoped-update-review.php';
+require_once dirname(__DIR__, 2) . '/app/geography.php';
 $updateInput = ['report_target_scope'=>'site','report_target_source'=>'campsite_record',
     'report_target_id'=>$siteId,'visited_at'=>'2026-11-18',
     'scoped_answers_json'=>json_encode([
@@ -286,6 +319,37 @@ $failure(static fn()=>llama_scoped_update_build_payload($db,2,$updateInput),
     'A Site correction must not be moved to a different parent Place.');
 $check(llama_scoped_report_load($db,1,'site',$siteId,'campsite_record')===$scoped,
     'Building a sparse proposal must not write published answers.');
+
+// All Sites is a privileged administrative operation on exact child targets.
+require_once dirname(__DIR__, 2) . '/app/place-report/update-all-sites.php';
+$check(!llama_update_all_sites_allowed(7) && !llama_update_all_sites_allowed(8)
+    && llama_update_all_sites_allowed(9) && llama_update_all_sites_allowed(10),
+    'Only Admin and Owner may bulk edit Sites.');
+$bulkContext=llama_update_all_sites_context($db,1);
+$check($bulkContext['site_count']===2 && !isset($bulkContext['direct']['site_number']),
+    'Bulk context must omit differing Site numbers.');
+$bulk=['report_target_scope'=>'site','report_target_source'=>'all_sites','report_target_id'=>1,
+    'confirm_all_sites'=>'1','all_sites_count'=>2,'all_sites_targets'=>json_encode($bulkContext['site_targets']),
+    'scoped_answers_json'=>'[{"key":"amenity_picnic_table","value":"1"},{"key":"amenity_grill","value":"0"}]'];
+$failure(static fn()=>llama_update_all_sites_save($db,7,1,$bulk), 'Reject a forged Scout bulk save.');
+$failure(static fn()=>llama_update_all_sites_save($db,9,1,array_replace($bulk,['confirm_all_sites'=>''])),
+    'Reject an unconfirmed administrative bulk edit.');
+$failure(static fn()=>llama_update_all_sites_save($db,9,1,array_replace($bulk,['all_sites_targets'=>'["campsite_record:55","campsite_record:999"]'])),
+    'Reject a changed target list, even with the same count.');
+$failure(static fn()=>llama_update_all_sites_save($db,9,1,array_replace($bulk,
+    ['scoped_answers_json'=>'[{"key":"name","value":"Wrong"}]'])),
+    'Reject a parent Place field in a bulk Site edit.');
+$result=llama_update_all_sites_save($db,9,1,$bulk);
+$check($result['sites']===2 && $result['answers']===3, 'Only differing explicitly supplied Site answers should be saved.');
+foreach ([55,$siteId] as $bulkSiteId) {
+    $published=llama_scoped_report_load($db,1,'site',$bulkSiteId,'campsite_record');
+    $check((string)$published['amenity_picnic_table']==='1'
+        && $published['amenity_grill']===false, 'Every intended Site receives explicit Yes and No.');
+}
+$check((string)$db->query('SELECT name FROM places WHERE id=1')->fetchColumn()==='Parent Place',
+    'Bulk editing must not alter the parent Place.');
+$check((int)$db->query('SELECT COUNT(*) FROM admin_audit_log')->fetchColumn()===1,
+    'Bulk editing records an audit entry.');
 
 $failure(static fn () => llama_site_submission_moderate(
     $db, $siteSubmission, 9, 'approved'
