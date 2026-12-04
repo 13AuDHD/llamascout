@@ -7,6 +7,9 @@ require_once dirname(__DIR__) . '/app/area-submissions.php';
 require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    llama_place_report_require_rating_version_page($_POST);
+}
 $db = db();
 $actorId = (int) ($adminUser['id'] ?? 0);
 $error = '';
@@ -111,6 +114,7 @@ $escape = static fn(mixed $value): string => moderation_e((string) $value);
                 </dl>
             </details>
             <form method="post" action="/area-submissions.php#submission-<?= (int) $item['id'] ?>">
+                <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
                 <input type="hidden" name="csrf_token" value="<?= $escape(moderation_csrf_token()) ?>">
                 <input type="hidden" name="submission_id" value="<?= (int) $item['id'] ?>">
                 <label>

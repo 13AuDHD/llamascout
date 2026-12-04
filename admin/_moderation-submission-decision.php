@@ -16,6 +16,7 @@ declare(strict_types=1);
             value="<?= $submissionId ?>"
         >
 
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input
             type="hidden"
             name="csrf_token"

@@ -51,6 +51,20 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         return ['notice' => $notice, 'error' => $error, 'action' => $action];
     }
 
+    // These actions accept questionnaire ratings from the browser. Do not
+    // re-render a stale POST with fresh metadata or let an old 1 be resaved.
+    if (in_array($action, ['save-report', 'save-linked-facility'], true)
+        && !llama_place_report_rating_version_matches($_POST)) {
+        if ($backgroundPlaceSave && $action === 'save-report') {
+            admin_place_background_save_respond(409, [
+                'success' => false,
+                'message' => llama_place_report_rating_version_message(),
+                'photos_added' => 0,
+            ]);
+        }
+        llama_place_report_require_rating_version_page($_POST);
+    }
+
     try {
         // The Place/Scout Report endpoint must never become a second price
         // writer through a stale form or direct POST from an old browser tab.

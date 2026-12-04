@@ -75,6 +75,7 @@ $placeReportSelectedSite = isset($placeReportSiteOptions[$requestedSite]) ? $req
 
 <form method="post" class="admin-place-report-form place-report-form" id="place-report" data-contribution-report
     <?php if ($placeReportSelectedSite !== ''): ?>data-admin-site-report-id="<?= $requestedSiteId ?>"<?php endif; ?>>
+    <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
     <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
     <input type="hidden" name="place_id" value="<?= $placeId ?>">
     <input type="hidden" name="place_admin_action" value="save-report">

@@ -22,6 +22,9 @@ require_once dirname(__DIR__)
 
 $adminUser =
     moderation_require_admin();
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    llama_place_report_require_rating_version_page($_POST);
+}
 
 $db = db();
 

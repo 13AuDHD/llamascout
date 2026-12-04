@@ -11,6 +11,9 @@ require_once dirname(__DIR__) . '/app/place-report/scoped-update-review.php';
 
 $adminUser =
     moderation_require_admin();
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    llama_place_report_require_rating_version_page($_POST);
+}
 
 $db =
     db();
@@ -1823,6 +1826,7 @@ require __DIR__
         >
 
 
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input
             type="hidden"
             name="csrf_token"
