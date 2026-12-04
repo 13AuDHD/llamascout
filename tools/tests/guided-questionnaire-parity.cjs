@@ -194,7 +194,7 @@ async function boot(scope, mobile = true) {
         const dom = new JSDOM(markup,{runScripts:'outside-only',url:'https://account.llamascout.com/update-place.php?section=basic'});
         const w = dom.window, d = w.document;
         w.CSS = w.CSS || {};
-        w.CSS.escape = value => String(value).replace(/[^a-zA-Z0-9_-]/g,'\\\\    const s=await boot('site');');
+        w.CSS.escape = value => String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&');
         w.matchMedia = () => ({matches:mobile,addEventListener(){}});
         w.LlamaPlaceReportForm = {setupRecovery(){}};
         let scrolled = null;
