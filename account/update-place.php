@@ -1475,6 +1475,7 @@ $e =
                         'applicable_if' => (array) ($field['applicable_if'] ?? []),
                         'min_characters' => max(0, (int) ($field['min_characters'] ?? 0)),
                         'type' => (string) $field['type'],
+                        'rating_min' => $field['rating_min'] ?? null,
                         'scopes' => array_values((array) ($field['report_scopes'] ?? ['place'])),
                         'options' => (array) ($field['options'] ?? []),
                         'facility_kinds' => array_values((array) ($field['facility_kinds'] ?? [])),
