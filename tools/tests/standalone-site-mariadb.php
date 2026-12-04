@@ -529,3 +529,47 @@ $check((int)$db->query('SELECT COUNT(*) FROM resources')->fetchColumn() === 6,
 $check(llama_osm_nearest_regions($db)[0]['snapshot_date'] === '2026-11-21',
     'Public download index lists current regional snapshot.');
 echo "PASS: Site submit, revision, rejection, one-target approval, immutable/current answers, duplicates and rollback in MariaDB.\n";
+
+
+ // #386: compare the same 79-Site, four-answer workload with and without
+ // transaction-scoped target verification. All writes use real services.
+ $db->exec("INSERT INTO places (id,name,status,type) VALUES (400,'Bulk fixture','active','developed-campground')");
+ $insert = $db->prepare("INSERT INTO place_campsites (id,place_id,site_code,site_name,is_active) VALUES (?,?,?,?,?)");
+ for ($id=10000; $id<10079; $id++) $insert->execute([$id,400,(string)$id,'Bulk Site',1]);
+ $insert->execute([10079,2,'Foreign','Foreign Site',1]);
+ $insert->execute([10080,400,'Inactive','Inactive Site',0]);
+ $keys = ['amenity_fire_ring'=>'1','amenity_grill'=>'0','amenity_picnic_table'=>'1','amenity_lantern_post'=>'0'];
+ $selectCount = static fn(): int => (int)$db->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(PDO::FETCH_NUM)[1];
+ $write = static function ($proof=null) use ($db,$keys): void {
+     for ($id=10000; $id<10079; $id++) {
+         foreach ($keys as $key=>$value) {
+             llama_scoped_report_save($db,400,'site','campsite_record',$id,$key,$value,$proof);
+         }
+     }
+ };
+ $db->beginTransaction();
+ $before = $selectCount();
+ $write();
+ $ordinary = $selectCount()-$before;
+ $db->rollBack();
+ $check((int)$db->query("SELECT COUNT(*) FROM place_report_scoped_answers WHERE place_id=400")->fetchColumn()===0,'Baseline writes roll back.');
+ $failure(static fn()=>LlamaLockedReportSites::with($db,400,static fn()=>null),'Batch requires transaction.');
+ $db->beginTransaction();
+ $before = $selectCount();
+ $escaped = LlamaLockedReportSites::with($db,400,static function ($proof) use ($write) {
+     $write($proof);
+     return $proof;
+ });
+ $batched = $selectCount()-$before;
+ $failure(static fn()=>$escaped->assertTarget($db,400,'site','campsite_record',10000),'Expired proof cannot be reused.');
+ LlamaLockedReportSites::with($db,400,static function ($proof) use ($db,$failure): void {
+     $failure(static fn()=>$proof->assertTarget($db,400,'site','campsite_record',10079),'Foreign Site rejected.');
+     $failure(static fn()=>$proof->assertTarget($db,400,'site','campsite_record',10080),'Inactive Site rejected.');
+     $failure(static fn()=>$proof->assertTarget($db,400,'site','map_feature',10000),'Wrong target source rejected.');
+     $failure(static fn()=>$proof->assertTarget($db,2,'site','campsite_record',10000),'Wrong Place rejected.');
+ });
+ $db->commit();
+ $check($batched < $ordinary*0.65,"Batch reduces SELECT workload: $ordinary -> $batched.");
+ $check((int)$db->query("SELECT COUNT(*) FROM place_report_scoped_answers WHERE place_id=400")->fetchColumn()===316,'All 316 scoped writes committed.');
+ $check((int)$db->query("SELECT COUNT(*) FROM place_report_current_answers WHERE place_id=400")->fetchColumn()===316,'All 316 canonical mirrors committed.');
+ echo "PASS: 79 Sites / 316 answers; SELECT workload $ordinary -> $batched.\n";
