@@ -62,19 +62,12 @@ function llama_place_report_apply_facility_profiles(
         ],
     ]]);
 
-    llama_place_report_append_applicable($fields, [
-        'amenity_wifi',
-    ], [[
+    llama_place_report_append_applicable($fields, ['amenity_wifi'], [[
         'field' => 'type',
         'operator' => 'in',
-        'value' => [
-            'developed-campground', 'camping-area', 'rv-park-resort', 'rest-area',
-            'scenic-overlook', 'day-use', 'public-parking', 'travel-center', 'truck-stop',
-            'retail-parking', 'restaurant-parking', 'casino-parking',
-            'medical-office-parking', 'hospital-parking', 'church-parking', 'fairgrounds',
-            'street-parking', 'other-parking', 'membership-host', 'private-property',
-            'other',
-        ],
+        'value' => array_values(array_diff(
+            array_keys(llama_place_report_place_types()), ['dispersed-camping']
+        )),
     ]]);
 
     llama_place_report_append_applicable($fields, [

@@ -2475,10 +2475,11 @@ $check('Stay Limit follows Overnight stay permitted and Place accessibility is r
             'Retired Place accessibility question is still active: ' . $key);
     }
 
-    $assert(isset($fields['accessible_toilet'], $fields['accessibility_notes']),
-        'Site accessibility questions were accidentally removed');
-    $assert(($fields['accessible_toilet']['report_scope_group'] ?? '') === 'site',
-        'Accessible Toilet is not Site-only');
+    $assert(isset($fields['amenity_accessible_restrooms'], $fields['accessibility_notes']),
+        'Restroom accessibility and Site accessibility notes must remain available');
+    $assert(($fields['amenity_accessible_restrooms']['report_scope_group'] ?? '') === 'place'
+        && !isset(llama_report_questions()['accessible_toilet']),
+        'Accessible restrooms must be Place-owned without reviving the old Site question');
     $assert(($fields['accessibility_notes']['report_scope_group'] ?? '') === 'site',
         'Accessibility Notes is not Site-only');
 });
@@ -2680,10 +2681,12 @@ $check('Operating Hours and Place amenities match owner review', static function
     $groups = llama_place_report_approved_question_groups();
     foreach ((array) $groups['amenities'][1] as $key) {
         $assert(isset($fields[$key]), 'Approved Place amenity is missing: ' . $key);
-        $assertNoAnswerDependencies(
-            $fields[$key],
-            'Approved Place amenity gained an answer dependency: ' . $key
-        );
+        if ($key === 'amenity_accessible_restrooms') {
+            $assert(($fields[$key]['applicable_if'][0]['field'] ?? '') === 'amenity_toilets',
+                'Accessible restrooms must depend on shared toilet presence');
+        } else {
+            $assertNoAnswerDependencies($fields[$key], 'Approved Place amenity gained an answer dependency: ' . $key);
+        }
     }
 });
 
@@ -4461,7 +4464,7 @@ $check('Owner matrix Basic, Location and Amenities rows 6–44', static function
             'amenity_potable_water', 'amenity_trash', 'amenity_dump_station',
             'amenity_picnic_shelter',
         ]],
-        ['011111001111111111111111', [
+        ['011111111111111111111111', [
             'amenity_wifi',
         ]],
         ['011111001011000000000111', [
@@ -4752,7 +4755,7 @@ $check('Owner matrix Setting, Connectivity and Sensory rows 126–137 and 176–
         ],
         'connectivity_public' => [
             'connectivity_overall', 'connectivity_att', 'connectivity_t_mobile',
-            'connectivity_verizon', 'connectivity_other_cell', 'connectivity_satellite',
+            'connectivity_verizon', 'connectivity_other_cell', 'site_wifi_rating', 'connectivity_satellite',
             'connectivity_services_tested', 'connectivity_starlink_note',
         ],
         'daytime' => [
@@ -4780,6 +4783,12 @@ $check('Owner matrix Setting, Connectivity and Sensory rows 126–137 and 176–
         foreach ($keys as $key) {
             $assert(isset($catalog[$key]), 'Missing matrix question: ' . $key);
             $assert(($catalog[$key]['report_scopes'] ?? []) === ['site'], 'Observation lost Site ownership: ' . $key);
+            if ($key === 'site_wifi_rating') {
+                foreach ($types as $type) {
+                    $assert(llama_place_report_question_applicable(['type'=>$type,'amenity_wifi'=>'1'], $key) === ($type !== 'dispersed-camping'), 'WiFi type mask differs for ' . $type);
+                }
+                continue;
+            }
             $assertNoAnswerDependencies($catalog[$key], 'Observation gained an answer dependency: ' . $key);
             foreach ($types as $type) {
                 $expected = !($key === 'connectivity_overall' && $type === 'public-parking');
@@ -4806,8 +4815,9 @@ $check('Owner matrix Accessibility, Safety, Experience, Notes, History and Site 
             'site_accessible',
         ]],
         ['011111001000000000100111', [
-            'accessible_picnic_table', 'accessible_toilet',
+            'accessible_picnic_table',
         ]],
+        ['111111111111111111111111', ['amenity_accessible_restrooms']],
         ['111111111111111111111111', [
             'wheelchair_friendly', 'mobility_device_friendly', 'step_free_access',
             'flat_walking_surface', 'walking_distance_from_vehicle', 'accessibility_notes',
@@ -4842,7 +4852,7 @@ $check('Owner matrix Accessibility, Safety, Experience, Notes, History and Site 
         ['011100001000000000000011', [
             'site_rating', 'condition_rating', 'location_rating',
         ]],
-        ['011111000000000000000111', [
+        ['111111111111111111111111', [
             'site_wifi_rating',
         ]],
     ];
@@ -4852,8 +4862,8 @@ $check('Owner matrix Accessibility, Safety, Experience, Notes, History and Site 
     // is still hidden if its parent is marked No for that Place type.
     $parentMasks = [
         'accessible_picnic_table' => '111111001000000000100111',
-        'accessible_toilet' => '011111011011000000100111',
-        'site_wifi_rating' => '011111001111111111111111',
+        'amenity_accessible_restrooms' => '011111011011000000100111',
+        'site_wifi_rating' => '011111111111111111111111',
     ];
     foreach ($types as $index => $type) {
         $input = ['type' => $type] + $parents;
@@ -4876,7 +4886,7 @@ $check('Owner matrix Accessibility, Safety, Experience, Notes, History and Site 
     $base = ['type' => 'developed-campground'] + $parents;
     foreach ([
         'accessible_picnic_table' => ['amenity_picnic_table', '0'],
-        'accessible_toilet' => ['amenity_toilets', 'no'],
+        'amenity_accessible_restrooms' => ['amenity_toilets', 'no'],
         'site_wifi_rating' => ['amenity_wifi', '0'],
     ] as $child => [$parent, $negative]) {
         foreach ([$negative, '', llama_place_report_unknown_token()] as $value) {
@@ -4888,7 +4898,7 @@ $check('Owner matrix Accessibility, Safety, Experience, Notes, History and Site 
     foreach (['pit', 'flush', 'portable', 'present_unknown_type'] as $toilet) {
         $input = $base;
         $input['amenity_toilets'] = $toilet;
-        $assert(llama_place_report_question_applicable($input, 'accessible_toilet'), 'Recorded toilet presence must reveal accessibility');
+        $assert(llama_place_report_question_applicable($input, 'amenity_accessible_restrooms'), 'Recorded toilet presence must reveal accessibility');
     }
     // Owner approved independence from official designation on all types.
     foreach ($types as $type) {
@@ -4907,9 +4917,9 @@ $check('Owner matrix Accessibility, Safety, Experience, Notes, History and Site 
     }
     $assert(llama_place_report_question_applicable(['type' => 'fairgrounds'], 'amenity_toilets'),
         'Approved Shared Toilets parent must be applicable at fairgrounds');
-    $assert(llama_place_report_question_applicable(['type' => 'fairgrounds', 'amenity_toilets' => 'flush'], 'accessible_toilet'),
+    $assert(llama_place_report_question_applicable(['type' => 'fairgrounds', 'amenity_toilets' => 'flush'], 'amenity_accessible_restrooms'),
         'Recorded toilet must reveal Accessible Toilet at fairgrounds');
-    $assert(!llama_place_report_question_applicable(['type' => 'fairgrounds', 'amenity_toilets' => 'no'], 'accessible_toilet'),
+    $assert(!llama_place_report_question_applicable(['type' => 'fairgrounds', 'amenity_toilets' => 'no'], 'amenity_accessible_restrooms'),
         'No toilets must hide Accessible Toilet at fairgrounds');
 });
 
@@ -5033,7 +5043,7 @@ $check('Owner matrix Facility and Resource definitions rows 295–374 remain cor
 
 $check('Standalone Site uses read-only parent context for applicability', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/site-submissions.php';
-    $answers = ['site_wifi_rating' => '4', 'accessible_toilet' => '1',
+    $answers = ['site_wifi_rating' => '4',
         'amenity_picnic_table' => '1', 'accessible_picnic_table' => '1',
         'wheelchair_friendly' => '1'];
     $context = ['type' => 'developed-campground', 'amenity_wifi' => '1', 'amenity_toilets' => 'flush'];
@@ -5042,14 +5052,14 @@ $check('Standalone Site uses read-only parent context for applicability', static
     foreach (['0', '', llama_place_report_unknown_token()] as $value) {
         $changed = array_replace($context, ['amenity_wifi' => $value, 'amenity_toilets' => $value]);
         $filtered = llama_site_submission_applicable_answers($answers, $changed);
-        $assert(!isset($filtered['site_wifi_rating']) && !isset($filtered['accessible_toilet']),
-            'Absent shared services cannot activate Site children');
+        $assert(!isset($filtered['site_wifi_rating']) && isset($filtered['accessible_picnic_table']),
+            'Absent shared WiFi cannot activate the rating, but Site picnic accessibility stays independent');
         $assert(isset($filtered['wheelchair_friendly']), 'Independent accessibility must remain');
     }
     $filtered = llama_site_submission_applicable_answers($answers, ['type' => 'public-parking',
         'amenity_wifi' => '1', 'amenity_toilets' => 'flush']);
-    $assert(!isset($filtered['site_wifi_rating']) && !isset($filtered['accessible_toilet']),
-        'Inapplicable type must hide children despite stale parent answers');
+    $assert(isset($filtered['site_wifi_rating']) && !isset($filtered['accessible_picnic_table']),
+        'Parking can have WiFi; picnic accessibility retains the approved picnic type mask');
     $assert(isset($filtered['wheelchair_friendly']), 'Independent observation must survive type change');
     $assert(!isset(llama_site_submission_fields()['type']) && !isset(llama_site_submission_fields()['amenity_wifi'])
         && !isset(llama_site_submission_fields()['amenity_toilets']), 'Parent context must not be writable Site fields');
@@ -5059,15 +5069,15 @@ $check('Scoped Update uses effective parent answers and proposed changes', stati
     require_once dirname(__DIR__) . '/app/place-report/scoped-update-review.php';
     $effective = ['type' => 'developed-campground', 'amenity_wifi' => '1',
         'amenity_toilets' => 'flush', 'pets_allowed' => '1'];
-    llama_scoped_update_assert_applicable($effective, ['site_wifi_rating' => '4', 'accessible_toilet' => '1',
+    llama_scoped_update_assert_applicable($effective, ['site_wifi_rating' => '4', 'amenity_picnic_table' => '1', 'accessible_picnic_table' => '1',
         'dogs_required_to_be_leashed' => '1']);
     llama_scoped_update_assert_applicable(array_replace($effective, ['pets_allowed' => '0']),
         ['dogs_required_to_be_leashed' => '1', 'pets_allowed' => '1']);
     foreach ([
         [$effective, ['dogs_required_to_be_leashed' => '1', 'pets_allowed' => '0']],
         [array_replace($effective, ['amenity_wifi' => '0']), ['site_wifi_rating' => '4']],
-        [array_replace($effective, ['amenity_toilets' => llama_place_report_unknown_token()]), ['accessible_toilet' => '1']],
-        [array_replace($effective, ['type' => 'public-parking']), ['site_wifi_rating' => '4']],
+        [array_replace($effective, ['amenity_picnic_table' => llama_place_report_unknown_token()]), ['accessible_picnic_table' => '1']],
+        [array_replace($effective, ['type' => 'dispersed-camping']), ['site_wifi_rating' => '4']],
     ] as [$context, $proposed]) {
         $rejected = false;
         try { llama_scoped_update_assert_applicable($context, $proposed); }
@@ -5093,7 +5103,7 @@ $check('Admin Site saves respect actual prospective dependencies and bulk protec
     foreach ([
         [$no, [], [], $proposed],
         [$yes, [], [], ['dogs_required_to_be_leashed' => '1', 'pets_allowed' => '0']],
-        [array_replace($yes, ['type' => 'public-parking']), [], [], $proposed],
+        [array_replace($yes, ['type' => 'dispersed-camping']), [], [], $proposed],
         [$no, [], $proposed, $proposed],
     ] as [$effective, $existing, $imported, $answers]) {
         $rejected = false;
@@ -5118,16 +5128,17 @@ $check('Public child projections filter stored inapplicable answers without alte
         'amenity_wifi' => $answer(false, true),
         'amenity_toilets' => $answer('flush', true),
         'site_wifi_rating' => $answer(4),
-        'accessible_toilet' => $answer(true),
+        'amenity_picnic_table' => $answer(true),
+        'accessible_picnic_table' => $answer(true),
         'wheelchair_friendly' => $answer(llama_place_report_unknown_token()),
     ];
-    $sources = ['site_wifi_rating'=>['label'=>'Old observation'], 'accessible_toilet'=>['label'=>'Scout']];
+    $sources = ['site_wifi_rating'=>['label'=>'Old observation'], 'accessible_picnic_table'=>['label'=>'Scout']];
     $projection = llama_public_scoped_report_projection($answers, $target, 'developed-campground', $sources);
     $assert(in_array('site_wifi_rating', $projection['report_inapplicable_keys'], true), 'Inherited No must hide WiFi rating');
     foreach (['report_effective_values','report_override_values','report_inherited_values','report_answer_states','report_answer_sources'] as $key) {
         $assert(!array_key_exists('site_wifi_rating', $projection[$key]), 'Hidden answer leaked into ' . $key);
     }
-    $assert(isset($projection['report_effective_values']['accessible_toilet'], $projection['report_answer_sources']['accessible_toilet']),
+    $assert(isset($projection['report_effective_values']['accessible_picnic_table'], $projection['report_answer_sources']['accessible_picnic_table']),
         'Eligible inherited-service child and source must remain');
     $assert(($projection['report_answer_states']['wheelchair_friendly'] ?? '') === 'unknown',
         'Explicit Unknown remains distinct from unanswered');
@@ -5136,7 +5147,7 @@ $check('Public child projections filter stored inapplicable answers without alte
     $answers['amenity_wifi'] = $answer(true, true);
     $projection = llama_public_scoped_report_projection($answers, $target, 'developed-campground', $sources);
     $assert(isset($projection['report_effective_values']['site_wifi_rating']), 'Inherited Yes restores recorded answer');
-    $projection = llama_public_scoped_report_projection($answers, $target, 'public-parking', $sources);
+    $projection = llama_public_scoped_report_projection($answers, $target, 'dispersed-camping', $sources);
     $assert(in_array('site_wifi_rating', $projection['report_inapplicable_keys'], true), 'Verified parent type wins over stale answer context');
     $assert($answers['site_wifi_rating']['value'] === 4, 'Projection must not mutate existing answers');
     $area = ['scope'=>'area','source'=>'map_feature','id'=>7,'feature_type'=>'facility_area','facility_kind'=>'restroom'];

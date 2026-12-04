@@ -108,6 +108,7 @@ function llama_place_report_scope_overrides(): array
              * Place-wide source/context facts.
              */
             'facility_map_url',
+            'amenity_accessible_restrooms',
             'activities',
             'access_summary',
 

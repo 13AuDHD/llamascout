@@ -104,7 +104,8 @@ function llama_place_report_apply_site_applicability(
             ],
             [
                 'field' => 'amenity_picnic_table',
-                'operator' => 'truthy',
+                'operator' => 'equals',
+                'value' => '1',
             ],
         ]
     );

@@ -157,7 +157,7 @@ $db->exec('CREATE TABLE scout_report_moderation_events (
 ) ENGINE=InnoDB');
 $db->exec("INSERT INTO places (id,name,status,type) VALUES (1, 'Parent Place', 'active', 'developed-campground'),
     (2, 'Unrelated Place', 'active', 'public-parking')");
-$db->exec("INSERT INTO place_amenities (place_id,wifi,toilet_type) VALUES (1,1,'flush')");
+$db->exec("INSERT INTO place_amenities (place_id,wifi,toilet_type,accessible_restrooms) VALUES (1,1,'flush',1)");
 $db->exec("INSERT INTO users VALUES (7, 'Scout', 'scout'), (8, 'Another Member', 'guest')");
 $db->exec("INSERT INTO place_campsites (id,place_id,site_code,site_name,raw_site_type)
     VALUES (55,1,'5','Existing Site','Llama Scout Site')");
@@ -188,7 +188,8 @@ $payload = [
     'site_answers' => [
         'site_number' => '12',
         'site_wifi_rating' => '4',
-        'accessible_toilet' => '1',
+        'amenity_picnic_table' => '1',
+        'accessible_picnic_table' => '1',
         'visited_at' => '2026-11-17',
     ],
 ];
@@ -244,10 +245,10 @@ $scoped = llama_scoped_report_load($db, 1, 'site', $siteId, 'campsite_record');
 $check(($scoped['site_number'] ?? '') === '12',
     'The approved Site number was not published in current answers.');
 $check((string) ($scoped['site_wifi_rating'] ?? '') === '4'
-    && (string) ($scoped['accessible_toilet'] ?? '') === '1',
+    && (string) ($scoped['accessible_picnic_table'] ?? '') === '1',
     'Applicable inherited-service child observations must survive approval.');
 $other = llama_site_submission_prepare($db, array_replace($payload, ['site_place_id' => 2]));
-$check(!isset($other['answers']['site_wifi_rating']) && !isset($other['answers']['accessible_toilet'])
+$check(!isset($other['answers']['site_wifi_rating']) && !isset($other['answers']['accessible_picnic_table'])
     && !isset($other['answers']['site_number']),
     'Changing parent type must exclude inapplicable Site observations.');
 $check((int) $db->query(

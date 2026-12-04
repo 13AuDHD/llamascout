@@ -491,11 +491,11 @@ function llama_place_report_add_site_fields(
         ] + ($seasonalWater ? ['options'=>['1'=>'Yes','0'=>'No','2'=>'Seasonal']] : []));
     }
 
-    $add('site_wifi_rating', 'WiFi', 'site_vehicle', 'rating', 'details.site_wifi_rating', [
+    $add('site_wifi_rating', 'WiFi quality', 'connectivity', 'rating', 'details.site_wifi_rating', [
         'allow_unknown' => true,
         'low' => 'No usable signal',
         'high' => 'Excellent',
-        'help' => 'WiFi quality measured at this campsite, not at the shared campground facilities.',
+        'help' => 'Rate the Place-provided WiFi as experienced at this specific Site or parking space. A rating of 1 means no usable signal here, even if WiFi exists elsewhere at the Place.',
         'points_categories' => ['connectivity'],
         'applicable_if' => [[
             'field' => 'amenity_wifi',
