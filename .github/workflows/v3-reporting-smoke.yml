@@ -13,6 +13,7 @@ on:
       - 'js/place-update-report-target.js'
       - 'admin/moderate-update.php'
       - 'tools/tests/update-place-prefill-and-warnings.php'
+      - 'tools/tests/rating-scale-migration.php'
       - 'tools/tests/update-place-site-prefill-ui.cjs'
       - 'app/admin-place-actions.php'
       - 'admin/place.php'
@@ -117,6 +118,7 @@ on:
       - 'js/place-update-report-target.js'
       - 'admin/moderate-update.php'
       - 'tools/tests/update-place-prefill-and-warnings.php'
+      - 'tools/tests/rating-scale-migration.php'
       - 'tools/tests/update-place-site-prefill-ui.cjs'
       - 'partials/place/overnight-options.php'
       - 'js/place-stay-selection-map.js'
@@ -240,6 +242,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules
         run: |
           php tools/tests/update-place-prefill-and-warnings.php
+          php tools/tests/rating-scale-migration.php
           node --check js/place-update-report-target.js
           node tools/tests/update-place-site-prefill-ui.cjs
       - name: Verify unified historical Area and modern Facility Admin editing
