@@ -428,6 +428,11 @@ function llama_place_report_fields(): array
         unset($field);
     }
 
+    // The rating scale is part of the versioned questionnaire schema.
+    foreach ($f as &$field) {
+        if ($field['type'] === 'rating') $field = llama_place_report_rating_metadata($field);
+    }
+    unset($field);
     // Never synthesize extra answers into retired storage columns.
     return $registry = $f;
 }
