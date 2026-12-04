@@ -49,6 +49,12 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.place-report-form
+.add-place-radio-control[data-radio-type="rating"][data-rating-min="0"]
+.add-place-radio-options {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
 .place-report-form .add-place-radio-option {
     min-width: 0;
     min-height: 34px;
