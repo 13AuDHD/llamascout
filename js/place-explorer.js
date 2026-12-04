@@ -99,20 +99,28 @@
             window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
         }
 
-        // The existing update form already supports Area-owned answers.
-        // Pass the verified Area identity instead of reopening a Place draft.
-        if (updateLink && baseUpdateUrl) {
-            const updateUrl = new URL(baseUpdateUrl, window.location.href);
-            for (const key of ['report_scope', 'report_source', 'report_target']) {
+        // Site browser IDs are canonical campsite record IDs, not map pins.
+        // The destination independently validates Place ownership.
+        const links = [...document.querySelectorAll('[data-place-suggest-update], [data-target-report-prompt] .scout-report-contribution-action')];
+        for (const link of links) {
+            const updateUrl = new URL(baseUpdateUrl || link.href, window.location.href);
+            for (const key of ['mode', 'report_scope', 'report_source', 'report_target']) {
                 updateUrl.searchParams.delete(key);
             }
-            if ((selected.kind === 'area' || selected.kind === 'parking')
-                && validId(selected.id)) {
-                updateUrl.searchParams.set('report_scope', 'area');
-                updateUrl.searchParams.set('report_source', 'map_feature');
+            const isSite = selected.kind === 'site' && validId(selected.id);
+            if (isSite) {
+                updateUrl.searchParams.set('mode', 'site');
+                updateUrl.searchParams.set('report_scope', 'site');
+                updateUrl.searchParams.set('report_source', 'campsite_record');
                 updateUrl.searchParams.set('report_target', selected.id);
+            } else if ((selected.kind === 'area' || selected.kind === 'parking')
+                && validId(selected.id)) {
+                updateUrl.searchParams.set('mode', 'resource');
             }
-            updateLink.href = updateUrl.href;
+            link.href = updateUrl.href;
+            const label = [...link.childNodes].find(node => node.nodeType === 3 && node.textContent.trim());
+            if (label) label.textContent = isSite ? ' Update this Site '
+                : link === updateLink ? ' Suggest Update ' : ' Update this Place ';
         }
     };
 
