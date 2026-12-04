@@ -38,14 +38,33 @@ function llama_update_all_sites_common(array $models): array
     return $common;
 }
 
+/** Use the existing batch resolver so opening All Sites does not query the
+ * entire Place and all scoped answers again for every individual Site. */
+function llama_update_all_sites_models(PDO $db, int $placeId, array $targets): array
+{
+    $placeValues = llama_place_report_current_answer_values(
+        llama_place_report_current_place_answers($db,$placeId));
+    $resolved = llama_scoped_report_effective_answers_for_targets($db,$placeId,$placeValues,$targets);
+    $campsites=[];
+    foreach (llama_place_campsites($db,$placeId) as $site) $campsites[(int)$site['id']]=$site;
+    $models=[];
+    foreach ($targets as $target) {
+        $key='site:'.$target['source'].':'.$target['id'];
+        $model=$resolved[$key];
+        if ($target['source']==='campsite_record') {
+            if (!isset($campsites[(int)$target['id']])) throw new RuntimeException('Site list changed. Reload before bulk editing.');
+            $model=llama_place_report_with_campsite_baseline($model,$campsites[(int)$target['id']]);
+        }
+        $models[$key]=$model['values'];
+    }
+    return $models;
+}
+
 function llama_update_all_sites_context(PDO $db, int $placeId): array
 {
     $targets = llama_update_all_sites_targets($db, $placeId);
-    $models = [];
-    foreach ($targets as $target) {
-        $models[] = llama_place_report_target_model($db, $placeId, $target)['values'];
-    }
-    return ['direct'=>llama_update_all_sites_common($models), 'inherited'=>[],
+    $models = llama_update_all_sites_models($db,$placeId,$targets);
+    return ['direct'=>llama_update_all_sites_common(array_values($models)), 'inherited'=>[],
         'site_identity'=>[], 'site_count'=>count($targets),
         'site_targets'=>llama_update_all_sites_target_keys($targets)];
 }
@@ -107,9 +126,10 @@ function llama_update_all_sites_save(PDO $db, int $actor, int $placeId, array $i
             throw new RuntimeException('Site list changed. Reload before bulk editing.');
         }
         $plans=[];
+        $models=llama_update_all_sites_models($db,$placeId,$targets);
         foreach ($targets as $target) {
             llama_scoped_report_assert_owner($db,$placeId,'site',(int)$target['id'],(string)$target['source']);
-            $effective=llama_place_report_target_model($db,$placeId,$target)['values'];
+            $effective=$models['site:'.$target['source'].':'.$target['id']];
             $writes=[];
             foreach ($answers as $key=>$value) {
                 if (array_key_exists($key,$effective)
