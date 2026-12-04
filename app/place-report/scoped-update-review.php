@@ -230,6 +230,16 @@ function llama_scoped_update_build_payload(
             $answer['value']
             ?? null;
 
+        // The browser already excludes untouched/reverted facts. Enforce
+        // the same policy here for direct requests and revisions, including
+        // inherited facts. Preserve unchanged legacy option spellings.
+        $isFact = llama_place_update_prefill_fact($field);
+        $hasEffective = array_key_exists($key, $effectiveBefore);
+        if ($isFact && $hasEffective
+            && llama_place_report_values_equal($raw, $effectiveBefore[$key], $field)) {
+            continue;
+        }
+
         $answerValue =
             llama_place_report_submission_answer(
                 $field,
@@ -247,6 +257,14 @@ function llama_scoped_update_build_payload(
 
         $value =
             $answerValue['scoped_value'];
+
+        // Compare the parsed canonical value too (e.g. numeric formatting,
+        // normalized selection, explicit Unknown). Fresh observations are
+        // intentionally retained even if they confirm the effective answer.
+        if ($isFact && $hasEffective
+            && llama_place_report_values_equal($value, $effectiveBefore[$key], $field)) {
+            continue;
+        }
 
         $recorded =
             array_key_exists(
@@ -272,7 +290,7 @@ function llama_scoped_update_build_payload(
 
     if (!$answers && !$identityProposal['changes']) {
         throw new InvalidArgumentException(
-            'Answer at least one Facility or Site question before submitting.'
+            'Enter a new observation or change an existing fact before submitting.'
         );
     }
 
