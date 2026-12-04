@@ -184,3 +184,78 @@ function llama_rating_scale_convert_legacy_answer(string $state, mixed $value, b
     }
     return ['state' => 'answered', 'value' => llama_rating_scale_convert_legacy_value($value, $isRating)];
 }
+
+/**
+ * Migration-only catalog of retired question identities. Never expose
+ * these as active questions. Paths are the original storage paths, not
+ * replacements with superficially similar names. The 2026-12-04
+ * production structure export confirms the physical columns.
+ */
+function llama_rating_migration_retired_fields(): array
+{
+    $definitions = [
+        'max_trailer_length_feet'=>['number','details.max_trailer_length_feet'],
+        'approach_width_restricted'=>['tri','details.approach_width_restricted'],
+        'approach_narrowest_width_feet'=>['select','details.approach_narrowest_width_feet'],
+        'road_overall_difficulty'=>['rating','details.road_overall_difficulty'],
+        'road_stress'=>['rating','details.road_stress'],
+        'access_summary'=>['textarea','access_summary'],
+        'approach_restriction_details'=>['textarea','details.approach_restriction_details'],
+        'approach_access_info_url'=>['url','details.approach_access_info_url'],
+        'approach_year_round'=>['tri','details.approach_year_round'],
+        'approach_seasonal_closure'=>['tri','details.approach_seasonal_closure'],
+        'approach_closure_month'=>['select','details.approach_closure_month'],
+        'approach_closure_day'=>['select','details.approach_closure_day'],
+        'approach_reopening_month'=>['select','details.approach_reopening_month'],
+        'approach_reopening_day'=>['select','details.approach_reopening_day'],
+        'approach_seasonal_restrictions'=>['textarea','details.approach_seasonal_restrictions'],
+        'approach_road_conditions_url'=>['url','details.approach_road_conditions_url'],
+        'place_accessible'=>['tri','details.place_accessible'],
+        'shared_accessible_facilities'=>['tri','amenities.shared_accessible_facilities'],
+        'shared_accessible_facility_types'=>['multiselect','amenities.shared_accessible_facility_types'],
+        'amenity_accessible_showers'=>['tri','amenities.accessible_showers'],
+        'tent_camping_allowed'=>['tri','rules.tent_camping_allowed'],
+        'rv_camping_allowed'=>['tri','rules.rv_camping_allowed'],
+        'car_truck_camping'=>['tri','rules.car_truck_camping'],
+        'overnight_restrictions'=>['textarea','rules.overnight_restrictions'],
+        'camping_conditional_details'=>['textarea','rules.camping_conditional_details'],
+        'overnight_vehicle_tent_permit_url'=>['url','rules.overnight_vehicle_tent_permit_url'],
+        'fire_activities_conditional_details'=>['textarea','rules.fire_activities_conditional_details'],
+        'camping_permit_url'=>['url','rules.camping_permit_url'],
+        'amenity_none'=>['tri','amenities.none'],
+        'amenity_recycling'=>['tri','amenities.recycling'],
+        'amenity_electricity'=>['tri','amenities.electricity'],
+        'amenity_water_filling_station'=>['tri','amenities.water_filling_station'],
+        'amenity_trailhead_parking'=>['tri','amenities.trailhead_parking'],
+        'double_driveway'=>['tri','details.double_driveway'],
+        'hike_in_distance_feet'=>['select','details.hike_in_distance_feet'],
+        'site_access_difficulty'=>['rating','details.site_access_difficulty'],
+        'trailer_suitable'=>['tri','details.trailer_suitable'],
+        'hookup_electric'=>['tri','details.hookup_electric'],
+        'sensory_road_noise'=>['rating','sensory.details.road_noise'],
+        'sensory_human_activity'=>['rating','sensory.details.human_activity'],
+        'warning_motorized_recreation_traffic'=>['tri','details.warning_motorized_recreation_traffic'],
+        'experience_night_sky'=>['rating','experience.night_sky'],
+        'experience_overnight_comfort'=>['rating','experience.overnight_comfort'],
+        'experience_extended_stay_comfort'=>['rating','experience.extended_stay_comfort'],
+        'experience_remote_work'=>['rating','experience.remote_work'],
+        'recommended_quiet_evening'=>['tri','experience.recommended_quiet_evening'],
+        'recommended_sensory_retreat'=>['tri','experience.recommended_sensory_retreat'],
+        'recommended_stargazing'=>['tri','experience.recommended_stargazing'],
+        'approach_access_restrictions'=>['textarea','details.approach_access_restrictions'],
+    ];
+    $fields=[];
+    foreach (llama_place_report_retired_question_keys() as $key) {
+        if (!isset($definitions[$key])) throw new LogicException('Retired question requires a migration definition: '.$key);
+        [$type,$path]=$definitions[$key];
+        $fields[$key]=['key'=>$key,'label'=>$key,'type'=>$type,'storage'=>$path,
+            'allow_unknown'=>true,'migration_retired'=>true];
+        if ($key==='amenity_none') $fields[$key]['scoped_only_storage']=true;
+    }
+    return $fields;
+}
+
+function llama_rating_migration_fields(): array
+{
+    return llama_place_report_fields()+llama_rating_migration_retired_fields();
+}

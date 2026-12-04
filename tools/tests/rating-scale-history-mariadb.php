@@ -142,7 +142,7 @@ $db->exec('ALTER TABLE places ADD COLUMN place_report_answer_state JSON NULL');
 // from the migration inventory (which previously hid absent columns).
 // Only rating candidates, relevant boolean mirrors and unrelated controls.
 $tables=[
-    'place_details'=>'levelness site_open_sky tree_cover site_shade site_access_difficulty road_overall_difficulty road_difficulty road_stress rocks washboards potholes mud_risk steep_grades drop_off_exposure wind_exposure sun_exposure environment_shade environment_open_sky road_exposure critter_activity approach_width_restricted approach_turnaround_available approach_overhead_obstacles approach_road_condition approach_deep_ruts approach_permit_required approach_fee_required approach_gate_present approach_year_round approach_seasonal_closure site_wifi_rating sand_depth water_crossing_depth downed_tree_severity wildlife bugs',
+    'place_details'=>'levelness site_open_sky tree_cover site_shade site_access_difficulty road_overall_difficulty road_difficulty road_stress rocks washboards potholes mud_risk steep_grades drop_off_exposure wind_exposure sun_exposure environment_shade environment_open_sky road_exposure critter_activity approach_width_restricted approach_turnaround_available approach_overhead_obstacles approach_road_condition approach_deep_ruts approach_permit_required approach_fee_required approach_gate_present approach_year_round approach_seasonal_closure site_wifi_rating sand_depth water_crossing_depth downed_tree_severity wildlife bugs trailer_suitable',
     'place_connectivity'=>'overall t_mobile verizon att other_cell starlink satellite starlink_tested amazon_leo_tested',
     'place_sensory'=>'noise traffic crowds privacy light_pollution sensory_comfort social_interaction_likelihood felt_safe_rating',
     'place_sensory_details'=>'dust_from_traffic generator_noise aircraft_noise road_noise human_activity wildlife_noise wind_noise smoke_risk strong_odors visual_exposure predictability train_noise dog_barking',
@@ -154,6 +154,7 @@ foreach($tables as $table=>$columns) {
     if($table==='place_sensory') $defs[]='period VARCHAR(16) NULL';
     foreach(explode(' ',$columns) as $column) $defs[]="`$column` TINYINT NULL";
     if($table==='place_connectivity') $defs[]='unrelated_count INT NULL';
+    if($table==='place_details') $defs[]='max_trailer_length_feet SMALLINT UNSIGNED NULL';
     $db->exec("CREATE TABLE `$table` (".implode(',',$defs).") ENGINE=InnoDB");
 }
 $inventory=llama_rating_scale_migration_inventory();
@@ -177,9 +178,17 @@ $db->exec("CREATE TABLE place_site_submissions (id INT PRIMARY KEY,submission_da
 $db->exec("CREATE TABLE place_area_submissions (id INT PRIMARY KEY,answers_json JSON) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_update_submissions (id INT PRIMARY KEY,proposed_changes JSON,original_values JSON,revision_history JSON) ENGINE=InnoDB");
 $db->exec('INSERT INTO place_connectivity (id,place_id,overall,att,unrelated_count) VALUES (1,42,1,2,1)');
-$db->exec('INSERT INTO place_details (id,place_id,wildlife,bugs) VALUES (1,42,1,1)');
+$db->exec('INSERT INTO place_details (id,place_id,wildlife,bugs,max_trailer_length_feet,road_stress,trailer_suitable) VALUES (1,42,1,1,1,1,1)');
 $db->exec("INSERT INTO place_report_scoped_answers VALUES (42,'site','campsite_record',5,'environment_wildlife_activity','1'),(42,'site','campsite_record',5,'environment_bug_nuisance','1')");
-$db->exec("UPDATE places SET place_report_answer_state='[\"environment_wildlife_activity\",\"environment_bug_nuisance\"]' WHERE id=42");
+$db->exec("UPDATE places SET place_report_answer_state='[\"environment_wildlife_activity\",\"environment_bug_nuisance\",\"max_trailer_length_feet\",\"amenity_none\"]' WHERE id=42");
+$db->exec("INSERT INTO place_report_current_answers VALUES (42,'place','place',42,'max_trailer_length_feet','unknown',NULL)");
+$db->exec("INSERT INTO place_report_scoped_answers VALUES (42,'site','campsite_record',5,'road_stress','1'),(42,'site','campsite_record',5,'max_trailer_length_feet','1'),(42,'site','campsite_record',5,'trailer_suitable','true')");
+$draft=['max_trailer_length_feet'=>'1','road_stress'=>'1','_report_unknown'=>['amenity_none'=>'1'],'_report_present'=>['amenity_none'=>'1']];
+$db->prepare('INSERT INTO place_drafts VALUES (1,?)')->execute([llama_rating_migration_json($draft)]);
+$nested=['details'=>['max_trailer_length_feet'=>1,'road_stress'=>1,'trailer_suitable'=>true],'_answer_state'=>['amenity_none']];
+$db->prepare('INSERT INTO place_submissions VALUES (1,?,?)')->execute([llama_rating_migration_json($nested),'[]']);
+$assert(count(llama_rating_migration_retired_fields())===count(llama_place_report_retired_question_keys())
+    && !isset(llama_place_report_fields()['max_trailer_length_feet']),'Retired inventory is complete without reviving active questions.');
 
 $load=static function(PDO $db,int $id):array {
     $q=$db->prepare('SELECT experience_json FROM resources WHERE id=?'); $q->execute([$id]);
@@ -196,7 +205,7 @@ $reject(static fn()=>llama_rating_cutover_preflight($db),'Missing real rating co
 $db->exec('ALTER TABLE place_connectivity ADD COLUMN att TINYINT NULL');
 $db->exec('UPDATE place_connectivity SET att=2 WHERE id=1');
 $preflight=llama_rating_cutover_preflight($db);
-$assert($preflight['guards']===20 && $preflight['legacy_column_values']===1
+$assert($preflight['guards']===20 && $preflight['legacy_column_values']===2
     && $preflight['historical']['place']['reports']===1 && $preflight['historical']['resource']['reports']===1
     && (int)$scalar('SELECT COUNT(*) FROM site_settings')===0,'Preflight is read-only and counts both old ledgers.');
 $reject(static fn()=>llama_rating_cutover_apply($db,$load,$hash),'Cannot apply without preparation.');
@@ -232,6 +241,20 @@ $assert((int)$scalar("SELECT COUNT(*) FROM place_report_scoped_answers WHERE val
     && (int)$scalar('SELECT bugs FROM place_details WHERE id=1')===1
     && $scalar('SELECT place_report_answer_state FROM places WHERE id=42')==='[]',
     'Scoped ratings convert, obsolete Unknown flags clear, legacy wildlife and bugs booleans stay unchanged.');
+$assert($scalar('SELECT max_trailer_length_feet FROM place_details WHERE id=1')===null
+    && (int)$scalar('SELECT road_stress FROM place_details WHERE id=1')===0
+    && (int)$scalar('SELECT trailer_suitable FROM place_details WHERE id=1')===1
+    && (int)$scalar("SELECT COUNT(*) FROM place_report_current_answers WHERE question_key='max_trailer_length_feet'")===0
+    && $scalar("SELECT value_json FROM place_report_scoped_answers WHERE field_key='max_trailer_length_feet'")==='1'
+    && $scalar("SELECT value_json FROM place_report_scoped_answers WHERE field_key='road_stress'")==='0',
+    'Retired Unknown clears only its masked column; retired rating migrates; count and Yes survive.');
+$draftAfter=llama_rating_history_decode($scalar('SELECT form_data FROM place_drafts WHERE id=1'));
+$nestedAfter=llama_rating_history_decode($scalar('SELECT submission_data FROM place_submissions WHERE id=1'));
+$assert($draftAfter['road_stress']==='0' && $draftAfter['max_trailer_length_feet']==='1'
+    && !isset($draftAfter['_report_present']['amenity_none'],$draftAfter['_report_unknown'])
+    && $nestedAfter['details']['road_stress']===0 && $nestedAfter['details']['max_trailer_length_feet']===1
+    && $nestedAfter['details']['trailer_suitable']===true && !isset($nestedAfter['_answer_state']),
+    'Retired definitions also resolve drafts and nested submission data.');
 $assert($scalar("SELECT answer_state FROM resource_scout_current_answers WHERE question_key='service_access_notes'")==='answered'
     && llama_rating_history_decode($scalar("SELECT value_json FROM resource_scout_current_answers WHERE question_key='service_access_notes'"))==='unknown',
     'Resource note retained in current ledger as literal text.');

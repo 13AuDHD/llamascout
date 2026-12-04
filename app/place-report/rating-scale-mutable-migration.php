@@ -60,6 +60,7 @@ function llama_rating_migration_draft(array $data, array $fields): array
             throw new LogicException('Unresolved legacy draft Unknown control: ' . $key);
         }
         unset($data[$key]);
+        if (isset($data['_report_present']) && is_array($data['_report_present'])) unset($data['_report_present'][$key]);
     }
     unset($data['_report_unknown']);
     $data = llama_rating_migration_flat($data, $fields);
@@ -96,6 +97,27 @@ function llama_rating_migration_resource_map(array $data, array $manifest): arra
 function llama_rating_migration_legacy_column_operations(array $inventory, ?PDO $db = null): array
 {
     $operations = [];
+    // The active questionnaire inventory stays unchanged. Historical
+    // rating mirrors are optional only if the exact retired column is
+    // absent; every existing retired rating destination is converted.
+    if ($db !== null) {
+        $activePaths=array_column(llama_place_report_fields(),'type','storage');
+        $lookup=$db->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?');
+        foreach (llama_rating_migration_retired_fields() as $field) {
+            if ($field['type']!=='rating') continue;
+            $path=$field['storage'];
+            if (isset($activePaths[$path]) && $activePaths[$path]!=='rating') {
+                throw new LogicException('Retired rating shares a nonrating path: '.$path);
+            }
+            $definition=llama_place_report_storage_definition($field);
+            if (!$definition) continue;
+            $lookup->execute([$definition['table'],$definition['column']]);
+            if ((int)$lookup->fetchColumn()===0) continue;
+            $id=$definition['table'].'.'.$definition['column'].':'.($definition['period']??'');
+            $inventory['columns'][$id]=$definition;
+        }
+    }
     foreach ($inventory['columns'] as $id => $definition) {
         $table = $definition['table'];
         $column = $definition['column'];
@@ -219,7 +241,7 @@ function llama_rating_migration_current_rows(PDO $db, string $table, array $keys
             $field = llama_season_question_for_scope($key, (string)($row['target_scope'] ?? ''));
         }
         if (!$field) throw new LogicException('Unresolved current answer: ' . $table . '/' . $key);
-        $value = json_decode((string)$row['value_json'], true, 512, JSON_THROW_ON_ERROR);
+        $value = $row['value_json']===null ? null : json_decode((string)$row['value_json'], true, 512, JSON_THROW_ON_ERROR);
         $state = $scoped ? 'answered' : (string)$row['answer_state'];
         // The old Resource projection mislabeled literal note "unknown"
         // as Unknown. Recover it only when its source report proves the
@@ -275,7 +297,7 @@ function llama_rating_migration_json_rows(PDO $db, string $table, string $column
 function llama_rating_scale_migrate_mutable_current(PDO $db): array
 {
     if (!$db->inTransaction()) throw new LogicException('Rating migration requires a caller-owned transaction.');
-    $fields = llama_place_report_fields();
+    $fields = llama_rating_migration_fields();
     $manifest = llama_resource_experience_manifest();
     $operations = llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory(), $db);
     $required = [
