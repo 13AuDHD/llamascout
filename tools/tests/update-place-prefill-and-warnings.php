@@ -42,7 +42,7 @@ $assert(array_search('amenity_toilets', $groups['amenities'][1], true) + 1
     === array_search('amenity_accessible_restrooms', $groups['amenities'][1], true),
     'Accessible restrooms must immediately follow the shared toilet question.');
 $assert($fields['amenity_accessible_restrooms']['report_scopes'] === ['place']
-    && $fields['amenity_shared_picnic_table']['report_scopes'] === ['place']
+    && $fields['amenity_picnic_table']['report_scopes'] === ['site']
     && $fields['accessible_picnic_table']['report_scopes'] === ['site']
     && !isset($fields['accessible_toilet']),
     'Keep accessibility scope distinct without reinterpreting historic Site restroom records.');
@@ -55,9 +55,9 @@ $assert(!llama_place_report_question_applicable(['type'=>'dispersed-camping','am
 $assert(llama_place_report_question_applicable(['type'=>'developed-campground','amenity_toilets'=>'flush'], 'amenity_accessible_restrooms')
     && !llama_place_report_question_applicable(['type'=>'developed-campground','amenity_toilets'=>'no'], 'amenity_accessible_restrooms'),
     'Restroom accessibility requires a present shared toilet.');
-$assert(llama_place_report_question_applicable(['type'=>'developed-campground','amenity_shared_picnic_table'=>'1'], 'accessible_picnic_table')
-    && !llama_place_report_question_applicable(['type'=>'developed-campground','amenity_shared_picnic_table'=>'0','amenity_picnic_table'=>'1'], 'accessible_picnic_table'),
-    'Site picnic table accessibility follows the Place parent, not Site table availability.');
+$assert(llama_place_report_question_applicable(['type'=>'developed-campground','amenity_picnic_table'=>'1'], 'accessible_picnic_table')
+    && !llama_place_report_question_applicable(['type'=>'developed-campground','amenity_picnic_table'=>'0'], 'accessible_picnic_table'),
+    'Site picnic table accessibility follows its own Site table availability.');
 foreach (['name','contact_email','amenity_wifi','place_opening_time','road_surface','site_width_feet','parking_surface','pets_allowed'] as $key) {
     $assert(llama_place_update_prefill_fact($fields[$key]), 'Published fact must prefill: ' . $key);
 }
