@@ -83,8 +83,9 @@ function llama_resource_report_projection(array $resource): array
                     && $storedGroup[$questionKey] !== null
                     && $storedGroup[$questionKey] !== '';
                 $rawValue = $hasAnswer ? $storedGroup[$questionKey] : null;
-                $unknown = $hasAnswer && is_string($rawValue)
-                    && in_array($rawValue, ['unknown', '__LLAMA_UNKNOWN__'], true);
+                $unknown = $hasAnswer && (llama_place_report_rating_scale_version() === 2
+                    ? llama_place_report_is_retired_unknown_choice($field, $rawValue)
+                    : (is_string($rawValue) && in_array($rawValue, ['unknown', '__LLAMA_UNKNOWN__'], true)));
                 $state = !$hasAnswer ? 'unanswered' : ($unknown ? 'unknown' : 'answered');
                 $answerId = $service . '/' . $groupKey . '/' . $questionKey;
                 $covered[$answerId] = true;

@@ -42,11 +42,11 @@ function llama_scout_report_json(mixed $value): string
 /** Store the exact canonical question registry used to validate a report. */
 function llama_scout_report_schema_version(PDO $db): string
 {
-    $definitionJson =
-        llama_scout_report_json([
-            'fields' =>
-                llama_place_report_fields(),
-        ]);
+    $definition = ['fields' => llama_place_report_fields()];
+    if (llama_place_report_rating_scale_version() === 2) {
+        $definition['rating_scale_version'] = 2;
+    }
+    $definitionJson = llama_scout_report_json($definition);
 
     $schemaVersion =
         hash(

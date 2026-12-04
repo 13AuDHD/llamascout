@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__,2).'/app/place-report/rating-scale-history-migration.php';
+require_once dirname(__DIR__,2).'/app/resource-report-history-writer.php';
+
+$dsn=getenv('LLAMA_RATING_MIGRATION_TEST_DSN') ?: '';
+if (!str_contains($dsn,'dbname=llama_rating_migration_test;')) throw new RuntimeException('Disposable test DB required.');
+$db=new PDO($dsn,getenv('LLAMA_RATING_MIGRATION_TEST_USER') ?: 'root',getenv('LLAMA_RATING_MIGRATION_TEST_PASSWORD') ?: '',[
+    PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,
+]);
+$db->exec('CREATE DATABASE llama_rating_history_test CHARACTER SET utf8mb4');
+$db->exec('USE llama_rating_history_test');
+$assert=static function(bool $ok,string $message):void {if(!$ok) throw new RuntimeException($message);};
+$scalar=static fn(string $sql)=>$db->query($sql)->fetchColumn();
+$row=static fn(string $sql)=>$db->query($sql)->fetch(PDO::FETCH_ASSOC);
+$root=dirname(__DIR__,2);
+$apply=static function(string $name) use($db,$root):void {
+    $sql=file_get_contents($root.'/tools/migrations/'.$name);
+    $parts=explode('DELIMITER $$',$sql,2);
+    foreach(preg_split('/;\s*(?:\r?\n|$)/',$parts[0]) as $statement) {
+        if(trim($statement)!=='') $db->exec($statement);
+    }
+    if(isset($parts[1])) {
+        $triggers=str_replace('DELIMITER ;','',$parts[1]);
+        foreach(explode('$$',$triggers) as $statement) if(trim($statement)!=='') $db->exec($statement);
+    }
+};
+$apply('20261030_m2_006_scout_report_history.sql');
+$apply('20261101_v3_003_resources.sql');
+$apply('20261108_resource_submissions.sql');
+$apply('20261115_facility_parent_place.sql');
+$apply('20261115_resource_facility_experience.sql');
+$apply('20261118_resource_scout_report_ledger.sql');
+$db->exec('CREATE TABLE places (id BIGINT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
+$db->exec('INSERT INTO places VALUES (42)');
+$db->exec('CREATE TABLE site_settings (setting_key VARCHAR(191) PRIMARY KEY,setting_value VARCHAR(255)) ENGINE=InnoDB');
+$unknown=llama_place_report_unknown_token();
+$identity=['place_id'=>42,'contributor_id'=>7,'role_at_submission'=>'user','visit_date'=>'2026-11-01',
+    'submitted_at'=>'2026-11-02 12:34:56','logical_report_key'=>'test:site','submission_bundle_key'=>'test:bundle',
+    'client_submission_key'=>'test:site','source_channel'=>'web'];
+$target=['scope'=>'site','source'=>'campsite_record','id'=>5,'label'=>'Site 5'];
+$answers=['site_wifi_rating'=>'1','site_potable_water'=>false,'max_people'=>'1','daytime_noise'=>$unknown,'nighttime_privacy'=>'4'];
+$photo='/uploads/places/42/rating-history-fixture.png';
+$absolute=$root.$photo;
+if(!is_dir(dirname($absolute))) mkdir(dirname($absolute),0755,true);
+file_put_contents($absolute,'disposable photo evidence');
+$db->beginTransaction();
+$place=llama_scout_report_record_approved($db,$identity,$target,$answers,8,'Review notes',
+    [['path'=>'/submitted/test.png','alt'=>'test']],[$photo],['site_identity_changes'=>['site_number'=>'1']]);
+$db->commit();
+unlink($absolute);
+$db->prepare("INSERT INTO resources (id,resource_type,name,latitude,longitude,status,parent_place_id,created_by,experience_json)
+    VALUES (1,'restroom_facility','Facility',37.4,-107.5,'available',42,7,?)")->execute([llama_scout_report_json([
+        'toilet'=>['men'=>['facility_cleanliness'=>'1','facility_toilet_paper'=>'unknown','facility_toilet_count'=>'1'],
+            'women'=>['facility_cleanliness'=>'5']],
+        'shower'=>['general'=>['service_access_notes'=>'unknown']],
+    ])]);
+$db->exec("INSERT INTO resource_services (resource_id,service_type,status) VALUES (1,'toilet','available'),(1,'shower','available')");
+$db->exec("INSERT INTO resource_submissions (id,submitted_by,name,target_resource_id,form_data,status)
+    VALUES (1,7,'Facility',1,'{}','pending')");
+putenv('LLAMA_RESOURCE_HISTORY_WRITES_ENABLED=1');
+$db->beginTransaction();
+$resource=llama_resource_ledger_record_approved($db,1,1,8,'Resource notes');
+$db->commit();
+$placeBefore=$row('SELECT * FROM scout_reports WHERE id='.$place);
+$resourceBefore=$row('SELECT * FROM resource_scout_reports WHERE id='.$resource);
+$placePhoto=$row('SELECT * FROM scout_report_photos WHERE report_id='.$place);
+$placeEvent=$row("SELECT * FROM scout_report_moderation_events WHERE report_id=$place AND event_type='approved'");
+$resourceEvent=$row("SELECT * FROM resource_scout_report_events WHERE report_id=$resource AND event_type='approved'");
+$ratingId=(int)$scalar("SELECT id FROM scout_report_answers WHERE report_id=$place AND question_key='site_wifi_rating'");
+$originalCount=$scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='max_people'");
+$assert(in_array(llama_rating_history_decode($originalCount),[1,'1',1.0],true),'Fixture starts with explicit count 1.');
+$guardNames=llama_rating_history_guard_names();
+$db->beginTransaction();
+$blocked=false;
+try {llama_rating_scale_migrate_immutable_history($db);} catch(LogicException $e) {$blocked=str_contains($e->getMessage(),'guard still installed');}
+$db->rollBack();
+$assert($blocked,'Live immutability guards must block migration.');
+$definitions=[];
+foreach($guardNames as $name) {
+    $definition=$row("SHOW CREATE TRIGGER `$name`");
+    $definitions[$name]=$definition['SQL Original Statement'];
+    $db->exec("DROP TRIGGER `$name`");
+}
+try {
+    $db->beginTransaction();
+    $result=llama_rating_scale_migrate_immutable_history($db);
+    $assert($result['place']['reports']===1 && $result['place']['answers_changed']===1 && $result['place']['answers_removed']===1,'Place ledger conversions.');
+    $assert($result['resource']['reports']===1 && $result['resource']['answers_changed']===2 && $result['resource']['answers_removed']===1,'Resource ledger conversions including legacy text.');
+    $after=$row('SELECT * FROM scout_reports WHERE id='.$place);
+    $newResource=$row('SELECT * FROM resource_scout_reports WHERE id='.$resource);
+    foreach([$after,$newResource] as $i=>$report) {
+        $before=[$placeBefore,$resourceBefore][$i];
+        $assert($report['schema_version']!==$before['schema_version'] && $report['content_sha256']!==$before['content_sha256'],'New schema and content hash.');
+        unset($report['schema_version'],$report['content_sha256'],$before['schema_version'],$before['content_sha256']);
+        $assert($report===$before,'Report identity and provenance unchanged.');
+    }
+    $assert((int)$scalar("SELECT id FROM scout_report_answers WHERE report_id=$place AND question_key='site_wifi_rating'")===$ratingId,'Answer identity preserved.');
+    $assert(llama_rating_history_decode($scalar("SELECT value_json FROM scout_report_answers WHERE id=$ratingId"))===0,'Place rating becomes 0.');
+    $assert((int)$scalar("SELECT COUNT(*) FROM scout_report_answers WHERE report_id=$place AND answer_state='unknown'")===0,'Place Unknown removed.');
+    $assert(llama_rating_history_decode($scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='site_potable_water'"))===false,'Place No preserved.');
+    $assert($scalar("SELECT value_json FROM scout_report_answers WHERE report_id=$place AND question_key='max_people'")===$originalCount,'Place count preserved.');
+    $assert($row('SELECT * FROM scout_report_photos WHERE report_id='.$place)===$placePhoto,'Photo evidence untouched.');
+    $assert($row("SELECT * FROM scout_report_moderation_events WHERE report_id=$place AND event_type='approved'")===$placeEvent
+        && $row("SELECT * FROM resource_scout_report_events WHERE report_id=$resource AND event_type='approved'")===$resourceEvent,'Approval events unchanged.');
+    $assert(llama_rating_history_decode($scalar("SELECT legacy_value_json FROM resource_scout_report_answers WHERE report_id=$resource AND group_key='men' AND question_key='facility_cleanliness'"))==='0','Resource legacy rating changes too.');
+    $assert(llama_rating_history_decode($scalar("SELECT value_json FROM resource_scout_report_answers WHERE report_id=$resource AND question_key='service_access_notes'"))==='unknown'
+        && $scalar("SELECT answer_state FROM resource_scout_report_answers WHERE report_id=$resource AND question_key='service_access_notes'")==='answered','Literal note is not an Unknown choice.');
+    $assert((int)$scalar("SELECT COUNT(*) FROM resource_scout_report_answers WHERE report_id=$resource AND answer_state='unknown'")===0,'Resource Unknown removed.');
+    $assert((int)$scalar('SELECT COUNT(*) FROM scout_report_schemas')===2 && (int)$scalar('SELECT COUNT(*) FROM resource_scout_report_schemas')===2,'Original schema retained; converted schema added.');
+    $schema=llama_rating_history_decode($scalar("SELECT definition_json FROM scout_report_schemas WHERE schema_version='".$after['schema_version']."'"));
+    $assert($schema['rating_scale_version']===2 && $schema['fields']['site_wifi_rating']['rating_min']===0,'Historical schema scale matches converted answers.');
+    $repeat=llama_rating_scale_migrate_immutable_history($db);
+    $assert(array_sum($repeat['place'])===0 && array_sum($repeat['resource'])===0,'Second run verifies hashes without converting again.');
+    $assert((int)$scalar("SELECT COUNT(*) FROM scout_report_moderation_events WHERE event_type='rating_scale_migrated'")===1,'One conversion audit event.');
+    $db->rollBack();
+    $assert($row('SELECT * FROM scout_reports WHERE id='.$place)===$placeBefore && $row('SELECT * FROM resource_scout_reports WHERE id='.$resource)===$resourceBefore,'Rollback restores exact historical identities and hashes.');
+    $db->beginTransaction();
+    $db->exec("UPDATE scout_reports SET content_sha256=REPEAT('f',64) WHERE id=$place");
+    $blocked=false;
+    try {llama_rating_scale_migrate_immutable_history($db);} catch(RuntimeException $e) {$blocked=str_contains($e->getMessage(),'digest mismatch');}
+    $db->rollBack();
+    $assert($blocked,'Corrupt source digest fails closed.');
+    $db->beginTransaction();
+    llama_rating_scale_migrate_immutable_history($db);
+    $db->commit();
+} finally {
+    if($db->inTransaction()) $db->rollBack();
+    foreach($definitions as $sql) $db->exec($sql);
+}
+foreach($guardNames as $name) {
+    $assert($row("SHOW CREATE TRIGGER `$name`")['SQL Original Statement']===$definitions[$name],'Exact immutability guard restored.');
+}
+$blocked=false;
+try {$db->exec("UPDATE scout_reports SET content_sha256=REPEAT('f',64) WHERE id=$place");} catch(PDOException) {$blocked=true;}
+$assert($blocked,'Normal historical edits remain forbidden after migration.');
+$assert((int)$scalar('SELECT COUNT(*) FROM site_settings')===0,'Historical worker never activates rating marker.');
+echo "PASS: original and converted immutable report digests, schemas, preserved provenance, rollback, repeat safety, corruption refusal and restored guards.\n";
