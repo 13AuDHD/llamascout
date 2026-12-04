@@ -103,7 +103,7 @@ $phase=llama_rating_cutover_setting($db,'rating_scale_migration_phase')??'not st
 $locked=llama_rating_cutover_setting($db,'rating_scale_migration_lock')==='1';
 $lockStmt=$db->prepare('SELECT IS_USED_LOCK(?)');
 $lockStmt->execute([llama_rating_cutover_lock_name($db)]);
-$running=$lockStmt->fetchColumn()!==null;
+$running=is_numeric($lockStmt->fetchColumn());
 $lastResult=llama_rating_cutover_setting($db,'rating_cutover_last_result');
 if (($_GET['status']??'')==='1') {
     header('Content-Type: application/json; charset=utf-8');
