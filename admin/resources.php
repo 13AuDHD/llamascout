@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/mail.php';
 require_once dirname(__DIR__) . '/app/admin-users.php';
 require_once dirname(__DIR__) . '/app/resource-submissions.php';
+require_once dirname(__DIR__) . '/app/place-report.php';
 require_once dirname(__DIR__) . '/app/contribution-presentation.php';
 require_once __DIR__ . '/_dashboard.php';
 require_once dirname(__DIR__) . '/app/resource-address-enrichment.php';
@@ -65,6 +66,9 @@ if (
                     )
                 );
 
+            if (in_array($action, ['save', 'approve_submission', 'request_changes', 'reject_submission'], true)) {
+                llama_place_report_require_rating_version_page($_POST);
+            }
             $decision = match ($action) {
                 'approve_submission' => 'approved',
                 'reject_submission' => 'rejected',
@@ -680,6 +684,7 @@ $e =
             value="<?= $e(moderation_csrf_token()) ?>"
         >
 
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input type="hidden" name="resource_action" value="<?= $resourceSubmission ? 'approve_submission' : 'save' ?>">
         <input type="hidden" name="submission_id" value="<?= (int) ($resourceSubmission['id'] ?? 0) ?>">
         <?php if ($resourceSubmission): ?>
@@ -838,6 +843,7 @@ $e =
 
     <?php if ($resourceSubmission): ?>
         <form method="post" class="admin-user-action-box">
+            <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <input type="hidden" name="submission_id" value="<?= (int) $resourceSubmission['id'] ?>">
             <input type="hidden" name="review_form" value="<?= hash('sha256', $resourceSubmission['form_data']) ?>">
