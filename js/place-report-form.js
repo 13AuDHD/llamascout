@@ -2432,14 +2432,13 @@ window.LlamaPlaceReportForm
         revisitHint.textContent = 'Additional question based on your answers.';
         revisitHint.hidden = true;
         typeHint.after(revisitHint);
-        // Match the contribution layout's existing 700px mobile breakpoint.
-        // A deliberate view choice wins over automatic viewport changes.
+        // Card presentation is phone-width only. A saved phone preference
+        // must never override the full questionnaire on tablet or desktop.
         const mobileQuery = '(max-width: 700px)';
         const mobileViewport = typeof window.matchMedia === 'function'
             ? window.matchMedia(mobileQuery) : null;
         const prefersCards = () => mobileViewport ? mobileViewport.matches : window.innerWidth <= 700;
-        const preference = savedPreference();
-        let explicitMode = preference !== null;
+        let phoneCards = savedPreference() !== 'full';
         const choiceViews = new Map();
         const removeChoices = () => {
             for (const [select, view] of choiceViews) {
@@ -2686,15 +2685,16 @@ window.LlamaPlaceReportForm
             form.style.removeProperty('--scout-card-drag-angle');
         };
         toggle.addEventListener('click', () => {
-            explicitMode = true;
+            if (!prefersCards()) return;
             pendingStart = false;
             if (isUpdate && !active) {
                 refreshInventory();
                 const focused = document.activeElement;
                 selected = all.find(card => card.nodes.some(node => node.contains(focused))) || selected;
             }
-            savePreference(!active);
-            setMode(!active);
+            phoneCards = !active;
+            savePreference(phoneCards);
+            setMode(phoneCards);
         });
         back.addEventListener('click', () => { pendingStart = false; step(-1); });
         next.addEventListener('click', () => { pendingStart = false; step(1); });
@@ -2786,20 +2786,24 @@ window.LlamaPlaceReportForm
         // Keep browser validation focusable even when another card is showing.
         form.addEventListener('invalid', event => {
             if (!active) return;
-            explicitMode = true;
+            phoneCards = false;
             setMode(false, false);
             for (let node = event.target.parentElement; node && node !== form; node = node.parentElement) {
                 if (node.tagName === 'DETAILS') node.open = true;
             }
         }, true);
-        nav.hidden = false;
-        setMode(preference === null ? prefersCards() : preference === 'cards', false);
-        focusRequestedSection();
         const updateViewportMode = () => {
-            if (explicitMode) return;
-            const enabled = prefersCards();
-            if (enabled !== active) setMode(enabled, false);
+            const phone = prefersCards();
+            const enabled = phone && phoneCards;
+            if (nav.hidden !== !phone) nav.hidden = !phone;
+            if (enabled !== active) {
+                setMode(enabled, false);
+                if (!enabled && isUpdate && selected) openCardInFull(selected);
+            }
         };
+        nav.hidden = !prefersCards();
+        setMode(prefersCards() && phoneCards, false);
+        focusRequestedSection();
         if (mobileViewport?.addEventListener) {
             mobileViewport.addEventListener('change', updateViewportMode);
         } else if (mobileViewport?.addListener) {
