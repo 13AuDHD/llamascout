@@ -38,7 +38,7 @@ function llama_rating_cutover_all_guards(): array
     }
     foreach (['schema'=>'schemas','report'=>'reports','answer'=>'answers','event'=>'events','photo'=>'photos'] as $key=>$suffix) {
         foreach (['u'=>'UPDATE','d'=>'DELETE'] as $letter=>$event) {
-            $guards['rs_'.$key.'_immutable_'.$letter]=['resource_scout_report_'.$suffix,$event];
+            $guards['rs_'.$key.'_immutable_'.$letter]=[$key==='report'?'resource_scout_reports':'resource_scout_report_'.$suffix,$event];
         }
     }
     return $guards;
