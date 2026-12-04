@@ -43,6 +43,40 @@ $assertNoAnswerDependencies = static function (
         );
     }
 };
+
+$check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
+    $root = dirname(__DIR__);
+    require_once $root . '/app/icons.php';
+    require_once $root . '/app/knowledge-base.php';
+    foreach (['arrow-up-right','phone','globe'] as $icon) {
+        $assert(str_contains(llama_icon($icon), '<svg'), 'Missing rendered icon: ' . $icon);
+    }
+    // Turn PCRE warnings into failures, while allowing unrelated PHP deprecations.
+    set_error_handler(static function(int $severity,string $message): bool {
+        throw new RuntimeException($message);
+    }, E_WARNING);
+    try {
+        $html = llama_kb_public_sanitize_html('<p><a href="https://example.com">web</a> <a href="mailto:help@example.com">email</a> <a href="tel:1234">phone</a> <a href="/help.php">local</a> <a href="#section">anchor</a> <a href="javascript:alert(1)">bad</a></p>');
+    } finally {
+        restore_error_handler();
+    }
+    if (class_exists('DOMDocument')) {
+        foreach (['https://example.com','mailto:help@example.com','tel:1234','/help.php','#section'] as $href) {
+            $assert(str_contains($html, 'href="'.$href.'"'), 'Allowed KB link removed: ' . $href);
+        }
+        $assert(!str_contains($html, 'javascript:'), 'Unsafe KB scheme retained');
+    }
+    $form = file_get_contents($root.'/partials/place-report/form.php');
+    $presentation = file_get_contents($root.'/js/place-report-presentation.js');
+    $footer = file_get_contents($root.'/admin/_footer.php');
+    $assert(str_contains($form, 'https://llamascout.com/js/place-report-road-hazards.js?v=') && is_file($root.'/js/place-report-road-hazards.js'), 'Shared hazards script must load from public origin');
+    $assert(str_contains($presentation,'https://llamascout.com/css/site/features/place-report-presentation.css') && is_file($root.'/css/site/features/place-report-presentation.css'), 'Presentation CSS must load from public origin');
+    $assert(!str_contains($footer,'admin-place-campsite-link.js'), 'Retired campsite script must not be requested');
+    foreach (['admin','account'] as $section) {
+        $assert(str_contains(file_get_contents($root.'/'.$section.'/.htaccess'), 'ErrorDocument 401 default'), 'Subdomain 401 must not redirect externally');
+    }
+});
+
 $check('RIDB linked-source plan and Site collision screening preserve canonical identities', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/ridb-safe-sync.php';
     $a = ['ridb_facility_id'=>'123','facility_name'=>'Bonito Campground','state_code'=>'AZ',
