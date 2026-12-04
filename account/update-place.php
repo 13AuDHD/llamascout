@@ -758,13 +758,12 @@ $placeReportReferenceValues =
  * REPORT DRAFT VALUES
  * =========================================================
  *
- * New observations begin unanswered. Only the contributor's own submitted
- * revision or failed POST restores answer values. Published values stay
- * server-side for validation and moderation comparisons.
+ * Facts carry forward; fresh observations remain unanswered. Revisions
+ * overlay the contributor's own answers on the factual baseline.
  */
 $placeReportValues = llama_place_update_shared_form_values(
-    [],
-    [],
+    llama_place_update_fact_baseline($currentValues),
+    $publishedUnknownFields,
     $isNeedsChanges ? $editProposed : [],
     $isNeedsChanges ? $editProposedUnknownFields : []
 );
@@ -1431,6 +1430,7 @@ $e =
                         'key' => (string) $field['key'],
                         'label' => (string) $field['label'],
                         'approved_group' => (string) ($field['approved_question_group'] ?? ''),
+                        'prefill_fact' => llama_place_update_prefill_fact($field),
                         'layout_section' => $layoutSection,
                         'layout_group' => $layoutGroup,
                         'layout_section_label' => $scopedReportLayoutSections[$layoutSection],
