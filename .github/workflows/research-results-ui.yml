@@ -1,0 +1,29 @@
+name: Research Results UI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'admin/research-*.php'
+      - 'admin/partials/research-answer-results.php'
+      - 'app/research-scout-direct-save.php'
+      - 'css/admin/pages/research-results.css'
+      - 'js/admin/research-results.js'
+      - 'tools/tests/research-results-contract.php'
+      - '.github/workflows/research-results-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP and JavaScript syntax
+        run: |
+          php -l admin/research-place.php
+          php -l admin/research-review.php
+          php -l admin/partials/research-answer-results.php
+          php -l app/research-scout-direct-save.php
+          node --check js/admin/research-results.js
+      - name: Render and verify selection contract
+        run: php tools/tests/research-results-contract.php /tmp/research-results.html

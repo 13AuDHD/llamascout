@@ -15,6 +15,8 @@ $place = null;
 $proposals = [];
 $states = [];
 $ready = false;
+$returnToPlace = ($_POST['return_to'] ?? '') === 'place';
+$scopeActions = ['save_place'=>'place','save_all_sites'=>'all_sites','save_individual_sites'=>'site'];
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])) {
         $error = 'Your session expired. Reload the review before submitting.';
@@ -24,16 +26,29 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     } else {
         try {
             if (!admin_place_get($db,$placeId)) throw new InvalidArgumentException('Place not found.');
-            if (in_array($_POST['decision'],['save_selected','save_all'],true)) {
+            $decision = $_POST['decision'];
+            if (in_array($decision,['save_selected','save_all'],true) || isset($scopeActions[$decision])) {
                 $out=llama_research_direct_save($db,$placeId,$runId,(int)$adminUser['id'],$_POST['selected']??[],
-                    $_POST['decision']==='save_all',$_POST['version']);
+                    $decision !== 'save_selected',$_POST['version'],$scopeActions[$decision] ?? null);
                 $notice=$out['place'].' Place answers and '.$out['site_answers'].' Site answers saved to the questionnaires'
                     .($out['sites'] ? ' across '.$out['sites'].' Sites':'').'. '.$out['remaining'].' selected suggestions not saved.';
                 if ($out['errors']) $error=implode(' ',$out['errors']);
                 elseif ($out['remaining']) $notice.=' Existing answers, conflicting or inapplicable suggestions were protected.';
+                if ($returnToPlace && session_status() === PHP_SESSION_ACTIVE) {
+                    $_SESSION['research_results_feedback'] = ['place'=>$placeId,'run'=>$runId,
+                        'actor'=>(int)$adminUser['id'],'notice'=>$notice,'error'=>$error];
+                    header('Location: /research-place.php?id='.$placeId.'&run='.rawurlencode($runId).'#research-results',true,303);
+                    exit;
+                }
             } else {
             $count = llama_research_review_save($db,$placeId,$runId,(int)$adminUser['id'],$_POST['selected'] ?? [],
                 $_POST['decision'],($_POST['confirm_review'] ?? '') === '1',$_POST['version']);
+            if ($returnToPlace && session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['research_results_feedback'] = ['place'=>$placeId,'run'=>$runId,
+                    'actor'=>(int)$adminUser['id'],'notice'=>$count.' review decisions saved. No questionnaire answers changed.','error'=>''];
+                header('Location: /research-place.php?id='.$placeId.'&run='.rawurlencode($runId).'#research-results',true,303);
+                exit;
+            }
             header('Location: /research-review.php?id='.$placeId.'&run='.$runId.'&saved='.$count,true,303);
             exit;
             }
@@ -80,65 +95,25 @@ $adminPageEyebrow = 'Research Scout';
 $adminActiveNav = 'research-scout';
 require __DIR__ . '/_header.php';
 ?>
-<section class="admin-panel">
-    <header class="admin-panel-header"><div><p>Research review</p><h2><?= moderation_e((string)($place['name'] ?? 'Choose a Place')) ?></h2></div>
-        <a class="admin-button is-muted" href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Back to saved research</a>
+<section class="admin-panel research-workspace">
+    <header class="admin-panel-header research-heading">
+        <div><p>Research results</p><h2><?= moderation_e((string)($place['name'] ?? 'Choose a Place')) ?></h2></div>
+        <a class="admin-button is-muted" href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>#research-results">Back to Research Place</a>
     </header>
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <?php if ($notice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></div><?php endif; ?>
-        <p>Choose the suggestions you agree with and select <strong>Save selected answers</strong>, or save all remaining suggestions. This writes directly to the Place and Site questionnaires. Existing answers are protected; no new AI request is made.</p>
         <?php if ($ready): ?>
-            <p><?= (int)$counts['pending'] ?> pending · <?= (int)$counts['approved'] ?> approved · <?= (int)$counts['rejected'] ?> rejected · <?= (int)$counts['applied'] ?> saved</p>
-            <p><a href="/place.php?id=<?= $placeId ?>">Open Place questionnaire</a></p>
-            <p>Research saved <?= moderation_e($run['created_at']) ?>; <?= (int)$run['site_count'] ?> Sites at research time.
-                <?php if ($run['status'] === 'partial'): ?>Partial snapshot: a later research pass may add proposals.<?php endif; ?></p>
-            <p>Check official web sources directly. All Sites proposals must apply to every eligible Site, not merely a subset. The Site application preview checks current individual, imported and inherited answers and applicability before any writes.</p>
-            <?php if (!$proposals): ?><p>No proposals to review.</p><?php else: ?>
-                <form method="post" action="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">
-                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($proposals,$states)) ?>">
-                    <div class="admin-user-form-actions">
-                        <button class="admin-button" type="submit" name="decision" value="save_selected">Save selected answers</button>
-                        <?php if ($counts['pending']+$counts['approved']>0): ?>
-                            <button class="admin-button" type="submit" name="decision" value="save_all">Save all <?= (int)($counts['pending']+$counts['approved']) ?> remaining suggestions</button>
-                        <?php endif; ?>
-                    </div>
-                    <p>Save all includes pending and previously approved suggestions, but excludes rejected and already saved answers. Review the evidence below before saving.</p>
-                    <?php foreach (['place'=>'Place proposals','all_sites'=>'All Sites proposals','site'=>'Individual Site proposals'] as $scope=>$heading): ?>
-                        <h3><?= moderation_e($heading) ?></h3>
-                        <?php foreach ($proposals as $hash=>$item): ?>
-                            <?php if ($item['scope'] !== $scope) continue; $state = $states[$hash] ?? []; ?>
-                            <article class="admin-panel">
-                                <p><label><input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>" <?= !empty($state['applied_at']) ? 'disabled' : '' ?>>
-                                    <?php if ($scope === 'site'): ?><strong><?= moderation_e($item['site_label']) ?> (#<?= (int)$item['site_id'] ?>):</strong> <?php endif; ?>
-                                    <strong><?= moderation_e($item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></label></p>
-                                <p>Status: <?= moderation_e(!empty($state['applied_at']) ? 'Saved to questionnaire' : ucfirst($state['decision'] ?? 'pending')) ?>
-                                    <?php if ($state): ?> · Admin #<?= (int)$state['reviewer_user_id'] ?> · <?= moderation_e($state['reviewed_at']) ?><?php endif; ?>
-                                    <?php if (!empty($state['applied_at'])): ?> · Applied by Admin #<?= (int)$state['applied_by_user_id'] ?> on <?= moderation_e($state['applied_at']) ?><?php endif; ?></p>
-                                <p><?= nl2br(moderation_e($item['evidence'])) ?></p>
-                                <p>Source: <?= moderation_e($item['source_label']) ?>
-                                    <?php if ($item['external']): ?>
-                                        <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a>
-                                    <?php endif; ?></p>
-                            </article>
-                        <?php endforeach; ?>
-                    <?php endforeach; ?>
-                    <div class="admin-user-form-actions">
-                        <button class="admin-button" type="submit" name="decision" value="save_selected">Save selected answers</button>
-                        <?php if ($counts['pending']+$counts['approved']>0): ?>
-                            <button class="admin-button" type="submit" name="decision" value="save_all">Save all remaining suggestions</button>
-                        <?php endif; ?>
-                        <button class="admin-button is-secondary" type="submit" name="decision" value="rejected">Reject selected</button>
-                        <button class="admin-button is-secondary" type="submit" name="decision" value="pending">Return selected to pending</button>
-                    </div>
-                    <details><summary>Advanced application previews</summary>
-                        <p>For previously approved answers, inspect the exact eligible targets and reasons an answer cannot be saved.</p>
-                        <?php if ($placeApproved || $placeApplied): ?><p><a href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Place application details</a></p><?php endif; ?>
-                        <?php if ($siteApproved || $siteApplied): ?><p><a href="/research-apply-sites.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Site application details</a></p><?php endif; ?>
-                    </details>
-                </form>
-            <?php endif; ?>
+            <?php
+                $researchResult = $run['result'];
+                $researchRun = $run;
+                $researchProposals = $proposals;
+                $researchStates = $states;
+                $researchReviewReady = true;
+                $researchReviewError = '';
+                $researchReturnToPlace = false;
+                require __DIR__ . '/partials/research-answer-results.php';
+            ?>
         <?php endif; ?>
     </div>
 </section>

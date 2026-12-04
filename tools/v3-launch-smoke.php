@@ -179,9 +179,12 @@ $check('Research direct save selects only requested and unsaved suggestions', st
     $assert(str_contains($source,'llama_research_apply_place($db,$placeId,$runId,$actor,$plan[\'version\'],true,false,$placeHashes)')
         && str_contains($source,'llama_research_apply_sites($db,$placeId,$runId,$actor,$plan[\'version\'],true,false,$siteHashes)'),
         'Direct save must invoke both existing protected questionnaire writers');
-    $assert(str_contains($page,'value="save_selected"') && str_contains($page,'value="save_all"')
+    $partial=file_get_contents($root.'/admin/partials/research-answer-results.php');
+    $assert(str_contains($page,'/partials/research-answer-results.php')
+        && str_contains($partial,'value="save_selected"') && str_contains($partial,'value="save_all"')
+        && str_contains($partial,'name="selected[]"')
         && strpos($page,'moderation_verify_csrf(')<strpos($page,'llama_research_direct_save('),
-        'Actual save actions are available on the authorized review screen');
+        'Actual save actions are available through the shared authorized review screen');
 });
 
 $check('RIDB catalog browsing filters and direct navigation preserve selected search context', static function () use ($assert): void {

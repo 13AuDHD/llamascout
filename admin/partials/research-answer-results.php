@@ -1,0 +1,132 @@
+<?php
+declare(strict_types=1);
+
+// Shared results view. The caller loads the authenticated, Place-bound saved
+// run and its review state. All writes go through research-review.php.
+$researchRows = $researchReviewReady ? $researchProposals : ($researchResult['proposals'] ?? []);
+$available = ['place'=>[], 'all_sites'=>[], 'site'=>[]];
+$archived = [];
+$readOnly = [];
+foreach ($researchRows as $hash=>$item) {
+    if (!is_array($item) || !isset($available[$item['scope'] ?? ''])) continue;
+    $state = $researchStates[$hash] ?? [];
+    if (!$researchReviewReady) {
+        $readOnly[] = $item;
+    } elseif (!empty($state['applied_at']) || ($state['decision'] ?? '') === 'rejected') {
+        $archived[$hash] = $item;
+    } else {
+        $available[$item['scope']][$hash] = $item;
+    }
+}
+$remaining = array_sum(array_map('count',$available));
+$found = $remaining + count($archived) + count($readOnly);
+$applied = count(array_filter($archived, static fn(array $item,string $hash): bool =>
+    !empty($researchStates[$hash]['applied_at']), ARRAY_FILTER_USE_BOTH));
+$headings = ['place'=>'Place','all_sites'=>'All Sites','site'=>'Individual Sites'];
+$saveActions = ['place'=>'save_place','all_sites'=>'save_all_sites','site'=>'save_individual_sites'];
+$saveUrl = $researchRun !== null ? '/research-review.php?id='.$placeId.'&run='.rawurlencode($researchRun['run_id']) : '';
+$renderFinding = static function(array $item): void {
+    ?>
+    <span class="research-finding-name">
+        <?php if (($item['scope'] ?? '') === 'site'): ?><span class="research-site-label"><?= moderation_e((string)($item['site_label'] ?? 'Site')) ?></span><?php endif; ?>
+        <?= moderation_e((string)($item['label'] ?? 'Answer')) ?>
+    </span>
+    <strong class="research-finding-value"><?= moderation_e((string)($item['answer_label'] ?? '')) ?></strong>
+    <?php
+};
+$renderEvidence = static function(array $item): void {
+    ?>
+    <details class="research-evidence">
+        <summary><?= !empty($item['external']) ? 'Web source · verify' : 'View evidence' ?></summary>
+        <p><?= nl2br(moderation_e((string)($item['evidence'] ?? ''))) ?></p>
+        <p class="research-secondary"><?= moderation_e((string)($item['source_label'] ?? '')) ?>
+            <?php if (!empty($item['external']) && llama_research_pilot_web_url($item['source_url'] ?? null)): ?>
+                · <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a>
+            <?php endif; ?>
+        </p>
+    </details>
+    <?php
+};
+?>
+<div class="research-results-heading">
+    <div><h2><?= $found ?> answers found</h2>
+        <p class="research-secondary"><?= $researchReviewReady ? $remaining.' available to save · '.$applied.' saved · '.(count($archived)-$applied).' rejected' : 'Read-only findings' ?>
+            <?php if ($researchRun !== null): ?> · <?= moderation_e($researchRun['created_at']) ?><?php endif; ?></p>
+    </div>
+</div>
+<?php if ($researchReviewError !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($researchReviewError) ?></div><?php endif; ?>
+<?php if (!$researchReviewReady && $readOnly): ?>
+    <p>These findings are not currently available to save. Open a saved, reviewable run before applying them.</p>
+    <?php foreach ($readOnly as $item): ?>
+        <article class="research-row"><div class="research-secondary"><?= moderation_e($headings[$item['scope']]) ?></div><div class="research-finding"><?php $renderFinding($item); ?></div><?php $renderEvidence($item); ?></article>
+    <?php endforeach; ?>
+<?php elseif ($remaining > 0): ?>
+    <p class="research-secondary">Choose answers below or save all findings at once. Existing answers stay protected. Check official web evidence before saving.</p>
+    <form method="post" action="<?= moderation_e($saveUrl) ?>" data-research-selection>
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($researchProposals,$researchStates)) ?>">
+        <?php if ($researchReturnToPlace): ?><input type="hidden" name="return_to" value="place"><?php endif; ?>
+        <div class="research-savebar">
+            <div class="research-selection-tools">
+                <strong data-research-count aria-live="polite">0 selected</strong>
+                <button type="button" class="research-text-button" data-research-select="all" hidden>Select all</button>
+                <button type="button" class="research-text-button" data-research-select="none" hidden>Clear</button>
+            </div>
+            <div class="research-save-actions">
+                <button type="submit" class="admin-button is-muted" name="decision" value="save_selected" data-research-save-selected>Save selected</button>
+                <button type="submit" class="admin-button" name="decision" value="save_all">Save all <?= $remaining ?> answers</button>
+            </div>
+        </div>
+        <?php foreach ($available as $scope=>$items): if (!$items) continue; ?>
+            <section class="research-group research-group-<?= $scope ?>">
+                <header class="research-group-heading">
+                    <div><h3><?= moderation_e($headings[$scope]) ?> <span class="research-count"><?= count($items) ?></span></h3>
+                        <?php if ($scope === 'all_sites'): ?><p class="research-secondary"><?= (int)$researchRun['site_count'] ?> Sites at research time; only eligible missing answers will be filled.</p><?php endif; ?></div>
+                    <button type="submit" class="admin-button is-muted" name="decision" value="<?= $saveActions[$scope] ?>">Save <?= moderation_e($headings[$scope]) ?> answers</button>
+                </header>
+                <?php foreach ($items as $hash=>$item): ?>
+                    <article class="research-row">
+                        <label class="research-finding">
+                            <input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>" data-research-choice>
+                            <?php $renderFinding($item); ?>
+                        </label>
+                        <?php $renderEvidence($item); ?>
+                    </article>
+                <?php endforeach; ?>
+            </section>
+        <?php endforeach; ?>
+        <details class="research-disclosure"><summary>Other review actions</summary>
+            <button class="admin-button is-muted" type="submit" name="decision" value="rejected" data-research-requires-selection>Reject selected answers</button>
+            <p class="research-secondary">Rejection leaves the original research in history without changing the questionnaires.</p>
+        </details>
+    </form>
+<?php elseif (!$found): ?>
+    <p>No supported answers were found in this run. You can research another source without changing existing answers.</p>
+<?php else: ?>
+    <p>There are no remaining answers to save in this run. Saved and rejected findings are below.</p>
+<?php endif; ?>
+<?php if ($archived): ?>
+    <details class="research-disclosure"><summary>Saved and rejected answers (<?= count($archived) ?>)</summary>
+        <form method="post" action="<?= moderation_e($saveUrl) ?>">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($researchProposals,$researchStates)) ?>">
+            <?php if ($researchReturnToPlace): ?><input type="hidden" name="return_to" value="place"><?php endif; ?>
+            <?php foreach ($archived as $hash=>$item): $saved = !empty($researchStates[$hash]['applied_at']); ?>
+                <article class="research-row"><label class="research-finding">
+                    <?php if (!$saved): ?><input type="checkbox" name="selected[]" value="<?= moderation_e($hash) ?>"><?php endif; ?>
+                    <?php $renderFinding($item); ?>
+                </label>
+                <span class="research-secondary"><?= moderation_e($headings[$item['scope']]) ?> · <?= $saved ? 'Saved to questionnaire' : 'Rejected' ?></span>
+                <?php $renderEvidence($item); ?></article>
+            <?php endforeach; ?>
+            <?php if ($applied < count($archived)): ?><button class="admin-button is-muted" type="submit" name="decision" value="pending">Restore selected rejected answers</button><?php endif; ?>
+        </form>
+    </details>
+<?php endif; ?>
+<?php if ($researchReviewReady && $found): ?>
+    <details class="research-disclosure"><summary>Advanced save details</summary>
+        <p>Inspect exact eligibility and previously approved answers.</p>
+        <p><a href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($researchRun['run_id']) ?>">Place application details</a> · <a href="/research-apply-sites.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($researchRun['run_id']) ?>">Site application details</a></p>
+    </details>
+<?php endif; ?>
+<script defer src="https://llamascout.com/js/admin/research-results.js?v=<?= (int)filemtime(dirname(__DIR__,2).'/js/admin/research-results.js') ?>"></script>

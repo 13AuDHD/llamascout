@@ -89,12 +89,19 @@ $adminPageEyebrow = 'Research Scout';
 $adminActiveNav = 'research-scout';
 require __DIR__ . '/_header.php';
 ?>
-<section class="admin-panel">
+<section class="admin-panel research-workspace">
     <header class="admin-panel-header"><div><p>Campground-wide research</p><h2><?= moderation_e((string)($place['name'] ?? 'Choose a Place')) ?></h2></div>
         <a class="admin-button is-muted" href="/research-place.php?id=<?= $placeId ?>">Back to Research Place</a>
     </header>
     <div class="admin-panel-body">
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
+        <div class="research-overview">
+            <div class="research-stat"><span>Available research budget</span><strong><?= $budget ? moderation_e('$'.number_format($budget['available']/1000000,2)) : 'Unavailable' ?></strong><a href="/research-scout.php">Budget &amp; usage</a></div>
+            <?php if ($batch !== null): ?>
+                <div class="research-stat"><span>Targets researched</span><strong><?= (int)$batch['cursor'] ?> / <?= count($batch['queue']) ?></strong></div>
+                <div class="research-stat"><span>Estimated research cost</span><strong><?= moderation_e('$'.number_format((int)$run['result']['estimated_microusd']/1000000,4)) ?></strong></div>
+            <?php else: ?><div class="research-stat"><span>Existing Sites</span><strong><?= count($models) ?></strong></div><?php endif; ?>
+        </div>
         <?php if ($batch !== null): ?>
             <?php $total = count($batch['queue']); $done = (int)$batch['cursor']; $complete = $run['status'] === 'completed'; ?>
             <p><strong><?= $done ?> / <?= $total ?> research targets processed</strong> · <?= moderation_e($batch['mode']) ?> mode</p>
@@ -105,13 +112,12 @@ require __DIR__ . '/_header.php';
                     <?= array_sum(array_column($answerApplications,'remaining')) ?> proposals left for review.
                     <?php if (!empty($batch['pending_apply'])): ?> Saved research is awaiting database application.<?php endif; ?></p>
             <?php endif; ?>
-            <p>Estimated usage: $<?= number_format((int)$run['result']['estimated_microusd']/1000000,4) ?>.
-                <?php if ($budget): ?>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.<?php endif; ?></p>
+
             <?php if ($batch['paused'] !== ''): ?><p role="status"><?= moderation_e($batch['paused']) ?></p><?php endif; ?>
             <?php if ($batch['review_runs']): ?>
                 <h3>Saved answer groups</h3>
                 <?php foreach ($batch['review_runs'] as $i=>$groupId): ?>
-                    <p><a class="admin-button is-muted" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($groupId) ?>">Choose and save remaining answers<?= count($batch['review_runs'])>1 ? ' (group '.($i+1).')':'' ?></a></p>
+                    <p><a class="admin-button is-muted" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($groupId) ?>">View &amp; save findings<?= count($batch['review_runs'])>1 ? ' (group '.($i+1).')':'' ?></a></p>
                 <?php endforeach; ?>
                 <p><?= !empty($batch['auto_apply']) ? 'See saved evidence, applied answers and remaining exceptions.':'Review and apply supported answers through the existing Place and Site workflows.' ?> Groups split automatically at the existing review limit.</p>
             <?php endif; ?>
@@ -171,9 +177,8 @@ require __DIR__ . '/_header.php';
                 </details>
             <?php endif; ?>
         <?php elseif ($models && $nonce !== ''): ?>
-            <p>Research all <?= count($models) ?> active Sites using free cached structured facts first. Paid modes also research the Place, remaining eligible individual Site questions and published pricing and seasons from cached official data. The web mode uses exact Recreation.gov Site pages. Confirmed shared amenities are checked against existing mapped Resources first; missing linked Resources are created only when no plausible imported match is found, without another paid request. Visitor-review ingestion is not enabled.</p>
-            <p>Paid requests use the existing shared budget and pause when the next conservative reservation cannot fit. Actual usage varies and a failed request may retain its reservation. This is not a fixed-price estimate.</p>
-            <?php if ($budget): ?><p>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>.</p><?php endif; ?>
+            <h3>Choose how to research</h3>
+            <p class="research-secondary">Free research scans cached Site facts. Paid modes also research Place facts, individual Sites, rates and seasons.</p>
             <form method="post" action="<?= moderation_e($url) ?>">
                 <input type="hidden" name="action" value="start">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
@@ -184,10 +189,13 @@ require __DIR__ . '/_header.php';
                     <option value="local">Cached facts + AI for Place and Sites</option>
                     <option value="web" selected>Cached facts + AI + official web research</option>
                 </select>
-                <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically fill supported unanswered Place and Site questions, eligible rates and seasons, and create missing linked Resources from confirmed shared amenities using saved evidence. Preserve existing answers; leave uncertain or unmatched web sources for review.</label></p>
-                <p><label><input type="checkbox" name="confirm" value="1" required> Start the selected research mode for this campground. Paid modes may use the configured Research Scout budget without another Site confirmation.</label></p>
+                <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically save supported findings</label></p>
+                <p class="research-secondary">Fills missing answers, eligible rates and seasons, and confirmed shared amenities without overwriting existing facts.</p>
+                <p><label><input type="checkbox" name="confirm" value="1" required> Authorize the selected research mode</label></p>
+                <p class="research-secondary">Paid research uses the available budget and pauses when the next request cannot fit.</p>
                 <button class="admin-button" type="submit">Start campground research</button>
             </form>
+            <details class="research-disclosure"><summary>How campground research works</summary><p>Cached facts are checked first. Web mode researches exact official Site pages. Confirmed shared amenities are matched to existing mapped Resources before any missing Resources are created. Visitor-review ingestion is not enabled.</p><p>Actual usage varies. Conservative holds are released when usage is settled; uncertain requests may retain a hold.</p></details>
         <?php else: ?><p>No active Site inventory available for campground-wide research.</p><?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
     </div>

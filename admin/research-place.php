@@ -137,178 +137,158 @@ if ($canRun && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     $_SESSION['research_pilot_nonce'] = ['token'=>$nonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],
         'hash'=>llama_research_run_hash($context)];
 }
+// Loading a saved result or submitting a review never calls OpenAI.
+$researchProposals = []; $researchStates = []; $researchReviewReady = false;
+$researchReviewError = '';
+$researchNotice = ''; $researchSaveError = '';
+$feedback = $_SESSION['research_results_feedback'] ?? null;
+if (is_array($feedback) && ($feedback['place'] ?? 0) === $placeId
+    && ($feedback['run'] ?? '') === ($selectedRun['run_id'] ?? null)
+    && ($feedback['actor'] ?? 0) === (int)$adminUser['id']) {
+    $researchNotice = (string)($feedback['notice'] ?? '');
+    $researchSaveError = (string)($feedback['error'] ?? '');
+    unset($_SESSION['research_results_feedback']);
+}
+if ($selectedRun !== null && is_array($result)
+    && in_array($selectedRun['status'],['completed','partial'],true)) {
+    try {
+        require_once dirname(__DIR__).'/app/research-scout-reviews.php';
+        $researchProposals = llama_research_review_proposals($result);
+        $researchStates = llama_research_review_states($db,$selectedRun['run_id'],$researchProposals);
+        $researchReviewReady = true;
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'research.results_review');
+        $researchReviewError = 'These saved findings cannot be selected yet. The saved review could not be loaded; no answers have been changed.';
+    }
+}
 $adminPageTitle = 'Research Place';
 $adminPageEyebrow = 'Research Scout';
 $adminActiveNav = 'research-scout';
 require __DIR__ . '/_header.php';
 ?>
-<section class="admin-panel">
-    <header class="admin-panel-header"><div>
-        <p>Expanded official-source extraction pilot</p>
-        <h2><?= moderation_e($context['name'] ?? 'Choose a Place') ?></h2>
-    </div>
-    <?php if ($placeId > 0): ?><a class="admin-button is-muted" href="/place.php?id=<?= $placeId ?>">Back to Place</a><?php endif; ?>
+<section class="admin-panel research-workspace">
+    <header class="admin-panel-header research-heading">
+        <div><p>Research Scout</p><h2><?= moderation_e($context['name'] ?? 'Choose a Place') ?></h2></div>
+        <?php if ($placeId > 0): ?><a class="admin-button is-muted" href="/place.php?id=<?= $placeId ?>">Back to Place</a><?php endif; ?>
     </header>
     <div class="admin-panel-body">
-        <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($error) ?></p></div><?php endif; ?>
-        <p>This pilot sends the Place name, public description, available official facts from all linked RIDB facility records and factual question candidates to OpenAI. Place candidates exclude recorded answers; universal Site candidates are separate review-only facts, not per-Site changes. Combined research extracts imported facts first, then sends only unresolved questions to official-site web research. No Resource edits or publishing.</p>
+        <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
+        <div class="research-overview">
+            <div class="research-stat"><span>Available research budget</span>
+                <strong><?= $budget !== null ? moderation_e('$'.number_format($budget['available']/1000000,2)) : 'Unavailable' ?></strong>
+                <a href="/research-scout.php">Budget &amp; usage</a>
+            </div>
+            <?php if ($context !== null): ?>
+                <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
+                <div class="research-stat"><span>Existing Sites</span><strong><?= (int)$context['site_count'] ?></strong><span><?= $placeCount ?> unanswered Place questions</span></div>
+            <?php endif; ?>
+            <?php if (is_array($result)): ?>
+                <div class="research-stat"><span>Last research cost (estimated)</span><strong><?= moderation_e('$'.number_format((int)($result['estimated_microusd'] ?? 0)/1000000,4)) ?></strong><a href="#research-results">View findings</a></div>
+            <?php endif; ?>
+        </div>
         <?php if ($context !== null): ?>
-            <?php $placeCount = count(array_filter($context['fields'], static fn(array $field): bool => $field['scope'] === 'place')); ?>
-            <p><?= $placeCount ?> unanswered Place questions; <?= count($context['fields']) - $placeCount ?> universal Site question candidates across <?= (int)$context['site_count'] ?> existing Sites. Model: GPT-6 Luna (medium reasoning). Unused reservations are released when usage is returned.</p>
-            <p><?= moderation_e($context['cache_status']) ?></p>
-            <p><a class="admin-button is-muted" href="/research-rates.php?id=<?= $placeId ?>">Research Rates &amp; Closures (free evidence scan)</a></p>
+        <div class="research-action-grid">
             <?php if ($context['site_count'] > 0): ?>
-                <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>">Research and fill entire campground</a>
-                <a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Research individual Sites (free RIDB scan)</a></p>
+                <div class="research-action research-action-primary">
+                    <h3>Entire campground</h3><p>Research the Place, individual Sites, pricing and shared amenities together.</p>
+                    <a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>">Research and fill campground</a>
+                </div>
             <?php endif; ?>
-            <p>Pets Allowed: <?= moderation_e($context['pet_status']) ?></p>
-            <?php if ($context['ridb_statuses']): ?>
-                <h3>Linked RIDB facilities</h3>
-                <ul>
-                <?php foreach ($context['ridb_statuses'] as $sourceStatus): ?>
-                    <li>RIDB #<?= moderation_e($sourceStatus['id']) ?>: <?= moderation_e($sourceStatus['status']) ?>
-                        <a href="/ridb-facility.php?id=<?= rawurlencode($sourceStatus['id']) ?>" target="_blank" rel="noopener noreferrer">Inspect</a></li>
-                <?php endforeach; ?>
-                </ul>
-                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
-                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <input type="hidden" name="research_action" value="refresh_ridb">
-                    <label for="refresh-ridb-id">Facility to refresh</label>
-                    <select id="refresh-ridb-id" name="ridb_id">
-                        <?php foreach ($context['ridb_ids'] as $linkedId): ?>
-                            <option value="<?= moderation_e($linkedId) ?>">RIDB #<?= moderation_e($linkedId) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                    <button type="submit" class="admin-button is-muted">Fetch latest official RIDB record</button>
-                </form>
-                <p>All available linked cached records are included automatically. Refresh an individual record through the official API if needed. Each refreshed record stays in this Admin session for 30 minutes; no AI call is made.</p>
-            <?php endif; ?>
-            <details><summary>Source material (<?= count($context['sources']) ?> passages; 42 KB total limit)</summary>
-                <?php foreach ($context['sources'] as $source): ?>
-                    <h3><?= moderation_e($source['label']) ?></h3><p><?= nl2br(moderation_e($source['text'])) ?></p>
-                <?php endforeach; ?>
-            </details>
-            <details><summary>Eligible questions</summary><ul>
-                <?php foreach ($context['fields'] as $field): ?><li><?= moderation_e(($field['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ') . $field['label']) ?></li><?php endforeach; ?>
-            </ul></details>
-            <?php if ($budget !== null): ?>
-                <p>Remaining application budget: <?= moderation_e('$' . number_format($budget['available']/1000000,6)) ?></p>
-            <?php endif; ?>
-            <?php if ($nonce !== ''): ?>
-                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
-                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                    <button type="submit" name="research_mode" value="local" class="admin-button" <?= $context['source'] === '' ? 'disabled' : '' ?>>Research imported data</button>
-                    <button type="submit" name="research_mode" value="web" class="admin-button" <?= $budget['available'] < llama_research_pilot_workflow_reservation($context['source'] !== '') ? 'disabled' : '' ?>>Research imported data, then missing answers online</button>
-                    <p>Imported-data reservation: $0.27. Combined mode requires up to $1.47 available (or $1.20 without local source text). Each pass reserves separately; these are conservative holds, not expected charges. Up to three web tool calls, only for questions unresolved after local extraction. Each web call costs $0.01 plus tokens. Uncertain requests retain their reservation. Web claims require manual source verification.</p>
-                </form>
-            <?php elseif ($result === null): ?>
-                <p>To run the pilot, open this Place again with eligible questions, the Luna model selected and enough budget for the selected mode.</p>
-            <?php endif; ?>
-        <?php endif; ?>
-        <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
-        <?php if ($storageReady): ?>
-            <h3>Saved research history</h3>
-            <?php if (!$history): ?><p>No saved runs for this Place yet.</p><?php endif; ?>
-            <?php foreach ($history as $saved): ?>
-                <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>"><?= moderation_e($saved['created_at']) ?></a>
-                    · <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence scan','gpt-6-luna-rates'=>'Rates & Closures AI research','ridb-structured'=>'Free RIDB Site scan',default=>$saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only' }) ?>
-                    · <?= moderation_e(match ($saved['status']) {
-                        'completed'=>'Completed','partial'=>'Partial / checkpoint saved','failed'=>'Failed','running'=>'Started; outcome not yet recorded',default=>'Unknown',
-                    }) ?> · <?= (int)$saved['proposal_count'] ?> <?= $saved['model_id'] === 'ridb-rates' ? 'passages' : 'proposals' ?></p>
-            <?php endforeach; ?>
-            <p>Opening saved research does not call OpenAI. The latest 30 runs are listed. A new research request is always explicit.</p>
-        <?php endif; ?>
-        <?php if ($selectedRun !== null && $result === null): ?>
-            <p>This run has no saved result. Check the usage ledger before starting another request.</p>
+            <div class="research-action">
+                <h3>Place &amp; shared Site facts</h3>
+                <?php if ($nonce !== ''): ?>
+                    <form method="post" action="/research-place.php?id=<?= $placeId ?>">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
+                        <button type="submit" name="research_mode" value="local" class="admin-button is-muted" <?= $context['source'] === '' ? 'disabled' : '' ?>>Research imported data</button>
+                        <button type="submit" name="research_mode" value="web" class="admin-button" <?= $budget['available'] < llama_research_pilot_workflow_reservation($context['source'] !== '') ? 'disabled' : '' ?>>Research imported data + web</button>
+                    </form>
+                    <p class="research-secondary">Budget required: <?= moderation_e('$'.number_format(llama_research_pilot_reservation()/1000000,2)) ?> imported / <?= moderation_e('$'.number_format(llama_research_pilot_workflow_reservation($context['source'] !== '')/1000000,2)) ?> with web. Temporary holds, not fixed charges.</p>
+                <?php else: ?><p class="research-secondary">Paid research unavailable. Check budget, eligible questions and Research Scout settings.</p><?php endif; ?>
+            </div>
+            <div class="research-action">
+                <h3>Free research</h3><p>Find structured facts without an AI request.</p>
+                <?php if ($context['site_count'] > 0): ?><a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Scan individual Sites</a><?php endif; ?>
+                <a class="admin-button is-muted" href="/research-rates.php?id=<?= $placeId ?>">Scan Rates &amp; Closures</a>
+            </div>
+        </div>
         <?php endif; ?>
     </div>
 </section>
-<?php if ($result !== null): ?>
-<section class="admin-panel">
-    <header class="admin-panel-header"><div><p><?= $selectedRun !== null ? 'Saved research preview' : 'Unsaved research preview' ?></p><h2><?= count($result['proposals']) ?> proposed answers</h2></div></header>
+<?php if (is_array($result)): ?>
+<section class="admin-panel research-workspace" id="research-results">
     <div class="admin-panel-body">
+        <?php if ($researchNotice !== ''): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e($researchNotice) ?></div><?php endif; ?>
+        <?php if ($researchSaveError !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($researchSaveError) ?></div><?php endif; ?>
         <?php if ($saveWarning !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($saveWarning) ?></div><?php endif; ?>
-        <?php if ($selectedRun !== null): ?>
-            <p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?> · <?= moderation_e($selectedRun['model_id']) ?>
-                · <?= (int)$selectedRun['site_count'] ?> Sites at research time.</p>
-            <?php if (in_array($selectedRun['status'],['completed','partial'],true) && $result['proposals']): ?>
-                <?php
-                    $directProposals=[]; $directStates=[]; $directCount=0;
-                    try {
-                        require_once dirname(__DIR__).'/app/research-scout-reviews.php';
-                        $directProposals=llama_research_review_proposals($result);
-                        $directStates=llama_research_review_states($db,$selectedRun['run_id'],$directProposals);
-                        foreach ($directProposals as $hash=>$item) {
-                            if (empty($directStates[$hash]['applied_at']) && in_array($directStates[$hash]['decision']??'pending',['pending','approved'],true)) $directCount++;
-                        }
-                    } catch (Throwable $e) { $directCount=0; }
-                ?>
-                <div class="admin-user-form-actions">
-                    <?php if ($directCount>0): ?>
-                        <form method="post" action="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">
-                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                            <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($directProposals,$directStates)) ?>">
-                            <button class="admin-button" type="submit" name="decision" value="save_all">Save all <?= $directCount ?> remaining suggestions to Place / Sites</button>
-                        </form>
-                    <?php endif; ?>
-                    <a class="admin-button is-secondary" href="/research-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Choose individual answers to save</a>
-                </div>
-                <p>Saving writes to the questionnaires, not just the research history. Review the evidence below before saving all. Previously recorded answers are protected.</p>
-            <?php endif; ?>
-            <?php if ($selectedRun['status'] === 'partial'): ?><p>Partial result: a later pass may not have completed or been saved. Check usage before retrying.</p><?php endif; ?>
-            <?php if (!empty($result['campground_batch'])): ?>
-                <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Open campground research progress and review groups</a></p>
-            <?php elseif (!empty($result['site_target'])): ?><p>Individual Site AI research: <?= moderation_e($result['site_target']['site_label']) ?> (RIDB #<?= moderation_e($result['site_target']['ridb_site_id']) ?>). Exact targets and current answers are rechecked before application.</p>
-            <?php elseif ($selectedRun['model_id'] === 'ridb-structured'): ?><p>Structured Site scan: exact targets and current answers are rechecked before application.</p>
-            <?php elseif ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context))): ?>
-                <p>Current research context differs from this snapshot or could not be loaded. Recheck evidence and existing answers before applying anything.</p>
-            <?php endif; ?>
+        <?php if ($selectedRun !== null && $selectedRun['status'] === 'partial'): ?><p class="research-secondary">Partial results. Check saved usage before retrying an interrupted request.</p><?php endif; ?>
+        <?php if (!empty($result['web_error'])): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($result['web_error']) ?></div><?php endif; ?>
+        <?php if (!empty($result['campground_batch']) && $selectedRun !== null): ?>
+            <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Open campground progress &amp; results</a></p>
         <?php endif; ?>
-        <p>Estimated upper-rate usage cost: <?= moderation_e('$' . number_format($result['estimated_microusd']/1000000,6)) ?>;
-            <?= (int)$result['input_tokens'] ?> input and <?= (int)$result['output_tokens'] ?> output tokens; <?= (int)$result['web_calls'] ?> web tool calls.</p>
-        <?php if (isset($result['local_count'])): ?>
-            <p>Imported-data pass: <?= (int)$result['local_count'] ?> proposals.
-                Web pass: <?= (int)$result['web_count'] ?> additional proposals from <?= (int)$result['web_question_count'] ?> remaining questions.</p>
-            <?php if (!$result['web_attempted']): ?><p>Web research skipped: all eligible questions were resolved locally.</p><?php endif; ?>
-            <?php if ($result['web_error'] !== ''): ?><div class="admin-notice is-error" role="alert"><p><?= moderation_e($result['web_error']) ?></p></div><?php endif; ?>
-            <p>Successful-pass estimated costs: imported data <?= moderation_e('$'.number_format($result['local_cost']/1000000,6)) ?>;
-                web <?= moderation_e('$'.number_format($result['web_cost']/1000000,6)) ?>.</p>
-        <?php endif; ?>
-        <p>Check the evidence, scope, and any conflicting existing information. All Sites proposals require universal applicability; existing individual answers have not been compared. An exact excerpt is not proof of a correct interpretation. For saved research, use the save buttons above to write selected or all remaining answers directly to the questionnaires. Saved suggestions remain in research history.</p>
-        <?php foreach ($result['proposals'] as $item): ?>
-            <div class="admin-panel">
-                <p><strong><?= moderation_e(($item['scope'] === 'site' ? $item['site_label'].': ' : ($item['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ')) . $item['label']) ?>:</strong> <?= moderation_e($item['answer_label']) ?></p>
-                <p><?= moderation_e($item['evidence']) ?></p>
-                <p>Source: <?= moderation_e($item['source_label']) ?>
-                <?php if (!empty($item['external']) && llama_research_pilot_web_url($item['source_url'] ?? null)): ?>
-                    <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a>
-                    <br>Web claim: source URL was returned by the search tool, but the factual claim has not been independently verified.
-                <?php endif; ?></p>
-            </div>
-        <?php endforeach; ?>
-        <?php if (!$result['proposals']): ?><p>No supported answers passed validation.</p><?php endif; ?>
         <?php
-        $diagnosticLabels = [
-            'accepted'=>'Accepted proposal','web_review'=>'Web proposal: verify source','unsupported'=>'Model reported insufficient or ambiguous evidence',
-            'omitted'=>'Model did not answer','invalid_format'=>'Invalid result format',
-            'evidence_rejected'=>'Evidence did not match local text or a consulted official URL','choice_rejected'=>'Answer not in available choices',
-            'canonical_rejected'=>'Failed canonical question validation','conflicting'=>'Conflicting proposals',
-        ];
-        $diagnostics = $result['diagnostics'];
+            $researchResult = $result;
+            $researchRun = $selectedRun;
+            $researchReturnToPlace = true;
+            require __DIR__ . '/partials/research-answer-results.php';
         ?>
-        <h3>Extraction coverage</h3>
-        <p><?= (int)$diagnostics['returned'] ?> entries returned across the completed pass(es), covering <?= count($diagnostics['questions']) ?> unique eligible questions.
-            <?= (int)$diagnostics['unrecognized'] ?> entries did not identify an eligible question.</p>
-        <details open><summary>Question-by-question results</summary>
-            <ul>
-            <?php foreach ($diagnostics['questions'] as $question): ?>
-                <li><?= moderation_e(($question['scope'] === 'site' ? '' : ($question['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ')) . $question['label']) ?>:
-                    <?= moderation_e($diagnosticLabels[$question['status']] ?? 'Not available') ?></li>
-            <?php endforeach; ?>
-            </ul>
+        <?php if ($selectedRun !== null && empty($result['campground_batch']) && empty($result['site_target'])
+            && $selectedRun['model_id'] !== 'ridb-structured'
+            && ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context)))): ?>
+            <p class="research-secondary">Place data has changed since this research. Current answers and targets are rechecked when saving.</p>
+        <?php endif; ?>
+        <details class="research-disclosure"><summary>Run details &amp; unanswered questions</summary>
+            <?php if ($selectedRun !== null): ?><p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['model_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?></p><?php endif; ?>
+            <p>Estimated cost: <?= moderation_e('$'.number_format((int)($result['estimated_microusd'] ?? 0)/1000000,6)) ?>;
+            <?= (int)($result['input_tokens'] ?? 0) ?> input tokens; <?= (int)($result['output_tokens'] ?? 0) ?> output tokens; <?= (int)($result['web_calls'] ?? 0) ?> web calls.</p>
+            <?php if (isset($result['local_count'])): ?><p>Imported: <?= (int)$result['local_count'] ?> findings. Web: <?= (int)$result['web_count'] ?> additional findings.</p><?php endif; ?>
+            <?php $diagnosticLabels = [
+                'accepted'=>'Found','web_review'=>'Web finding: verify source','unsupported'=>'Insufficient or ambiguous evidence',
+                'omitted'=>'Not answered','invalid_format'=>'Invalid result','evidence_rejected'=>'Evidence did not match source',
+                'choice_rejected'=>'Answer not in choices','canonical_rejected'=>'Failed question validation','conflicting'=>'Conflicting findings',
+            ]; ?>
+            <ul><?php foreach (($result['diagnostics']['questions'] ?? []) as $question): ?>
+                <li><?= moderation_e(($question['scope'] === 'all_sites' ? 'All Sites: ' : ($question['scope'] === 'place' ? 'Place: ' : '')) . $question['label']) ?>: <?= moderation_e($diagnosticLabels[$question['status']] ?? 'Not available') ?></li>
+            <?php endforeach; ?></ul>
         </details>
     </div>
 </section>
-<?php endif; ?>
+<?php elseif ($selectedRun !== null): ?><section class="admin-panel research-workspace"><div class="admin-panel-body"><p>This run has no saved result. Check usage before starting another request.</p></div></section><?php endif; ?>
+
+<section class="admin-panel research-workspace">
+    <div class="admin-panel-body">
+        <details class="research-disclosure"><summary>Saved research history (<?= count($history) ?>)</summary>
+            <?php if (!$storageReady): ?><p>Saved research is unavailable.</p><?php elseif (!$history): ?><p>No saved runs yet.</p><?php endif; ?>
+            <?php foreach ($history as $saved): ?>
+                <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>#research-results"><?= moderation_e($saved['created_at']) ?></a> ·
+                <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence','gpt-6-luna-rates'=>'Rates & Closures AI','ridb-structured'=>'Free Site scan',default=>$saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only' }) ?> ·
+                <?= moderation_e(match ($saved['status']) {'completed'=>'Completed','partial'=>'Partial','failed'=>'Failed','running'=>'In progress',default=>'Status unavailable'}) ?> · <?= (int)$saved['proposal_count'] ?> findings</p>
+            <?php endforeach; ?><p>Opening a saved run does not use AI funds.</p>
+        </details>
+        <?php if ($context !== null): ?>
+            <details class="research-disclosure"><summary>Source records &amp; eligible questions</summary>
+                <p><?= moderation_e($context['cache_status']) ?></p>
+                <?php if ($context['ridb_statuses']): ?>
+                    <ul><?php foreach ($context['ridb_statuses'] as $sourceStatus): ?>
+                        <li>RIDB #<?= moderation_e($sourceStatus['id']) ?>: <?= moderation_e($sourceStatus['status']) ?> <a href="/ridb-facility.php?id=<?= rawurlencode($sourceStatus['id']) ?>" target="_blank" rel="noopener noreferrer">Inspect</a></li>
+                    <?php endforeach; ?></ul>
+                    <form method="post" action="/research-place.php?id=<?= $placeId ?>">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="research_action" value="refresh_ridb">
+                        <label for="refresh-ridb-id">Facility to refresh</label>
+                        <select id="refresh-ridb-id" name="ridb_id"><?php foreach ($context['ridb_ids'] as $linkedId): ?><option value="<?= moderation_e($linkedId) ?>">RIDB #<?= moderation_e($linkedId) ?></option><?php endforeach; ?></select>
+                        <button class="admin-button is-muted" type="submit">Refresh official RIDB data (free)</button>
+                    </form>
+                <?php endif; ?>
+                <details><summary>Source passages (<?= count($context['sources']) ?>)</summary><?php foreach ($context['sources'] as $source): ?><h3><?= moderation_e($source['label']) ?></h3><p><?= nl2br(moderation_e($source['text'])) ?></p><?php endforeach; ?></details>
+                <details><summary>Eligible questions</summary><ul><?php foreach ($context['fields'] as $field): ?><li><?= moderation_e(($field['scope'] === 'all_sites' ? 'All Sites: ' : 'Place: ').$field['label']) ?></li><?php endforeach; ?></ul></details>
+            </details>
+        <?php endif; ?>
+        <details class="research-disclosure"><summary>Research settings &amp; cost details</summary>
+            <?php if ($budget !== null): ?><p>Exact available application budget: <?= moderation_e('$'.number_format($budget['available']/1000000,6)) ?>. This is not the provider account balance.</p><?php endif; ?>
+            <p>Paid research reserves a conservative maximum before requests. Unused holds are released when usage is returned; uncertain requests may retain their hold. Web research may use up to three tool calls plus token charges. Confirm official web evidence before saving.</p>
+            <a href="/research-scout.php">Research Scout settings and usage ledger</a>
+        </details>
+    </div>
+</section>
 <?php require __DIR__ . '/_footer.php'; ?>
