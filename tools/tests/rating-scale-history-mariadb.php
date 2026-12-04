@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once dirname(__DIR__,2).'/app/place-report/rating-scale-history-migration.php';
+require_once dirname(__DIR__,2).'/app/place-report/rating-scale-cutover.php';
 require_once dirname(__DIR__,2).'/app/resource-report-history-writer.php';
 
 $dsn=getenv('LLAMA_RATING_MIGRATION_TEST_DSN') ?: '';
@@ -122,9 +122,6 @@ try {
     try {llama_rating_scale_migrate_immutable_history($db);} catch(RuntimeException $e) {$blocked=str_contains($e->getMessage(),'digest mismatch');}
     $db->rollBack();
     $assert($blocked,'Corrupt source digest fails closed.');
-    $db->beginTransaction();
-    llama_rating_scale_migrate_immutable_history($db);
-    $db->commit();
 } finally {
     if($db->inTransaction()) $db->rollBack();
     foreach($definitions as $sql) $db->exec($sql);
@@ -137,3 +134,83 @@ try {$db->exec("UPDATE scout_reports SET content_sha256=REPEAT('f',64) WHERE id=
 $assert($blocked,'Normal historical edits remain forbidden after migration.');
 $assert((int)$scalar('SELECT COUNT(*) FROM site_settings')===0,'Historical worker never activates rating marker.');
 echo "PASS: original and converted immutable report digests, schemas, preserved provenance, rollback, repeat safety, corruption refusal and restored guards.\n";
+
+// Final release integration: run the actual combined orchestrator against
+// both real ledgers and the mutable stores in a single disposable database.
+$db->exec('ALTER TABLE places ADD COLUMN place_report_answer_state JSON NULL');
+$ops=llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory());
+$tables=[];
+foreach($ops as $op) $tables[$op['table']][$op['column']]=true;
+foreach($tables as $table=>$columns) {
+    $defs=['id INT NOT NULL AUTO_INCREMENT PRIMARY KEY','place_id INT NULL'];
+    if($table==='place_sensory') $defs[]='period VARCHAR(16) NULL';
+    foreach($columns as $column=>$_) $defs[]="`$column` TINYINT NULL";
+    if($table==='place_connectivity') $defs[]='unrelated_count INT NULL';
+    $db->exec("CREATE TABLE `$table` (".implode(',',$defs).") ENGINE=InnoDB");
+}
+$db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_season_answers (id INT PRIMARY KEY,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,target_scope VARCHAR(16)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_drafts (id INT PRIMARY KEY,form_data JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_submissions (id INT PRIMARY KEY,submission_data JSON,revision_history JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_site_submissions (id INT PRIMARY KEY,submission_data JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_area_submissions (id INT PRIMARY KEY,answers_json JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_update_submissions (id INT PRIMARY KEY,proposed_changes JSON,original_values JSON,revision_history JSON) ENGINE=InnoDB");
+$db->exec('INSERT INTO place_connectivity (id,place_id,overall,att,unrelated_count) VALUES (1,42,1,2,1)');
+$load=static function(PDO $db,int $id):array {
+    $q=$db->prepare('SELECT experience_json FROM resources WHERE id=?'); $q->execute([$id]);
+    $v=$q->fetchColumn(); return $v===false?[]:['experience'=>json_decode($v,true,512,JSON_THROW_ON_ERROR)];
+};
+$hash=static fn(array $v):string=>hash('sha256',llama_rating_migration_json($v));
+$reject=static function(callable $action,string $message) use($assert):void {
+    $blocked=false; try {$action();} catch(Throwable $e) {$blocked=true;}
+    $assert($blocked,$message);
+};
+$preflight=llama_rating_cutover_preflight($db);
+$assert($preflight['guards']===20 && $preflight['legacy_column_values']===1
+    && $preflight['historical']['place']['reports']===1 && $preflight['historical']['resource']['reports']===1
+    && (int)$scalar('SELECT COUNT(*) FROM site_settings')===0,'Preflight is read-only and counts both old ledgers.');
+$reject(static fn()=>llama_rating_cutover_apply($db,$load,$hash),'Cannot apply without preparation.');
+llama_rating_cutover_prepare($db);
+$assert(llama_rating_cutover_setting($db,'rating_scale_migration_lock')==='1'
+    && llama_rating_cutover_setting($db,'rating_scale_migration_phase')==='prepared'
+    && llama_rating_cutover_setting($db,'place_report_rating_scale_version')===null,'Preparation locks without activation.');
+$journal=llama_rating_cutover_journal($db);
+$assert(count($journal)===20 && $journal===llama_rating_cutover_guards($db),'Bounded journal exactly matches all guards.');
+$reject(static fn()=>llama_rating_cutover_apply($db,$load,$hash),'Cannot apply while guards are installed.');
+// Test the actual SQL presented to the Owner, not a second DDL implementation.
+$drop=llama_rating_cutover_drop_sql();
+foreach(explode("\n",$drop) as $sql) $db->exec($sql);
+$reject(static fn()=>llama_rating_cutover_finish($db,true),'Cannot cancel with missing guards.');
+// Failure AFTER mutable writes must roll back the entire conversion.
+$db->exec("UPDATE scout_reports SET content_sha256=REPEAT('f',64) WHERE id=$place");
+$reject(static fn()=>llama_rating_cutover_apply($db,$load,$hash),'Corrupt source aborts whole transaction.');
+$assert((int)$scalar('SELECT overall FROM place_connectivity WHERE id=1')===1
+    && llama_rating_cutover_setting($db,'place_report_rating_scale_version')===null
+    && llama_rating_cutover_setting($db,'rating_scale_migration_phase')==='prepared','Failure rolls back mutable values and activation.');
+$db->prepare('UPDATE scout_reports SET content_sha256=? WHERE id=?')->execute([$placeBefore['content_sha256'],$place]);
+$result=llama_rating_cutover_apply($db,$load,$hash);
+$assert($result['historical']['place']['reports']===1 && $result['historical']['resource']['reports']===1
+    && (int)$scalar('SELECT overall FROM place_connectivity WHERE id=1')===0
+    && (int)$scalar('SELECT unrelated_count FROM place_connectivity WHERE id=1')===1
+    && llama_rating_cutover_setting($db,'place_report_rating_scale_version')==='2'
+    && llama_rating_cutover_setting($db,'rating_scale_migration_phase')==='committed'
+    && llama_rating_cutover_setting($db,'rating_scale_migration_lock')==='1','Both ledgers and mutable stores commit atomically with marker, but site stays locked.');
+$assert($scalar("SELECT answer_state FROM resource_scout_current_answers WHERE question_key='service_access_notes'")==='answered'
+    && llama_rating_history_decode($scalar("SELECT value_json FROM resource_scout_current_answers WHERE question_key='service_access_notes'"))==='unknown',
+    'Resource note retained in current ledger as literal text.');
+$reject(static fn()=>llama_rating_cutover_apply($db,$load,$hash),'No second migration after activation.');
+$reject(static fn()=>llama_rating_cutover_finish($db),'Cannot reopen with missing guards.');
+$restore=llama_rating_cutover_missing_restore_sql($db,$journal);
+$parts=explode('DELIMITER $$',$restore,2);
+foreach(preg_split('/;\s*(?:\r?\n|$)/',$parts[0]) as $statement) if(trim($statement)!=='') $db->exec($statement);
+$parts=explode('DELIMITER ;',$parts[1],2);
+foreach(explode('$$',$parts[0]) as $statement) if(trim($statement)!=='') $db->exec($statement);
+foreach(preg_split('/;\s*(?:\r?\n|$)/',$parts[1]) as $statement) if(trim($statement)!=='') $db->exec($statement);
+$assert(llama_rating_cutover_guards($db)===$journal,'Generated SQL restores exact 20 guard definitions.');
+$finished=llama_rating_cutover_finish($db);
+$assert($finished['reopened'] && $finished['scale_version']==='2'
+    && llama_rating_cutover_setting($db,'rating_scale_migration_lock')==='0'
+    && llama_rating_cutover_setting($db,'rating_scale_migration_phase')==='verified','Only verified restoration unlocks site.');
+$reject(static fn()=>llama_rating_cutover_prepare($db),'Cannot prepare legacy conversion after activation.');
+echo "PASS: coordinated cutover, read-only preflight, durable lock and exact journal, generated SQL, full rollback, atomic marker, restoration and reopening.\n";

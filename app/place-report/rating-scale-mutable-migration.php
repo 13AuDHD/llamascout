@@ -190,7 +190,19 @@ function llama_rating_migration_current_rows(PDO $db, string $table, array $keys
         if (!$field) throw new LogicException('Unresolved current answer: ' . $table . '/' . $key);
         $value = json_decode((string)$row['value_json'], true, 512, JSON_THROW_ON_ERROR);
         $state = $scoped ? 'answered' : (string)$row['answer_state'];
-        $next = llama_rating_migration_ledger_row($field, $state, $value, $resource);
+        // The old Resource projection mislabeled literal note "unknown"
+        // as Unknown. Recover it only when its source report proves the
+        // exact text, matching the historical migration's typed rule.
+        if ($resource && $state==='unknown' && isset($row['source_report_id'])
+            && in_array($field['type']??'', ['text','textarea'],true)) {
+            $note=$db->prepare('SELECT legacy_value_json FROM resource_scout_report_answers
+                WHERE report_id=? AND service_type=? AND group_key=? AND question_key=?');
+            $note->execute([$row['source_report_id'],$row['service_type'],$row['group_key'],$key]);
+            $raw=$note->fetchColumn();
+            if (is_string($raw) && json_decode($raw,true,512,JSON_THROW_ON_ERROR)==='unknown') {
+                $next=['state'=>'answered','value'=>'unknown'];
+            } else $next=llama_rating_migration_ledger_row($field,$state,$value,true);
+        } else $next = llama_rating_migration_ledger_row($field, $state, $value, $resource);
         if ($next !== null && $next['state'] === $state && $next['value'] === $value) continue;
         [$where,$params] = llama_rating_migration_row_where($row, $keys);
         if ($next === null) {
