@@ -12,6 +12,7 @@ const AUTOSAVE_DELAY = 700;
 
 const blockedNames = new Set([
 'csrf_token',
+'_rating_scale_version',
 'photo_stage_token',
 'photos_json',
 'draft_save_token',
@@ -606,8 +607,15 @@ if (
 return;
 }
 
-const key =
-formRecoveryKey(form);
+// Keep old backups under their original key. They are not safe to
+// auto-restore against a new rating interpretation, even if all other
+// form controls happen to match the previous baseline.
+const scaleVersion = String(
+form.querySelector('[name="_rating_scale_version"]')?.value || '1'
+);
+const baseKey = formRecoveryKey(form);
+const key = scaleVersion === '1'
+? baseKey : baseKey + ':rating-scale-' + scaleVersion;
 
 const status =
 recoveryStatus(form);
