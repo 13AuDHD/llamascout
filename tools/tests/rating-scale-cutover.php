@@ -97,6 +97,28 @@ if ($new) unset($expectedResource['toilet']['men']['facility_toilet_paper']);
 $assert(llama_resource_experience_clean($resourceRaw,['toilet'])===$expectedResource,
     'Resource skips Unknown but retains the explicit count and rating.');
 $assert(llama_place_report_submission_answer_contract_issues()===[], 'Shared answer diagnostics agree with the active contract.');
+// A missing version denotes a genuinely legacy form/draft, never version 2.
+$assert(llama_place_report_rating_scale_version()===($new ? 2 : 1), 'Version matches the configured scale.');
+$assert(llama_place_report_rating_version_matches([])===!$new, 'Unversioned form is legacy only.');
+foreach (['1','2',1,2] as $version) {
+    $assert(llama_place_report_rating_version_matches(['_rating_scale_version'=>$version])
+        === ((string)$version===($new ? '2':'1')), 'Only matching version is accepted.');
+}
+foreach ([null,'',true,false,0,3,'02','2.0',[],['2']] as $version) {
+    $assert(!llama_place_report_rating_version_matches(['_rating_scale_version'=>$version]), 'Reject malformed form version.');
+}
+foreach (['add-place.php','add-site.php','account/update-place.php','resource-contribution.php'] as $file) {
+    $source=file_get_contents(dirname(__DIR__,2).'/'.$file);
+    $assert(str_contains($source,'llama_place_report_require_rating_version_page($_POST)'), 'POST guard: '.$file);
+}
+foreach (['add-place.php','add-site.php','account/update-place.php','partials/resources/contribution.php','partials/place-report/add-area-form.php'] as $file) {
+    $source=file_get_contents(dirname(__DIR__,2).'/'.$file);
+    $assert(str_contains($source,'name="_rating_scale_version"'), 'Hidden rating version: '.$file);
+}
+$draftSource=file_get_contents(dirname(__DIR__,2).'/app/place-drafts.php');
+$assert(str_contains($draftSource,'llama_place_report_rating_version_matches($input)'), 'Server draft save enforces version.');
+$recoverySource=file_get_contents(dirname(__DIR__,2).'/js/place-report-form/recovery.js');
+$assert(str_contains($recoverySource,"':rating-scale-' + scaleVersion"), 'Local recovery keys cannot cross scales.');
 // Render the actual shared Site form under the same settings marker.
 $argv[1] = 'site';
 ob_start();
