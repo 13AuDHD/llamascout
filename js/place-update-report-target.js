@@ -740,6 +740,21 @@
             for (const input of scopedControls(card)) input.disabled = !allowed;
         }
 
+        // The Place and Site submissions are independent. An unapproved
+        // change to Place WiFi must not masquerade as a published fact.
+        const wifiCard = questions.querySelector('[data-scoped-question="site_wifi_rating"]');
+        if (wifiCard && contextReady) {
+            const group = wifiCard.closest('[data-scoped-subsection]');
+            group?.querySelector('[data-wifi-context-note]')?.remove();
+            const draftWifi = placeFields.querySelector('[data-report-field="amenity_wifi"] input[type="radio"]:checked');
+            if (wifiCard.hidden && draftWifi?.value === '1'
+                && String(applicabilityValue('type') || '') !== 'dispersed-camping') {
+                const note = make('p','place-report-answer-context',
+                    'Save the Place WiFi availability as Yes first. Once that correction is approved, the Site WiFi rating will be available.');
+                note.dataset.wifiContextNote = '';
+                group?.querySelector('.contribution-section-body')?.append(note);
+            }
+        }
         // Do not leave empty headings for inapplicable question groups.
         for (const group of [...questions.querySelectorAll('[data-scoped-subsection], [data-scoped-main-section]')].reverse()) {
             group.hidden = ![...group.querySelectorAll('[data-scoped-question]')].some(card => !card.hidden)
