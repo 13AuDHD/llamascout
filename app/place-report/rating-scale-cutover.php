@@ -83,8 +83,19 @@ function llama_rating_cutover_journal(PDO $db): array
 {
     $result=[];
     foreach (llama_rating_cutover_all_guards() as $name=>$_) {
-        $raw=llama_rating_cutover_setting($db,'rating_cutover_guard_'.$name);
-        if ($raw===null) throw new RuntimeException('Missing cutover guard journal: '.$name);
+        $key='rating_cutover_guard_'.$name;
+        $count=llama_rating_cutover_setting($db,$key);
+        if ($count===null || !ctype_digit($count) || (int)$count<1 || (int)$count>100) {
+            throw new RuntimeException('Missing cutover guard journal: '.$name);
+        }
+        $encoded='';
+        for ($i=0;$i<(int)$count;$i++) {
+            $chunk=llama_rating_cutover_setting($db,$key.'_'.$i);
+            if ($chunk===null) throw new RuntimeException('Incomplete guard journal: '.$name);
+            $encoded.=$chunk;
+        }
+        $raw=base64_decode($encoded,true);
+        if ($raw===false) throw new RuntimeException('Invalid guard journal encoding: '.$name);
         $value=llama_rating_history_decode($raw);
         if (!is_array($value) || empty($value['SQL Original Statement'])) {
             throw new RuntimeException('Invalid cutover guard journal: '.$name);
@@ -109,35 +120,6 @@ function llama_rating_cutover_check_guards(PDO $db,array $journal,bool $removed)
 function llama_rating_cutover_drop_sql(): string
 {
     return implode("\n",array_map(static fn($name)=>"DROP TRIGGER `$name`;",llama_rating_history_guard_names()));
-}
-
-/** Render explicit phpMyAdmin SQL from the captured original definitions.
- * DELIMITER is necessary for the Place guards' BEGIN/END bodies. */
-function llama_rating_cutover_restore_sql(array $journal): string
-{
-    $sql=['SET @llama_old_sql_mode = @@SESSION.sql_mode;',
-        'SET @llama_old_charset = @@SESSION.character_set_client;',
-        'SET @llama_old_collation = @@SESSION.collation_connection;','DELIMITER $$'];
-    foreach (llama_rating_history_guard_names() as $name) {
-        $def=$journal[$name]??throw new LogicException('Missing guard '.$name);
-        $mode=(string)($def['sql_mode']??'');
-        $charset=(string)($def['character_set_client']??'');
-        $collation=(string)($def['collation_connection']??'');
-        if (!preg_match('/^[A-Z0-9_,]*$/D',$mode)
-            || !preg_match('/^[a-zA-Z0-9_]+$/D',$charset)
-            || !preg_match('/^[a-zA-Z0-9_]+$/D',$collation)) throw new RuntimeException('Unexpected trigger session settings.');
-        $sql[]="SET SESSION sql_mode = '$mode'$$";
-        $sql[]="SET NAMES $charset COLLATE $collation$$";
-        // Re-run safely after interruption: never replace an existing guard.
-        $create=(string)$def['SQL Original Statement'];
-        $create=preg_replace('/\bTRIGGER\s+(?:IF NOT EXISTS\s+)?/i','TRIGGER IF NOT EXISTS ',$create,1);
-        $sql[]=rtrim($create,"; \r\n").'$$';
-    }
-    $sql[]='DELIMITER ;';
-    $sql[]='SET SESSION sql_mode = @llama_old_sql_mode;';
-    $sql[]='SET SESSION character_set_client = @llama_old_charset;';
-    $sql[]='SET SESSION collation_connection = @llama_old_collation;';
-    return implode("\n",$sql);
 }
 
 /** MariaDB stores original CREATE text. IF NOT EXISTS is not guaranteed
@@ -269,7 +251,15 @@ function llama_rating_cutover_prepare(PDO $db): array
         llama_rating_cutover_require_full_guards($guards);
         $db->beginTransaction();
         try {
-            foreach ($guards as $name=>$def) llama_rating_cutover_set($db,'rating_cutover_guard_'.$name,llama_rating_migration_json($def));
+            foreach ($guards as $name=>$def) {
+                // The settings table may use a short VARCHAR. Store bounded
+                // ASCII chunks with read-back verification before locking.
+                $key='rating_cutover_guard_'.$name;
+                $chunks=str_split(base64_encode(llama_rating_migration_json($def)),180);
+                llama_rating_cutover_set($db,$key,(string)count($chunks));
+                foreach ($chunks as $i=>$chunk) llama_rating_cutover_set($db,$key.'_'.$i,$chunk);
+            }
+            if (llama_rating_cutover_journal($db)!==$guards) throw new RuntimeException('Guard journal verification failed.');
             llama_rating_cutover_set($db,'rating_scale_migration_lock','1');
             llama_rating_cutover_set($db,'rating_scale_migration_phase','prepared');
             $db->commit();
