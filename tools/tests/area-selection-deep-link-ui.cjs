@@ -95,9 +95,16 @@ function setupExplorer(url) {
     assert.equal(ctx.href().searchParams.get('site'), '2');
     assert.equal(ctx.href().searchParams.has('area'), false,
         'Selecting a Site must clear the previous Area URL');
-    assert.equal(ctx.update().searchParams.has('report_scope'), false,
-        'A previous Area must never leak into a later Site/Place update');
+    assert.equal(ctx.update().searchParams.get('report_scope'), 'site',
+        'The previous Area scope must be replaced by the selected Site scope');
+    assert.equal(ctx.update().searchParams.get('report_source'), 'campsite_record');
+    assert.equal(ctx.update().searchParams.get('report_target'), '2');
+    assert.equal(ctx.update().searchParams.get('mode'), 'site');
     ctx.w.LlamaScoutExplorer.selectPlace();
+    for (const key of ['report_scope', 'report_source', 'report_target', 'mode']) {
+        assert.equal(ctx.update().searchParams.has(key), false,
+            'No prior Area or Site target may leak into a Place update');
+    }
     assert.equal(ctx.href().searchParams.has('site'), false);
     assert.equal(ctx.href().searchParams.has('area'), false);
     ctx.dom.window.close();
