@@ -42,6 +42,12 @@ $r=llama_resource_map_query($db,array_replace($q,['search'=>'Water 260']));
 $assert($r['count']===1 && $r['resources'][0]['name']==='Water 260' && !$r['truncated'],'Search precedes result cap');
 $r=llama_resource_map_query($db,array_replace($q,['services'=>'laundry']));
 $assert($r['count']===1 && $r['resources'][0]['name']==='Laundry','Category filtering');
+$poolId=$insert('Swimming pool test',37.01,-107,['pool','shower']);
+$db->prepare("UPDATE resources SET resource_type='pool',marker_service_type='pool' WHERE id=?")->execute([$poolId]);
+$insert('Linked pool test',37.01,-107,['pool'],1,1);
+$r=llama_resource_map_query($db,array_replace($q,['services'=>'pool','search'=>'swimming pool']));
+$assert($r['count']===1 && (int)$r['resources'][0]['id']===$poolId
+    && $r['resources'][0]['marker_service_type']==='pool','Pool search and Service filter select a standalone mixed-service Pool');
 $r=llama_resource_map_query($db,['south'=>59,'north'=>61,'west'=>179,'east'=>181,'zoom'=>10,'services'=>'potable_water']);
 $assert($r['count']===2,'Dateline crossing');
 $r=llama_resource_map_query($db,['south'=>59,'north'=>61,'west'=>539,'east'=>541,'zoom'=>10,'services'=>'potable_water']);
