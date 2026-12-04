@@ -91,7 +91,7 @@ $assert(llama_place_report_submission_answer($note,'unknown')['value'] === 'unkn
 $assert(llama_place_report_mirror_value(0,'rating_to_boolean') === ($new ? false : null),
     'Explicit zero projects to No after cutover.');
 $assert(llama_place_report_mirror_value(null,'rating_to_boolean') === null, 'Missing remains missing.');
-$resourceRaw=['toilet'=>['men'=>['facility_toilet_paper'=>'unknown','facility_toilet_count'=>'1','facility_cleanliness'=>(string)$min]]];
+$resourceRaw=['toilet'=>['men'=>['facility_toilet_count'=>'1','facility_cleanliness'=>(string)$min,'facility_toilet_paper'=>'unknown']]];
 $expectedResource=$resourceRaw;
 if ($new) unset($expectedResource['toilet']['men']['facility_toilet_paper']);
 $assert(llama_resource_experience_clean($resourceRaw,['toilet'])===$expectedResource,
