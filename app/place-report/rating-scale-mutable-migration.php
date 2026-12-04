@@ -93,7 +93,7 @@ function llama_rating_migration_resource_map(array $data, array $manifest): arra
 
 /** Only the registered rating destinations; period-specific columns are
  * independently addressed. No blanket UPDATE by a column name substring. */
-function llama_rating_migration_legacy_column_operations(array $inventory): array
+function llama_rating_migration_legacy_column_operations(array $inventory, ?PDO $db = null): array
 {
     $operations = [];
     foreach ($inventory['columns'] as $id => $definition) {
@@ -103,6 +103,9 @@ function llama_rating_migration_legacy_column_operations(array $inventory): arra
             if (!preg_match('/^[a-z][a-z0-9_]*$/D', $identifier)) {
                 throw new LogicException('Invalid migration identifier.');
             }
+        }
+        if ($db !== null && llama_rating_migration_absent_scoped_mirror($db, $table, $column)) {
+            continue;
         }
         $where = "`$column` = 1";
         $params = [];
@@ -117,6 +120,25 @@ function llama_rating_migration_legacy_column_operations(array $inventory): arra
         ];
     }
     return $operations;
+}
+
+/**
+ * Production schema audit (#367, 2026-12-04): these two Site-owned
+ * question paths have no physical legacy rating mirror. Their actual
+ * answers remain in the typed scoped/current/submission/history stores.
+ * A deployment that does have either mirror still converts it. A missing
+ * table or any other missing column remains a preflight error.
+ */
+function llama_rating_migration_absent_scoped_mirror(PDO $db, string $table, string $column): bool
+{
+    if ($table !== 'place_details' || !in_array($column, ['wildlife_activity','bug_nuisance'], true)) {
+        return false;
+    }
+    $stmt=$db->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+    $stmt->execute([$table]);
+    $columns=$stmt->fetchAll(PDO::FETCH_COLUMN);
+    return in_array('place_id',$columns,true) && !in_array($column,$columns,true);
 }
 
 /** All these mutations must be transactional. Reject missing columns and
@@ -246,7 +268,7 @@ function llama_rating_scale_migrate_mutable_current(PDO $db): array
     if (!$db->inTransaction()) throw new LogicException('Rating migration requires a caller-owned transaction.');
     $fields = llama_place_report_fields();
     $manifest = llama_resource_experience_manifest();
-    $operations = llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory());
+    $operations = llama_rating_migration_legacy_column_operations(llama_rating_scale_migration_inventory(), $db);
     $required = [
         'site_settings'=>['setting_key'=>false,'setting_value'=>false],
         'place_report_current_answers'=>array_fill_keys(['place_id','target_scope','target_source','target_id','question_key','answer_state','value_json'],false),
