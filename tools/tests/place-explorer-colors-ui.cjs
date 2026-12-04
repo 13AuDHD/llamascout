@@ -90,7 +90,7 @@ const state = ({section, report}) => ({
             assert.equal(params.get('mode'),'site');
             assert.equal(params.get('report_source'),'campsite_record');
             assert.equal(params.get('report_target'),'31');
-            assert.equal(link.textContent.trim(),'Update this Site');
+            assert.equal(link.textContent.trim(),link.dataset.updateSection ? 'Update Connectivity & Services' : 'Update this Site');
         }
         ctx.w.dispatchEvent(new ctx.w.CustomEvent('llama:explorer-browser-site-selected', {
             detail: {id: '32'},
