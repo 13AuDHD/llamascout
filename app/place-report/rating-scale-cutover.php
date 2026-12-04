@@ -273,27 +273,36 @@ function llama_rating_cutover_prepare(PDO $db): array
 /** All mutation occurs in one transaction, including marker and audit.
  * No DDL is ever issued by PHP. In case of a lost response, phase and
  * marker determine whether the transaction committed, never a guess. */
-function llama_rating_cutover_apply(PDO $db,callable $load,callable $hash): array
+function llama_rating_cutover_apply(PDO $db,callable $load,callable $hash,?callable $progress=null): array
 {
-    return llama_rating_cutover_exclusive($db,static function() use($db,$load,$hash):array {
+    return llama_rating_cutover_exclusive($db,static function() use($db,$load,$hash,$progress):array {
         if (llama_rating_cutover_setting($db,'rating_scale_migration_lock')!=='1'
             || llama_rating_cutover_setting($db,'rating_scale_migration_phase')!=='prepared'
             || (llama_rating_cutover_setting($db,'place_report_rating_scale_version')??'1')!=='1') {
             throw new LogicException('Cutover is not prepared or has already committed.');
         }
+        $progress ??= static function(string $stage): void {};
+        $progress('checking original guard journal');
         $journal=llama_rating_cutover_journal($db);
         llama_rating_cutover_check_guards($db,$journal,true);
+        $progress('checking storage');
         llama_rating_cutover_storage($db);
+        $progress('starting conversion transaction');
         $db->beginTransaction();
         try {
-            $counts=['mutable'=>llama_rating_scale_migrate_mutable_and_submissions($db,$load,$hash),
-                'historical'=>llama_rating_scale_migrate_immutable_history($db)];
+            $progress('converting current answers and submissions');
+            $counts=['mutable'=>llama_rating_scale_migrate_mutable_and_submissions($db,$load,$hash)];
+            $progress('converting historical reports');
+            $counts['historical']=llama_rating_scale_migrate_immutable_history($db);
             // Repeat only while the legacy interpretation is still active,
             // under the same writer exclusion and the same transaction.
+            $progress('verifying mutable conversion');
             $repeat=llama_rating_scale_migrate_mutable_and_submissions($db,$load,$hash);
             if (array_sum($repeat)!==0) throw new RuntimeException('Mutable migration did not reach a fixed point.');
+            $progress('verifying historical conversion');
             $history=llama_rating_cutover_history_preview($db);
             foreach ($history as $ledger) if (array_sum($ledger)!==0) throw new RuntimeException('Historical migration verification failed.');
+            $progress('committing verified conversion');
             llama_rating_cutover_set($db,'rating_scale_migration_phase','committed');
             llama_rating_cutover_set($db,'place_report_rating_scale_version','2');
             $db->commit();
