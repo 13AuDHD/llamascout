@@ -115,7 +115,11 @@
                 updateUrl.searchParams.set('report_target', selected.id);
             } else if ((selected.kind === 'area' || selected.kind === 'parking')
                 && validId(selected.id)) {
-                updateUrl.searchParams.set('mode', 'resource');
+                // Retain existing Area link contract; server redirects to
+                // the Resource tab without interpreting Area as Resource ID.
+                updateUrl.searchParams.set('report_scope', 'area');
+                updateUrl.searchParams.set('report_source', 'map_feature');
+                updateUrl.searchParams.set('report_target', selected.id);
             }
             link.href = updateUrl.href;
             const label = [...link.childNodes].find(node => node.nodeType === 3 && node.textContent.trim());
