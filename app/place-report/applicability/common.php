@@ -407,8 +407,9 @@ function llama_place_report_apply_common_applicability(
         $fields,
         ['accessible_picnic_table'],
         [[
-            'field' => 'amenity_picnic_table',
-            'operator' => 'truthy',
+            'field' => 'amenity_shared_picnic_table',
+            'operator' => 'equals',
+            'value' => '1',
         ]]
     );
 
@@ -800,16 +801,8 @@ function llama_place_report_apply_accessibility_safety_matrix(array &$fields): v
         ],
     ]]);
 
-    llama_place_report_append_applicable($fields, [
-        'site_wifi_rating',
-    ], [[
-        'field' => 'type',
-        'operator' => 'in',
-        'value' => [
-            'developed-campground', 'camping-area', 'rv-park-resort', 'rest-area',
-            'scenic-overlook', 'membership-host', 'private-property', 'other',
-        ],
-    ]]);
+    // WiFi quality inherits applicability from the Place WiFi parent; no
+    // separate restricted Site type list is needed.
 
     // Owner approved wheelchair_friendly as independent of official
     // accessibility designation for every Place type (including dispersed).
