@@ -5327,7 +5327,7 @@ $check('Shared questionnaires omit Unknown choices and retain Clear', static fun
         && llama_place_report_is_answered_input(['amenity_wifi'=>false], 'amenity_wifi')
         && llama_place_report_is_answered_input(['site_wifi_rating'=>0], 'site_wifi_rating'),
         'Unknown earns no credit, explicit No and rating zero remain answered.');
-    foreach (['developed-campground', 'rv-park'] as $type) {
+    foreach (['developed-campground', 'rv-park-resort'] as $type) {
         $input = ['type'=>$type,'amenity_wifi'=>'1','site_wifi_rating'=>llama_place_report_unknown_token()];
         $assert(!llama_place_report_question_answered($input,'site_wifi_rating'), 'Unknown rating is not a completed question.');
         $input['site_wifi_rating']='0';
