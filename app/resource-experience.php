@@ -144,6 +144,9 @@ function llama_resource_experience_manifest(): array
                         'options' => $original['options'] ?? [],
                     ];
                 }
+                if ($field['type'] === 'rating') {
+                    $field = llama_place_report_rating_metadata($field + ['key'=>$key]);
+                }
                 $questions[$key] = $field;
             }
             $manifest[$service][$group] = ['label' => $label, 'questions' => $questions];
@@ -250,8 +253,8 @@ function llama_resource_experience_clean(mixed $raw, array $enabledServices): ar
                     if ($type === 'select' && !array_key_exists($value, $question['options'])) {
                         throw new InvalidArgumentException('Invalid choice for ' . $question['label'] . '.');
                     }
-                    if ($type === 'rating' && !in_array($value, ['1', '2', '3', '4', '5'], true)) {
-                        throw new InvalidArgumentException('Rate ' . $question['label'] . ' from 1 to 5.');
+                    if ($type === 'rating' && !in_array($value, llama_place_report_rating_values(), true)) {
+                        throw new InvalidArgumentException('Rate ' . $question['label'] . ' from ' . llama_place_report_rating_min() . ' to 5.');
                     }
                     if ($type === 'number' && (!is_numeric($value) || (float) $value < 0
                         || strlen($value) > 16 || !is_finite((float) $value))) {
