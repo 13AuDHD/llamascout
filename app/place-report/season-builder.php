@@ -93,9 +93,9 @@ function llama_season_builder_questions(string $scope): array
                 $options = (array) ($field['options'] ?? [])
                     + (array) ($field['legacy_values'] ?? []);
             }
-            if (!empty($field['allow_unknown'])) {
-                $options['__UNKNOWN__'] = 'Unknown';
-            }
+            // Unobserved seasonal conditions use the normal answer or
+            // remain unreported; they are not a separate Unknown choice.
+            unset($options['unknown'], $options['__UNKNOWN__']);
             $questions[(string) $key] = [
                 'key' => (string) $key,
                 'label' => rtrim((string) ($field['label'] ?? $key), ' *'),
