@@ -60,7 +60,7 @@ foreach (['place', 'site', 'area'] as $scope) {
 
     foreach ($all as $key => $field) {
         if (!empty($field['derived']) || !empty($field['pricing_managed'])
-            || !empty($field['location_field'])) {
+            ) {
             continue;
         }
         if (!llama_place_update_allows_field($field)) {
@@ -95,4 +95,4 @@ $adminSiteKeys = admin_place_campsite_field_keys();
 echo 'ADMIN Site section: ' . count($adminSiteKeys)
     . ' keys (intentionally restricted to site layout section)' . PHP_EOL;
 
-echo 'PASS: Canonical Place/Site/Area Update questions have reusable PHP controls, with restrictions unchanged.' . PHP_EOL;
+echo 'PASS: Canonical Place/Site/Area Update questions have reusable PHP controls, with writable Place identity and contact controls.' . PHP_EOL;
