@@ -196,7 +196,6 @@ function llama_place_report_layout_assignments(): array
         'place:shared_amenities' => [
             'amenity_toilets',
             'amenity_accessible_restrooms',
-            'amenity_shared_picnic_table',
             'amenity_potable_water',
             'amenity_trash',
             'amenity_picnic_shelter',
