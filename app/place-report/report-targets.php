@@ -542,3 +542,43 @@ function llama_report_verified_target(
         'The requested reporting target does not belong to this Place.'
     );
 }
+
+
+/** A short-lived proof of canonical Site identity for a single locked write.
+ * Never cache it across requests or transactions. The callback cannot reuse it
+ * after the lock scope closes; ordinary writers keep fresh target verification.
+ */
+final class LlamaLockedReportSites
+{
+    private bool $active = true;
+    private function __construct(private PDO $db,private int $placeId,private array $targets) {}
+
+    public static function with(PDO $db,int $placeId,callable $callback): mixed
+    {
+        if (!$db->inTransaction() || $placeId < 1) throw new InvalidArgumentException('Locked Site batch requires a transaction.');
+        $lock = $db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $lock = $db->prepare('SELECT id FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');
+        $lock->execute([$placeId]);
+        $lock->fetchAll(PDO::FETCH_COLUMN);
+        $targets = [];
+        foreach (llama_report_targets($db,$placeId) as $target) {
+            if ($target['scope']==='site' && $target['source']==='campsite_record') {
+                $targets[$target['id']] = true;
+            }
+        }
+        $batch = new self($db,$placeId,$targets);
+        try { return $callback($batch); }
+        finally { $batch->active = false; }
+    }
+
+    public function assertTarget(PDO $db,int $placeId,string $scope,string $source,int $id): void
+    {
+        if (!$this->active || $db !== $this->db || !$db->inTransaction()
+            || $placeId !== $this->placeId || $scope !== 'site'
+            || $source !== 'campsite_record' || !isset($this->targets[$id])) {
+            throw new InvalidArgumentException('Site is not part of this locked reporting batch.');
+        }
+    }
+}
