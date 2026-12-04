@@ -1343,3 +1343,13 @@ input[type="checkbox"] {
 .scout-pricing-matrix .pricing-profile-notes { white-space:pre-line; overflow-wrap:anywhere; }
 .scout-pricing-matrix .pricing-scroll:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
 @media(max-width:600px) { .scout-pricing-matrix th,.scout-pricing-matrix td { padding:8px; } }
+
+/* Shared update cards use the same controls without hiding the submit action. */
+.place-update-form.is-scout-card-view .contribution-section { margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.place-update-form.is-scout-card-view .contribution-section > .contribution-section-body { padding: 0; }
+.place-update-form.is-scout-card-view [data-place-update-scoped-fields] > summary,
+.place-update-form.is-scout-card-view [data-scoped-main-section] > summary,
+.place-update-form.is-scout-card-view [data-scoped-subsection] > summary { display: none; }
+.place-update-form.is-scout-card-view .contribution-grid { grid-template-columns: minmax(0, 1fr); }
+.place-update-form.is-scout-card-view .contribution-grid > * { grid-column: 1 / -1; }
+.place-update-form.is-scout-card-view [data-contribution-actions] { position: sticky; bottom: 0; z-index: 2; }
