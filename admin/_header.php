@@ -397,6 +397,9 @@ function admin_shell_nav_class(string $key, string $active): string
             'pages' => ['cell-coverage.css'],
             'features' => [],
         ],
+        'research-place.php' => ['pages' => ['research-results.css'], 'features' => []],
+        'research-review.php' => ['pages' => ['research-results.css'], 'features' => []],
+        'research-campground.php' => ['pages' => ['research-results.css'], 'features' => []],
         'ridb-facility.php' => [
             'pages' => ['ridb-facility.css'],
             'features' => [],
