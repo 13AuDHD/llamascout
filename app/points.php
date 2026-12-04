@@ -720,12 +720,11 @@ function llama_points_changed_completion_items(
 
     $changedItems = [];
 
-    foreach (
-        array_keys(
-            $proposedChanges
-        )
-        as $storage
-    ) {
+    foreach ($proposedChanges as $storage => $proposedValue) {
+        if ($proposedValue === null || $proposedValue === '' || $proposedValue === 'unknown'
+            || $proposedValue === llama_place_report_unknown_token()
+            || $proposedValue === llama_place_report_unanswered_token()
+            || $proposedValue === ['unknown']) continue;
         $storage =
             (string) $storage;
 
@@ -1228,6 +1227,7 @@ function llama_points_estimate_scoped_update(
         )
         as $fieldKey
     ) {
+        if (!llama_place_report_question_answered($effectiveInput, $fieldKey)) continue;
         $itemKey =
             $fieldToItem[
                 $fieldKey

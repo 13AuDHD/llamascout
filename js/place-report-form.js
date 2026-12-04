@@ -686,15 +686,15 @@ return false;
 }
 
 if (
-value === config.unknown_token
+value === config.unknown_token || value === 'unknown'
 ) {
-return true;
+return false;
 }
 
 if (Array.isArray(value)) {
 return value.some(
 (item) =>
-String(item ?? '').trim() !== ''
+String(item ?? '').trim() !== '' && item !== 'unknown'
 );
 }
 

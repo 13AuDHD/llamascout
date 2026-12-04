@@ -118,14 +118,14 @@
       return false;
     }
 
-    if (value === cfg.unknown_token) {
-      return true;
+    if (value === cfg.unknown_token || value === 'unknown') {
+      return false;
     }
 
     if (Array.isArray(value)) {
       return value.some(
         (item) =>
-          String(item).trim() !== ''
+          String(item).trim() !== '' && item !== 'unknown'
       );
     }
 

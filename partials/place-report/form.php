@@ -499,6 +499,9 @@ $renderSelect =
                 ?? []
             );
 
+        unset($options['unknown']);
+        if (in_array($current, ['unknown', $unknown], true)) $current = '';
+
         $legacyValues =
             (array) (
                 $field['legacy_values']
@@ -531,24 +534,6 @@ $renderSelect =
             </option>
 
 
-            <?php if (
-                !empty(
-                    $field['allow_unknown']
-                )
-            ): ?>
-
-                <option
-                    value="<?= $e(
-                        $unknown
-                    ) ?>"
-                    <?= $current === $unknown
-                        ? 'selected'
-                        : '' ?>
-                >
-                    Unknown / could not determine
-                </option>
-
-            <?php endif; ?>
 
 
             <?php
@@ -838,27 +823,6 @@ $renderField =
                         <div class="add-place-radio-options">
 
 
-                            <label
-                                class="add-place-radio-option is-unknown"
-                            >
-
-                                <input
-                                    type="radio"
-                                    name="<?= $e(
-                                        $key
-                                    ) ?>"
-                                    value="<?= $e(
-                                        $unknown
-                                    ) ?>"
-                                    <?= $current === $unknown
-                                        ? 'checked'
-                                        : '' ?>
-                                >
-
-                                <span class="scout-card-unknown-symbol">?</span>
-                                <span class="scout-card-unknown-label">Unknown</span>
-
-                            </label>
 
 
                             <?php if (
@@ -989,51 +953,12 @@ $renderField =
                     </div>
 
 
-                    <div
-                        class="add-place-radio-help<?= in_array(
-                            $type,
-                            ['tri', 'permission'],
-                            true
-                        )
-                            ? ' is-simple'
-                            : '' ?>"
-                    >
-
-                        <?php if (
-                            in_array(
-                                $type,
-                                ['tri', 'permission'],
-                                true
-                            )
-                        ): ?>
-
-                            ? = Unknown / could not confidently determine
-
-                        <?php else: ?>
-
-                            <span>
-                                1 =
-                                <?= $e(
-                                    $field['low']
-                                    ?? 'Low'
-                                ) ?>
-                            </span>
-
-                            <span>
-                                5 =
-                                <?= $e(
-                                    $field['high']
-                                    ?? 'High'
-                                ) ?>
-                            </span>
-
-                            <span>
-                                ? = Unknown
-                            </span>
-
-                        <?php endif; ?>
-
-                    </div>
+                    <?php if ($type === 'rating'): ?>
+                        <div class="add-place-radio-help">
+                            <span>1 = <?= $e($field['low'] ?? 'Low') ?></span>
+                            <span>5 = <?= $e($field['high'] ?? 'High') ?></span>
+                        </div>
+                    <?php endif; ?>
 
                 </div>
 
@@ -1055,6 +980,7 @@ $renderField =
                         ?? []
                     );
 
+                unset($multiOptions['unknown']);
                 $exclusiveMultiOptions =
                     array_map(
                         'strval',
@@ -1065,11 +991,6 @@ $renderField =
 
                 <input type="hidden" name="_report_present[<?= $e($key) ?>]" value="1">
                 <div class="place-report-multiselect" data-place-report-multiselect>
-                    <?php if (!empty($field['allow_unknown'])): ?>
-                        <label><input type="checkbox" name="_report_unknown[<?= $e($key) ?>]"
-                            value="1" data-report-multiselect-unknown
-                            <?= $current === $unknown ? 'checked' : '' ?>> Unknown</label>
-                    <?php endif; ?>
                     <div class="place-report-multiselect-options">
                             <?php foreach (
                                 $multiOptions

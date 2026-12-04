@@ -67,12 +67,12 @@ $experienceValues = is_array($form['experience'] ?? null)
                                                 <option value="">Unanswered</option>
                                                 <?php
                                                 $options = $type === 'tri'
-                                                    ? ['yes' => 'Yes', 'no' => 'No', 'unknown' => 'Unknown']
+                                                    ? ['yes' => 'Yes', 'no' => 'No']
                                                     : ($type === 'rating'
                                                         ? [1 => '1 · Poor', 2 => '2', 3 => '3', 4 => '4', 5 => '5 · Excellent']
                                                         : $question['options']);
                                                 ?>
-                                                <?php foreach ($options as $option => $optionLabel): ?>
+                                                <?php foreach ($options as $option => $optionLabel): if ((string)$option === 'unknown') continue; ?>
                                                     <option value="<?= $e($option) ?>" <?= (string) $value === (string) $option ? 'selected' : '' ?>>
                                                         <?= $e($optionLabel) ?>
                                                     </option>
