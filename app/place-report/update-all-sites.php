@@ -46,7 +46,15 @@ function llama_update_all_sites_context(PDO $db, int $placeId): array
         $models[] = llama_place_report_target_model($db, $placeId, $target)['values'];
     }
     return ['direct'=>llama_update_all_sites_common($models), 'inherited'=>[],
-        'site_identity'=>[], 'site_count'=>count($targets)];
+        'site_identity'=>[], 'site_count'=>count($targets),
+        'site_targets'=>llama_update_all_sites_target_keys($targets)];
+}
+
+function llama_update_all_sites_target_keys(array $targets): array
+{
+    $keys = array_map(static fn(array $t):string=>$t['source'].':'.$t['id'],$targets);
+    sort($keys, SORT_STRING);
+    return $keys;
 }
 
 /** Validate every intended Site before publishing any answer. */
@@ -94,7 +102,10 @@ function llama_update_all_sites_save(PDO $db, int $actor, int $placeId, array $i
         if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place no longer exists.');
         $targets=llama_update_all_sites_targets($db,$placeId);
         $expected=(int)($input['all_sites_count'] ?? 0);
-        if ($expected !== count($targets)) throw new RuntimeException('Site list changed. Reload before bulk editing.');
+        $expectedTargets=json_decode((string)($input['all_sites_targets'] ?? '[]'),true,32,JSON_THROW_ON_ERROR);
+        if ($expected !== count($targets) || $expectedTargets !== llama_update_all_sites_target_keys($targets)) {
+            throw new RuntimeException('Site list changed. Reload before bulk editing.');
+        }
         $plans=[];
         foreach ($targets as $target) {
             llama_scoped_report_assert_owner($db,$placeId,'site',(int)$target['id'],(string)$target['source']);
@@ -108,7 +119,7 @@ function llama_update_all_sites_save(PDO $db, int $actor, int $placeId, array $i
             // Validate the complete intended answer set for each Site, even
             // when some parent answers already match and need no new override.
             llama_scoped_update_assert_applicable($effective,$answers);
-            $plans[]=['target'=>$target,'writes'=>$writes];
+            $plans[]=['target'=>$target,'writes'=>$writes,'original'=>array_intersect_key($effective,$writes)];
         }
         $count=0; $changed=0;
         foreach ($plans as $plan) {
@@ -123,7 +134,10 @@ function llama_update_all_sites_save(PDO $db, int $actor, int $placeId, array $i
         admin_users_audit($db,$actor,null,'place.site_report_bulk_updated',
             'Admin/Owner updated All Sites through the contribution editor.',
             ['place_id'=>$placeId,'targets'=>array_map(static fn(array $t):string=>$t['source'].':'.$t['id'],$targets),
-             'sites_updated'=>$changed,'answers_saved'=>$count,'field_keys'=>array_keys($answers)]);
+             'sites_updated'=>$changed,'answers_saved'=>$count,'field_keys'=>array_keys($answers),
+             'original_answers'=>array_map(static fn(array $plan):array=>[
+                'target'=>$plan['target']['source'].':'.$plan['target']['id'],'answers'=>$plan['original']
+             ],$plans),'proposed_answers'=>$answers]);
         $db->commit();
         return ['sites'=>$changed,'answers'=>$count];
     } catch (Throwable $e) {
