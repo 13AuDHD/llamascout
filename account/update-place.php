@@ -863,10 +863,8 @@ if (
             );
 
         if (!$fieldTouched) {
-            unset(
-                $placeReportValues[$fieldKey]
-            );
-
+            // Keep the original factual context on a recoverable error.
+            // Never restore a previous visit observation as a fresh answer.
             continue;
         }
 
