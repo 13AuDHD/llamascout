@@ -6,11 +6,15 @@ require_once __DIR__.'/research-scout-apply-sites.php';
 
 /** A direct save is explicit approval of the chosen saved suggestions,
  * followed by the same protected questionnaire writers as manual apply. */
-function llama_research_direct_selection(array $proposals,array $states,array $selected,bool $all): array
+function llama_research_direct_selection(array $proposals,array $states,array $selected,bool $all,?string $scope=null): array
 {
+    if ($scope !== null && (!$all || !in_array($scope,['place','all_sites','site'],true))) {
+        throw new InvalidArgumentException('Invalid research answer group.');
+    }
     if ($all) {
         $selected=array_keys(array_filter($proposals,static fn(array $item,string $hash): bool =>
-            empty($states[$hash]['applied_at']) && in_array($states[$hash]['decision']??'pending',['pending','approved'],true),
+            ($scope === null || $item['scope'] === $scope)
+            && empty($states[$hash]['applied_at']) && in_array($states[$hash]['decision']??'pending',['pending','approved'],true),
             ARRAY_FILTER_USE_BOTH));
     }
     if (!$selected) throw new InvalidArgumentException('No suggestions selected to save.');
@@ -21,7 +25,7 @@ function llama_research_direct_selection(array $proposals,array $states,array $s
     return $hashes;
 }
 
-function llama_research_direct_save(PDO $db,int $placeId,string $runId,int $actor,array $selected,bool $all,string $version): array
+function llama_research_direct_save(PDO $db,int $placeId,string $runId,int $actor,array $selected,bool $all,string $version,?string $scope=null): array
 {
     $run=llama_research_run_get($db,$placeId,$runId);
     if (!$run || !in_array($run['status'],['completed','partial'],true) || !is_array($run['result'])
@@ -31,7 +35,7 @@ function llama_research_direct_save(PDO $db,int $placeId,string $runId,int $acto
     if (!hash_equals(llama_research_review_version($proposals,$states),$version)) {
         throw new InvalidArgumentException('Suggestions changed. Reload before saving.');
     }
-    $hashes=llama_research_direct_selection($proposals,$states,$selected,$all);
+    $hashes=llama_research_direct_selection($proposals,$states,$selected,$all,$scope);
     // Approval is durable: if one writer fails, retry approved suggestions
     // without another research request. Only the selected hashes can be written.
     llama_research_review_save($db,$placeId,$runId,$actor,$hashes,'approved',true,$version);
