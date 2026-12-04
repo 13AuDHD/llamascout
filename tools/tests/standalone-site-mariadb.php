@@ -157,7 +157,7 @@ $db->exec('CREATE TABLE scout_report_moderation_events (
 ) ENGINE=InnoDB');
 $db->exec("INSERT INTO places (id,name,status,type) VALUES (1, 'Parent Place', 'active', 'developed-campground'),
     (2, 'Unrelated Place', 'active', 'public-parking')");
-$db->exec("INSERT INTO place_amenities (place_id,wifi,toilet_type,shared_picnic_table,accessible_restrooms) VALUES (1,1,'flush',1,1)");
+$db->exec("INSERT INTO place_amenities (place_id,wifi,toilet_type,accessible_restrooms) VALUES (1,1,'flush',1)");
 $db->exec("INSERT INTO users VALUES (7, 'Scout', 'scout'), (8, 'Another Member', 'guest')");
 $db->exec("INSERT INTO place_campsites (id,place_id,site_code,site_name,raw_site_type)
     VALUES (55,1,'5','Existing Site','Llama Scout Site')");
@@ -169,8 +169,7 @@ $db->exec("INSERT INTO place_report_current_answers
 $context = llama_site_parent_report_context($db, 1);
 $check(($context['type'] ?? '') === 'developed-campground'
     && ($context['amenity_wifi'] ?? '') === '1'
-    && ($context['amenity_toilets'] ?? '') === 'flush'
-    && ($context['amenity_shared_picnic_table'] ?? '') === '1',
+    && ($context['amenity_toilets'] ?? '') === 'flush',
     'Site context must include real parent type and published amenity values.');
 $db->exec("INSERT INTO place_report_current_answers
     (place_id,target_scope,target_source,target_id,question_key,answer_state,value_json)
@@ -189,6 +188,7 @@ $payload = [
     'site_answers' => [
         'site_number' => '12',
         'site_wifi_rating' => '4',
+        'amenity_picnic_table' => '1',
         'accessible_picnic_table' => '1',
         'visited_at' => '2026-11-17',
     ],
@@ -291,7 +291,7 @@ $pendingInsert = $db->prepare('INSERT INTO place_submissions
     (id,user_id,place_id,place_name,status,submission_data) VALUES (?,?,NULL,?,?,?)');
 $pendingData = json_encode(llama_place_report_build_data([
     'name'=>'Pending campground','type'=>'developed-campground','state'=>'Colorado',
-    'amenity_wifi'=>'1','amenity_toilets'=>'flush','amenity_shared_picnic_table'=>'1',
+    'amenity_wifi'=>'1','amenity_toilets'=>'flush',
 ]), JSON_THROW_ON_ERROR);
 $pendingInsert->execute([1,7,'Pending campground','pending',$pendingData]);
 $pendingInsert->execute([2,8,'Pending private campground','pending',$pendingData]);
@@ -308,8 +308,7 @@ $failure(static fn () => llama_site_parent_reference($db, 'pending:3', 7), 'Reje
 $pendingContext = llama_site_parent_reference($db, 'pending:1', 7)['context'];
 $check($pendingContext['type'] === 'developed-campground'
     && ($pendingContext['amenity_wifi'] ?? '') === '1'
-    && ($pendingContext['amenity_toilets'] ?? '') === 'flush'
-    && ($pendingContext['amenity_shared_picnic_table'] ?? '') === '1',
+    && ($pendingContext['amenity_toilets'] ?? '') === 'flush',
     'Pending parent context derives from the canonical stored submission.');
 // Incomplete Site drafts must persist without publishing or validating required answers.
 require_once dirname(__DIR__, 2) . '/app/place-drafts.php';
