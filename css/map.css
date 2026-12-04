@@ -1317,6 +1317,11 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
     --resource-icon: url('/assets/icons/wash-machine.svg');
 }
 
+.map-resource-marker.is-service-pool,
+.map-resource-legend-icon.is-service-pool {
+    --resource-icon: url('/assets/icons/swimming.svg');
+}
+
 .map-resource-marker.is-service-fuel,
 .map-resource-legend-icon.is-service-fuel {
     --resource-icon: url('/assets/icons/gas-station.svg');
