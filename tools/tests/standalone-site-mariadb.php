@@ -262,6 +262,31 @@ $check((string) $db->query(
      WHERE target_scope = "site" AND target_id = 55 AND question_key = "site_number"'
 )->fetchColumn() === '"5"', 'Sibling Site answers must remain untouched.');
 
+// Submit directly to the actual scoped Update payload builder. Browser
+// filtering is not the security boundary and a fresh matching observation
+// must remain independent of prefilled physical facts.
+require_once dirname(__DIR__, 2) . '/app/place-report/scoped-update-review.php';
+$updateInput = ['report_target_scope'=>'site','report_target_source'=>'campsite_record',
+    'report_target_id'=>$siteId,'visited_at'=>'2026-11-18',
+    'scoped_answers_json'=>json_encode([
+        ['key'=>'amenity_picnic_table','value'=>'1'],
+        ['key'=>'site_wifi_rating','value'=>'4'],
+        ['key'=>'accessible_picnic_table','value'=>'1'],
+    ], JSON_THROW_ON_ERROR)];
+$updateProposal = llama_scoped_update_build_payload($db,1,$updateInput);
+$check(!isset($updateProposal['payload']['answers']['amenity_picnic_table'])
+    && (string)$updateProposal['payload']['answers']['site_wifi_rating']==='4'
+    && (string)$updateProposal['payload']['answers']['accessible_picnic_table']==='1'
+    && !isset($updateProposal['original']['answers']['amenity_picnic_table']),
+    'Scoped server skips unchanged facts but retains fresh matching observations.');
+$factOnly = array_replace($updateInput,['scoped_answers_json'=>'[{"key":"amenity_picnic_table","value":"1"}]']);
+$failure(static fn()=>llama_scoped_update_build_payload($db,1,$factOnly),
+    'A request containing only unchanged Site facts must not become a report.');
+$failure(static fn()=>llama_scoped_update_build_payload($db,2,$updateInput),
+    'A Site correction must not be moved to a different parent Place.');
+$check(llama_scoped_report_load($db,1,'site',$siteId,'campsite_record')===$scoped,
+    'Building a sparse proposal must not write published answers.');
+
 $failure(static fn () => llama_site_submission_moderate(
     $db, $siteSubmission, 9, 'approved'
 ), 'The same approved Site must not be approved twice.');
