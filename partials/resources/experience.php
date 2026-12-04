@@ -69,7 +69,7 @@ $experienceValues = is_array($form['experience'] ?? null)
                                                 $options = $type === 'tri'
                                                     ? ['yes' => 'Yes', 'no' => 'No']
                                                     : ($type === 'rating'
-                                                        ? [1 => '1 · Poor', 2 => '2', 3 => '3', 4 => '4', 5 => '5 · Excellent']
+                                                        ? llama_place_report_rating_options($question)
                                                         : $question['options']);
                                                 ?>
                                                 <?php foreach ($options as $option => $optionLabel): if ((string)$option === 'unknown') continue; ?>
