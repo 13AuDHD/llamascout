@@ -24,6 +24,7 @@ DirectoryIndex index.php
 <IfModule LiteSpeed>
     RewriteEngine On
     RewriteRule ^cell-coverage-(api|v2-api)\.php$ - [E=noabort:1,E=noconntimeout:1]
+    RewriteRule ^rating-scale-migration\.php$ - [E=noabort:1,E=noconntimeout:1]
 </IfModule>
 
 

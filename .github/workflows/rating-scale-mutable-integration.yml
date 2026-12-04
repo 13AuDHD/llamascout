@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/rating-scale-mutable-integration.yml'
       - 'app/place-report/rating-scale*.php'
+      - 'admin/rating-scale-migration.php'
+      - 'admin/.htaccess'
       - 'app/place-report/answers.php'
       - 'app/place-report/fields*.php'
       - 'app/place-report/core.php'
@@ -49,6 +51,9 @@ jobs:
       - name: Test typed migration inventory and both scale contracts
         run: |
           php -l app/place-report/rating-scale-mutable-migration.php
+          php -l admin/rating-scale-migration.php
+          sed -n '/^<script>$/,/^<\/script>$/p' admin/rating-scale-migration.php | sed '1d;$d' > /tmp/rating-console.js
+          node --check /tmp/rating-console.js
           php tools/tests/rating-scale-migration.php
           php tools/tests/rating-scale-cutover.php 1
           php tools/tests/rating-scale-cutover.php 2
