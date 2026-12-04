@@ -20,7 +20,9 @@ const setup = (category, url = 'https://llamascout.com/place.php?slug=chimney-ro
         <button type="button" data-stay-area-id="21"
                 data-stay-area-name="West Vault Toilets" data-stay-area-kind="facility">West Vault Toilets</button>
       </section>
+      <a data-place-suggest-update href="https://account.llamascout.com/update-place.php?slug=chimney-rock-pulloff"><i></i> Suggest Update</a>
       <div class="scout-report">
+        <div data-target-report-prompt><a class="scout-report-contribution-action" href="https://account.llamascout.com/update-place.php?slug=chimney-rock-pulloff"><i></i> Update this Place</a></div>
         <section class="scout-report-section scout-report-scope-place"
                  data-report-page="place"><div class="scout-report-item">Place answer</div></section>
         <section class="scout-report-section scout-report-scope-site"
@@ -82,7 +84,25 @@ const state = ({section, report}) => ({
             reportScope: 'site', reportColor: 'orange',
         }, 'Sites are orange regardless of Place type');
 
+        const links = [...ctx.w.document.querySelectorAll('[data-place-suggest-update], .scout-report-contribution-action')];
+        for (const link of links) {
+            const params = new URL(link.href).searchParams;
+            assert.equal(params.get('mode'),'site');
+            assert.equal(params.get('report_source'),'campsite_record');
+            assert.equal(params.get('report_target'),'31');
+            assert.equal(link.textContent.trim(),'Update this Site');
+        }
+        ctx.w.dispatchEvent(new ctx.w.CustomEvent('llama:explorer-browser-site-selected', {
+            detail: {id: '32'},
+        }));
+        for (const link of links) {
+            assert.equal(new URL(link.href).searchParams.get('report_target'),'32');
+        }
         ctx.w.LlamaScoutExplorer.selectPlace();
+        for (const link of links) {
+            assert.equal(new URL(link.href).searchParams.get('report_target'),null);
+            assert.equal(new URL(link.href).searchParams.get('mode'),null);
+        }
         assert.deepEqual(state(ctx), {
             sectionScope: 'place', sectionColor: 'green',
             reportScope: 'place', reportColor: 'green',
@@ -104,6 +124,7 @@ const state = ({section, report}) => ({
     const deepLink = setup('parking', 'https://llamascout.com/place.php?slug=chimney-rock-pulloff&site=31');
     assert.equal(deepLink.report.dataset.explorerColor, 'orange',
         'Site deep links must start orange, not blue from parent category');
+    assert.equal(new URL(deepLink.w.document.querySelector('[data-place-suggest-update]').href).searchParams.get('report_target'),'31');
     deepLink.w.LlamaScoutExplorer.selectPlace();
     assert.equal(deepLink.report.dataset.explorerColor, 'green');
     deepLink.dom.window.close();

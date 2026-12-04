@@ -130,6 +130,10 @@ $assert(str_contains($page, "'prefill_fact' => llama_place_update_prefill_fact(\
     && !str_contains($js, 'data.scopedExisting')
     && str_contains($js, 'identityDrafts.set(activeTarget, changes)'),
     'Only facts prefill; fresh observations and identity corrections remain separate.');
+$assert(str_contains($page, "\$requestedSite = \$_GET['report_target'] ?? null;")
+    && str_contains($page, "\$db, \$placeId, 'site', \$requestedSource, (int)\$requestedSite")
+    && str_contains($page, "\$reportTargetId=(int)\$selectedSite['id'];"),
+    'Exact Site deep links must verify the parent Place and preserve the selected ID.');
 $assert(str_contains($page, 'data-place-update-site-identity')
     && str_contains($page, 'data-site-identity-coordinates')
     && str_contains($page, "'site_identity' => \$siteIdentity"),

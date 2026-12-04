@@ -34,6 +34,44 @@ function llama_resource_observation_service_fact_keys(): array
     return ['fee_status','fee_description','access_notes'];
 }
 
+/** Stable equipment, published policies and Service attributes. Ratings,
+ * current supplies, working equipment counts and visit notes remain fresh. */
+function llama_resource_observation_experience_fact(string $key): bool
+{
+    return in_array($key, [
+        'facility_water_year_round','service_water_type','facility_water_threaded',
+        'facility_accessible','service_water_key_required','service_water_key_type',
+        'facility_vehicle_fill_access','facility_hose_length','service_water_fill_points',
+        'facility_dump_rinse_water','facility_dump_separate_potable','facility_dump_rv_access',
+        'facility_dump_fee','service_dump_hose_provided','facility_shower_stalls',
+        'facility_timed_shower','service_shower_minutes','facility_shower_cost',
+        'facility_accessible_shower','facility_changing_area','facility_shower_storage',
+        'facility_washer_count','facility_dryer_count','service_laundry_machine_types',
+        'facility_wash_cost','facility_dry_cost','facility_payment_methods',
+        'service_laundry_bill_changer','service_laundry_last_load','service_laundry_wifi',
+        'service_fuel_grades','service_fuel_pumps','service_fuel_pay_at_pump',
+        'service_ice_types','service_ice_bag_sizes','service_ice_self_serve',
+        'service_propane_method','service_ev_connectors','service_ev_stalls',
+        'service_air_cost','service_air_gauge','service_firewood_bundle',
+        'service_recycling_types','service_trash_dumpster','service_groceries_refrigerated',
+        'facility_toilet_count','service_toilet_stalls','service_toilet_urinals',
+        'facility_toilet_type','facility_accessible_stall','facility_handwashing_sink',
+        'facility_hand_drying','facility_restroom_ventilation',
+    ], true);
+}
+
+/** Compare canonical Experience multiselects as sets, not browser order. */
+function llama_resource_observation_experience_same($a,$b): bool
+{
+    if (is_array($a) && is_array($b) && array_is_list($a) && array_is_list($b)) {
+        $a=array_map('strval',$a);
+        $b=array_map('strval',$b);
+        sort($a,SORT_STRING);
+        sort($b,SORT_STRING);
+    }
+    return llama_resource_observation_same($a,$b);
+}
+
 /** Compare browser scalars with DB scalars, ignoring representation types. */
 function llama_resource_observation_same($a,$b): bool
 {
@@ -115,25 +153,39 @@ function llama_resource_observation_merge(array $current,array $input): array
         $full['services'][$key]=array_replace($full['services'][$key],$values);
     }
     $experience=llama_resource_experience_clean($raw['experience']??[],array_keys($full['services']));
-    if ($experience) {
-        $patch['experience']=$experience;
-        foreach ($experience as $service=>$groups) foreach ($groups as $group=>$answers) foreach ($answers as $key=>$value) {
+    foreach ($experience as $service=>$groups) foreach ($groups as $group=>$answers) foreach ($answers as $key=>$value) {
+            if (llama_resource_observation_experience_fact($key)
+                && llama_resource_observation_experience_same($value,$base['experience'][$service][$group][$key]??null)) continue;
+            $patch['experience'][$service][$group][$key]=$value;
             // Replace a multiselect answer as a whole; do not union it with
             // old choices or erase other questions in the same group.
             $full['experience'][$service][$group][$key]=$value;
-        }
     }
     return ['full'=>$full,'patch'=>$patch];
 }
 
-/** Existing facts are editable context; operational status and Experience
+/** Existing facts are editable context; visit-specific Experience answers
  * start unanswered. Revisions overlay the contributor's own proposal. */
 function llama_resource_observation_form(array $current,array $patch=[]): array
 {
     $baseline=llama_resource_observation_baseline($current);
     $form=array_replace(array_intersect_key($baseline,array_flip(llama_resource_observation_fact_keys())),$patch);
     $form['parent_place_id']=(int)($current['parent_place_id']??0);
-    $form['experience']=$patch['experience']??[];
+    $form['experience']=[];
+    $manifest=llama_resource_experience_manifest();
+    foreach ($baseline['services'] as $service=>$_) {
+        foreach ($manifest[$service]??[] as $group=>$definition) {
+            foreach ($definition['questions'] as $key=>$_question) {
+                if (llama_resource_observation_experience_fact($key)
+                    && isset($baseline['experience'][$service][$group][$key])) {
+                    $form['experience'][$service][$group][$key]=$baseline['experience'][$service][$group][$key];
+                }
+            }
+        }
+    }
+    foreach ($patch['experience']??[] as $service=>$groups) foreach ($groups as $group=>$answers) foreach ($answers as $key=>$value) {
+        $form['experience'][$service][$group][$key]=$value;
+    }
     $form['weekly_hours']=$form['weekly_hours']??[];
     $form['services']=[];
     foreach ($baseline['services'] as $key=>$row) {

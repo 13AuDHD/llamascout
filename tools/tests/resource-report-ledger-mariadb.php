@@ -1576,18 +1576,30 @@ echo "PASS: Existing mapped Resource reconciliation with MariaDB spatial boundar
 
 
 // Blank contributor observations retain all unrelated published values.
-$partialResourceId=admin_resource_save($db,8,0,$moderatedForm('Partial observation fixture'));
+$partialFixture=$moderatedForm('Partial observation fixture');
+$partialFixture['experience']['toilet']['men']['facility_toilet_count']='2';
+$partialFixture['experience']['toilet']['women']['facility_toilet_count']='3';
+$partialResourceId=admin_resource_save($db,8,0,$partialFixture);
 $partialBefore=llama_resource_active_record($db,$partialResourceId);
 $partialBlank=llama_resource_observation_form($partialBefore);
 $check($partialBlank['name']===$partialBefore['name'] && !isset($partialBlank['status'])
     && $partialBlank['coordinates']!=='' && $partialBlank['hours_mode']==='24_hours'
-    && $partialBlank['experience']===[] && $partialBlank['services']['toilet']['fee_status']==='free'
+    && $partialBlank['experience']===['toilet'=>['men'=>['facility_toilet_count'=>'2'],'women'=>['facility_toilet_count'=>'3']]] && $partialBlank['services']['toilet']['fee_status']==='free'
     && !isset($partialBlank['services']['toilet']['status']),
     'Initial observation carries factual context but leaves visit-specific answers blank.');
 $unchangedInput=['name'=>$partialBlank['name'],'coordinates'=>$partialBlank['coordinates'],
     'hours_mode'=>$partialBlank['hours_mode'],'services'=>['toilet'=>['enabled'=>'1','fee_status'=>'free']]];
 $check(llama_resource_observation_merge($partialBefore,$unchangedInput)['patch']===[],
     'Unchanged prefilled facts are not new observations.');
+$sameExperience=$unchangedInput+['experience'=>$partialBlank['experience']];
+$check(llama_resource_observation_merge($partialBefore,$sameExperience)['patch']===[],
+    'Unchanged prefilled Experience facts do not become observations.');
+$correctExperience=$sameExperience;
+$correctExperience['experience']['toilet']['men']['facility_toilet_count']='4';
+$correctExperience['experience']['toilet']['men']['facility_cleanliness']='3';
+$check(llama_resource_observation_merge($partialBefore,$correctExperience)['patch']
+    ===['experience'=>['toilet'=>['men'=>['facility_toilet_count'=>'4','facility_cleanliness'=>'3']]]],
+    'A corrected fact and fresh matching rating both enter the proposal independently.');
 $changedInput=array_replace($unchangedInput,['name'=>'Corrected Resource name','hours_mode'=>'fixed_hours',
     'fixed_open_hour'=>'8','fixed_close_hour'=>'17']);
 $changedPatch=llama_resource_observation_merge($partialBefore,$changedInput)['patch'];
@@ -1616,7 +1628,7 @@ $check($partialPending['_resource_observation']===$partialMerged['patch']
     && llama_resource_snapshot(llama_resource_active_record($db,$partialResourceId))===llama_resource_snapshot($partialBefore),
     'Save exact observation separately from the complete moderation baseline without modifying live data.');
 $partialRevision=llama_resource_observation_form($partialBefore,$partialPending['_resource_observation']);
-$check($partialRevision['experience']===['toilet'=>['men'=>['facility_cleanliness'=>'2']]]
+$check($partialRevision['experience']===['toilet'=>['men'=>['facility_toilet_count'=>'2','facility_cleanliness'=>'2'],'women'=>['facility_toilet_count'=>'3']]]
     && $partialRevision['name']===$partialBefore['name'], 'Revisions restore contributor answers over factual context.');
 llama_resource_review($db,8,(int)$partialRow['id'],$partialPending,'Approved partial observation');
 $partialAfter=llama_resource_active_record($db,$partialResourceId);
