@@ -13,6 +13,7 @@ const targets = [
     {scope:'site',source:'campsite_record',id:10,label:'Rocky Camp Site'},
     {scope:'site',source:'campsite_record',id:11,label:'Pine Camp Site'},
     {scope:'area',source:'map_feature',id:20,label:'Shower House'},
+    {scope:'site',source:'all_sites',id:1,label:'All Sites (Admin / Owner)'},
 ];
 const field = (key, group, type, label = key) => ({
     key, label, layout_section:'site', layout_group:group,
@@ -81,6 +82,10 @@ const html = [
     '<input data-report-target-source name="report_target_source" value="place">',
     '<input data-report-target-id name="report_target_id" value="1">',
     '<p data-report-target-status></p>',
+    '<input data-confirm-all-sites name="confirm_all_sites">',
+    '<span data-update-action-copy>Updates are reviewed before they appear.</span>',
+    '<button type="submit"><span data-update-submit-label>Submit Update</span></button>',
+    '<section data-update-evidence-section><input name="photo_dummy"></section>',
     '<div data-place-update-place-fields>' + editable + '</div>',
     '<details data-place-update-scoped-fields hidden>',
     '<summary data-contribution-scoped-title></summary>',
@@ -113,8 +118,13 @@ const html = [
     const d = w.document;
     const seen = [];
     w.fetch = async url => {
-        const id = Number(new URL(url).searchParams.get('target_id'));
+        const params = new URL(url).searchParams;
+        const id = Number(params.get('target_id'));
         seen.push(id);
+        if (params.get('source')==='all_sites') return {ok:true,json:async()=>({
+            direct:{type:'developed-campground',amenity_wifi:'1',pets_allowed:'1'},
+            inherited:{},site_identity:{},site_count:2,site_targets:['campsite_record:10','campsite_record:11']
+        })};
         return {
             ok: true,
             json: async () => id === 10 ? {
@@ -182,6 +192,13 @@ const html = [
         'Inherited Place policy is displayed.');
     assert.ok(get('overnight_camping_allowed').closest('details[data-scoped-subsection]'),
         'Questions are inside independent collapsible sections.');
+    assert.equal(d.querySelector('[data-scoped-main-section="site"]'),null,
+        'Site details must not contain a redundant nested Site section.');
+    assert.equal(selected.querySelector('option[value="place:place:1"]').disabled,true,
+        'Safari cannot select Entire Place from the Site picker.');
+    selected.value='place:place:1';
+    selected.dispatchEvent(new w.Event('change',{bubbles:true}));
+    assert.equal(selected.value,'site:campsite_record:10','Reject even a forced Place selection inside Site mode.');
     const selectedPet = () => get('pets_allowed').querySelector('input[type="radio"]:checked')?.value;
     assert.equal(selectedPet(),'1','Inherited Pets Allowed displays Yes.');
     assert.equal(get('site_wifi_rating').hidden,false,'Inherited WiFi Yes reveals Site WiFi');
@@ -282,6 +299,36 @@ const html = [
     assert.equal(name.value,'Rocky Camp East','Identity correction draft must survive Site switch.');
     assert.deepEqual(JSON.parse(identity.value),{name:'Rocky Camp East'});
 
+    selected.value='site:all_sites:1';
+    selected.dispatchEvent(new w.Event('change',{bubbles:true}));
+    await flush();
+    assert.equal(d.querySelector('[data-report-target-scope]').value,'site');
+    assert.equal(d.querySelector('[data-report-target-source]').value,'all_sites');
+    assert.equal(d.querySelector('[data-place-update-place-fields]').hidden,true);
+    assert.equal(d.querySelector('[data-place-update-site-identity]').hidden,true);
+    assert.equal(d.querySelector('[data-update-evidence-section]').hidden,true);
+    assert.equal(get('site_number'),null,'Bulk editing must not expose individual Site identity.');
+    assert.equal(value('parking_surface'),'','Mixed Site surfaces must remain blank.');
+    assert.equal(get('site_wifi_rating').hidden,false);
+    assert.equal(d.querySelector('[data-update-submit-label]').textContent,'Save All Sites');
+    assert.equal(d.querySelector('[name="all_sites_count"]').value,'2');
+    const bulkSurface=get('parking_surface').querySelector('select');
+    bulkSurface.value='gravel';
+    bulkSurface.dispatchEvent(new w.Event('change',{bubbles:true}));
+    assert.deepEqual(JSON.parse(report.value),[{key:'parking_surface',value:'gravel'}]);
+    const cancelBulk=new w.Event('submit',{cancelable:true,bubbles:true});
+    form.dispatchEvent(cancelBulk);
+    assert.equal(cancelBulk.defaultPrevented,true,'Admin must explicitly confirm the direct bulk save.');
+    w.confirm=()=>true;
+    const acceptBulk=new w.Event('submit',{cancelable:true,bubbles:true});
+    form.dispatchEvent(acceptBulk);
+    assert.equal(acceptBulk.defaultPrevented,false);
+    assert.equal(d.querySelector('[name="confirm_all_sites"]').value,'1');
+    selected.value='site:campsite_record:10';
+    selected.dispatchEvent(new w.Event('change',{bubbles:true}));
+    await flush();
+    assert.equal(value('site_number'),'14B','Bulk editing must not contaminate individual Site drafts.');
+    assert.equal(d.querySelector('[name="confirm_all_sites"]').value,'');
     dom.window.close();
     console.log('PASS: Site factual prefill, fresh observations, collapsible groups, GPS editable, Site drafts isolated.');
 })().catch(err => {console.error(err);process.exitCode=1;});
