@@ -334,3 +334,18 @@
 .contribution-scope-picker .contribution-current-resource.is-site[aria-current="page"] {
     --mode-color: #f2a44e;
 }
+
+/* Consistent breathing room in the shared Update questionnaire, including
+   the Resource editor and cloned scoped sections. */
+.place-update-page .contribution-section + .contribution-section,
+.place-update-page [data-report-subsection] + [data-report-subsection],
+.place-update-page [data-scoped-subsection] + [data-scoped-subsection],
+.place-update-page [data-scoped-main-section] + [data-scoped-main-section],
+[data-contribution-resource] .resource-editor .contribution-section + .contribution-section,
+.resource-editor .contribution-section + .contribution-section {
+    margin-block-start: 12px;
+}
+.place-update-page [data-scoped-report-questions] > .contribution-section:first-child,
+.place-update-page [data-report-subsection]:first-child {
+    margin-block-start: 8px;
+}
