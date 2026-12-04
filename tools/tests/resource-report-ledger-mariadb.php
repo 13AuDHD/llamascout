@@ -1645,7 +1645,7 @@ echo "PASS: Resource factual context, sparse observations, revision restore and 
 $poolForm=$moderatedForm('Swimming pool regression',42);
 $poolForm['resource_type']='pool';
 $poolForm['marker_service_type']='pool';
-$poolForm['services']['pool']=['enabled'=>'1','status'=>'active','fee_status'=>'free'];
+$poolForm['services']['pool']=['enabled'=>'1','status'=>'available','fee_status'=>'free'];
 $poolForm['experience']['pool']['general']=[
     'facility_pool_heated'=>'yes','facility_pool_lifeguard'=>'yes','facility_pool_depth'=>'3 to 6 ft',
 ];
