@@ -123,7 +123,7 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
         }
         $value = $text === '1';
     } elseif ($type === 'rating' || $type === 'permission') {
-        $allowed = $type === 'rating' ? ['1','2','3','4','5'] : ['0','1','2','3'];
+        $allowed = $type === 'rating' ? llama_place_report_rating_values() : ['0','1','2','3'];
         if (!in_array($text, $allowed, true)) {
             $invalid('Choose an available answer.');
         }

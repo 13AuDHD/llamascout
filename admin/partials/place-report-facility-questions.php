@@ -107,11 +107,11 @@ $areaCampingFields = array_filter(
                             require dirname(__DIR__, 2) . '/partials/place-report/yes-no-control.php';
                             ?>
                         <?php elseif ($type === 'rating'): ?>
-                            <div class="add-place-radio-control" data-radio-type="rating"
+                            <div class="add-place-radio-control" data-radio-type="rating" data-rating-min="<?= llama_place_report_rating_min() ?>"
                                  role="group" aria-label="<?= $esc((string) $field['label']) ?>">
                                 <div class="add-place-radio-row">
                                     <div class="add-place-radio-options">
-                                        <?php for ($rating = 1; $rating <= 5; $rating++): ?>
+                                        <?php for ($rating = llama_place_report_rating_min(); $rating <= 5; $rating++): ?>
                                             <label class="add-place-radio-option">
                                                 <input type="radio" name="<?= $esc($key) ?>"
                                                        value="<?= $rating ?>">

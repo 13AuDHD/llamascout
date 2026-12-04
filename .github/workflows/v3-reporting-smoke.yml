@@ -14,6 +14,7 @@ on:
       - 'admin/moderate-update.php'
       - 'tools/tests/update-place-prefill-and-warnings.php'
       - 'tools/tests/rating-scale-migration.php'
+      - 'tools/tests/rating-scale-cutover.php'
       - 'tools/tests/update-place-site-prefill-ui.cjs'
       - 'app/admin-place-actions.php'
       - 'admin/place.php'
@@ -119,6 +120,7 @@ on:
       - 'admin/moderate-update.php'
       - 'tools/tests/update-place-prefill-and-warnings.php'
       - 'tools/tests/rating-scale-migration.php'
+      - 'tools/tests/rating-scale-cutover.php'
       - 'tools/tests/update-place-site-prefill-ui.cjs'
       - 'partials/place/overnight-options.php'
       - 'js/place-stay-selection-map.js'
@@ -243,6 +245,8 @@ jobs:
         run: |
           php tools/tests/update-place-prefill-and-warnings.php
           php tools/tests/rating-scale-migration.php
+          php tools/tests/rating-scale-cutover.php 1
+          php tools/tests/rating-scale-cutover.php 2
           node --check js/place-update-report-target.js
           node tools/tests/update-place-site-prefill-ui.cjs
       - name: Verify unified historical Area and modern Facility Admin editing
