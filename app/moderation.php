@@ -1593,12 +1593,14 @@ function moderation_set_submission_status(
 
 function moderation_place_update_definitions(): array
 {
-    return llama_place_report_published_definitions();
+    require_once __DIR__ . '/place-update.php';
+    return llama_place_update_definitions();
 }
 
 function moderation_current_update_value(PDO $db, int $placeId, string $path, bool $lock = false): mixed
 {
-    return llama_place_report_current_value($db, $placeId, $path, $lock);
+    require_once __DIR__ . '/place-update.php';
+    return llama_place_update_current_value($db, $placeId, $path, $lock);
 }
 
 function moderation_values_match(
