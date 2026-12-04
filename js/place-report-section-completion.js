@@ -118,14 +118,16 @@
       return false;
     }
 
-    if (value === cfg.unknown_token || value === 'unknown') {
+    const isUnknown = (item) => item === cfg.unknown_token
+      || (item === 'unknown' && !['text', 'textarea'].includes(field.type));
+    if (isUnknown(value)) {
       return false;
     }
 
     if (Array.isArray(value)) {
       return value.some(
         (item) =>
-          String(item).trim() !== '' && item !== 'unknown'
+          String(item).trim() !== '' && !isUnknown(item)
       );
     }
 
