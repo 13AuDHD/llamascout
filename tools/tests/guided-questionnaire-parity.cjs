@@ -185,6 +185,39 @@ async function boot(scope, mobile = true) {
         const dispersed=await p.compareWalk('Dispersed camping with sedan access');
         assert.ok(dispersed.includes('road_surface')&&!dispersed.includes('high_clearance_recommended'));
     } finally {p.dom.window.close();}
+    // Actual shared PHP fields in the update presentation, not a second
+    // question inventory. A section jump must work in both view modes.
+    for (const mobile of [true,false]) {
+        const markup = fixtures.place
+            .replace('id="add-place-main-form"', 'id="update-place-main-form" data-scout-start-fields=\'["name"]\'')
+            .replace('<div data-scout-card-step="Review and submit">','<div data-contribution-actions>');
+        const dom = new JSDOM(markup,{runScripts:'outside-only',url:'https://account.llamascout.com/update-place.php?section=basic'});
+        const w = dom.window, d = w.document;
+        w.CSS = w.CSS || {};
+        w.CSS.escape = value => String(value).replace(/[^a-zA-Z0-9_-]/g,'\\\\    const s=await boot('site');');
+        w.matchMedia = () => ({matches:mobile,addEventListener(){}});
+        w.LlamaPlaceReportForm = {setupRecovery(){}};
+        let scrolled = null;
+        w.HTMLElement.prototype.scrollIntoView = function(){scrolled=this;};
+        const scopeInput = d.createElement('input');
+        scopeInput.type='hidden'; scopeInput.value='place'; scopeInput.dataset.reportTargetScope='';
+        d.querySelector('form').append(scopeInput);
+        w.eval(source);
+        await new Promise(resolve=>d.addEventListener('DOMContentLoaded',resolve,{once:true}));
+        const name = d.querySelector('[data-report-field="name"]');
+        assert.ok(name,'Shared name field exists');
+        assert.equal(d.querySelector('form').classList.contains('is-scout-card-view'),mobile);
+        assert.equal(name.classList.contains('is-scout-card-offstage'),false,'Section link opens requested field');
+        if (mobile) {
+            d.querySelector('[data-scout-card-next]').click();
+            assert.ok(name.classList.contains('is-scout-card-offstage'),'Next does not rewind unrelated cards');
+            assert.ok(!d.querySelector('[data-contribution-actions]').classList.contains('is-scout-card-offstage'),'Submit remains available');
+        } else {
+            assert.ok(scrolled === name || scrolled?.contains(name),'Full view scrolls to requested field');
+            assert.ok(name.closest('details').open,'Full view expands requested group');
+        }
+        dom.window.close();
+    }
     const s=await boot('site');
     try {
         const developed=await s.compareWalk('Site under developed campground');
