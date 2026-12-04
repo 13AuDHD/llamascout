@@ -430,10 +430,11 @@ function llama_place_update_build_changes(
             );
 
 
-        // A prefilled fact is not a new report. Even if a control was
-        // touched, reverting it to the published value must not create a
-        // meaningless "changed" item for moderation.
-        if (!$valueChanged && !$answerStateChanged) {
+        // A prefilled fact reverted to its published value is not a new
+        // observation. A deliberate fresh partial answer is, even when it
+        // confirms the previously recorded value or Unknown state.
+        if (!$valueChanged && !$answerStateChanged
+            && (!$partialReport || llama_place_update_prefill_fact($field))) {
             continue;
         }
         if ($newValue === null && !$newIsUnknown) {

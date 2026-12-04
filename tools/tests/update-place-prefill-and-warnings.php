@@ -109,6 +109,22 @@ $factPath = $fields['amenity_wifi']['storage'];
 $freshPath = $fields['approach_road_condition']['storage'];
 $assert(llama_place_update_fact_baseline([$factPath => '0', $freshPath => '3']) === [$factPath => '0'],
     'Filter out prior observations while preserving explicit No.');
+$condition = $fields['approach_road_condition'];
+$freshValue = array_key_first($condition['options'] ?? []);
+if ($condition['type'] === 'rating') $freshValue = '3';
+$assert($freshValue !== null && !llama_place_update_prefill_fact($condition),
+    'Road condition must be a fresh observation with an available answer.');
+$confirmed = llama_place_update_build_changes([
+    '_report_partial'=>'1','_report_touched'=>['approach_road_condition'=>1],
+    'approach_road_condition'=>$freshValue,
+], [$freshPath=>$freshValue], [], true);
+$assert(array_key_exists($freshPath,$confirmed['proposed'])
+    && llama_place_update_value_equal($confirmed['proposed'][$freshPath],$freshValue,$condition),
+    'A newly answered Place observation may confirm the published value.');
+$untouched = llama_place_update_build_changes([
+    '_report_partial'=>'1','approach_road_condition'=>$freshValue,
+], [$freshPath=>$freshValue], [], true);
+$assert($untouched['proposed']===[], 'Untouched Place controls must never create observations.');
 $parent = $fields['place_open_24_hours']['storage'];
 $child = $fields['place_opening_time']['storage'];
 $opening = array_key_first($fields['place_opening_time']['options']);
