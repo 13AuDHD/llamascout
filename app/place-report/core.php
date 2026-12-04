@@ -106,9 +106,39 @@ function llama_place_report_form_requirements(): array
  * No request can opt into the new interpretation by sending a form value.
  * Legacy remains the default until the database migration has succeeded.
  */
+function llama_place_report_rating_scale_version(): int
+{
+    return llama_place_report_requirement_int('place_report_rating_scale_version', 1, 1, 2);
+}
+
 function llama_place_report_rating_min(): int
 {
-    return llama_place_report_requirement_int('place_report_rating_scale_version', 1, 1, 2) === 2 ? 0 : 1;
+    return llama_place_report_rating_scale_version() === 2 ? 0 : 1;
+}
+
+/** Unversioned forms and drafts predate cutover. Never reinterpret old 1. */
+function llama_place_report_rating_version_matches(array $input): bool
+{
+    $version = array_key_exists('_rating_scale_version', $input)
+        ? $input['_rating_scale_version'] : '1';
+    return $version === (string) llama_place_report_rating_scale_version()
+        || $version === llama_place_report_rating_scale_version();
+}
+
+function llama_place_report_rating_version_message(): string
+{
+    return 'The rating scale changed. Nothing was saved. Open a fresh form and review your answers before submitting. Saved drafts must be migrated before reopening.';
+}
+
+/** Do not re-render a stale POST with a new version, which would bypass the guard. */
+function llama_place_report_require_rating_version_page(array $input): void
+{
+    if (!llama_place_report_rating_version_matches($input)) {
+        http_response_code(409);
+        header('Cache-Control: no-store');
+        header('Content-Type: text/plain; charset=UTF-8');
+        exit(llama_place_report_rating_version_message());
+    }
 }
 
 function llama_place_report_rating_values(): array

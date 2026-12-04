@@ -7,6 +7,9 @@ require_once __DIR__ . '/app/site-submissions.php';
 require_once __DIR__ . '/app/place-drafts.php';
 
 require_verified_email();
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    llama_place_report_require_rating_version_page($_POST);
+}
 $userId = (int) (current_user()['id'] ?? 0);
 $db = db();
 if (!llama_contributor_can($db, $userId, 'submit_place')) {
@@ -39,6 +42,7 @@ if (!preg_match('/^[a-f0-9]{64}$/D', $draftSaveToken)) {
     $draftSaveToken = bin2hex(random_bytes(32));
 }
 if ($draft && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    llama_place_report_require_rating_version_page((array) $draft['form_data']);
     $_POST = (array) $draft['form_data'];
     try {
         $restored = llama_place_draft_restore_photos($userId, $draftId,
@@ -112,6 +116,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $input[$key] = (string) ($_POST[$key] ?? '');
             }
             $input['_draft_kind'] = 'site';
+            $input['_rating_scale_version'] = (string) llama_place_report_rating_scale_version();
             $input['draft_save_token'] = $draftSaveToken;
             // Reuse the existing independent Site photo snapshot namespace.
             $input['site_photo_stage_token'] = (string) ($_POST['photo_stage_token'] ?? '');
@@ -257,6 +262,7 @@ require __DIR__ . '/partials/header.php';
             </div>
             <h2 data-scout-card-heading tabindex="-1" class="scout-card-heading"></h2>
         </div>
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <?php if (!$isNeedsChanges): ?>
             <input type="hidden" name="draft_save_token" value="<?= $e($draftSaveToken) ?>">

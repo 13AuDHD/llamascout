@@ -10,6 +10,9 @@ require_once dirname(__DIR__) . '/app/place-report/update-all-sites.php';
 require_once dirname(__DIR__) . '/app/contribution-presentation.php';
 
 require_verified_email();
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    llama_place_report_require_rating_version_page($_POST);
+}
 
 
 $user =
@@ -1210,6 +1213,7 @@ $e =
         >
 
 
+            <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
             <input
                 type="hidden"
                 name="csrf_token"

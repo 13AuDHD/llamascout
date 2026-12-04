@@ -42,6 +42,7 @@ $areaCoordinates = (string) ($_POST['area_coordinates'] ?? '');
 <section class="contribution-area-panel" data-contribution-area-panel hidden>
     <form method="post" action="/add-place.php?tab=area"
           id="area-create-form" class="area-create-form" data-area-create-form>
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input type="hidden" name="csrf_token" value="<?= $escArea(community_csrf_token()) ?>">
 
         <details class="contribution-section area-form-section" open data-area-basic-section>

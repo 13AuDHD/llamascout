@@ -8,6 +8,9 @@ require_once __DIR__ . '/app/place-report.php';
 require_once __DIR__ . '/app/area-submissions.php';
 
 require_verified_email();
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && !isset($_POST['recover_staged_photos'])) {
+    llama_place_report_require_rating_version_page($_POST);
+}
 
 // A Site is submitted independently under an existing Place. Never send its
 // answers through the new Place approval bundle.
@@ -79,6 +82,10 @@ $draft =
 if (($draft['form_data']['_draft_kind'] ?? '') === 'site') {
     header('Location: /add-site.php?draft=' . $draftId, true, 303);
     exit;
+}
+
+if ($draft && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    llama_place_report_require_rating_version_page((array) $draft['form_data']);
 }
 
 if ($draftId > 0 && !$draft) {
@@ -607,6 +614,7 @@ $placeReportPhotoHelp =
         class="contribution-form add-place-form place-report-form"
         data-place-report-completion-form data-contribution-report
     >
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input type="hidden" name="submission_target_kind"
                value="<?= $legacyPlaceBundle ? 'legacy-bundle' : 'place' ?>">
         <?php if (!$legacyPlaceBundle): ?>

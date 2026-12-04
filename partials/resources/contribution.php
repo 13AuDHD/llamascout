@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/app/resource-submissions.php';
+require_once dirname(__DIR__, 2) . '/app/place-report.php';
 
 $resource = $contributionResource ?? [];
 $form = $contributionResourceInput ?? $resource;
@@ -77,6 +78,7 @@ $resourceEditorUrl = $resourceStaffFields
                 <p>Choose a Resource above to <?= $resourceStaffFields ? 'edit it' : 'suggest an update' ?>.</p>
             <?php else: ?>
                 <form method="post" action="<?= $e($resourceEditorUrl) ?>" class="contribution-resource-form resource-editor" data-resource-editor <?= $resourcePartialObservation ? 'data-resource-observation' : '' ?>>
+                    <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
                     <input type="hidden" name="csrf_token" value="<?= $e($resourceStaffFields ? moderation_csrf_token() : community_csrf_token()) ?>">
                     <?php if ($resourceStaffFields): ?>
                         <input type="hidden" name="resource_action" value="save">
