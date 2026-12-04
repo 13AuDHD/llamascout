@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/rating-scale-migration.php';
+require_once __DIR__ . '/season-answer-contract.php';
 
 /**
  * Mutable-data portion of #367. No endpoint calls this worker. The final
@@ -181,6 +182,11 @@ function llama_rating_migration_current_rows(PDO $db, string $table, array $keys
         $key = (string)$row[$scoped ? 'field_key' : 'question_key'];
         $field = $resource ? ($manifest[$row['service_type']][$row['group_key']]['questions'][$key] ?? null)
             : ($fields[$key] ?? null);
+        // Older seasonal operating overrides have their own typed
+        // catalog, not the ordinary Scout question registry.
+        if (!$field && $table === 'place_season_answers') {
+            $field = llama_season_question_for_scope($key, (string)($row['target_scope'] ?? ''));
+        }
         if (!$field) throw new LogicException('Unresolved current answer: ' . $table . '/' . $key);
         $value = json_decode((string)$row['value_json'], true, 512, JSON_THROW_ON_ERROR);
         $state = $scoped ? 'answered' : (string)$row['answer_state'];

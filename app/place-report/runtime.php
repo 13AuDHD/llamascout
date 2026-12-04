@@ -435,12 +435,22 @@ function llama_place_report_scoring_input_from_data(array $data): array
         );
 
     foreach ($input as $key => $value) {
-        if ($value === llama_place_report_unanswered_token() || $value === llama_place_report_unknown_token() || $value === 'unknown') {
+        if ($value === llama_place_report_unanswered_token()
+            || llama_place_report_completion_unknown($key, $value)) {
             $input[$key] = '';
         }
     }
 
     return $input;
+}
+
+/** Free text containing the literal word "unknown" is not a choice. */
+function llama_place_report_completion_unknown(string $key, mixed $value): bool
+{
+    if ($value === llama_place_report_unknown_token()) return true;
+    if ($value !== 'unknown') return false;
+    $field = llama_place_report_fields()[$key] ?? [];
+    return !in_array($field['type'] ?? '', ['text','textarea'], true);
 }
 
 function llama_place_report_is_answered_input(
@@ -457,7 +467,7 @@ function llama_place_report_is_answered_input(
         foreach ($value as $item) {
             if (
                 is_scalar($item)
-                && trim((string) $item) !== '' && $item !== 'unknown'
+                && trim((string) $item) !== '' && !llama_place_report_completion_unknown($fieldKey, $item)
             ) {
                 return true;
             }
@@ -467,7 +477,7 @@ function llama_place_report_is_answered_input(
     }
 
     if ($value === llama_place_report_unanswered_token()
-        || $value === llama_place_report_unknown_token() || $value === 'unknown') {
+        || llama_place_report_completion_unknown($fieldKey, $value)) {
         return false;
     }
 

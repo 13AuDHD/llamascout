@@ -99,6 +99,7 @@ function llama_research_pilot_question(array $field, string $scope): ?array
 {
     $type = $field['type'] ?? '';
     $options = $type === 'tri' ? ['0'=>'No','1'=>'Yes'] : ($field['options'] ?? []);
+    unset($options['unknown'], $options['__UNKNOWN__'], $options[llama_place_report_unknown_token()]);
     if ($type === 'text' && in_array($field['key'] ?? '', ['season_begins','season_ends'], true)) $type = 'month_day';
     if (!in_array($type, ['tri','select','number','date','month_day','multiselect','text','textarea','url','email','time','permission'], true)
         || (in_array($type,['tri','select','multiselect'],true) && !$options)) return null;
