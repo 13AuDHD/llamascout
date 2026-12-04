@@ -10,6 +10,10 @@ on:
       - 'app/place-report/fields*.php'
       - 'app/place-report/core.php'
       - 'app/resource-experience.php'
+      - 'app/place-report/immutable-history.php'
+      - 'app/resource-report-history-candidate.php'
+      - 'app/resource-report-history-writer.php'
+      - 'app/resource-report-projection.php'
       - 'tools/tests/rating-scale*.php'
   workflow_dispatch:
 
@@ -54,3 +58,9 @@ jobs:
           LLAMA_RATING_MIGRATION_TEST_USER: root
           LLAMA_RATING_MIGRATION_TEST_PASSWORD: rating-migration-test
         run: php tools/tests/rating-scale-mutable-mariadb.php
+      - name: Verify immutable report conversion and restored guards
+        env:
+          LLAMA_RATING_MIGRATION_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_rating_migration_test;charset=utf8mb4
+          LLAMA_RATING_MIGRATION_TEST_USER: root
+          LLAMA_RATING_MIGRATION_TEST_PASSWORD: rating-migration-test
+        run: php tools/tests/rating-scale-history-mariadb.php
