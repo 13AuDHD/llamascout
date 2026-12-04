@@ -941,10 +941,11 @@ if (
  * =========================================================
  */
 
-$placeReportAllowedStoragePaths =
-    array_keys(
-        llama_place_update_definitions()
-    );
+$placeReportAllowedStoragePaths = array_keys(array_filter(
+    llama_place_update_definitions(),
+    static fn(array $definition): bool => empty($definition['ledger_only'])
+        || llama_report_current_store_available($db)
+));
 
 
 /*
@@ -972,13 +973,13 @@ $placeReportMode =
     'update-report';
 $placeReportOnlyScope = 'place';
 $placeReportShowFieldHelp = true;
-// Place type is normally read-only on Update, but the canonical dependency
-// engine still needs its published value. A revision's editable control wins.
+// The editable Place type drives dependencies; the published type remains
+// fallback context when the contributor has not changed it.
 $placeReportContextKeys = ['type'];
 $placeReportUpdateContext = ['type' => (string) ($currentValues['type'] ?? '')];
 
 
-$placeReportShowLocate = $isNeedsChanges;
+$placeReportShowLocate = true;
 
 
 $placeReportShowNameSuggestion =
