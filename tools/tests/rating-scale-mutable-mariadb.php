@@ -32,7 +32,7 @@ foreach($tables as $table=>$columns) {
 $db->exec("CREATE TABLE site_settings (setting_key VARCHAR(191) PRIMARY KEY,setting_value VARCHAR(255)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
-$db->exec("CREATE TABLE place_season_answers (id INT PRIMARY KEY,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_season_answers (id INT PRIMARY KEY,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,target_scope VARCHAR(16)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE resource_scout_current_answers (id INT PRIMARY KEY,service_type VARCHAR(64),group_key VARCHAR(64),question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,row_version INT) ENGINE=InnoDB");
 $db->exec("CREATE TABLE resources (id INT PRIMARY KEY,experience_json JSON) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_drafts (id INT PRIMARY KEY,form_data JSON) ENGINE=InnoDB");
@@ -50,7 +50,7 @@ $insert=$db->prepare("INSERT INTO place_report_scoped_answers VALUES (1,'site','
 foreach (['site_wifi_rating'=>'1','site_potable_water'=>false,'amenity_picnic_table'=>$unknown] as $key=>$value) {
     $insert->execute([$key,llama_rating_migration_json($value)]);
 }
-$db->exec("INSERT INTO place_season_answers VALUES (1,'site_potable_water','answered','false'),(2,'amenity_wifi','unknown','null')");
+$db->exec("INSERT INTO place_season_answers VALUES (1,'site_potable_water','answered','false','site'),(2,'amenity_wifi','unknown','null','place'),(3,'seasonal_place_closed','answered','false','place'),(4,'seasonal_sites_closed','unknown','null','place'),(5,'seasonal_booking_method','answered','\"reservable\"','place')");
 $insert=$db->prepare("INSERT INTO resource_scout_current_answers VALUES (?,?,?,?,?,?,1)");
 foreach ([
     [1,'toilet','men','facility_cleanliness','answered','1'],
@@ -86,6 +86,9 @@ $assert($json("SELECT value_json FROM place_report_scoped_answers WHERE field_ke
 $assert($json("SELECT value_json FROM place_report_scoped_answers WHERE field_key='site_potable_water'")===false,'Scoped No preserved.');
 $assert((int)$scalar("SELECT COUNT(*) FROM place_report_scoped_answers WHERE field_key='amenity_picnic_table'")===0,'Scoped Unknown omitted.');
 $assert((int)$scalar("SELECT COUNT(*) FROM place_season_answers WHERE answer_state='unknown'")===0,'Seasonal Unknown removed.');
+$assert($json("SELECT value_json FROM place_season_answers WHERE id=3")===false
+    && $json("SELECT value_json FROM place_season_answers WHERE id=5")==='reservable',
+    'Legacy seasonal operating overrides are typed separately and preserved.');
 $assert($json("SELECT value_json FROM resource_scout_current_answers WHERE id=1")==='0','Resource group rating converted.');
 $assert($json("SELECT value_json FROM resource_scout_current_answers WHERE id=2")==='5','Other Resource group unchanged.');
 $assert($scalar("SELECT answer_state FROM resource_scout_current_answers WHERE id=3")==='unanswered','Resource Unknown becomes missing tombstone.');
