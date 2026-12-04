@@ -2951,7 +2951,7 @@ $check('Connectivity stays provider-neutral and notes stay independent', static 
 
     llama_place_report_apply_flow_metadata($raw);
 
-    $assert(($raw['connectivity_satellite']['label'] ?? '') === 'Satellite System',
+    $assert(($raw['connectivity_satellite']['label'] ?? '') === 'Satellite Service',
         'Satellite question is not provider-neutral');
     $assert(($raw['connectivity_other_cell']['label'] ?? '') === 'Other Cellular',
         'Other Cellular label changed unexpectedly');
@@ -2963,8 +2963,8 @@ $check('Connectivity stays provider-neutral and notes stay independent', static 
     $fields = llama_place_report_fields();
     $assert(($fields['connectivity_starlink_note']['label'] ?? '') === 'Connectivity Notes',
         'Final registry does not expose Connectivity Notes');
-    $assert(($fields['connectivity_satellite']['label'] ?? '') === 'Satellite System',
-        'Final registry does not expose Satellite System');
+    $assert(($fields['connectivity_satellite']['label'] ?? '') === 'Satellite Service',
+        'Final registry does not expose Satellite Service');
     $assert(isset($fields['connectivity_starlink_tested'], $fields['connectivity_amazon_leo_tested']),
         'Satellite tested-service inventory lost Starlink or Amazon Leo support');
 });
