@@ -66,107 +66,16 @@ llama_enforce_verified_email_session(db());
  */
 llama_protect_external_lookup_request();
 
-$runMaintenance = static function (
-    string $worker,
-    callable $callback
-): void {
-    try {
-        $callback();
-    } catch (Throwable $exception) {
-        llama_log_caught_exception(
-            $exception,
-            'maintenance.opportunistic.' . $worker,
-            [
-                'worker' =>
-                    $worker,
-            ]
-        );
-    }
-};
+// Keep shared service definitions available to existing endpoints without running jobs.
+require_once __DIR__ . '/promotion-campaigns.php';
+require_once __DIR__ . '/newsletters.php';
+require_once __DIR__ . '/support.php';
+require_once __DIR__ . '/support-inbox.php';
+require_once __DIR__ . '/shop-maintenance.php';
+require_once __DIR__ . '/scout-maintenance.php';
 
-$runMaintenance(
-    'automatic_badges',
-    static function (): void {
-        llama_run_automatic_badge_maintenance(
-            db(),
-            50,
-            300
-        );
-    }
-);
-
-$runMaintenance(
-    'promotion_email',
-    static function (): void {
-        require_once __DIR__ . '/promotion-campaigns.php';
-        llama_run_promotion_email_maintenance(db(), 2);
-    }
-);
-
-$runMaintenance(
-    'newsletter',
-    static function (): void {
-        require_once __DIR__ . '/newsletters.php';
-        llama_run_newsletter_maintenance(db(), 2);
-    }
-);
-
-$runMaintenance(
-    'support_email',
-    static function (): void {
-        require_once __DIR__ . '/support.php';
-        llama_run_support_email_maintenance(db(), 10);
-    }
-);
-
-$runMaintenance(
-    'support_inbox',
-    static function (): void {
-        require_once __DIR__ . '/support-inbox.php';
-        $mailConfig = llama_mail_config();
-        if (llama_support_imap_ready($mailConfig)) {
-            // Check at most once every five minutes, with a small message batch.
-            // Disabled until an IMAP-only password is configured privately.
-            llama_support_inbox_sync(db(), 5, false);
-        }
-    }
-);
-
-$runMaintenance(
-    'membership_email',
-    static function (): void {
-        llama_run_membership_email_maintenance(db(), 10);
-    }
-);
-
-$runMaintenance(
-    'promotion_code',
-    static function (): void {
-        llama_run_promotion_code_maintenance(db(), 300);
-    }
-);
-
-$runMaintenance(
-    'shipment_email',
-    static function (): void {
-        shop_run_shipment_email_maintenance(db(), 5);
-    }
-);
-
-$runMaintenance(
-    'shop_cleanup',
-    static function (): void {
-        require_once __DIR__ . '/shop-maintenance.php';
-        shop_run_checkout_cleanup_maintenance(db(), 50, 300);
-    }
-);
-
-$runMaintenance(
-    'scout_renewal',
-    static function (): void {
-        require_once __DIR__ . '/scout-maintenance.php';
-        llama_run_scout_renewal_maintenance(db());
-    }
-);
-
-llama_enforce_maintenance(db());
+// Scheduled work belongs to the authenticated Admin dashboard or CLI runner,
+// not to normal web requests, map APIs, or questionnaire saves.
+if (!(PHP_SAPI === 'cli' && defined('LLAMA_MAINTENANCE_CLI') && LLAMA_MAINTENANCE_CLI)) {
+    llama_enforce_maintenance(db());
+}

@@ -277,7 +277,10 @@ function llama_log_exception(
     $context = llama_error_sanitize_context($context);
     $signature = llama_error_signature($exception, $action, $severity, $path);
 
-    try {
+    // When opening the primary connection just failed, do not immediately
+    // try the same connection again from the exception handler.
+    if (!function_exists('llama_database_primary_connection_failed')
+        || !llama_database_primary_connection_failed()) try {
         $db = db();
         llama_error_ensure_table($db);
 

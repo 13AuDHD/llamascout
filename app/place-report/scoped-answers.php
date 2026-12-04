@@ -69,7 +69,8 @@ function llama_scoped_report_save(
     int $scopeId,
     string $source,
     string $fieldKey,
-    mixed $value
+    mixed $value,
+    ?LlamaLockedReportSites $lockedSites = null
 ): void {
     if (!$db->inTransaction()) { throw new RuntimeException('Scoped answer writes require an active transaction.'); }
     if ($placeId < 1) {
@@ -86,6 +87,7 @@ function llama_scoped_report_save(
         $source
     );
 
+    if ($lockedSites !== null) $lockedSites->assertTarget($db,$placeId,$scope,$source,$scopeId);
     $field = llama_scoped_report_field($fieldKey, $scope);
     if ($scope === 'area' && (
         array_key_exists('facility_kinds', $field)
@@ -152,7 +154,7 @@ function llama_scoped_report_save(
     // parser. This stays in the caller's transaction with the legacy write.
     if (llama_report_current_store_available($db)) {
         llama_report_current_store_save(
-            $db, $placeId, $scope, $source, $scopeId, $fieldKey, $rawValue
+            $db, $placeId, $scope, $source, $scopeId, $fieldKey, $rawValue, $lockedSites
         );
     }
 }

@@ -131,9 +131,14 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
         $sourceIds[(int)$source['id']] = (string)$source['source_external_id'];
     }
     $facilityIds = llama_research_pilot_linked_ids($db,$placeId);
+    $catalog = [];
+    foreach (llama_report_targets($db,$placeId) as $target) {
+        if ($target['scope']==='site' && $target['source']==='campsite_record') $catalog[$target['id']] = $target;
+    }
     foreach ($sites as $site) {
         $id = (int)$site['id'];
-        $targets[$id] = llama_report_verified_target($db,$placeId,'site','campsite_record',$id);
+        if (!isset($catalog[$id])) throw new InvalidArgumentException('Site is not a canonical reporting target for this Place.');
+        $targets[$id] = $catalog[$id];
     }
     $values = llama_place_report_current_answer_values(llama_place_report_current_place_answers($db,$placeId));
     $resolved = llama_scoped_report_effective_answers_for_targets($db,$placeId,$values,array_values($targets));
@@ -188,11 +193,13 @@ function llama_research_apply_sites(PDO $db,int $placeId,string $runId,int $acto
         if (!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Site inventory, answers or approvals changed. Review again.');
         if (!$plan['write_count']) throw new InvalidArgumentException('No approved unanswered Site fields are ready.');
         if ($plan['write_count']>5000) throw new InvalidArgumentException('Batch exceeds 5,000 answers. Approve a smaller group first.');
-        foreach ($plan['writes'] as $siteId=>$answers) {
-            foreach ($answers as $key=>$entry) {
-                llama_scoped_report_save($db,$placeId,'site',$siteId,'campsite_record',$key,$entry['value']);
+        LlamaLockedReportSites::with($db,$placeId,static function (LlamaLockedReportSites $lockedSites) use ($db,$placeId,$plan): void {
+            foreach ($plan['writes'] as $siteId=>$answers) {
+                foreach ($answers as $key=>$entry) {
+                    llama_scoped_report_save($db,$placeId,'site',$siteId,'campsite_record',$key,$entry['value'],$lockedSites);
+                }
             }
-        }
+        });
         $after = llama_research_apply_site_models($db,$placeId);
         foreach ($plan['writes'] as $siteId=>$answers) {
             foreach ($answers as $key=>$entry) {

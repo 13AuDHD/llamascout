@@ -51,6 +51,8 @@ jobs:
           for file in "${files[@]}"; do
             php -l "$file"
           done
+      - name: Verify consolidated maintenance and connection workload
+        run: php tools/tests/connection-workload.php
       - name: Verify reporting contract
         run: php tools/v3-launch-smoke.php
       - name: Verify single-target Admin save routing
