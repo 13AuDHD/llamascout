@@ -12,6 +12,8 @@
         const primary = primaryField.querySelector('select');
         const serviceOptions = [...choices.options].filter(option => option.value);
         const removed = new Map();
+        const observation = section.closest('form')?.hasAttribute('data-resource-observation');
+        const originalCards = new Set([...cards.children].map(card => card.dataset.resourceServiceCard));
 
         function sync() {
             const added = new Set([...cards.children].map(card => card.dataset.resourceServiceCard));
@@ -81,6 +83,7 @@
             if (!button) return;
 
             const card = button.closest('[data-resource-service-card]');
+            if (observation && originalCards.has(card.dataset.resourceServiceCard)) return;
             removed.set(card.dataset.resourceServiceCard, card);
             card.remove();
             sync();
@@ -88,7 +91,7 @@
         });
 
         for (const button of cards.querySelectorAll('[data-resource-service-remove]')) {
-            button.hidden = false;
+            button.hidden = Boolean(observation && originalCards.has(button.closest('[data-resource-service-card]').dataset.resourceServiceCard));
         }
         sync();
     }

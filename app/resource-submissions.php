@@ -7,6 +7,7 @@ require_once __DIR__ . '/admin-moderation.php';
 require_once __DIR__ . '/resource-report-field-reconciliation.php';
 require_once __DIR__ . '/resource-submission-photos.php';
 require_once __DIR__ . '/resource-report-history-writer.php';
+require_once __DIR__ . '/resource-observations.php';
 
 function llama_resource_submissions_ready(PDO $db): bool
 {
@@ -144,7 +145,8 @@ function llama_resource_submit(
     string $photoStageToken = '',
     array $submittedPhotos = [],
     array $removedPhotoPaths = [],
-    array $publishedPhotoOrder = []
+    array $publishedPhotoOrder = [],
+    bool $partialObservation = false
 ): void
 {
     if ($userId < 1 || !llama_resource_submissions_ready($db)) {
@@ -159,6 +161,12 @@ function llama_resource_submit(
         }
     }
 
+    if ($partialObservation) {
+        if ($resourceId<1) throw new InvalidArgumentException('Select an existing Resource.');
+        $observation=llama_resource_observation_merge($current,$data);
+        $data=$observation['full'];
+        $data['_resource_observation']=$observation['patch'];
+    }
     $pendingParentId = llama_resource_pending_parent_id($data['parent_place_id'] ?? null);
     $validationData = $data;
     $unpublishedParentId = 0;
@@ -298,6 +306,10 @@ function llama_resource_submit(
             if ($publishedPhotoOrder !== $approvedIds) {
                 $data['_published_photo_order'] = $publishedPhotoOrder;
             }
+        }
+        if ($partialObservation && !$data['_resource_observation'] && !$keptPhotos && !$submittedPhotos
+            && empty($data['_published_photo_order'])) {
+            throw new InvalidArgumentException('Answer at least one question or add photo evidence before submitting.');
         }
         $data['_photos'] = $keptPhotos;
         $payload = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

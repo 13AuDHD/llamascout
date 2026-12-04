@@ -16,8 +16,9 @@ $fieldName = 'services[' . $e($serviceType) . ']';
         <label>
             <span>Status</span>
             <select name="<?= $fieldName ?>[status]">
+                <?php if (!empty($resourcePartialObservation)): ?><option value="">Unanswered</option><?php endif; ?>
                 <?php foreach (llama_resource_statuses() as $value => $label): ?>
-                    <option value="<?= $e($value) ?>" <?= ($service['status'] ?? 'unknown') === $value ? 'selected' : '' ?>>
+                    <option value="<?= $e($value) ?>" <?= ($service['status'] ?? (!empty($resourcePartialObservation) ? '' : 'unknown')) === $value ? 'selected' : '' ?>>
                         <?= $e($label) ?>
                     </option>
                 <?php endforeach; ?>
@@ -27,8 +28,9 @@ $fieldName = 'services[' . $e($serviceType) . ']';
         <label>
             <span>Fee</span>
             <select name="<?= $fieldName ?>[fee_status]">
+                <?php if (!empty($resourcePartialObservation)): ?><option value="">Unanswered</option><?php endif; ?>
                 <?php foreach (llama_resource_fee_statuses() as $value => $label): ?>
-                    <option value="<?= $e($value) ?>" <?= ($service['fee_status'] ?? 'unknown') === $value ? 'selected' : '' ?>>
+                    <option value="<?= $e($value) ?>" <?= ($service['fee_status'] ?? (!empty($resourcePartialObservation) ? '' : 'unknown')) === $value ? 'selected' : '' ?>>
                         <?= $e($label) ?>
                     </option>
                 <?php endforeach; ?>

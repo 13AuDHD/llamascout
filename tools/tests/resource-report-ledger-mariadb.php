@@ -1573,3 +1573,57 @@ $check($linked===$mapped1 && $linked2===$mapped2 && (int)$afterMapped['parent_pl
     && $afterMapped['source_external_id']===$beforeMapped['source_external_id'],
     'Reconciliation changes only ownership and display identity, retaining all original mapped points and Services.');
 echo "PASS: Existing mapped Resource reconciliation with MariaDB spatial boundaries.\n";
+
+
+// Blank contributor observations retain all unrelated published values.
+$partialResourceId=admin_resource_save($db,8,0,$moderatedForm('Partial observation fixture'));
+$partialBefore=llama_resource_active_record($db,$partialResourceId);
+$partialBlank=llama_resource_observation_form($partialBefore);
+$check($partialBlank['name']===$partialBefore['name'] && !isset($partialBlank['status'])
+    && $partialBlank['coordinates']!=='' && $partialBlank['hours_mode']==='24_hours'
+    && $partialBlank['experience']===[] && $partialBlank['services']['toilet']['fee_status']==='free'
+    && !isset($partialBlank['services']['toilet']['status']),
+    'Initial observation carries factual context but leaves visit-specific answers blank.');
+$unchangedInput=['name'=>$partialBlank['name'],'coordinates'=>$partialBlank['coordinates'],
+    'hours_mode'=>$partialBlank['hours_mode'],'services'=>['toilet'=>['enabled'=>'1','fee_status'=>'free']]];
+$check(llama_resource_observation_merge($partialBefore,$unchangedInput)['patch']===[],
+    'Unchanged prefilled facts are not new observations.');
+$changedInput=array_replace($unchangedInput,['name'=>'Corrected Resource name','hours_mode'=>'fixed_hours',
+    'fixed_open_hour'=>'8','fixed_close_hour'=>'17']);
+$changedPatch=llama_resource_observation_merge($partialBefore,$changedInput)['patch'];
+$check($changedPatch===['name'=>'Corrected Resource name','hours_mode'=>'fixed_hours','fixed_open_hour'=>'8','fixed_close_hour'=>'17'],
+    'Changed published facts and complete schedules are proposed together.');
+$partialInput=['name'=>'','status'=>'','hours_mode'=>'','coordinates'=>'',
+    'services'=>['toilet'=>['enabled'=>'1','status'=>'','fee_status'=>'']],
+    'experience_present'=>'1','experience'=>['toilet'=>['men'=>['facility_cleanliness'=>'2','facility_soap'=>'']]]];
+$partialMerged=llama_resource_observation_merge($partialBefore,$partialInput);
+$check($partialMerged['patch']===['experience'=>['toilet'=>['men'=>['facility_cleanliness'=>'2']]]]
+    && $partialMerged['full']['experience']['toilet']['men']['facility_soap']==='no'
+    && $partialMerged['full']['experience']['toilet']['women']['facility_cleanliness']==='5',
+    'Only deliberate Experience answers are proposed; other answers and service details survive.');
+$empty=llama_resource_observation_merge($partialBefore,['services'=>['toilet'=>['enabled'=>'1','status'=>'']],'experience_present'=>'1']);
+$check($empty['patch']===[],'Existing Service scope and blank controls are not observations.');
+$blocked=false;
+try { llama_resource_submit($db,7,[], $partialResourceId,llama_resource_snapshot($partialBefore),0,'',[],[],[],true); }
+catch(InvalidArgumentException $e) { $blocked=true; }
+$check($blocked,'Empty observation without photos must not create a submission.');
+llama_resource_submit($db,7,$partialInput,$partialResourceId,llama_resource_snapshot($partialBefore),0,'',[],[],[],true);
+$partialQuery=$db->prepare("SELECT id,form_data FROM resource_submissions WHERE target_resource_id=? AND status='pending'");
+$partialQuery->execute([$partialResourceId]);
+$partialRow=$partialQuery->fetch(PDO::FETCH_ASSOC);
+$partialPending=json_decode($partialRow['form_data'],true,512,JSON_THROW_ON_ERROR);
+$check($partialPending['_resource_observation']===$partialMerged['patch']
+    && llama_resource_snapshot(llama_resource_active_record($db,$partialResourceId))===llama_resource_snapshot($partialBefore),
+    'Save exact observation separately from the complete moderation baseline without modifying live data.');
+$partialRevision=llama_resource_observation_form($partialBefore,$partialPending['_resource_observation']);
+$check($partialRevision['experience']===['toilet'=>['men'=>['facility_cleanliness'=>'2']]]
+    && $partialRevision['name']===$partialBefore['name'], 'Revisions restore contributor answers over factual context.');
+llama_resource_review($db,8,(int)$partialRow['id'],$partialPending,'Approved partial observation');
+$partialAfter=llama_resource_active_record($db,$partialResourceId);
+$check($partialAfter['name']===$partialBefore['name']
+    && $partialAfter['latitude']===$partialBefore['latitude']
+    && $partialAfter['experience']['toilet']['men']['facility_cleanliness']==='2'
+    && $partialAfter['experience']['toilet']['men']['facility_soap']==='no'
+    && $partialAfter['experience']['toilet']['women']['facility_cleanliness']==='5',
+    'Approval writes the intended observation and preserves other published facts.');
+echo "PASS: Resource factual context, sparse observations, revision restore and safe approval.\n";

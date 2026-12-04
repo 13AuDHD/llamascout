@@ -641,6 +641,12 @@ $e =
     <?php if ($resourceSubmission): ?>
         <p>
             Resource submission #<?= (int) $resourceSubmission['id'] ?> from Member #<?= (int) $resourceSubmission['submitted_by'] ?>
+            <?php if (isset($reviewDocument['_resource_observation'])): ?>
+                <details><summary>Contributor's explicit observations</summary>
+                    <p>The complete editor below includes preserved existing information. Only the following fields were answered in this submission.</p>
+                    <pre><?= moderation_e(json_encode($reviewDocument['_resource_observation'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) ?></pre>
+                </details>
+            <?php endif; ?>
             · <a href="<?= $resourceSubmission['target_resource_id'] ? '/updates.php' : '/submissions.php' ?>">Back to moderation queue</a>
         </p>
     <?php endif; ?>

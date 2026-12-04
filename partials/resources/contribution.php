@@ -7,6 +7,12 @@ require_once dirname(__DIR__, 2) . '/app/resource-submissions.php';
 $resource = $contributionResource ?? [];
 $form = $contributionResourceInput ?? $resource;
 $resourceStaffFields = $contributionResourceAdmin ?? false;
+$resourcePartialObservation = !$resourceStaffFields && !empty($resource['id'])
+    && ($resourcePartialObservation ?? true);
+if ($resourcePartialObservation) {
+    $photos = array_intersect_key($form,array_flip(['_photos','_published_photo_order']));
+    $form=llama_resource_observation_form($resource,$resourceObservationDraft??[])+$photos;
+}
 $resourceFormIsFacility = !empty($contributionIsFacility)
     || (int) ($form['parent_place_id'] ?? $resource['parent_place_id'] ?? 0) > 0
     || preg_match('/^pending:[1-9][0-9]*$/D', (string) ($form['parent_place_id'] ?? '')) === 1;
@@ -70,7 +76,7 @@ $resourceEditorUrl = $resourceStaffFields
             <?php elseif (!$resource && ($resourceStaffFields || isset($contributionResourceOptions))): ?>
                 <p>Choose a Resource above to <?= $resourceStaffFields ? 'edit it' : 'suggest an update' ?>.</p>
             <?php else: ?>
-                <form method="post" action="<?= $e($resourceEditorUrl) ?>" class="contribution-resource-form resource-editor" data-resource-editor>
+                <form method="post" action="<?= $e($resourceEditorUrl) ?>" class="contribution-resource-form resource-editor" data-resource-editor <?= $resourcePartialObservation ? 'data-resource-observation' : '' ?>>
                     <input type="hidden" name="csrf_token" value="<?= $e($resourceStaffFields ? moderation_csrf_token() : community_csrf_token()) ?>">
                     <?php if ($resourceStaffFields): ?>
                         <input type="hidden" name="resource_action" value="save">
@@ -83,6 +89,9 @@ $resourceEditorUrl = $resourceStaffFields
                         <input type="hidden" name="return_place" value="<?= $e($contributionReturnPlace ?? '') ?>">
                         <input type="hidden" name="return_draft" value="<?= (int) ($contributionReturnDraft ?? 0) ?>">
                         <input type="hidden" name="contribution_kind" value="<?= $resourceFormIsFacility ? 'facility' : 'resource' ?>">
+                    <?php endif; ?>
+                    <?php if ($resourcePartialObservation): ?>
+                        <p>Reporting: <strong><?= $e($resource['name']) ?></strong>. Existing facts are filled in for reference. Correct anything that has changed, and answer only what you observed during your visit. Unchanged facts and blank answers leave existing information unchanged.</p>
                     <?php endif; ?>
                     <?php require __DIR__ . '/fields.php'; ?>
                     <?php if ($resourceStaffFields): ?>
