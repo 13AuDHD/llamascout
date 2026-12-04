@@ -3400,6 +3400,7 @@ $check('Final Place Area Site ownership model matches owner review', static func
 
     foreach ([
         'name',
+        'amenity_wifi',
         'type',
         'description',
         'latitude',
@@ -3463,7 +3464,6 @@ $check('Final Place Area Site ownership model matches owner review', static func
         'amenity_dump_station',
         'amenity_showers',
         'amenity_picnic_shelter',
-        'amenity_wifi',
         'amenity_laundry',
         'amenity_dishwashing_station',
         'amenity_playground',
