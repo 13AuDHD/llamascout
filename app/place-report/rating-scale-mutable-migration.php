@@ -148,22 +148,31 @@ function llama_rating_migration_assert_storage(PDO $db, array $required): void
     $stmt = $db->prepare('SELECT t.ENGINE, c.COLUMN_NAME, c.DATA_TYPE FROM information_schema.TABLES t
         JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA=t.TABLE_SCHEMA AND c.TABLE_NAME=t.TABLE_NAME
         WHERE t.TABLE_SCHEMA=DATABASE() AND t.TABLE_NAME=?');
+    $errors=[];
     foreach ($required as $table=>$columns) {
         $stmt->execute([$table]);
         $found = [];
+        $engine = null;
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            if (strcasecmp((string)$row['ENGINE'], 'InnoDB') !== 0) {
-                throw new RuntimeException('Nontransactional rating migration table: ' . $table);
-            }
+            $engine=(string)$row['ENGINE'];
             $found[$row['COLUMN_NAME']] = $row['DATA_TYPE'];
         }
+        if ($found===[]) {
+            $errors[]='Missing or inaccessible migration table: '.$table;
+            continue;
+        }
+        if (strcasecmp((string)$engine,'InnoDB')!==0) {
+            $errors[]='Nontransactional rating migration table: '.$table;
+        }
         foreach ($columns as $column=>$numeric) {
-            if (!isset($found[$column])) throw new RuntimeException('Missing migration column: ' . $table . '.' . $column);
-            if ($numeric && !in_array($found[$column], ['tinyint','smallint','mediumint','int','bigint','decimal','float','double'], true)) {
-                throw new RuntimeException('Non-numeric rating destination: ' . $table . '.' . $column);
+            if (!isset($found[$column])) {
+                $errors[]='Missing migration column: '.$table.'.'.$column;
+            } elseif ($numeric && !in_array($found[$column], ['tinyint','smallint','mediumint','int','bigint','decimal','float','double'], true)) {
+                $errors[]='Non-numeric rating destination: '.$table.'.'.$column;
             }
         }
     }
+    if ($errors) throw new RuntimeException(implode('; ',$errors));
 }
 
 function llama_rating_migration_row_where(array $row, array $keys): array
