@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/place-report.php';
 
 
 function llama_place_draft_csrf_token(): string
@@ -551,7 +552,11 @@ function llama_place_draft_save(PDO $db, int $userId, int $draftId, array $input
         throw new InvalidArgumentException('A signed-in account is required.');
     }
 
+    if (!llama_place_report_rating_version_matches($input)) {
+        throw new InvalidArgumentException(llama_place_report_rating_version_message());
+    }
     $formData = llama_place_draft_clean_form_data($input);
+    $formData['_rating_scale_version'] = (string) llama_place_report_rating_scale_version();
 
     $saveToken =
         trim(
