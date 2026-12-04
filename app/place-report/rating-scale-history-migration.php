@@ -163,7 +163,15 @@ function llama_rating_history_answers(array $rows,array $schema,bool $resource,b
         }
         $old[$path]=$snapshot;
         if (!$convert) { $new[$path]=$snapshot; continue; }
-        $answer=llama_rating_migration_ledger_row($field,$state,$value,false);
+        // Old Resource projection classified the literal text "unknown"
+        // as Unknown even for a note. The original legacy value proves
+        // whether this was a real choice or legitimate text.
+        if ($resource && $state==='unknown' && $snapshot['legacy_value']==='unknown'
+            && !llama_place_report_is_retired_unknown_choice($field,$snapshot['legacy_value'])) {
+            $answer=['state'=>'answered','value'=>$snapshot['legacy_value']];
+        } else {
+            $answer=llama_rating_migration_ledger_row($field,$state,$value,false);
+        }
         if ($answer===null) {
             $changes[]=['id'=>$row['id'],'answer'=>null];
             continue;
