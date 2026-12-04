@@ -1,0 +1,56 @@
+name: Rating Scale Mutable Data MariaDB Integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/rating-scale-mutable-integration.yml'
+      - 'app/place-report/rating-scale*.php'
+      - 'app/place-report/answers.php'
+      - 'app/place-report/fields*.php'
+      - 'app/place-report/core.php'
+      - 'app/resource-experience.php'
+      - 'tools/tests/rating-scale*.php'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rating-migration:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: rating-migration-test
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_rating_migration_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PDO MySQL when missing
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql
+          fi
+      - name: Test typed migration inventory and both scale contracts
+        run: |
+          php -l app/place-report/rating-scale-mutable-migration.php
+          php tools/tests/rating-scale-migration.php
+          php tools/tests/rating-scale-cutover.php 1
+          php tools/tests/rating-scale-cutover.php 2
+      - name: Verify transactional migration against disposable MariaDB
+        env:
+          LLAMA_RATING_MIGRATION_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_rating_migration_test;charset=utf8mb4
+          LLAMA_RATING_MIGRATION_TEST_USER: root
+          LLAMA_RATING_MIGRATION_TEST_PASSWORD: rating-migration-test
+        run: php tools/tests/rating-scale-mutable-mariadb.php
