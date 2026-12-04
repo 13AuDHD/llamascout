@@ -73,7 +73,8 @@
 
         for (const option of search.options) {
             const targetScope = labels.get(option.value)?.scope;
-            option.hidden = mode !== 'place' && targetScope !== mode;
+            option.hidden = targetScope !== mode;
+            option.disabled = targetScope !== mode;
         }
         const target = mode === 'area' || mode === 'site' ? lastByScope[mode] : place;
         if (!target) return;
@@ -360,13 +361,18 @@
             let sectionState = sections.get(sectionKey);
 
             if (!sectionState) {
-                const section = make('details', 'contribution-section');
-                section.dataset.scopedMainSection = sectionKey;
-                section.open = true;
-                section.append(make('summary', '', sectionLabel));
-                const body = make('div', 'contribution-section-body');
-                section.append(body);
-                questions.append(section);
+                // Site details already owns the top-level section. Avoid
+                // another nested Site heading and its extra indentation.
+                const body = sectionKey === 'site' && scope.value === 'site'
+                    ? questions : make('div', 'contribution-section-body');
+                if (body !== questions) {
+                    const section = make('details', 'contribution-section');
+                    section.dataset.scopedMainSection = sectionKey;
+                    section.open = true;
+                    section.append(make('summary', '', sectionLabel));
+                    section.append(body);
+                    questions.append(section);
+                }
                 sectionState = {element: body, groups: new Map()};
                 sections.set(sectionKey, sectionState);
             }
@@ -851,7 +857,13 @@
 
     search.addEventListener('change', () => {
         const target = labels.get(search.value);
-        if (target && scopedTarget(target)) lastByScope[target.scope] = target;
+        // Safari may still expose a hidden native option. Never permit
+        // selecting the Place record from within the Site picker.
+        if (!target || (scope.value !== 'place' && target.scope !== scope.value)) {
+            search.value = activeTarget;
+            return;
+        }
+        if (scopedTarget(target)) lastByScope[target.scope] = target;
         update();
     });
 
