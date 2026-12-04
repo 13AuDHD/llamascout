@@ -34,12 +34,12 @@
         potable_water: 'at-water-tap', water_fill: 'at-water-tap',
         dump_station: 'dump-station', toilet: 'at-toilet', shower: 'at-shower-facilities',
         trash: 'trash', recycling: 'trash', ev_charging: 'charging-pile', propane: 'propane',
-        firewood: 'at-fire-wood', laundry: 'wash-machine', fuel: 'gas-station',
+        firewood: 'at-fire-wood', laundry: 'wash-machine', pool: 'swimming', fuel: 'gas-station',
         air: 'at-strong-wind', ice: 'snowflake', groceries: 'basket', other: 'map-pin',
     });
     const resourceTypes = Object.freeze({
         convenience_store: 'groceries', water_station: 'water_fill', dump_station: 'dump_station',
-        restroom_facility: 'toilet', shower_facility: 'shower', laundry: 'laundry',
+        restroom_facility: 'toilet', shower_facility: 'shower', laundry: 'laundry', pool: 'pool',
         propane_fill: 'propane', ev_charging: 'ev_charging', fuel_station: 'fuel',
         waste_disposal: 'trash', other: 'other',
     });
