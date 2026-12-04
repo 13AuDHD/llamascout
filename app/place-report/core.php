@@ -148,9 +148,9 @@ function llama_place_report_rating_values(): array
 
 /** Endpoints describe the direction of each individual question, not
  * universally good/bad. Zero is silence for noise and absence for privacy. */
-function llama_place_report_rating_metadata(array $field): array
+function llama_place_report_rating_metadata(array $field, ?int $minimum = null): array
 {
-    $field['rating_min'] = llama_place_report_rating_min();
+    $field['rating_min'] = $minimum ?? llama_place_report_rating_min();
     $field['rating_max'] = 5;
     if ($field['rating_min'] === 0) {
         $key = (string) ($field['key'] ?? '');
