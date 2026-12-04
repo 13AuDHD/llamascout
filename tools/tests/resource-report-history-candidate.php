@@ -19,8 +19,8 @@ $schema = llama_resource_history_candidate_schema();
 $assert(count($definitions) >= 20
     && array_keys($definitions) === array_keys($candidates),
     'Every original service-only definition must appear exactly once in the candidate registry.');
-$assert(count($occurrences) === 122,
-    'The audited Experience inventory must retain 118 original occurrences plus four approved Laundry questions.');
+$assert(count($occurrences) === 125,
+    'The audited Experience inventory must retain 118 original occurrences, four approved Laundry questions and three approved Pool questions.');
 $assert(strlen($schema['schema_version']) === 64
     && hash('sha256', $schema['definition_json']) === $schema['schema_version']
     && $schema['write_approved'] === false,
