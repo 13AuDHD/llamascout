@@ -248,6 +248,10 @@ function llama_fcc_v2_set_setting(
             setting_value = VALUES(setting_value)'
     );
     $stmt->execute([$key, $value]);
+    if ($key === 'map_update_banner_enabled') {
+        require_once __DIR__.'/cell-coverage-banner.php';
+        llama_cell_banner_cache_invalidate();
+    }
 }
 
 function llama_fcc_v2_banner_enabled(): bool
