@@ -71,6 +71,32 @@ if ($new) {
     $assert(llama_place_report_display_value(['connectivity'=>['overall'=>0]],'connectivity_overall')==='0/5',
         'Public rating displays zero instead of treating it as missing.');
 }
+// Retired Unknown values must never be recorded after cutover.
+$tri = ['key'=>'test_tri','label'=>'Test tri','type'=>'tri','allow_unknown'=>true];
+$select = ['key'=>'test_select','label'=>'Test select','type'=>'select','options'=>['unknown'=>'Unknown','no'=>'No','present_unknown_type'=>'Present, type unspecified']];
+$list = ['key'=>'test_list','label'=>'Test list','type'=>'multiselect','options'=>['unknown'=>'Unknown','one'=>'One']];
+$note = ['key'=>'test_note','label'=>'Test note','type'=>'text'];
+$assert(llama_place_report_submission_answer($tri,llama_place_report_unknown_token())['recorded'] === !$new,
+    'Legacy Unknown token is omitted after cutover.');
+$assert(llama_place_report_submission_answer($select,'unknown')['recorded'] === !$new,
+    'Retired categorical Unknown is omitted after cutover.');
+$assert(llama_place_report_submission_answer($select,'present_unknown_type')['recorded'],
+    'A confirmed fact with an unspecified subtype is still a fact.');
+$assert(llama_place_report_submission_answer($list,['unknown'])['recorded'] === !$new,
+    'Unknown-only selection never becomes an explicit empty list.');
+$assert(llama_place_report_submission_answer($list,['unknown','one'])['value'] === ($new ? ['one'] : ['unknown','one']),
+    'Retain known choices in a mixed list.');
+$assert(llama_place_report_submission_answer($list,[])['recorded'], 'An explicit empty set still stops inheritance.');
+$assert(llama_place_report_submission_answer($note,'unknown')['value'] === 'unknown', 'Do not erase free text.');
+$assert(llama_place_report_mirror_value(0,'rating_to_boolean') === ($new ? false : null),
+    'Explicit zero projects to No after cutover.');
+$assert(llama_place_report_mirror_value(null,'rating_to_boolean') === null, 'Missing remains missing.');
+$resourceRaw=['toilet'=>['men'=>['facility_toilet_paper'=>'unknown','facility_toilet_count'=>'1','facility_cleanliness'=>(string)$min]]];
+$expectedResource=$resourceRaw;
+if ($new) unset($expectedResource['toilet']['men']['facility_toilet_paper']);
+$assert(llama_resource_experience_clean($resourceRaw,['toilet'])===$expectedResource,
+    'Resource skips Unknown but retains the explicit count and rating.');
+$assert(llama_place_report_submission_answer_contract_issues()===[], 'Shared answer diagnostics agree with the active contract.');
 // Render the actual shared Site form under the same settings marker.
 $argv[1] = 'site';
 ob_start();
