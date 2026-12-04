@@ -8,12 +8,39 @@ $manifest = llama_resource_experience_manifest();
 $requiredServices = [
     'shower', 'water_fill', 'potable_water', 'toilet', 'laundry',
     'fuel', 'ice', 'dump_station', 'propane', 'ev_charging',
-    'air', 'trash', 'recycling', 'firewood', 'groceries', 'other',
+    'air', 'trash', 'recycling', 'firewood', 'groceries', 'pool', 'other',
 ];
 foreach ($requiredServices as $service) {
     if (empty($manifest[$service])) {
         throw new RuntimeException('Missing Experience service: ' . $service);
     }
+}
+$poolKeys = ['facility_pool_heated', 'facility_pool_lifeguard', 'facility_pool_depth'];
+if (array_keys($manifest['pool']['general']['questions']) !== $poolKeys) {
+    throw new RuntimeException('Pool must use the three existing canonical questions.');
+}
+foreach ($poolKeys as $key) {
+    $field = llama_report_question($key);
+    foreach (['place', 'site'] as $scope) {
+        if (in_array($scope, $field['report_scopes'], true)) {
+            throw new RuntimeException('Pool question leaked into Place or Site.');
+        }
+    }
+    foreach ($manifest as $service => $groups) {
+        if ($service === 'pool') continue;
+        foreach ($groups as $group) {
+            if (isset($group['questions'][$key])) {
+                throw new RuntimeException('Pool question leaked into unrelated Service.');
+            }
+        }
+    }
+}
+$poolAnswers = ['pool' => ['general' => [
+    'facility_pool_heated' => 'yes', 'facility_pool_lifeguard' => 'no',
+    'facility_pool_depth' => '3 to 6 ft',
+]], 'shower' => ['general' => ['facility_hot_water' => 'yes']]];
+if (llama_resource_experience_clean($poolAnswers, ['pool', 'shower']) !== $poolAnswers) {
+    throw new RuntimeException('Pool and shower answers must remain independently scoped.');
 }
 $shower = $manifest['shower']['general']['questions'];
 $areaShower = llama_report_question('facility_hot_water');
@@ -127,6 +154,7 @@ $mustReject = static function (array $answers, array $services, string $why): vo
 };
 
 $mustReject($valid, ['shower', 'toilet', 'fuel'], 'unselected Ice service');
+$mustReject($poolAnswers, ['shower'], 'unselected Pool service');
 $mustReject([
     'invented_service' => ['general' => ['service_access_notes' => 'text']],
 ], ['shower'], 'unregistered Service');

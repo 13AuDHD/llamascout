@@ -57,6 +57,7 @@ function llama_resource_observation_experience_fact(string $key): bool
         'facility_toilet_count','service_toilet_stalls','service_toilet_urinals',
         'facility_toilet_type','facility_accessible_stall','facility_handwashing_sink',
         'facility_hand_drying','facility_restroom_ventilation',
+        'facility_pool_heated','facility_pool_depth',
     ], true);
 }
 

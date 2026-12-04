@@ -1639,3 +1639,38 @@ $check($partialAfter['name']===$partialBefore['name']
     && $partialAfter['experience']['toilet']['women']['facility_cleanliness']==='5',
     'Approval writes the intended observation and preserves other published facts.');
 echo "PASS: Resource factual context, sparse observations, revision restore and safe approval.\n";
+
+
+// A linked Pool uses the same contribution, ledger, and approval path.
+$poolForm=$moderatedForm('Swimming pool regression',42);
+$poolForm['resource_type']='pool';
+$poolForm['marker_service_type']='pool';
+$poolForm['services']['pool']=['enabled'=>'1','status'=>'available','fee_status'=>'free'];
+$poolForm['experience']['pool']['general']=[
+    'facility_pool_heated'=>'yes','facility_pool_lifeguard'=>'yes','facility_pool_depth'=>'3 to 6 ft',
+];
+$poolId=admin_resource_save($db,8,0,$poolForm);
+$poolBefore=llama_resource_active_record($db,$poolId);
+$poolBlank=llama_resource_observation_form($poolBefore);
+$check($poolBlank['experience']['pool']['general']===[
+    'facility_pool_heated'=>'yes','facility_pool_depth'=>'3 to 6 ft',
+], 'Pool facts carry forward while lifeguard observation starts blank.');
+$poolInput=['services'=>['pool'=>['enabled'=>'1']],
+    'experience'=>['pool'=>['general'=>[
+        'facility_pool_heated'=>'yes','facility_pool_depth'=>'3 to 6 ft','facility_pool_lifeguard'=>'no',
+    ]]]];
+$poolPatch=llama_resource_observation_merge($poolBefore,$poolInput)['patch'];
+$check($poolPatch===['experience'=>['pool'=>['general'=>['facility_pool_lifeguard'=>'no']]]],
+    'Only the fresh Pool observation enters the proposal.');
+llama_resource_submit($db,7,$poolInput,$poolId,llama_resource_snapshot($poolBefore),0,'',[],[],[],true);
+$partialQuery->execute([$poolId]);
+$poolRow=$partialQuery->fetch(PDO::FETCH_ASSOC);
+$poolPending=json_decode($poolRow['form_data'],true,512,JSON_THROW_ON_ERROR);
+llama_resource_review($db,8,(int)$poolRow['id'],$poolPending,'Approved Pool observation');
+$poolAfter=llama_resource_active_record($db,$poolId);
+$check($poolAfter['experience']['pool']['general']['facility_pool_lifeguard']==='no'
+    && $poolAfter['experience']['pool']['general']['facility_pool_depth']==='3 to 6 ft'
+    && $poolAfter['experience']['toilet']===$poolBefore['experience']['toilet']
+    && (int)$poolAfter['parent_place_id']===42,
+    'Pool approval preserves other Service observations and linked ownership.');
+echo "PASS: Pool mixed-Service observation and approval.\n";

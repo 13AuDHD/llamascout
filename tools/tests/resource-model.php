@@ -24,6 +24,7 @@ foreach ([
     'dump_station',
     'restroom_facility',
     'propane_fill',
+    'pool',
 ] as $type) {
     resource_model_assert(
         isset($types[$type]),
@@ -38,6 +39,7 @@ foreach ([
     'propane',
     'firewood',
     'ev_charging',
+    'pool',
 ] as $service) {
     resource_model_assert(
         isset($services[$service]),

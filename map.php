@@ -446,6 +446,7 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                                 'dump_station' => ['Dump station', 'dump_station', 'RV waste disposal'],
                                 'shower' => ['Showers', 'shower', 'Showers'],
                                 'laundry' => ['Laundry', 'laundry', 'Laundry facilities'],
+                                'pool' => ['Pools', 'pool', 'Swimming pools'],
                                 'propane' => ['Propane', 'propane', 'Propane availability; confirm cylinder filling'],
                                 'toilet' => ['Restrooms', 'toilet', 'Restrooms'],
                                 'trash' => ['Trash', 'trash', 'Trash disposal'],

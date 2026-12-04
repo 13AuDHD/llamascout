@@ -8,6 +8,7 @@
         dump_station: ['dump_station'],
         shower: ['shower'],
         laundry: ['laundry'],
+        pool: ['pool'],
         propane: ['propane'],
         toilet: ['toilet'],
         trash: ['trash'],
