@@ -59,12 +59,6 @@ start_llama_session();
 llama_enforce_session_invalidation(db());
 llama_enforce_verified_email_session(db());
 
-// The Owner-only migration console needs the existing authenticated
-// session, but must not run any opportunistic workers or maintenance bypass.
-if (defined('LLAMA_RATING_CUTOVER_CONSOLE') && LLAMA_RATING_CUTOVER_CONSOLE === true) {
-    return;
-}
-
 /*
  * LS-020 / LS-021:
  * Expensive server-side lookup proxies are authenticated and throttled
