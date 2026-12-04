@@ -20,7 +20,11 @@ async function boot(scope, mobile = true) {
     const w = dom.window, d = w.document;
     w.CSS = w.CSS || {};
     w.CSS.escape = value => String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&');
-    w.matchMedia = () => ({matches:mobile,addEventListener(){}});
+    let viewportChange;
+    const media = {matches:mobile,addEventListener(type,callback){if(type==='change') viewportChange=callback;}};
+    w.matchMedia = () => media;
+    const resize = phone => {media.matches=phone; viewportChange?.();};
+    if (!mobile) d.cookie = 'llama_questionnaire_view=cards; Path=/';
     w.LlamaPlaceReportForm = {setupRecovery(){}};
     const errors = [];
     w.addEventListener('error',event=>errors.push(event.message));
@@ -119,15 +123,29 @@ async function boot(scope, mobile = true) {
         console.log(label+': '+expected.length+' applicable fields reached in both views');
         return expected;
     };
-    return {dom,w,form,q,field,next,toggle,settle,eligible,visibleKeys,change,goTo,chooseCard,compareWalk};
+    return {dom,w,form,q,field,next,toggle,settle,eligible,visibleKeys,change,goTo,chooseCard,compareWalk,resize};
 }
 
 (async()=>{
     const p=await boot('place',false);
     try {
-        assert.ok(!p.form.classList.contains('is-scout-card-view'),'Tablet starts in full questionnaire');
+        assert.ok(!p.form.classList.contains('is-scout-card-view'),'Tablet starts full even with saved Card Style');
+        assert.equal(p.q('[data-scout-card-navigation]').hidden,true,'Tablet has no card toggle');
         p.toggle.click();
-        assert.ok(p.form.classList.contains('is-scout-card-view'),'Manual Card View uses the same order as mobile');
+        assert.ok(!p.form.classList.contains('is-scout-card-view'),'Tablet cannot enable Card Style');
+        p.resize(true);
+        assert.ok(p.form.classList.contains('is-scout-card-view'),'Phone restores saved Card Style');
+        p.resize(false);
+        assert.ok(!p.form.classList.contains('is-scout-card-view'),'Wider viewport always restores full layout');
+        assert.equal(p.q('[data-scout-card-controls]').hidden,true);
+        p.resize(true);
+        assert.ok(p.form.classList.contains('is-scout-card-view'),'Returning to phone restores Card Style');
+        p.toggle.click();
+        p.resize(false);
+        p.resize(true);
+        assert.ok(!p.form.classList.contains('is-scout-card-view'),'Explicit phone Full Questionnaire preference survives resize');
+        p.toggle.click();
+        assert.ok(p.form.classList.contains('is-scout-card-view'),'Phone can switch back to cards');
         assert.match(p.q('[data-scout-card-context]').textContent,/^Getting There.*Road Conditions/,'Getting There starts before Place Type even for a new Place');
         const firstPass = new Set();
         let guard=0;
@@ -196,6 +214,7 @@ async function boot(scope, mobile = true) {
         w.CSS = w.CSS || {};
         w.CSS.escape = value => String(value).replace(/[^a-zA-Z0-9_-]/g,'\\$&');
         w.matchMedia = () => ({matches:mobile,addEventListener(){}});
+        if (!mobile) d.cookie = 'llama_questionnaire_view=cards; Path=/';
         w.LlamaPlaceReportForm = {setupRecovery(){}};
         let scrolled = null;
         w.HTMLElement.prototype.scrollIntoView = function(){scrolled=this;};
@@ -207,6 +226,7 @@ async function boot(scope, mobile = true) {
         const name = d.querySelector('[data-report-field="name"]');
         assert.ok(name,'Shared name field exists');
         assert.equal(d.querySelector('form').classList.contains('is-scout-card-view'),mobile);
+        assert.equal(d.querySelector('[data-scout-card-navigation]').hidden,!mobile,'Update navigation respects phone-only breakpoint');
         assert.equal(name.classList.contains('is-scout-card-offstage'),false,'Section link opens requested field');
         if (mobile) {
             d.querySelector('[data-scout-card-next]').click();

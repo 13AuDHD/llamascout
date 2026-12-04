@@ -994,7 +994,7 @@ async function testGuidedSiteCards() {
 }
 
 async function testResponsiveGuidedDefaults() {
-    for (const id of ['add-place-main-form','add-site-main-form']) {
+    for (const id of ['add-place-main-form','add-site-main-form','update-place-main-form']) {
         for (const width of [390,700,701,820,1440]) {
             const dom = new JSDOM(`<form id="${id}">
                 <div data-scout-card-navigation hidden>
@@ -1019,7 +1019,7 @@ async function testResponsiveGuidedDefaults() {
                 const q=s=>d.querySelector(s),form=q('form'),toggle=q('[data-scout-card-toggle]');
                 const cardMode=()=>form.classList.contains('is-scout-card-view');
                 assert.equal(cardMode(),width<=700,id+' initial mode at '+width);
-                assert.equal(q('[data-scout-card-navigation]').hidden,false);
+                assert.equal(q('[data-scout-card-navigation]').hidden,width>700);
                 assert.equal(q('[data-scout-card-controls]').hidden,width>700);
                 assert.equal(toggle.textContent,width<=700?'Full questionnaire':'Card view');
                 if(width>700){
@@ -1038,12 +1038,21 @@ async function testResponsiveGuidedDefaults() {
                 assert.deepEqual(Array.from(new w.FormData(form).entries()),before);
                 assert.equal(q('[name="name"]'),input,'Native field identity survives automatic mode changes');
                 toggle.click();
-                assert.equal(cardMode(),true,'Larger screens can choose cards manually');
-                resize(390);resize(1440);
-                assert.equal(cardMode(),true,'Explicit card choice survives resizing');
-                toggle.click();
+                assert.equal(cardMode(),false,'Larger screens cannot enable cards manually');
+                assert.equal(q('[data-scout-card-navigation]').hidden,true);
                 resize(390);
-                assert.equal(cardMode(),false,'Explicit full questionnaire choice survives resizing');
+                assert.equal(cardMode(),true,'Phone restores Card Style');
+                assert.equal(q('[data-scout-card-navigation]').hidden,false);
+                resize(1440);
+                assert.equal(cardMode(),false,'Card Style cannot persist at desktop width');
+                resize(390);
+                assert.equal(cardMode(),true,'Phone restores the card preference');
+                toggle.click();
+                resize(820);resize(390);
+                assert.equal(cardMode(),false,'Explicit phone full questionnaire choice survives resizing');
+                assert.equal(q('[data-scout-card-navigation]').hidden,false,'Phone can return to cards');
+                toggle.click();
+                assert.equal(cardMode(),true,'Phone can reenable cards');
                 assert.deepEqual(Array.from(new w.FormData(form).entries()),before);
             } finally {w.close();}
         }
