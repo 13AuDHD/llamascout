@@ -347,7 +347,9 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
         return ['result'=>$result,'status'=>count($result['resource_findings']).' shared amenity Resource candidates','pause'=>false];
     }
     if ($siteId === -1) {
-        if (!$cache->inTransaction()) unset($cache);
+        if (function_exists('llama_database_handles')
+            && (llama_database_handles()['ridb_database'] ?? null) === $cache
+            && !$cache->inTransaction()) unset($cache);
         return llama_research_batch_rates_target($db,$placeId,$mode);
     }
     $result = llama_research_batch_empty();
@@ -381,7 +383,9 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
     try {
         // The RIDB evidence is materialized; do not keep a second local
         // reference to an idle cache PDO when the pilot releases its pool.
-        if (!$cache->inTransaction()) unset($cache);
+        if (function_exists('llama_database_handles')
+            && (llama_database_handles()['ridb_database'] ?? null) === $cache
+            && !$cache->inTransaction()) unset($cache);
         $runner ??= static function(array $input,string $mode) use (&$db): array {
             return $mode === 'web' ? llama_research_pilot_run_workflow($db,$input)
                 : llama_research_pilot_run($db,$input,false);
