@@ -91,6 +91,28 @@ function llama_place_campsite_images(
 }
 
 /**
+ * One read for all active Site galleries on a Place. Keep the same owner
+ * and ordering rules as the individual reader. Writes still validate the
+ * exact selected gallery independently.
+ */
+function llama_place_campsite_images_for_place(PDO $db, int $placeId): array
+{
+    if ($placeId < 1) return [];
+    $stmt = $db->prepare('SELECT i.*
+        FROM place_campsite_images i
+        INNER JOIN place_campsites cs
+            ON cs.id = i.campsite_id AND cs.place_id = i.place_id AND cs.is_active = 1
+        WHERE i.place_id = ?
+        ORDER BY i.campsite_id, i.is_featured DESC, i.sort_order ASC, i.id ASC');
+    $stmt->execute([$placeId]);
+    $galleries = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $galleries[(int) $row['campsite_id']][] = $row;
+    }
+    return $galleries;
+}
+
+/**
  * Look up a single campsite image while enforcing the Place relationship.
  */
 function llama_place_campsite_image(
