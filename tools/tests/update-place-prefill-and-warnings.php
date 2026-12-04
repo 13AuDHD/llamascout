@@ -76,6 +76,21 @@ foreach ([['latitude'=>91], ['latitude'=>0,'longitude'=>0], ['longitude'=>null]]
     $assert($failed,'Invalid coordinate corrections must not enter moderation.');
 }
 $groups = llama_place_report_approved_question_groups();
+$amenities = ['site_potable_water','site_hookups_available','hookup_electric_service','hookup_water','hookup_sewer',
+    'amenity_fire_ring','amenity_grill','amenity_picnic_table','accessible_picnic_table','amenity_lantern_post',
+    'tent_pad','tent_pad_width_feet','tent_pad_length_feet','site_trail_access','site_river_access','site_lake_access',
+    'amenity_bear_box','site_amenities_notes'];
+$assert($groups['site_amenities'][1] === $amenities, 'Site Amenities uses the owner-approved order.');
+$layout = llama_place_report_layout_groups();
+$assert(!isset($layout['site']['site_features']), 'Do not split Site Amenities into a continued group.');
+foreach ($amenities as $key) {
+    $assert($fields[$key]['layout_group']==='camping_equipment', 'Single Site Amenities group: '.$key);
+}
+$assert($fields['amenity_fire_ring']['label']==='Metal Fire Ring'
+    && $fields['connectivity_satellite']['label']==='Satellite Service', 'Use exact owner-approved labels.');
+$assert($fields['amenity_wifi']['report_scopes']===['place'], 'WiFi availability is Place-owned.');
+$wifi=llama_place_report_resolve_scoped_answer($fields['amenity_wifi'],['amenity_wifi'=>'1'],['amenity_wifi'=>'0'],[],'site');
+$assert($wifi['value']==='1' && $wifi['source_scope']==='place','Historic Area WiFi cannot override Place availability.');
 $assert(array_search('site_wifi_rating', $groups['connectivity_public'][1], true) + 1
     === array_search('connectivity_satellite', $groups['connectivity_public'][1], true),
     'Site WiFi quality must immediately precede satellite service.');
