@@ -111,12 +111,6 @@ $areaCampingFields = array_filter(
                                  role="group" aria-label="<?= $esc((string) $field['label']) ?>">
                                 <div class="add-place-radio-row">
                                     <div class="add-place-radio-options">
-                                        <label class="add-place-radio-option is-unknown">
-                                            <input type="radio" name="<?= $esc($key) ?>"
-                                                   value="<?= $esc(llama_place_report_unknown_token()) ?>"
-                                                   aria-label="Unknown">
-                                            <span>?</span>
-                                        </label>
                                         <?php for ($rating = 1; $rating <= 5; $rating++): ?>
                                             <label class="add-place-radio-option">
                                                 <input type="radio" name="<?= $esc($key) ?>"
@@ -147,11 +141,8 @@ $areaCampingFields = array_filter(
                                     <?= $isMultiple ? 'multiple size="5"' : '' ?>>
                                 <?php if (!$isMultiple): ?>
                                     <option value="">Unanswered</option>
-                                    <?php if (!empty($field['allow_unknown'])): ?>
-                                        <option value="<?= $esc(llama_place_report_unknown_token()) ?>">Unknown</option>
-                                    <?php endif; ?>
                                 <?php endif; ?>
-                                <?php foreach ($options as $value => $label): ?>
+                                <?php foreach ($options as $value => $label): if ((string)$value === 'unknown') continue; ?>
                                     <option value="<?= $esc((string) $value) ?>">
                                         <?= $esc((string) $label) ?>
                                     </option>
