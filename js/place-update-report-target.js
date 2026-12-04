@@ -630,6 +630,7 @@
     async function loadContext(target) {
         const sequence = ++loadSequence;
         contextReady = false;
+        if (form) form.dataset.scoutScopedReady = '0';
         context = {direct: {}, inherited: {}};
         showExisting();
 
@@ -667,6 +668,10 @@
 
             showExisting();
             applyDependencies();
+            if (form) {
+                form.dataset.scoutScopedReady = '1';
+                form.dispatchEvent(new Event('llama:place-update-context-ready'));
+            }
         } catch (_) {
             if (sequence === loadSequence) {
                 status.textContent = 'Existing answers could not be loaded. Please retry before submitting.';

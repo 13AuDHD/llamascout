@@ -1206,13 +1206,34 @@ $e =
                 <?php $contributionUpdatePlaceUrl = 'https://account.llamascout.com/update-place.php?slug='.rawurlencode($slug); ?>
                 <?php require dirname(__DIR__) . '/partials/place-report/contribution-tabs.php'; ?>
             <?php endif; ?>
+        <?php
+            // Resolve public section identity through the canonical registry.
+            // Section is presentation only; it never selects a writer or target.
+            $updateGroups = llama_report_public_question_groups();
+            $requestedSection = is_string($_GET['section'] ?? null) ? $_GET['section'] : '';
+            $startFields = (array) ($updateGroups[$requestedSection][1] ?? []);
+            if ($requestedSection === 'basic') $startFields = array_values(array_unique(['name','type',...$startFields,'activities','description']));
+            if ($requestedSection === 'location') $startFields = array_values(array_diff($startFields,['activities']));
+        ?>
         <form
+            id="update-place-main-form"
             method="post"
+            data-scout-start-fields="<?= $e(json_encode(array_values($startFields), JSON_THROW_ON_ERROR)) ?>"
             class="contribution-form add-place-form place-report-form place-update-form" data-contribution-report
             data-report-context="<?= $e(json_encode($placeReportUpdateContext, JSON_THROW_ON_ERROR)) ?>"
         >
 
 
+        <div class="scout-card-navigation" data-scout-card-navigation hidden>
+            <div class="scout-card-toolbar">
+                <div class="scout-card-progress" data-scout-card-progress-wrap>
+                    <progress data-scout-card-meter max="100" value="0" aria-label="Questionnaire progress"></progress>
+                    <span data-scout-card-progress role="status" aria-live="polite">0%</span>
+                </div>
+                <button class="scout-card-view-link" type="button" data-scout-card-toggle aria-pressed="false">Full questionnaire</button>
+            </div>
+            <h2 data-scout-card-heading tabindex="-1" class="scout-card-heading"></h2>
+        </div>
             <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
             <input
                 type="hidden"
@@ -1316,7 +1337,7 @@ $e =
                 <p role="status">All Sites update saved.</p>
             <?php endif; ?>
             <input type="hidden" name="confirm_all_sites" value="" data-confirm-all-sites>
-            <section class="contribution-section place-update-report-target">
+            <section class="contribution-section place-update-report-target" data-scout-card-step="Reporting target">
                 <div class="contribution-section-body">
                     <div class="contribution-field contribution-field-wide">
                         <label for="place-update-report-target" data-contribution-target-label>Reporting target</label>
@@ -1402,7 +1423,7 @@ $e =
                 <?= $initialScopedAnswers ? 'open' : '' ?> hidden>
                 <summary><span data-contribution-scoped-title>Site details</span></summary>
                 <div class="contribution-section-body">
-                    <details class="contribution-section place-update-site-identity" data-place-update-site-identity hidden>
+                    <details class="contribution-section place-update-site-identity" data-place-update-site-identity data-scout-card-step="Site name, type &amp; location" hidden>
                         <summary><span>Site name, type &amp; location</span></summary>
                         <div class="contribution-section-body">
                             <div class="contribution-grid">
@@ -1506,7 +1527,7 @@ $e =
 
             <details
                 class="contribution-section place-update-observation-section"
-                open
+                data-scout-card-step="Your observation" open
             >
 
 
@@ -1581,7 +1602,7 @@ $e =
             </details>
 
 
-            <section class="contribution-section place-update-photo-section" id="contribution-photos" data-update-evidence-section>
+            <section class="contribution-section place-update-photo-section" id="contribution-photos" data-update-evidence-section data-scout-card-step="Photos">
                 <div class="photo-fallback-card">
                     <img src="<?= $e(llama_contribution_photo_url($db)) ?>" alt="" loading="lazy">
                     <div>
@@ -1696,6 +1717,13 @@ $e =
             </div>
 
 
+        <div class="scout-card-controls" data-scout-card-controls hidden>
+            <span class="scout-card-gesture" data-scout-card-gesture-help aria-hidden="true">← Swipe →</span>
+            <div class="scout-card-buttons">
+                <button type="button" data-scout-card-back>Back</button>
+                <button type="button" data-scout-card-next>Next</button>
+            </div>
+        </div>
             <div class="contribution-actions add-place-submit-bar" data-contribution-actions>
                 <span data-scoped-field-notice role="status" aria-live="polite" hidden></span>
 

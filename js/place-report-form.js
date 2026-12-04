@@ -2273,6 +2273,23 @@ window.LlamaPlaceReportForm
         const next = controls?.querySelector('[data-scout-card-next]');
         const gestureHelp = controls?.querySelector('[data-scout-card-gesture-help]');
         if (![toggle, controls, heading, progress, meter, progressWrap, back, next, gestureHelp].every(Boolean)) return;
+        const isUpdate = form.id === 'update-place-main-form';
+        let startKeys = new Set();
+        try { startKeys = new Set(JSON.parse(form.dataset.scoutStartFields || '[]')); } catch (_) {}
+        let pendingStart = isUpdate && startKeys.size > 0;
+        const preferenceName = 'llama_questionnaire_view';
+        const savedPreference = () => {
+            try {
+                const value = document.cookie.split('; ').find(pair => pair.startsWith(preferenceName + '='))?.split('=')[1];
+                return value === 'cards' || value === 'full' ? value : null;
+            } catch (_) { return null; }
+        };
+        const savePreference = enabled => {
+            try {
+                const domain = /(^|\.)llamascout\.com$/.test(location.hostname) ? '; Domain=llamascout.com' : '';
+                document.cookie = preferenceName + '=' + (enabled ? 'cards' : 'full') + '; Path=/; Max-Age=31536000; SameSite=Lax' + domain + (location.protocol === 'https:' ? '; Secure' : '');
+            } catch (_) {}
+        };
         const save = form.querySelector('button[name="save_for_later"]');
         // Move the original control and live status, not a proxy or clone.
         // Their existing click listener, form association and draft state survive.
@@ -2288,7 +2305,7 @@ window.LlamaPlaceReportForm
         const restoreGesture = () => {
             if (gestureHelp.parentElement !== gestureHome) gestureAnchor.after(gestureHelp);
         };
-        const sectionSelector = 'details[data-report-main-section], details[data-report-subsection], details[data-contribution-place-photo-panel], details[data-site-location-section]';
+        const sectionSelector = 'details[data-report-main-section], details[data-report-subsection], details[data-contribution-place-photo-panel], details[data-site-location-section], details[data-place-update-scoped-fields], details[data-scoped-main-section], details[data-scoped-subsection], details[data-place-update-site-identity], details.place-update-observation-section';
         // Discover every canonical question wrapper, including wrappers
         // nested inside a layout container. Do not require a direct grid
         // child. Keep compound questions and workflow panels together.
@@ -2300,7 +2317,7 @@ window.LlamaPlaceReportForm
         let candidates = discoverCandidates();
         const isApplicable = node => {
             for (let current = node; current && current !== form; current = current.parentElement) {
-                if (current.hidden || current.classList.contains('is-applicability-hidden') || current.classList.contains('is-force-hidden')) return false;
+                if (current.hidden || current.classList.contains('is-applicability-hidden') || current.classList.contains('is-force-hidden') || (isUpdate && current.hasAttribute('data-contribution-inactive'))) return false;
             }
             return true;
         };
@@ -2336,8 +2353,8 @@ window.LlamaPlaceReportForm
             return copy.textContent.trim();
         };
         const contextFor = (node, card) => {
-            const main = node.closest('[data-report-main-section]');
-            const subsection = node.closest('[data-report-subsection], [data-site-location-section]');
+            const main = node.closest('[data-report-main-section], [data-scoped-main-section], [data-place-update-scoped-fields]');
+            const subsection = node.closest('[data-report-subsection], [data-site-location-section], [data-scoped-subsection]');
             const labels = [sectionLabel(main), sectionLabel(subsection)].filter(Boolean);
             // Location, Photos and Review already have their own visible
             // headings. Avoid repeating the identical heading as context.
@@ -2384,7 +2401,7 @@ window.LlamaPlaceReportForm
             ...[...node.querySelectorAll('[data-report-field]')].map(child => child.dataset.reportField),
         ]).filter(Boolean))];
         const orderCards = cards => {
-            if (isPlace) return cards;
+            if (isPlace || isUpdate) return cards;
             const first = priority.map(key => cards.find(card => card.key === key)).filter(Boolean);
             const ordered = [...first, ...cards.filter(card => !first.includes(card))];
             const owners = new Map();
@@ -2421,7 +2438,8 @@ window.LlamaPlaceReportForm
         const mobileViewport = typeof window.matchMedia === 'function'
             ? window.matchMedia(mobileQuery) : null;
         const prefersCards = () => mobileViewport ? mobileViewport.matches : window.innerWidth <= 700;
-        let explicitMode = false;
+        const preference = savedPreference();
+        let explicitMode = preference !== null;
         const choiceViews = new Map();
         const removeChoices = () => {
             for (const [select, view] of choiceViews) {
@@ -2503,6 +2521,28 @@ window.LlamaPlaceReportForm
             selected = all.find(card => card.nodes.includes(anchor)) || null;
         };
         const visible = () => all.filter(card => card.nodes.some(isApplicable));
+        const requestedCard = () => visible().find(card => keysFor(card).some(key => startKeys.has(key)));
+        const openCardInFull = card => {
+            const node = card?.nodes.find(isApplicable);
+            if (!node) return;
+            for (let parent = node; parent && parent !== form; parent = parent.parentElement) {
+                if (parent.tagName === 'DETAILS') parent.open = true;
+            }
+            node.scrollIntoView?.({block:'start'});
+        };
+        const focusRequestedSection = () => {
+            if (!pendingStart) return;
+            refreshInventory();
+            // Scoped applicability depends on the selected Site's async context.
+            if (form.querySelector('[data-report-target-scope]')?.value !== 'place'
+                && form.dataset.scoutScopedReady !== '1') return;
+            const card = requestedCard();
+            if (!card) return;
+            pendingStart = false;
+            selected = card;
+            if (active) render(true);
+            else openCardInFull(card);
+        };
         const clearPresentation = () => {
             for (const node of [...sections, ...candidates]) node.classList.remove('is-scout-card-offstage');
         };
@@ -2515,7 +2555,7 @@ window.LlamaPlaceReportForm
                 const old = all.indexOf(selected);
                 selected = cards.find(card => all.indexOf(card) >= old) || cards.at(-1);
             }
-            if (selected.nodes.some(node => node.dataset.scoutCardStep === 'Review and submit')) {
+            if (!isUpdate && selected.nodes.some(node => node.dataset.scoutCardStep === 'Review and submit')) {
                 const missed = cards.slice(0, cards.indexOf(selected)).find(card =>
                     card.nodes.some(node => isApplicable(node) && !seenNodes.has(node)));
                 if (missed) {
@@ -2551,8 +2591,8 @@ window.LlamaPlaceReportForm
             if (revisitHint.hidden !== !revisiting) revisitHint.hidden = !revisiting;
             const typeRequired = needsType(selected);
             if (typeHint.hidden !== !typeRequired) typeHint.hidden = !typeRequired;
-            next.disabled = typeRequired || (index === cards.length - 1 && !cards.slice(0, index).some(card =>
-                card.nodes.some(node => isApplicable(node) && !seenNodes.has(node))));
+            next.disabled = typeRequired || (index === cards.length - 1 && (isUpdate || !cards.slice(0, index).some(card =>
+                card.nodes.some(node => isApplicable(node) && !seenNodes.has(node)))));
             // Put the single swipe hint beside the last applicable Clear
             // control, without moving or duplicating any canonical answers.
             const clear = onstage.flatMap(node => [...node.querySelectorAll('[data-place-report-clear]')])
@@ -2593,7 +2633,8 @@ window.LlamaPlaceReportForm
                 resumeNode = null;
                 sectionContext.textContent = '';
                 heading.removeAttribute('aria-describedby');
-                if (focus) toggle.focus();
+                if (isUpdate && focus && selected) openCardInFull(selected);
+                else if (focus) toggle.focus();
             }
         };
         const step = direction => {
@@ -2609,7 +2650,9 @@ window.LlamaPlaceReportForm
             // must not be lost simply because the Scout passed their slot.
             const unseen = card => card.nodes.some(node => isApplicable(node) && !seenNodes.has(node));
             let target;
-            if (isPlace && direction > 0) {
+            if (isUpdate) {
+                target = cards[index + direction];
+            } else if (isPlace && direction > 0) {
                 const resumeIndex = resumeNode ? cards.findIndex(card => card.nodes.includes(resumeNode)) : -1;
                 if (resumeIndex > index) {
                     // Only revisit newly applicable earlier cards. Do not
@@ -2644,10 +2687,17 @@ window.LlamaPlaceReportForm
         };
         toggle.addEventListener('click', () => {
             explicitMode = true;
+            pendingStart = false;
+            if (isUpdate && !active) {
+                refreshInventory();
+                const focused = document.activeElement;
+                selected = all.find(card => card.nodes.some(node => node.contains(focused))) || selected;
+            }
+            savePreference(!active);
             setMode(!active);
         });
-        back.addEventListener('click', () => step(-1));
-        next.addEventListener('click', () => step(1));
+        back.addEventListener('click', () => { pendingStart = false; step(-1); });
+        next.addEventListener('click', () => { pendingStart = false; step(1); });
         form.addEventListener('pointerdown', event => {
             if (drag) return;
             suppressClick = false;
@@ -2724,7 +2774,8 @@ window.LlamaPlaceReportForm
         observer.observe(form, {subtree:true, childList:true, attributes:true, attributeOldValue:true,
             attributeFilter:['hidden','class','data-report-context']});
         form.addEventListener('llama:admin-site-context-changed', () => render());
-        form.addEventListener('llama:place-update-target-changed', () => render());
+        form.addEventListener('llama:place-update-target-changed', () => { render(); focusRequestedSection(); });
+        form.addEventListener('llama:place-update-context-ready', focusRequestedSection);
         // Taxonomy and recurring season controls can replace options without
         // changing the original field identity.
         const optionObserver = new MutationObserver(() => { if (active) render(); });
@@ -2742,7 +2793,8 @@ window.LlamaPlaceReportForm
             }
         }, true);
         nav.hidden = false;
-        setMode(prefersCards(), false);
+        setMode(preference === null ? prefersCards() : preference === 'cards', false);
+        focusRequestedSection();
         const updateViewportMode = () => {
             if (explicitMode) return;
             const enabled = prefersCards();
@@ -2757,7 +2809,7 @@ window.LlamaPlaceReportForm
         }
     };
     const init = () => {
-        for (const id of ['add-place-main-form', 'add-site-main-form']) {
+        for (const id of ['add-place-main-form', 'add-site-main-form', 'update-place-main-form']) {
             const form = document.getElementById(id);
             if (form) setup(form);
         }

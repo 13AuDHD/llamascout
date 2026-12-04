@@ -101,10 +101,10 @@
 
         // Site browser IDs are canonical campsite record IDs, not map pins.
         // The destination independently validates Place ownership.
-        const links = [...document.querySelectorAll('[data-place-suggest-update], [data-target-report-prompt] .scout-report-contribution-action')];
+        const links = [...document.querySelectorAll('[data-place-suggest-update], .scout-report-contribution-action')];
         for (const link of links) {
             const updateUrl = new URL(baseUpdateUrl || link.href, window.location.href);
-            for (const key of ['mode', 'report_scope', 'report_source', 'report_target']) {
+            for (const key of ['mode', 'report_scope', 'report_source', 'report_target', 'section']) {
                 updateUrl.searchParams.delete(key);
             }
             const isSite = selected.kind === 'site' && validId(selected.id);
@@ -121,9 +121,14 @@
                 updateUrl.searchParams.set('report_source', 'map_feature');
                 updateUrl.searchParams.set('report_target', selected.id);
             }
+            const sectionKey = link.dataset.updateSection;
+            const sectionLabel = link.dataset.updateSectionLabel;
+            const isArea = selected.kind === 'area' || selected.kind === 'parking';
+            if (sectionKey && !isArea) updateUrl.searchParams.set('section', sectionKey);
             link.href = updateUrl.href;
             const label = [...link.childNodes].find(node => node.nodeType === 3 && node.textContent.trim());
-            if (label) label.textContent = isSite ? ' Update this Site '
+            if (label) label.textContent = sectionLabel && !isArea ? ' Update ' + sectionLabel + ' '
+                : isSite ? ' Update this Site '
                 : link === updateLink ? ' Suggest Update ' : ' Update this Place ';
         }
     };

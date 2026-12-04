@@ -22,7 +22,7 @@ const setup = (category, url = 'https://llamascout.com/place.php?slug=chimney-ro
       </section>
       <a data-place-suggest-update href="https://account.llamascout.com/update-place.php?slug=chimney-rock-pulloff"><i></i> Suggest Update</a>
       <div class="scout-report">
-        <div data-target-report-prompt><a class="scout-report-contribution-action" href="https://account.llamascout.com/update-place.php?slug=chimney-rock-pulloff"><i></i> Update this Place</a></div>
+        <div data-target-report-prompt><a class="scout-report-contribution-action" data-update-section="connectivity_public" data-update-section-label="Connectivity &amp; Services" href="https://account.llamascout.com/update-place.php?slug=chimney-rock-pulloff&amp;section=connectivity_public"><i></i> Update this Place</a></div>
         <section class="scout-report-section scout-report-scope-place"
                  data-report-page="place"><div class="scout-report-item">Place answer</div></section>
         <section class="scout-report-section scout-report-scope-site"
@@ -90,7 +90,7 @@ const state = ({section, report}) => ({
             assert.equal(params.get('mode'),'site');
             assert.equal(params.get('report_source'),'campsite_record');
             assert.equal(params.get('report_target'),'31');
-            assert.equal(link.textContent.trim(),'Update this Site');
+            assert.equal(link.textContent.trim(),link.dataset.updateSection ? 'Update Connectivity & Services' : 'Update this Site');
         }
         ctx.w.dispatchEvent(new ctx.w.CustomEvent('llama:explorer-browser-site-selected', {
             detail: {id: '32'},
@@ -98,7 +98,10 @@ const state = ({section, report}) => ({
         for (const link of links) {
             assert.equal(new URL(link.href).searchParams.get('report_target'),'32');
         }
+        assert.equal(new URL(ctx.w.document.querySelector('[data-update-section]').href).searchParams.get('section'),'connectivity_public');
+        assert.equal(new URL(ctx.w.document.querySelector('[data-place-suggest-update]').href).searchParams.has('section'),false);
         ctx.w.LlamaScoutExplorer.selectPlace();
+        assert.equal(new URL(ctx.w.document.querySelector('[data-update-section]').href).searchParams.get('section'),'connectivity_public');
         for (const link of links) {
             assert.equal(new URL(link.href).searchParams.get('report_target'),null);
             assert.equal(new URL(link.href).searchParams.get('mode'),null);
