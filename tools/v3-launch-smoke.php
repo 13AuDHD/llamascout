@@ -2372,12 +2372,30 @@ $check('Getting There cleanup keeps only supported active questions', static fun
     }
 
     $groups = llama_place_report_approved_question_groups();
-    $assert((array) $groups['gate_access'][1] === [
+    $gateKeys = [
         'approach_gate_present',
         'approach_gate_access_type',
         'approach_gate_opens',
         'approach_gate_closes',
-    ], 'Getting There Gate Access still contains Place entrance-gate questions');
+    ];
+    $assert(!isset($groups['gate_access'])
+        && !in_array('gate_access', llama_place_report_approved_pages()['place']['groups'], true),
+        'Standalone Gate Access must be removed from the shared questionnaire and public report.');
+    $assert(array_slice($groups['vehicle_access'][1], -4) === $gateKeys,
+        'Road gate parent, type, and hours must be last in Vehicle Access.');
+    foreach ($gateKeys as $key) {
+        $assert(($fields[$key]['layout_section'] ?? '') === 'getting_there'
+            && ($fields[$key]['layout_group'] ?? '') === 'vehicle_access'
+            && ($fields[$key]['approved_question_group'] ?? '') === 'vehicle_access',
+            'Road gate question must use Vehicle Access in every interface: ' . $key);
+    }
+    $vehicleKeys = array_keys(array_filter($fields,
+        static fn(array $field): bool => ($field['layout_section'] ?? '') === 'getting_there'
+            && ($field['layout_group'] ?? '') === 'vehicle_access'));
+    $assert(array_slice($vehicleKeys, -4) === $gateKeys,
+        'Shared editable field order must place the gate questions last.');
+    $assert(array_slice(array_keys(llama_place_report_group_eligible_questions($fields)['vehicle_access']['fields']), -4) === $gateKeys,
+        'Public and approved questionnaire order must place the gate questions last.');
 
     foreach ([
         'place_entrance_gate',
@@ -2868,7 +2886,6 @@ $check('Parking clearance Unlimited and public Scout Report section icons', stat
         'seasonal_access' => 'snowflake',
         'rules_public' => 'file-text',
         'nearest_services' => 'wrench',
-        'gate_access' => 'gate',
         'connectivity_public' => 'antenna-bars-5',
         'daytime' => 'sun',
         'nighttime' => 'moon-stars',
