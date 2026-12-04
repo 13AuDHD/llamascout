@@ -69,7 +69,7 @@ function llama_place_report_apply_site_accessibility_metadata(
             'Approximate distance from the nearest practical vehicle parking position to the usable Site area.',
 
         'accessible_picnic_table' =>
-            'Whether the picnic table assigned to this Site is designed or arranged for accessible use.',
+            'Whether the picnic table at this Site is designed or arranged for accessible use. Answer No if no accessible table is available at this Site.',
     ];
 
     foreach ($help as $key => $text) {
@@ -81,7 +81,7 @@ function llama_place_report_apply_site_accessibility_metadata(
 
     if (isset($fields['accessible_picnic_table'])) {
         $fields['accessible_picnic_table']['applicable_if'] = [[
-            'field' => 'amenity_picnic_table',
+            'field' => 'amenity_shared_picnic_table',
             'operator' => 'equals',
             'value' => '1',
         ]];
