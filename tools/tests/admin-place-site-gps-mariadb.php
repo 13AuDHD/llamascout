@@ -137,3 +137,63 @@ $check((int) $db->query(
 )->fetchColumn() === 2, 'Committed Site coordinate changes must be audited once each.');
 
 echo "PASS: MariaDB Site GPS save, parent isolation, mapped pin guard, clear, audit and rollback.\n";
+
+ 
+// #335: bounded read cost, canonical precedence, zero/No, owner isolation,
+// empty galleries and deterministic image ordering on actual MariaDB.
+require_once dirname(__DIR__, 2) . '/app/place-campsite-media.php';
+$db->exec("CREATE TABLE place_report_scoped_answers (
+    place_id BIGINT, scope_type VARCHAR(20), scope_source VARCHAR(40),
+    scope_id BIGINT, field_key VARCHAR(100), value_json LONGTEXT
+) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_report_current_answers (
+    place_id BIGINT, target_scope VARCHAR(20), target_source VARCHAR(40),
+    target_id BIGINT, question_key VARCHAR(100), answer_state VARCHAR(20), value_json LONGTEXT
+) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_campsite_images (
+    id BIGINT PRIMARY KEY, place_id BIGINT, campsite_id BIGINT,
+    src VARCHAR(255), alt_text VARCHAR(255), is_featured TINYINT, sort_order INT
+) ENGINE=InnoDB");
+$siteInsert = $db->prepare('INSERT INTO place_campsites (id,place_id,site_name,is_active) VALUES (?,1,?,1)');
+$legacyInsert = $db->prepare("INSERT INTO place_report_scoped_answers VALUES
+    (1,'site','campsite_record',?,'connectivity_overall','5')");
+$currentInsert = $db->prepare("INSERT INTO place_report_current_answers VALUES
+    (1,'site','campsite_record',?,'connectivity_overall','answered','0')");
+for ($id=100; $id<220; $id++) {
+    $siteInsert->execute([$id,'Site '.$id]);
+    $legacyInsert->execute([$id]);
+    $currentInsert->execute([$id]);
+}
+$db->exec("INSERT INTO place_report_scoped_answers VALUES
+    (2,'site','campsite_record',100,'connectivity_overall','4'),
+    (1,'site','campsite_record',14,'connectivity_overall','3'),
+    (1,'site','campsite_record',100,'pets_allowed','false')");
+$db->exec("INSERT INTO place_campsite_images VALUES
+    (1,1,100,'/second.jpg','',0,0), (2,1,100,'/first.jpg','',1,1),
+    (3,2,100,'/wrong-place.jpg','',1,0), (4,1,14,'/wrong-owner.jpg','',1,0)");
+$db->exec("UPDATE place_campsites SET is_active=0 WHERE id=13");
+$db->exec("INSERT INTO place_campsite_images VALUES (5,1,13,'/inactive.jpg','',1,0)");
+$selects = static fn(): int => (int) $db->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch(PDO::FETCH_NUM)[1];
+// Warm the existing current-store availability check before measuring.
+$check(llama_report_current_store_available($db), 'Current store fixture must be visible.');
+foreach ([1,33,120] as $count) {
+    $ids = range(100, 99+$count);
+    $before = $selects();
+    $answers = admin_place_campsite_override_catalog($db, 1, $ids);
+    $after = $selects();
+    $check($after-$before === 2, 'Answer reads must remain two for '.$count.' Sites.');
+    $check(count($answers)===$count, 'Only requested Site targets are returned.');
+    $expected = llama_place_report_answer_form_value(llama_report_question('connectivity_overall'), 0);
+    $check($answers[100]['connectivity_overall']===$expected, 'Canonical zero must override legacy five.');
+    $check($answers[100]['pets_allowed']===llama_place_report_answer_form_value(llama_report_question('pets_allowed'), false),
+        'Legacy explicit No must remain recorded.');
+}
+$before = $selects();
+$galleries = llama_place_campsite_images_for_place($db, 1);
+$check($selects()-$before===1, 'All Site photo galleries use one SELECT.');
+$check(count($galleries)===1 && array_column($galleries[100],'id')===[2,1],
+    'Photos must retain order and exclude foreign/inactive owners.');
+$db->exec('DROP TABLE place_campsite_images, place_report_current_answers, place_report_scoped_answers');
+$db->exec('DELETE FROM place_campsites WHERE id BETWEEN 100 AND 219');
+$db->exec('UPDATE place_campsites SET is_active=1 WHERE id=13');
+echo "PASS: 1/33/120 Site answer reads use two SELECTs; galleries use one SELECT.\n";

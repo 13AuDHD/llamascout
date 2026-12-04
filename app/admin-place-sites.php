@@ -320,6 +320,58 @@ function admin_place_campsite_effective_form_values(
     return admin_place_apply_site_overrides($values, $overrides);
 }
 
+/**
+ * Request-local direct Site answers. Only canonical active Site IDs from
+ * the already-loaded Place catalog are consumed. Do not cache across saves.
+ * Keep legacy fallback, canonical precedence and the single-reader filters.
+ */
+function admin_place_campsite_override_catalog(PDO $db, int $placeId, array $siteIds): array
+{
+    $ids = array_fill_keys(array_map('intval', $siteIds), true);
+    if (!$ids) return [];
+    $result = [];
+    try {
+        $stmt = $db->prepare("SELECT scope_id, field_key, value_json
+            FROM place_report_scoped_answers
+            WHERE place_id = ? AND scope_type = 'site' AND scope_source = 'campsite_record'"
+            . ($db->inTransaction() ? ' FOR UPDATE' : ''));
+        $stmt->execute([$placeId]);
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $id = (int) $row['scope_id'];
+            if (!isset($ids[$id])) continue;
+            $key = (string) $row['field_key'];
+            $field = llama_report_question($key);
+            if (!is_array($field)
+                || !in_array('site', (array) ($field['report_scopes'] ?? []), true)
+                || !empty($field['location_field'])) continue;
+            $result[$id][$key] = json_decode((string) $row['value_json'], true, 512, JSON_THROW_ON_ERROR);
+        }
+    } catch (PDOException $exception) {
+        if (!in_array((string) ($exception->errorInfo[1] ?? ''), ['1146', '42S02'], true)) throw $exception;
+        // Match the old single-Site reader when the legacy table is absent.
+        return [];
+    }
+    if (llama_report_current_store_available($db)) {
+        $stmt = $db->prepare("SELECT target_id, question_key, answer_state, value_json
+            FROM place_report_current_answers
+            WHERE place_id = ? AND target_scope = 'site' AND target_source = 'campsite_record'");
+        $stmt->execute([$placeId]);
+        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            $id = (int) $row['target_id'];
+            if (!isset($ids[$id])) continue;
+            $answer = llama_report_current_store_decode($row, 'site');
+            if ($answer !== null) {
+                $result[$id][(string) $row['question_key']] = $answer['state'] === 'unknown'
+                    ? llama_place_report_unknown_token() : $answer['value'];
+            }
+        }
+    }
+    foreach ($result as $id => $values) {
+        $result[$id] = admin_place_apply_site_overrides([], $values);
+    }
+    return $result;
+}
+
 function admin_place_campsite_form_catalog(PDO $db, int $placeId): array
 {
     $catalog = [];
@@ -333,7 +385,17 @@ function admin_place_campsite_form_catalog(PDO $db, int $placeId): array
         }
     }
 
-    foreach (llama_report_targets($db, $placeId) as $target) {
+    $targets = llama_report_targets($db, $placeId);
+    $eligible = [];
+    foreach ($targets as $target) {
+        if (($target['scope'] ?? '') === 'site' && ($target['source'] ?? '') === 'campsite_record'
+            && isset($canonicalSites[(int) $target['id']])) {
+            $eligible[] = (int) $target['id'];
+        }
+    }
+    $overridesBySite = admin_place_campsite_override_catalog($db, $placeId, $eligible);
+
+    foreach ($targets as $target) {
         if ((string) ($target['scope'] ?? '') !== 'site') {
             continue;
         }
@@ -388,12 +450,7 @@ function admin_place_campsite_form_catalog(PDO $db, int $placeId): array
                 $site
             );
 
-        $overrideValues =
-            admin_place_campsite_override_form_values(
-                $db,
-                $placeId,
-                $targetId
-            );
+        $overrideValues = $overridesBySite[$targetId] ?? [];
 
         $formValues =
             admin_place_apply_site_overrides(

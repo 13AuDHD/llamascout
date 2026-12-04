@@ -63,7 +63,8 @@ $remainingPhotos = max(0, llama_location_gallery_photo_limit('place') - count($i
 $siteIdentityState =
     llama_place_site_identity_normalize_place(
         $db,
-        $placeId
+        $placeId,
+        true
     );
 
 if (
@@ -265,84 +266,28 @@ foreach ($adminPlaceAreas as $area) {
     ];
 }
 
+// The Site catalog already intersects active campsite records with verified
+// report targets. Read each gallery once in a Place-scoped batch rather
+// than repeating target discovery and campsite hydration for every Site.
+$siteGalleries = $adminPlaceCampsites
+    ? llama_place_campsite_images_for_place($db, $placeId) : [];
 foreach ($adminPlaceCampsites as $site) {
-    $selectorValue =
-        trim(
-            (string) (
-                $site['id']
-                ?? ''
-            )
-        );
-
-    if ($selectorValue === '') {
+    $selectorValue = (string) ($site['id'] ?? '');
+    $siteId = (int) ($site['scope_id'] ?? 0);
+    if ($siteId < 1 || $selectorValue !== 'campsite_record:' . $siteId) {
         continue;
     }
-
-    try {
-        $target =
-            admin_place_report_photo_target(
-                $db,
-                $placeId,
-                [
-                    'selected_campsite_id' =>
-                        $selectorValue,
-                ]
-            );
-
-        if (
-            (string) (
-                $target['scope']
-                ?? ''
-            ) !== 'site'
-        ) {
-            continue;
-        }
-
-        $photos =
-            admin_place_report_target_images(
-                $db,
-                $placeId,
-                $target
-            );
-
-        $adminPlacePhotoTargets[
-            'site:' . $selectorValue
-        ] = [
-            'label' =>
-                (string) (
-                    $site['label']
-                    ?? $target['label']
-                    ?? 'Site'
-                ),
-
-            'scope' => 'site',
-            'source' => 'campsite_record',
-            'id' =>
-                (int) (
-                    $target['id']
-                    ?? 0
-                ),
-
-            'supported' => true,
-            'max' => llama_location_gallery_photo_limit('site'),
-            'photos' =>
-                $serializePhotos(
-                    $photos
-                ),
-        ];
-    } catch (
-        InvalidArgumentException
-        | RuntimeException
-        $exception
-    ) {
-        /*
-         * Site identity normalization runs before this catalog is built.
-         * A failure here is an integrity problem, not a second kind of Site.
-         * Keep it out of the normal photo target list.
-         */
-        continue;
-    }
+    $adminPlacePhotoTargets['site:' . $selectorValue] = [
+        'label' => (string) ($site['label'] ?? 'Site'),
+        'scope' => 'site',
+        'source' => 'campsite_record',
+        'id' => $siteId,
+        'supported' => true,
+        'max' => llama_location_gallery_photo_limit('site'),
+        'photos' => $serializePhotos($siteGalleries[$siteId] ?? []),
+    ];
 }
+unset($siteGalleries);
 
 $stats = admin_dashboard_stats($db);
 $adminNavCounts = [

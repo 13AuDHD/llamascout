@@ -453,7 +453,8 @@ function llama_place_site_identity_ensure_target(
  */
 function llama_place_site_identity_normalize_place(
     PDO $db,
-    int $placeId
+    int $placeId,
+    bool $skipEstablished = false
 ): array {
     if ($placeId < 1) {
         return [
@@ -465,12 +466,15 @@ function llama_place_site_identity_normalize_place(
 
     $stmt =
         $db->prepare(
-            'SELECT id
-             FROM place_map_features
-             WHERE place_id = ?
-               AND feature_type = "camping_site"
-               AND is_active = 1
-             ORDER BY sort_order ASC, id ASC'
+            'SELECT mf.id, COUNT(cs.id) AS active_count, MIN(cs.id) AS campsite_id
+             FROM place_map_features mf
+             LEFT JOIN place_campsites cs ON cs.place_id = mf.place_id
+                 AND cs.map_feature_id = mf.id AND cs.is_active = 1
+             WHERE mf.place_id = ?
+               AND mf.feature_type = "camping_site"
+               AND mf.is_active = 1
+             GROUP BY mf.id, mf.sort_order
+             ORDER BY mf.sort_order ASC, mf.id ASC'
         );
 
     $stmt->execute([
@@ -482,14 +486,18 @@ function llama_place_site_identity_normalize_place(
     $errors = [];
 
     foreach (
-        $stmt->fetchAll(
-            PDO::FETCH_COLUMN
-        )
-        ?: []
-        as $rawFeatureId
+        $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []
+        as $row
     ) {
-        $featureId =
-            (int) $rawFeatureId;
+        $featureId = (int) $row['id'];
+        // Normalization of an already-linked Site is a no-op. On ordinary
+        // Admin reads avoid acquiring and releasing two locks per Site.
+        // Unlinked or ambiguous records still take the full repair path.
+        if ($skipEstablished && !$db->inTransaction() && (int) $row['active_count'] === 1) {
+            $siteIds[$featureId] = (int) $row['campsite_id'];
+            $normalized++;
+            continue;
+        }
 
         if ($featureId < 1) {
             continue;
