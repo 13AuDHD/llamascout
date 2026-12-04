@@ -66,6 +66,14 @@ llama_enforce_verified_email_session(db());
  */
 llama_protect_external_lookup_request();
 
+// Keep shared service definitions available to existing endpoints without running jobs.
+require_once __DIR__ . '/promotion-campaigns.php';
+require_once __DIR__ . '/newsletters.php';
+require_once __DIR__ . '/support.php';
+require_once __DIR__ . '/support-inbox.php';
+require_once __DIR__ . '/shop-maintenance.php';
+require_once __DIR__ . '/scout-maintenance.php';
+
 // Scheduled work belongs to the authenticated Admin dashboard or CLI runner,
 // not to normal web requests, map APIs, or questionnaire saves.
 if (!(PHP_SAPI === 'cli' && defined('LLAMA_MAINTENANCE_CLI') && LLAMA_MAINTENANCE_CLI)) {
