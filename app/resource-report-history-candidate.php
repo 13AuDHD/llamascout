@@ -36,6 +36,9 @@ function llama_resource_history_candidate_schema(): array
         'service_question_candidates' => $candidateQuestions,
         'experience_occurrences' => $occurrences,
     ];
+    if (llama_place_report_rating_scale_version() === 2) {
+        $definition['rating_scale_version'] = 2;
+    }
     $json = llama_scout_report_json($definition);
 
     return [
