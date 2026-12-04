@@ -187,7 +187,7 @@ function llama_place_report_apply_camping_profiles(array &$fields): void
 
     // Owner approval: Picnic Table also applies at scenic overlooks and fairgrounds.
     llama_place_report_append_applicable($fields, [
-        'amenity_picnic_table',
+        'amenity_picnic_table', 'amenity_shared_picnic_table',
     ], [[
         'field' => 'type',
         'operator' => 'in',
