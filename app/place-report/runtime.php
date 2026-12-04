@@ -466,7 +466,8 @@ function llama_place_report_is_answered_input(
         return false;
     }
 
-    if ($value === llama_place_report_unanswered_token()) {
+    if ($value === llama_place_report_unanswered_token()
+        || $value === llama_place_report_unknown_token() || $value === 'unknown') {
         return false;
     }
 
