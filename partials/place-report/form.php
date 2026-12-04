@@ -816,6 +816,7 @@ $renderField =
                                 ? 'permission'
                                 : 'rating'
                         ) ?>"
+                    <?php if ($type === 'rating'): ?>data-rating-min="<?= llama_place_report_rating_min() ?>"<?php endif; ?>
                 >
 
                     <div class="add-place-radio-row">
@@ -902,7 +903,7 @@ $renderField =
 
 
                                 <?php for (
-                                    $i = 1;
+                                    $i = llama_place_report_rating_min();
                                     $i <= 5;
                                     $i++
                                 ): ?>
@@ -925,8 +926,8 @@ $renderField =
                                         <span>
                                             <?= $i ?>
                                         </span>
-                                        <?php if ($i === 1 || $i === 5): ?>
-                                            <span class="scout-card-answer-help"><?= $e($i === 1 ? ($field['low'] ?? 'Low') : ($field['high'] ?? 'High')) ?></span>
+                                        <?php if ($i === llama_place_report_rating_min() || $i === 5): ?>
+                                            <span class="scout-card-answer-help"><?= $e($i === llama_place_report_rating_min() ? ($field['low'] ?? 'Low') : ($field['high'] ?? 'High')) ?></span>
                                         <?php endif; ?>
 
                                     </label>
@@ -955,7 +956,7 @@ $renderField =
 
                     <?php if ($type === 'rating'): ?>
                         <div class="add-place-radio-help">
-                            <span>1 = <?= $e($field['low'] ?? 'Low') ?></span>
+                            <span><?= llama_place_report_rating_min() ?> = <?= $e($field['low'] ?? 'Low') ?></span>
                             <span>5 = <?= $e($field['high'] ?? 'High') ?></span>
                         </div>
                     <?php endif; ?>
