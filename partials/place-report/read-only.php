@@ -129,7 +129,6 @@ if ($placeReportReadMode === 'scout-report') {
         'road_conditions' => 'road',
         'vehicle_access' => 'car',
         'seasonal_access' => 'snowflake',
-        'gate_access' => 'gate',
         'nearest_services' => 'wrench',
         'rules_public' => 'file-text',
         'connectivity_public' => 'antenna-bars-5',

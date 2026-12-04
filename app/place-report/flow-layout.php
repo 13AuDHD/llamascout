@@ -142,6 +142,8 @@ function llama_place_report_layout_assignments(): array
             'sedan_accessible', 'high_clearance_recommended',
             'four_wheel_drive_recommended',
             'approach_turnaround_available', 'approach_overhead_obstacles',
+            'approach_gate_present', 'approach_gate_access_type',
+            'approach_gate_opens', 'approach_gate_closes',
         ],
 
         'getting_there:seasonal_access' => [
@@ -161,9 +163,7 @@ function llama_place_report_layout_assignments(): array
 
         'getting_there:access_restrictions' => [
             'approach_road_type', 'approach_permit_required',
-            'approach_fee_required', 'approach_road_fee', 'approach_gate_present',
-            'approach_gate_access_type', 'approach_gate_opens',
-            'approach_gate_closes',
+            'approach_fee_required', 'approach_road_fee',
         ],
 
         'place:information_location' => [
