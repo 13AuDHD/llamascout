@@ -325,6 +325,12 @@ function llama_place_update_build_changes(
         }
         $raw = $input[$key];
 
+        // An unchanged published fact (including a historical contact value
+        // that predates current validation) is never a fresh proposal.
+        if (llama_place_update_prefill_fact($field)
+            && !isset($currentUnknownLookup[$key])
+            && llama_place_update_value_equal($raw, $current[$path] ?? null, $field)) continue;
+
         $submissionAnswer =
             null;
 
@@ -934,6 +940,12 @@ function llama_place_update_submit(
     llama_place_update_assert_applicable(
         $current, $currentUnknownFields, $proposed, $unknownFields
     );
+    foreach ($proposed as $path => $_value) {
+        if (!empty(llama_place_update_definitions()[$path]['ledger_only'])
+            && !llama_report_current_store_available($db)) {
+            throw new RuntimeException('Contact corrections require the current-answer store.');
+        }
+    }
 
 
     $photoToken =
