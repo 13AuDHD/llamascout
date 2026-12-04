@@ -109,7 +109,7 @@ function llama_site_parent_place_choices(PDO $db, string $needle = '', int $user
 function llama_site_pending_parent_context(array $data): array
 {
     $context = ['type' => (string) $data['type']];
-    foreach (['amenity_wifi', 'amenity_toilets'] as $key) {
+    foreach (['amenity_wifi', 'amenity_toilets', 'amenity_shared_picnic_table'] as $key) {
         if (llama_place_report_answer_state($data, $key) !== 'unanswered') {
             $context[$key] = llama_place_report_form_value_from_data($data, $key);
         }
@@ -209,7 +209,7 @@ function llama_site_parent_report_context(PDO $db, int $placeId): array
         llama_place_report_current_place_answers($db, $placeId)
     );
     $context = ['type' => $type];
-    foreach (['amenity_wifi', 'amenity_toilets'] as $key) {
+    foreach (['amenity_wifi', 'amenity_toilets', 'amenity_shared_picnic_table'] as $key) {
         if (array_key_exists($key, $values)) {
             $context[$key] = llama_place_report_answer_form_value(
                 llama_report_questions()[$key], $values[$key]
