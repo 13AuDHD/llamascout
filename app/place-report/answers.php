@@ -67,6 +67,17 @@ function llama_place_report_clock_label(string $value): string
         . ($hour < 12 ? ' AM' : ' PM');
 }
 
+/** Recognize retired transport/choice tokens without erasing free-text notes. */
+function llama_place_report_is_retired_unknown_choice(array $field, mixed $raw): bool
+{
+    if ($raw === llama_place_report_unknown_token()) return true;
+    if ($raw !== 'unknown') return false;
+    return ($field['type'] ?? '') === 'tri'
+        || (in_array($field['type'] ?? '', ['select', 'multiselect'], true)
+            && (array_key_exists('unknown', (array) ($field['options'] ?? []))
+                || array_key_exists('unknown', (array) ($field['legacy_values'] ?? []))));
+}
+
 /** Canonical answer contract. Transport tokens never become published facts. */
 function llama_place_report_parse_answer(array $field, mixed $raw): array
 {
@@ -76,6 +87,12 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
     $invalid = static function (string $reason) use ($label): never {
         throw new InvalidArgumentException($label . ': ' . $reason);
     };
+    // After the coordinated cutover, legacy Unknown transports are omissions,
+    // never explicit observations. Keep pre-cutover compatibility for migration.
+    $removeUnknown = llama_place_report_rating_min() === 0;
+    if ($removeUnknown && llama_place_report_is_retired_unknown_choice($field, $raw)) {
+        return ['state' => 'unanswered', 'value' => null];
+    }
     if ($raw === llama_place_report_unknown_token()) {
         if (empty($field['allow_unknown'])) {
             $invalid('Unknown is not an available answer.');
@@ -92,10 +109,16 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
         $values = [];
         $options = (array) ($field['options'] ?? []);
         foreach ($raw as $item) {
+            if ($removeUnknown && llama_place_report_is_retired_unknown_choice($field, $item)) {
+                continue;
+            }
             if (!is_scalar($item) || !array_key_exists((string) $item, $options)) {
                 $invalid('Choose only available answers.');
             }
             $values[(string) $item] = true;
+        }
+        if ($removeUnknown && $raw !== [] && $values === []) {
+            return ['state' => 'unanswered', 'value' => null];
         }
         // An explicitly inapplicable guest setup cannot coexist with a
         // positive permitted setup. Validate on the server, not only via UI.
@@ -362,11 +385,11 @@ function llama_place_report_submission_answer_contract_issues(): array
         );
 
     if (
-        $unknown['state'] !== 'unknown'
-        || $unknown['recorded'] !== true
+        $unknown['state'] !== (llama_place_report_rating_min() === 0 ? 'unanswered' : 'unknown')
+        || $unknown['recorded'] !== (llama_place_report_rating_min() !== 0)
         || $unknown['value'] !== null
-        || $unknown['scoped_value']
-            !== llama_place_report_unknown_token()
+        || $unknown['scoped_value'] !== (llama_place_report_rating_min() === 0
+            ? null : llama_place_report_unknown_token())
     ) {
         $issues[] =
             'Submission-answer Unknown contract mismatch.';
@@ -562,7 +585,7 @@ function llama_place_report_mirror_value(mixed $value, string $transform): mixed
 
     return (float) $value >= 4
         ? true
-        : ((float) $value <= 2 && (float) $value >= 1
+        : ((float) $value <= 2 && (float) $value >= llama_place_report_rating_min()
             ? false
             : null);
 }

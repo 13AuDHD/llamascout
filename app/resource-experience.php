@@ -222,6 +222,10 @@ function llama_resource_experience_clean(mixed $raw, array $enabledServices): ar
                     continue;
                 }
                 $type = $question['type'];
+                $removeUnknown = llama_place_report_rating_min() === 0;
+                if ($removeUnknown && llama_place_report_is_retired_unknown_choice($question, $value)) {
+                    continue;
+                }
                 if ($type === 'multiselect') {
                     if (!is_array($value) || !array_is_list($value)
                         || count($value) > count($question['options'])) {
@@ -233,6 +237,10 @@ function llama_resource_experience_clean(mixed $raw, array $enabledServices): ar
                         }
                     }
                     $value = array_values(array_unique(array_map('strval', $value)));
+                    if ($removeUnknown) {
+                        $value = array_values(array_filter($value,
+                            static fn (string $choice): bool => !llama_place_report_is_retired_unknown_choice($question, $choice)));
+                    }
                     if (array_diff($value, array_keys($question['options']))) {
                         throw new InvalidArgumentException('Invalid choice for ' . $question['label'] . '.');
                     }
