@@ -282,6 +282,7 @@ function llama_rating_migration_published_unknown(PDO $db,array $fields): int
             $storage=llama_place_report_storage_definition($field);
             if (!$storage || !empty($field['scoped_only_storage'])) continue;
             $table=$storage['table']; $column=$storage['column'];
+            if (llama_rating_migration_absent_scoped_mirror($db,$table,$column)) continue;
             llama_rating_migration_assert_storage($db,[$table=>[$column=>false]]);
             $identity=$table==='places' ? 'id' : 'place_id';
             $where="`$identity`=?";
