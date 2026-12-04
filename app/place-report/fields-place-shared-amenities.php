@@ -44,7 +44,7 @@ function llama_place_report_add_shared_amenity_fields(
         ],
         'amenity_wifi' => [
             'Shared WiFi',
-            'WiFi provided by the Place in a shared area. Cellular coverage is recorded separately.',
+            'Whether the Place provides WiFi anywhere on its grounds. Signal quality is measured separately at each Site.',
         ],
         'amenity_dump_station' => [
             'Dump station',
@@ -188,6 +188,21 @@ function llama_place_report_add_shared_amenity_fields(
         'layout_section' => 'place',
         'layout_group' => 'shared_amenities',
     ];
+
+    $add('amenity_accessible_restrooms', 'Accessible restrooms?', 'amenities', 'tri',
+        'amenities.accessible_restrooms', $common + [
+            'scope_group' => 'place',
+            'help' => 'Whether at least one shared restroom at this Place is accessible. Do not infer this from the accessibility of a Site.',
+            'applicable_if' => [[
+                'field' => 'amenity_toilets', 'operator' => 'in',
+                'value' => ['pit', 'flush', 'portable', 'present_unknown_type'],
+            ]],
+        ]);
+    $add('amenity_shared_picnic_table', 'Picnic table available?', 'amenities', 'tri',
+        'amenities.shared_picnic_table', $common + [
+            'scope_group' => 'place',
+            'help' => 'Whether picnic tables are provided anywhere at this Place, including tables assigned to Sites. Accessibility is reported separately for individual Sites.',
+        ]);
 
     $add(
         'amenity_dog_park',
