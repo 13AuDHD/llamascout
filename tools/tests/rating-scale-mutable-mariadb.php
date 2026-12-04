@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once dirname(__DIR__,2) . '/app/place-report/rating-scale-mutable-migration.php';
+require_once dirname(__DIR__,2) . '/app/place-report/rating-scale-submission-migration.php';
 
 $dsn = getenv('LLAMA_RATING_MIGRATION_TEST_DSN') ?: '';
 if (!str_contains($dsn, 'dbname=llama_rating_migration_test;')) {
@@ -104,6 +104,104 @@ $assert((int)$scalar('SELECT COUNT(*) FROM site_settings')===0,'Worker never act
 $db->rollBack();
 $assert((int)$scalar('SELECT overall FROM place_connectivity WHERE id=1')===1,'Caller rollback restores legacy facts.');
 $assert($json('SELECT form_data FROM place_drafts WHERE id=1')===$draft,'Rollback restores draft.');
+// Exercise every mutable submission shape in the same transaction.
+$db->exec("CREATE TABLE IF NOT EXISTS places (id INT PRIMARY KEY) ENGINE=InnoDB");
+$db->exec("ALTER TABLE places ADD COLUMN place_report_answer_state JSON NULL");
+$db->exec("CREATE TABLE IF NOT EXISTS place_amenities (id INT PRIMARY KEY,place_id INT) ENGINE=InnoDB");
+$db->exec("ALTER TABLE place_amenities ADD COLUMN picnic_table TINYINT NULL");
+$db->exec("INSERT INTO places (id,place_report_answer_state) VALUES (1,'[\"amenity_picnic_table\"]')");
+$db->exec("INSERT INTO place_amenities (id,place_id,picnic_table) VALUES (1,1,1)");
+$db->exec("CREATE TABLE place_submissions (id INT PRIMARY KEY,submission_data JSON,revision_history JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_site_submissions (id INT PRIMARY KEY,submission_data JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_area_submissions (id INT PRIMARY KEY,answers_json JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_update_submissions (id INT PRIMARY KEY,proposed_changes JSON,original_values JSON,revision_history JSON) ENGINE=InnoDB");
+$db->exec("CREATE TABLE resource_submissions (id INT PRIMARY KEY,target_resource_id INT,base_snapshot CHAR(64),status VARCHAR(24),form_data JSON) ENGINE=InnoDB");
+$nested=['connectivity'=>['overall'=>1,'att'=>3],'amenities'=>['picnic_table'=>1,'wifi'=>false],
+    '_answer_state'=>['amenity_picnic_table'],'photos'=>[['path'=>'/test/1.jpg']],'description'=>'Unknown road; 1 mile'];
+$history=[['type'=>'needs-changes','review_notes'=>'Keep 1 mile','snapshot'=>['data'=>$nested,'photos'=>['/test/1.jpg']]],
+    ['type'=>'resubmitted','changes'=>[
+        ['field'=>'connectivity_overall','before_state'=>'answered','before_value'=>1,'after_state'=>'answered','after_value'=>4],
+        ['field'=>'amenity_picnic_table','before_state'=>'unknown','before_value'=>1,'after_state'=>'answered','after_value'=>false],
+    ]]];
+$encode=static fn($v)=>llama_rating_migration_json($v);
+$db->prepare('INSERT INTO place_submissions VALUES (1,?,?)')->execute([$encode($nested),$encode($history)]);
+$site=['answers'=>['site_wifi_rating'=>'1','site_potable_water'=>false,'max_people'=>1,'daytime_noise'=>$unknown],
+    'site_name'=>'1','photos'=>[['path'=>'/site/1.jpg']]];
+$db->prepare('INSERT INTO place_site_submissions VALUES (1,?)')->execute([$encode($site)]);
+$area=['answers'=>['facility_cleanliness'=>'1','facility_toilet_count'=>1,'facility_toilet_paper'=>$unknown],'coordinates'=>'1, 2'];
+$db->prepare('INSERT INTO place_area_submissions VALUES (1,?),(2,?)')->execute([$encode($area),$encode($area['answers'])]);
+$proposed=['connectivity.overall'=>1,'amenities.wifi'=>false,'amenities.picnic_table'=>null];
+$original=['connectivity.overall'=>2,'amenities.wifi'=>1,'amenities.picnic_table'=>1];
+$updateHistory=[['type'=>'submitted','proposed'=>$proposed,'original'=>$original,'unknown_fields'=>['amenity_picnic_table'],
+    'original_unknown_fields'=>['amenity_wifi'],'contributor_notes'=>'unknown location, 1 mile']];
+$db->prepare('INSERT INTO place_update_submissions VALUES (1,?,?,?)')->execute([$encode($proposed),$encode($original),$encode($updateHistory)]);
+$scoped=['__scoped_report__'=>['scope'=>'site','source'=>'campsite_record','id'=>2,'answers'=>['site_wifi_rating'=>'1','site_potable_water'=>false,'daytime_noise'=>$unknown],
+    'site_identity'=>['site_number'=>'1']]];
+$scopedOriginal=['__scoped_report__'=>['answers'=>[
+    'site_wifi_rating'=>['recorded'=>true,'value'=>'1','effective_recorded'=>true,'effective_value'=>'1'],
+    'site_potable_water'=>['recorded'=>true,'value'=>$unknown,'effective_recorded'=>true,'effective_value'=>$unknown],
+    'daytime_noise'=>['recorded'=>true,'value'=>2],
+    ],'site_identity'=>['site_number'=>'2']]];
+$db->prepare('INSERT INTO place_update_submissions VALUES (2,?,?,?)')->execute([$encode($scoped),$encode($scopedOriginal),$encode([])]);
+$oldScoped=['__scoped_report__'=>['scope'=>'site','id'=>2,'field_key'=>'site_wifi_rating','value'=>'1']];
+$oldPrior=['__scoped_report__'=>['recorded'=>true,'value'=>'1']];
+$db->prepare('INSERT INTO place_update_submissions VALUES (3,?,?,?)')->execute([$encode($oldScoped),$encode($oldPrior),$encode([])]);
+$load=static function(PDO $db,int $id):array {
+    $q=$db->prepare('SELECT experience_json FROM resources WHERE id=?'); $q->execute([$id]);
+    $v=$q->fetchColumn(); return $v===false ? [] : ['experience'=>json_decode($v,true,512,JSON_THROW_ON_ERROR)];
+};
+$hash=static fn(array $v):string=>hash('sha256',llama_rating_migration_json($v));
+$oldHash=$hash($load($db,1)); $staleHash=str_repeat('f',64);
+$resourceSubmission=['experience'=>$resource,'_resource_observation'=>['experience'=>$resource,'notes'=>'unknown'],
+    '_photos'=>[['path'=>'/resource/1.jpg']],'parent_place_id'=>1];
+$db->prepare("INSERT INTO resource_submissions VALUES (1,1,?,'pending',?),(2,1,?,'needs-changes',?),(3,1,?,'approved',?)")
+    ->execute([$oldHash,$encode($resourceSubmission),$staleHash,$encode($resourceSubmission),$oldHash,$encode($resourceSubmission)]);
+$db->beginTransaction();
+$all=llama_rating_scale_migrate_mutable_and_submissions($db,$load,$hash);
+$assert($all['published_unknown']===1 && $json('SELECT place_report_answer_state FROM places WHERE id=1')===[],
+    'Remove published Unknown metadata.');
+$assert($scalar('SELECT picnic_table FROM place_amenities WHERE id=1')===null,'Clear masked legacy value rather than expose default.');
+$next=$json('SELECT submission_data FROM place_submissions WHERE id=1');
+$assert($next['connectivity']===['overall'=>0,'att'=>3] && $next['amenities']===['picnic_table'=>null,'wifi'=>false]
+    && !isset($next['_answer_state']) && $next['description']===$nested['description'] && $next['photos']===$nested['photos'],
+    'Nested Place submission preserves facts and photos, clears Unknown.');
+$events=$json('SELECT revision_history FROM place_submissions WHERE id=1');
+$assert($events[0]['snapshot']['data']===$next && $events[0]['review_notes']===$history[0]['review_notes']
+    && $events[1]['changes'][0]['before_value']===0
+    && $events[1]['changes'][1]['before_state']==='unanswered' && $events[1]['changes'][1]['before_value']===null
+    && $events[1]['changes'][1]['after_value']===false,'Revision snapshots and diffs migrate without removing event identity.');
+$next=$json('SELECT submission_data FROM place_site_submissions WHERE id=1');
+$assert($next['answers']===['site_wifi_rating'=>'0','site_potable_water'=>false,'max_people'=>1] && $next['site_name']==='1','Standalone Site submission.');
+$assert($json('SELECT answers_json FROM place_area_submissions WHERE id=1')===['answers'=>['facility_cleanliness'=>'0','facility_toilet_count'=>1],'coordinates'=>'1, 2']
+    && $json('SELECT answers_json FROM place_area_submissions WHERE id=2')===['facility_cleanliness'=>'0','facility_toilet_count'=>1],'Both Area payload layouts.');
+$assert($json('SELECT proposed_changes FROM place_update_submissions WHERE id=1')===['connectivity.overall'=>0,'amenities.wifi'=>false]
+    && $json('SELECT original_values FROM place_update_submissions WHERE id=1')===['connectivity.overall'=>2,'amenities.wifi'=>null,'amenities.picnic_table'=>1],
+    'Update proposed Unknown is omitted; original Unknown becomes missing baseline.');
+$events=$json('SELECT revision_history FROM place_update_submissions WHERE id=1');
+$assert($events[0]['unknown_fields']===[] && $events[0]['original_unknown_fields']===[]
+    && $events[0]['contributor_notes']===$updateHistory[0]['contributor_notes'],'Update event flags and notes.');
+$next=$json('SELECT proposed_changes FROM place_update_submissions WHERE id=2')['__scoped_report__'];
+$prior=$json('SELECT original_values FROM place_update_submissions WHERE id=2')['__scoped_report__'];
+$assert($next['answers']===['site_wifi_rating'=>'0','site_potable_water'=>false] && $next['site_identity']===['site_number'=>'1']
+    && $prior['answers']['site_wifi_rating']['effective_value']==='0'
+    && $prior['answers']['site_potable_water']===['recorded'=>false,'value'=>null,'effective_recorded'=>false,'effective_value'=>null],
+    'Scoped proposal and effective/direct baselines.');
+$next=$json('SELECT proposed_changes FROM place_update_submissions WHERE id=3')['__scoped_report__'];
+$assert($next['answers']===['site_wifi_rating'=>'0'] && !isset($next['field_key']),'Legacy single-question scoped proposal.');
+$next=$json('SELECT form_data FROM resource_submissions WHERE id=1');
+$assert($next['experience']['toilet']['men']===['facility_cleanliness'=>'0','facility_toilet_count'=>'1']
+    && $next['_resource_observation']['experience']===$next['experience'] && $next['_photos']===$resourceSubmission['_photos'],
+    'Resource full and sparse observation payloads.');
+$assert($all['resource_baselines']===1 && $scalar('SELECT base_snapshot FROM resource_submissions WHERE id=1')===$hash($load($db,1))
+    && $scalar('SELECT base_snapshot FROM resource_submissions WHERE id=2')===$staleHash
+    && $scalar('SELECT base_snapshot FROM resource_submissions WHERE id=3')===$oldHash,
+    'Only previously matching active Resource update baseline is refreshed.');
+$assert(array_sum(llama_rating_scale_migrate_mutable_and_submissions($db,$load,$hash))===0,'Combined migration is repeat-safe before activation.');
+$db->rollBack();
+$assert($json('SELECT submission_data FROM place_submissions WHERE id=1')===$nested
+    && $scalar('SELECT base_snapshot FROM resource_submissions WHERE id=1')===$oldHash
+    && (int)$scalar('SELECT picnic_table FROM place_amenities WHERE id=1')===1,'Combined rollback restores payloads, masked value and hash.');
+echo "PASS: mutable submission and revision conversion, scoped baselines, published Unknown metadata, Resource conflict hashes.\n";
 $db->exec("INSERT INTO site_settings VALUES ('place_report_rating_scale_version','2')");
 $db->beginTransaction();
 $rejected=false;
