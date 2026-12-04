@@ -1195,6 +1195,14 @@ $renderField =
                 ?>
 
 
+                <?php
+                // Imported historical email/URL values may not meet modern
+                // validation. Partial Updates validate only edited answers
+                // server-side, not unrelated prefilled fields.
+                if ($placeReportMode === 'update-report' && in_array($type, ['email','url'], true)) {
+                    $htmlType = 'text';
+                }
+                ?>
                 <?php if ($showNameRefresh): ?>
 
                     <div class="add-place-name-control">
@@ -1213,7 +1221,7 @@ $renderField =
                     value="<?= $e(
                         $current
                     ) ?>"
-                    <?= !empty(
+                    <?= $placeReportMode !== 'update-report' && !empty(
                         $field['required']
                     )
                         ? 'required'

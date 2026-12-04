@@ -28,7 +28,8 @@ function llama_place_report_review_changes(array $proposed, array $original,
                 'target_label' => ucfirst((string) ($payload['scope'] ?? '')) . ': ' . (string) ($payload['target_label'] ?? '')];
         }
     } else {
-        foreach (llama_place_report_published_definitions() as $path => $definition) {
+        require_once dirname(__DIR__) . '/place-update.php';
+        foreach (llama_place_update_definitions() as $path => $definition) {
             if (!array_key_exists($path, $proposed)) { continue; }
             $key = $definition['key'];
             $rows[] = ['path' => $path, 'definition' => $definition, 'old' => $original[$path] ?? null,

@@ -5,6 +5,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/place-report.php';
 require_once __DIR__ . '/points.php';
 require_once __DIR__ . '/access.php';
+require_once __DIR__ . '/place-report/contact-links.php';
+require_once __DIR__ . '/ridb-facility-details.php';
 
 
 /*
@@ -28,15 +30,27 @@ require_once __DIR__ . '/access.php';
 
 function llama_place_update_definitions(): array
 {
-    return llama_place_report_published_definitions();
+    $definitions = llama_place_report_published_definitions();
+    // Contact corrections belong to the current-answer ledger, never the
+    // imported official provider tables. Keep this adapter local to Update.
+    foreach (array_keys(llama_place_report_official_contact_baselines([])) as $key) {
+        $field = llama_report_question($key);
+        if (!$field || empty($field['scoped_only_storage'])
+            || !in_array('place', $field['report_scopes'], true)) continue;
+        $definitions[$field['storage']] = [
+            'shared' => $field, 'key' => $key, 'label' => $field['label'],
+            'section' => $field['section'], 'type' => $field['type'],
+            'ledger_only' => true,
+        ];
+    }
+    return $definitions;
 }
 
 
 function llama_place_update_allows_field(array $field): bool
 {
-    return !in_array($field['section'] ?? '', ['basic', 'location'], true)
-        && empty($field['location_field'])
-        && ($field['key'] ?? '') !== 'site_number';
+    return empty($field['derived']) && empty($field['pricing_managed'])
+        && !in_array($field['key'] ?? '', ['site_number', 'visited_at'], true);
 }
 
 
@@ -100,12 +114,34 @@ function llama_place_update_sections(): array
 
 function llama_place_update_current_values(PDO $db, int $placeId, bool $lock = false): array
 {
-    return llama_place_report_current_values($db, $placeId, $lock);
+    $values = llama_place_report_current_values($db, $placeId, $lock);
+    if (!llama_report_current_store_available($db)) return $values;
+    $current = llama_report_current_store_load($db, $placeId, 'place', 'place', $placeId);
+    $official = llama_place_report_official_contact_baselines(
+        llama_place_facility_public_data($db, $placeId)
+    );
+    return llama_place_update_contact_values($values, $current, $official);
 }
 
+/** Use recorded answers first; provider defaults remain read-only reference facts. */
+function llama_place_update_contact_values(array $values, array $current, array $official): array
+{
+    foreach (llama_place_update_definitions() as $path => $definition) {
+        if (empty($definition['ledger_only'])) continue;
+        $key = $definition['key'];
+        $answer = $current[$key] ?? null;
+        $values[$path] = is_array($answer)
+            ? ($answer['state'] === 'unknown' ? null : $answer['value'])
+            : (($official[$key] ?? '') !== '' ? $official[$key] : null);
+    }
+    return $values;
+}
 
 function llama_place_update_current_value(PDO $db, int $placeId, string $path, bool $lock = false): mixed
 {
+    if (!empty(llama_place_update_definitions()[$path]['ledger_only'])) {
+        return llama_place_update_current_values($db, $placeId, $lock)[$path] ?? null;
+    }
     return llama_place_report_current_value($db, $placeId, $path, $lock);
 }
 
@@ -202,6 +238,19 @@ function llama_place_update_assert_applicable(
         $current, $currentUnknownFields, $proposed, $proposedUnknownFields
     );
     $definitions = llama_place_update_definitions();
+    // A partial correction can keep one coordinate unchanged. Validate the
+    // resulting pair rather than demanding two deliberately changed values.
+    if (array_key_exists('latitude', $proposed) || array_key_exists('longitude', $proposed)) {
+        $coordinates = array_replace($current, $proposed);
+        $lat = $coordinates['latitude'] ?? null;
+        $lon = $coordinates['longitude'] ?? null;
+        if (!is_numeric($lat) || !is_numeric($lon)
+            || !is_finite((float)$lat) || !is_finite((float)$lon)
+            || abs((float)$lat) > 90 || abs((float)$lon) > 180
+            || ((float)$lat === 0.0 && (float)$lon === 0.0)) {
+            throw new InvalidArgumentException('Enter a valid Place latitude and longitude.');
+        }
+    }
     foreach ($proposed as $path => $value) {
         $field = $definitions[$path]['shared'] ?? null;
         if (!is_array($field) || !in_array('place', (array) ($field['report_scopes'] ?? []), true)
@@ -266,7 +315,7 @@ function llama_place_update_build_changes(
             continue;
         }
 
-        if ($limitToUpdateFields && !llama_place_update_allows_field($field)) {
+        if (!llama_place_update_allows_field($field)) {
             continue;
         }
 
@@ -275,6 +324,12 @@ function llama_place_update_build_changes(
             continue;
         }
         $raw = $input[$key];
+
+        // An unchanged published fact (including a historical contact value
+        // that predates current validation) is never a fresh proposal.
+        if (llama_place_update_prefill_fact($field)
+            && !isset($currentUnknownLookup[$key])
+            && llama_place_update_value_equal($raw, $current[$path] ?? null, $field)) continue;
 
         $submissionAnswer =
             null;
@@ -379,6 +434,10 @@ function llama_place_update_build_changes(
         // touched, reverting it to the published value must not create a
         // meaningless "changed" item for moderation.
         if (!$valueChanged && !$answerStateChanged) {
+            continue;
+        }
+        if ($newValue === null && !$newIsUnknown) {
+            // An empty Update control is not a request to erase a fact.
             continue;
         }
 
@@ -881,6 +940,12 @@ function llama_place_update_submit(
     llama_place_update_assert_applicable(
         $current, $currentUnknownFields, $proposed, $unknownFields
     );
+    foreach ($proposed as $path => $_value) {
+        if (!empty(llama_place_update_definitions()[$path]['ledger_only'])
+            && !llama_report_current_store_available($db)) {
+            throw new RuntimeException('Contact corrections require the current-answer store.');
+        }
+    }
 
 
     $photoToken =
@@ -1949,7 +2014,7 @@ function llama_place_update_approve(
         }
         $proposed[$path] = $answer['value'];
     }
-    $finalCoordinates = llama_place_report_current_values($db, $placeId, true);
+    $finalCoordinates = llama_place_update_current_values($db, $placeId, true);
     llama_place_update_assert_applicable(
         $finalCoordinates, $currentPublishedUnknown, $proposed, $explicitUnknownFields
     );
@@ -2053,6 +2118,12 @@ function llama_place_update_approve(
         $proposed
         as $path => $value
     ) {
+        if (!empty($definitions[$path]['ledger_only'])) {
+            if (!llama_report_current_store_available($db)) {
+                throw new RuntimeException('Contact corrections require the current-answer store.');
+            }
+            continue;
+        }
         llama_place_report_apply_published_field(
             $db,
             $placeId,
