@@ -193,7 +193,7 @@ $placeReportExistingPhotos = $isNeedsChanges
     ? llama_site_submission_photos((array) $revision['data'], $revisionId) : [];
 $placeReportMode = 'contributor';
 $placeReportOnlyScope = 'site';
-$placeReportContextKeys = ['type', 'amenity_wifi', 'amenity_toilets'];
+$placeReportContextKeys = ['type', 'amenity_wifi', 'amenity_toilets', 'amenity_shared_picnic_table'];
 $placeReportParentContext = $selectedParentPlace['context'] ?? [];
 $placeReportSiteIdentityPartial = __DIR__ . '/partials/place-report/site-identity-fields.php';
 $placeReportShowLocate = true;
