@@ -36,6 +36,7 @@ $contributionParentPlaceName = (string) ($place['name'] ?? '');
     <form method="post" class="resource-editor admin-linked-facility-form"
           data-resource-editor action="/place.php?id=<?= (int) $placeId ?>">
         <input type="hidden" name="place_id" value="<?= (int) $placeId ?>">
+        <input type="hidden" name="_rating_scale_version" value="<?= llama_place_report_rating_scale_version() ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
         <input type="hidden" name="place_admin_action" value="save-linked-facility">
         <input type="hidden" name="facility_resource_id" value="<?= (int) ($resource['id'] ?? 0) ?>">
