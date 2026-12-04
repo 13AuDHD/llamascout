@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/resource-submissions.php';
+require_once __DIR__ . '/app/place-report.php';
 
 require_verified_email();
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    llama_place_report_require_rating_version_page($_POST);
+}
 $userId = (int) (current_user()['id'] ?? 0);
 $db = db();
 $posted = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
