@@ -91,7 +91,7 @@ function llama_place_report_apply_site_applicability(
 
     /*
      * Accessible picnic-table status belongs to the individual Site because
-     * its accessibility can differ across Sites even when the Place provides tables.
+     * the picnic table itself is Site-owned.
      */
     llama_place_report_set_applicable(
         $fields,
@@ -103,7 +103,7 @@ function llama_place_report_apply_site_applicability(
                 'value' => $sitePlaceTypes,
             ],
             [
-                'field' => 'amenity_shared_picnic_table',
+                'field' => 'amenity_picnic_table',
                 'operator' => 'equals',
                 'value' => '1',
             ],
