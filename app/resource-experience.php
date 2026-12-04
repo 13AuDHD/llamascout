@@ -51,6 +51,9 @@ function llama_resource_experience_manifest(): array
             'facility_accessible_shower', 'facility_changing_area',
             'facility_shower_storage', 'service_access_notes',
         ]],
+        'pool' => ['Swimming pool' => [
+            'facility_pool_heated', 'facility_pool_lifeguard', 'facility_pool_depth',
+        ]],
         'laundry' => ['Laundry' => [
             'facility_washer_count', 'facility_dryer_count',
             'facility_washers_operational', 'facility_dryers_operational',
