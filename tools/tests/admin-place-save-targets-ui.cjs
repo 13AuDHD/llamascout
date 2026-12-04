@@ -17,6 +17,7 @@ const html = [
     '<button type="button" data-contribution-mode="facility" aria-pressed="false">Resource</button>',
     '</nav>',
     '<form id="place-report" action="/place.php?id=42">',
+    '<input name="action" value="not-a-url">', // Named controls may shadow form.action.
     '<input name="place_id" value="42">',
     '<input name="csrf_token" value="csrf">',
     '<input name="place_admin_action" value="save-report">',
@@ -49,6 +50,7 @@ const requests = [];
 const settle = () => new Promise(resolve => setTimeout(resolve, 80));
 
 w.fetch = async (url, {body, headers}) => {
+    assert.equal(url, 'https://admin.llamascout.com/place.php?id=42', 'Save must use form action attribute, not named input');
     assert.equal(headers['X-Llama-Admin-Save'], 'place-report');
     requests.push(Object.fromEntries(body.entries()));
     return {

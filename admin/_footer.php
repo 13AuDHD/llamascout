@@ -136,9 +136,7 @@ if (
     <script src="https://llamascout.com/js/admin/resources.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/resources.js') ?>"></script>
 <?php endif; ?>
 
-<?php if ($adminFooterScript === 'place.php'): ?>
-    <script src="https://llamascout.com/js/admin-place-campsite-link.js"></script>
-<?php endif; ?>
+<?php // Site navigation is owned by the current Place editor, not the retired campsite-link script. ?>
 
 
 </body>

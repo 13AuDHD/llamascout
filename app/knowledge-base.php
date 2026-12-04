@@ -578,7 +578,7 @@ function llama_kb_public_sanitize_html(
 
                             if (
                                 !preg_match(
-                                    '#^(https?://|mailto:|tel:|/|#)#i',
+                                    '~^(https?://|mailto:|tel:|/|#)~i',
                                     $href
                                 )
                             ) {

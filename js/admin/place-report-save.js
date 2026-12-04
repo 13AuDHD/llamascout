@@ -1725,8 +1725,11 @@
 
             const response =
                 await fetch(
-                    form.action
-                    || window.location.href,
+                    // A named form input can shadow the native action property.
+                    // Read the attribute rather than accidentally fetching an HTMLInputElement.
+                    form.getAttribute('action')
+                        ? new URL(form.getAttribute('action'), document.baseURI).href
+                        : window.location.href,
                     {
                         method: 'POST',
                         body:

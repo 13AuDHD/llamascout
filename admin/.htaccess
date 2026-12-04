@@ -36,7 +36,8 @@ DirectoryIndex index.php
 # Central Llama Scout safety pages.
 
 ErrorDocument 400 https://llamascout.com/safety.php?reason=400
-ErrorDocument 401 https://llamascout.com/safety.php?reason=401
+# A 401 must remain local; external redirects are rejected by LiteSpeed.
+ErrorDocument 401 default
 ErrorDocument 403 https://llamascout.com/safety.php?reason=403
 ErrorDocument 404 https://llamascout.com/safety.php?reason=404
 ErrorDocument 410 https://llamascout.com/safety.php?reason=410

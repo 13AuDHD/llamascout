@@ -5,7 +5,7 @@
         'llama-place-report-presentation-css';
 
     const STYLE_URL =
-        '/css/site/features/place-report-presentation.css';
+        'https://llamascout.com/css/site/features/place-report-presentation.css';
 
     const loadStyles = () => {
         if (document.getElementById(STYLE_ID)) {

@@ -1825,7 +1825,7 @@ if ($placeReportShowPhotos):
 <script defer src="https://llamascout.com/js/place-report-section-completion.js?v=<?= is_file(dirname(__DIR__, 2) . '/js/place-report-section-completion.js')
     ? (int) filemtime(dirname(__DIR__, 2) . '/js/place-report-section-completion.js')
     : 1 ?>"></script>
-<script defer src="/js/place-report-road-hazards.js?v=20261128"></script>
+<script defer src="https://llamascout.com/js/place-report-road-hazards.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-report-road-hazards.js') ?>"></script>
 <?php if (isset($placeReportFields['place_rate_cards_json'])): ?>
 <link rel="stylesheet" data-place-rate-cards-style
       href="https://llamascout.com/css/site/features/place-report-rate-cards.css?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/css/site/features/place-report-rate-cards.css') ?>">
