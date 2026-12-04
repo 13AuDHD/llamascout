@@ -203,7 +203,7 @@ function llama_rating_history_store_schema(PDO $db,string $table,array $schema):
     return $hash;
 }
 
-function llama_rating_history_convert_ledger(PDO $db,bool $resource): array
+function llama_rating_history_convert_ledger(PDO $db,bool $resource,bool $preview=false): array
 {
     $t=llama_rating_history_layout($resource);
     $schemaStmt=$db->prepare("SELECT definition_json FROM `{$t['schemas']}` WHERE schema_version=?");
@@ -226,6 +226,13 @@ function llama_rating_history_convert_ledger(PDO $db,bool $resource): array
         $content=llama_rating_history_content($report,$old,$photos,$event,$resource);
         llama_rating_history_assert_digest((string)$report['content_sha256'],$content,$t['reports'].'/'.$id);
         if (!$convert) continue;
+        if ($preview) {
+            $counts['reports']++;
+            foreach ($changes as $change) {
+                $counts[$change['answer']===null?'answers_removed':'answers_changed']++;
+            }
+            continue;
+        }
         $version=llama_rating_history_store_schema($db,$t['schemas'],$nextSchema);
         $content['schema_version']=$version;
         $content['answers']=$new;
