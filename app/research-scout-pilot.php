@@ -720,6 +720,9 @@ function llama_research_pilot_run(PDO $db, array $context, bool $web = false): a
             },
         ])) throw new RuntimeException('OpenAI connection could not be configured.');
         $id = llama_research_budget_reserve($db,'gpt-6-luna',llama_research_pilot_reservation($web));
+        // Cached official facts are already materialized. Free idle secondary
+        // handles rather than retain them throughout the 45/90-second wait.
+        if (function_exists('llama_database_release_idle_secondaries')) llama_database_release_idle_secondaries();
         if (curl_exec($curl) === false || (int)curl_getinfo($curl,CURLINFO_HTTP_CODE) !== 200) {
             throw new RuntimeException('Provider request failed; reservation retained.');
         }
