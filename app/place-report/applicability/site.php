@@ -134,38 +134,21 @@ function llama_place_report_apply_site_applicability(
     );
 
     /*
-     * Utility questions stay visible independently. A Scout/Admin may know
-     * exactly which utility is present even when the broad "any hookups?"
-     * answer is blank or Unknown.
+     * Utility questions are children of the Site Hookups answer.
      */
     llama_place_report_set_applicable(
         $fields,
         [
             'hookup_electric',
+            'hookup_electric_service',
             'hookup_water',
             'hookup_sewer',
         ],
-        [[
-            'field' => 'type',
-            'operator' => 'in',
-            'value' => $sitePlaceTypes,
-        ]]
-    );
-
-    llama_place_report_set_applicable(
-        $fields,
-        ['hookup_electric_service'],
         [
-            [
-                'field' => 'type',
-                'operator' => 'in',
-                'value' => $sitePlaceTypes,
-            ],
-            [
-                'field' => 'hookup_electric',
-                'operator' => 'equals',
-                'value' => '1',
-            ],
+            ['field' => 'type', 'operator' => 'in', 'value' => $sitePlaceTypes],
+            ['field' => 'site_hookups_available', 'operator' => 'equals', 'value' => '1'],
         ]
     );
+
+
 }
