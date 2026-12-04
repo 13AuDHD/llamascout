@@ -120,7 +120,8 @@ function community_new_place_submission_for_user(
 function community_place_update_field_definitions(): array
 {
     require_once __DIR__ . '/place-report.php';
-    $definitions = llama_place_report_published_definitions();
+    require_once __DIR__ . '/place-update.php';
+    $definitions = llama_place_update_definitions();
     foreach ($definitions as &$definition) {
         $definition['group'] = llama_place_report_sections()[$definition['section']]['label'] ?? 'Other';
     }
@@ -131,7 +132,8 @@ function community_place_update_field_definitions(): array
 function community_update_current_values(PDO $db, int $placeId): array
 {
     require_once __DIR__ . '/place-report.php';
-    return llama_place_report_current_values($db, $placeId);
+    require_once __DIR__ . '/place-update.php';
+    return llama_place_update_current_values($db, $placeId);
 }
 
 function community_find_place_for_update(string $slug): ?array
