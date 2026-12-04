@@ -5,9 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/rating-scale-mutable-integration.yml'
-      - 'app/place-report/rating-scale*.php'
-      - 'admin/rating-scale-migration.php'
-      - 'admin/.htaccess'
+      - 'tools/migrations/rating-scale/*.php'
       - 'app/place-report/answers.php'
       - 'app/place-report/fields*.php'
       - 'app/place-report/core.php'
@@ -50,10 +48,9 @@ jobs:
           fi
       - name: Test typed migration inventory and both scale contracts
         run: |
-          php -l app/place-report/rating-scale-mutable-migration.php
-          php -l admin/rating-scale-migration.php
-          sed -n '/^<script>$/,/^<\/script>$/p' admin/rating-scale-migration.php | sed '1d;$d' > /tmp/rating-console.js
-          node --check /tmp/rating-console.js
+          for file in tools/migrations/rating-scale/*.php; do php -l "$file"; done
+          test ! -e admin/rating-scale-migration.php
+          ! grep -q 'LLAMA_RATING_CUTOVER_CONSOLE\|llama_rating_cutover_gate' app/bootstrap.php app/database.php
           php tools/tests/rating-scale-migration.php
           php tools/tests/rating-scale-cutover.php 1
           php tools/tests/rating-scale-cutover.php 2

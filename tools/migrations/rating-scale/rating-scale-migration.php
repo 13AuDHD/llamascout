@@ -2,8 +2,13 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/place-report.php';
-require_once dirname(__DIR__) . '/resource-experience.php';
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+require_once dirname(__DIR__,3) . '/app/place-report.php';
+require_once dirname(__DIR__,3) . '/app/resource-experience.php';
 
 /**
  * Issue #367 pre-launch migration contract.

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__, 2) . '/app/place-report/rating-scale-migration.php';
+require_once dirname(__DIR__, 2) . '/tools/migrations/rating-scale/rating-scale-migration.php';
 
 $assert = static function (bool $condition, string $message): void {
     if (!$condition) throw new RuntimeException($message);

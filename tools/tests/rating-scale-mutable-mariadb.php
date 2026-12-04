@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once dirname(__DIR__,2) . '/app/place-report/rating-scale-submission-migration.php';
+require_once dirname(__DIR__,2) . '/tools/migrations/rating-scale/rating-scale-submission-migration.php';
 
 $dsn = getenv('LLAMA_RATING_MIGRATION_TEST_DSN') ?: '';
 if (!str_contains($dsn, 'dbname=llama_rating_migration_test;')) {

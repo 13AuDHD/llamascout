@@ -2,6 +2,12 @@ Options -Indexes
 
 DirectoryIndex index.php
 
+# Retired one-time migration endpoint. Deny even a stale FTP copy.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^rating-scale-migration\.php(?:/.*)?$ - [G,L,NC]
+</IfModule>
+
 <IfModule mod_headers.c>
 
     # Admin must never appear in search results.
@@ -24,7 +30,6 @@ DirectoryIndex index.php
 <IfModule LiteSpeed>
     RewriteEngine On
     RewriteRule ^cell-coverage-(api|v2-api)\.php$ - [E=noabort:1,E=noconntimeout:1]
-    RewriteRule ^rating-scale-migration\.php$ - [E=noabort:1,E=noconntimeout:1]
 </IfModule>
 
 

@@ -82,34 +82,6 @@ function llama_database_connection(
     return $pdo;
 }
 
-/**
- * Dedicated cutover lock, not the ordinary maintenance mode (which allows
- * Admin bypass). Every new primary DB connection, including workers that
- * do not load bootstrap, must check this before using application data.
- * Only the authenticated migration console defines the local exception.
- */
-function llama_rating_cutover_gate(PDO $connection): void
-{
-    if (defined('LLAMA_RATING_CUTOVER_CONSOLE') && LLAMA_RATING_CUTOVER_CONSOLE === true) return;
-    try {
-        $stmt=$connection->prepare('SELECT setting_value FROM site_settings WHERE setting_key=?');
-        $stmt->execute(['rating_scale_migration_lock']);
-        $locked=$stmt->fetchColumn();
-    } catch (PDOException $e) {
-        // A fresh installation can precede creation of site_settings.
-        if ($e->getCode()==='42S02') return;
-        throw $e;
-    }
-    if ($locked!==false && $locked!==null && (string)$locked!=='0') {
-        if (PHP_SAPI!=='cli') {
-            http_response_code(503);
-            header('Cache-Control: no-store');
-            header('Content-Type: text/plain; charset=UTF-8');
-        }
-        exit('Llama Scout is temporarily offline for the rating scale migration.');
-    }
-}
-
 function db(): PDO
 {
     static $pdo = null;
@@ -127,7 +99,6 @@ function db(): PDO
             'Primary'
         );
 
-    llama_rating_cutover_gate($pdo);
     return $pdo;
 }
 

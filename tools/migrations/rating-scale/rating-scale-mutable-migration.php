@@ -2,8 +2,13 @@
 
 declare(strict_types=1);
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 require_once __DIR__ . '/rating-scale-migration.php';
-require_once __DIR__ . '/season-answer-contract.php';
+require_once dirname(__DIR__,3) . '/app/place-report/season-answer-contract.php';
 
 /**
  * Mutable-data portion of #367. No endpoint calls this worker. The final
