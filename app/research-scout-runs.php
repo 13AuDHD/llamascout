@@ -91,10 +91,12 @@ function llama_research_run_get(PDO $db,int $placeId,string $id): ?array
 }
 
 /** A combined run saves its first pass before attempting the second paid call. */
-function llama_research_run_execute(PDO $db,int $placeId,string $id,array $context,bool $web,?callable $runner=null): array
+function llama_research_run_execute(PDO &$db,int $placeId,string $id,array $context,bool $web,?callable $runner=null): array
 {
-    $runner ??= static fn(array $input,bool $search): array => llama_research_pilot_run($db,$input,$search);
-    $checkpoint = static function(array $input,bool $search) use ($db,$placeId,$id,$runner): array {
+    $runner ??= static function(array $input,bool $search) use (&$db): array {
+        return llama_research_pilot_run($db,$input,$search);
+    };
+    $checkpoint = static function(array $input,bool $search) use (&$db,$placeId,$id,$runner): array {
         $result = $runner($input,$search);
         if (!$search) llama_research_run_save($db,$placeId,$id,$result,'partial');
         return $result;
