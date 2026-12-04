@@ -34,6 +34,16 @@ $assert(($revision['description'] ?? null) === 'Suggested edit',
 
 // Use canonical storage paths and option values, not invented field aliases.
 $fields = llama_report_questions();
+foreach (['name','contact_email','amenity_wifi','place_opening_time','road_surface','site_width_feet','parking_surface','pets_allowed'] as $key) {
+    $assert(llama_place_update_prefill_fact($fields[$key]), 'Published fact must prefill: ' . $key);
+}
+foreach (['site_wifi_rating','daytime_noise','connectivity_satellite','wheelchair_friendly','ground_condition','experience_summary','scout_note_1','accessible_picnic_table'] as $key) {
+    $assert(!llama_place_update_prefill_fact($fields[$key]), 'Visit observation must remain fresh: ' . $key);
+}
+$factPath = $fields['amenity_wifi']['storage'];
+$freshPath = $fields['approach_road_condition']['storage'];
+$assert(llama_place_update_fact_baseline([$factPath => '0', $freshPath => '3']) === [$factPath => '0'],
+    'Filter out prior observations while preserving explicit No.');
 $parent = $fields['place_open_24_hours']['storage'];
 $child = $fields['place_opening_time']['storage'];
 $opening = array_key_first($fields['place_opening_time']['options']);
@@ -64,10 +74,10 @@ $scoped = $read('app/place-report/scoped-update-review.php');
 $immutable = $read('app/place-report/immutable-history.php');
 $moderate = $read('admin/moderate-update.php');
 
-$assert(str_contains($page, "\$placeReportValues = llama_place_update_shared_form_values(\n    [],\n    [],")
+$assert(str_contains($page, "llama_place_update_fact_baseline(\$currentValues),\n    \$publishedUnknownFields,")
     && str_contains($page, '$placeReportInitiallyTouchedKeys = [];')
     && str_contains($form, '$placeReportInitiallyTouchedKeys ?? array_keys($placeReportValues)'),
-    'New Place observations begin blank; contributor revisions retain touched markers.');
+    'Place facts prefill while contributor revisions retain touched markers.');
 $assert(str_contains($form, "'initial_answer_keys' => array_values(")
     && str_contains($form, "\$placeReportMode === 'update-report'")
     && str_contains($form, "if (\$placeReportMode === 'update-report') {\n            return '';"),
@@ -111,15 +121,15 @@ $assert(str_contains($tabs, 'data-update-resource-navigation')
     && str_contains($page, "'area' => 'Legacy Area (revision only)'")
     && str_contains($page, 'partials/resources/contribution.php'),
     'Public Update must use real linked Resource records and retain legacy Area only for revisions.');
-$assert(!str_contains($js, 'function prefillRecordedFact(field)')
-    && !str_contains($js, 'FRESH_OBSERVATION_GROUPS')
-    && str_contains($js, "normalizedControlValue(f, values.get(f.key)) : ''")
+$assert(str_contains($page, "'prefill_fact' => llama_place_update_prefill_fact(\$field)")
+    && str_contains($js, 'f.prefill_fact && reference')
+    && str_contains($js, 'equalRecordedValue(f, value, reference.value)')
     && str_contains($page, "\$placeReportOnlyScope = 'place';")
     && str_contains($page, 'llama_scoped_update_missing_field_templates([])')
     && str_contains($js, "scope.value === 'area'")
     && !str_contains($js, 'data.scopedExisting')
     && str_contains($js, 'identityDrafts.set(activeTarget, changes)'),
-    'All new scoped observations must start blank; current context and identity corrections remain separate.');
+    'Only facts prefill; fresh observations and identity corrections remain separate.');
 $assert(str_contains($page, 'data-place-update-site-identity')
     && str_contains($page, 'data-site-identity-coordinates')
     && str_contains($page, "'site_identity' => \$siteIdentity"),
