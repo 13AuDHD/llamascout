@@ -490,7 +490,10 @@
                     }
                 }
                 const value = scopedValue(card, f);
-                if (value !== '') values.set(f.key, value);
+                const reference = currentReference(f);
+                const unchangedFact = f.prefill_fact && reference
+                    && equalRecordedValue(f, value, reference.value);
+                if (value !== '' && !unchangedFact) values.set(f.key, value);
                 else values.delete(f.key);
                 draftsByTarget.set(activeTarget, new Map(values));
                 sync();
@@ -573,16 +576,32 @@
         return null;
     }
 
+    function equalRecordedValue(field, candidate, recorded) {
+        const a = normalizedControlValue(field, candidate);
+        const b = normalizedControlValue(field, recorded);
+        if (Array.isArray(a) || Array.isArray(b)) {
+            if (!Array.isArray(a) || !Array.isArray(b)) return false;
+            const left = a.map(String).sort();
+            const right = b.map(String).sort();
+            return left.length === right.length
+                && left.every((item, index) => item === right[index]);
+        }
+        return String(a ?? '') === String(b ?? '');
+    }
+
     function showExisting() {
         for (const f of fields.filter(eligible)) {
             const card = [...questions.querySelectorAll('[data-scoped-question]')]
                 .find(el => el.dataset.scopedQuestion === f.key);
             if (!card) continue;
+            const reference = currentReference(f);
             const displayValue = values.has(f.key)
-                ? normalizedControlValue(f, values.get(f.key)) : '';
+                ? normalizedControlValue(f, values.get(f.key))
+                : (f.prefill_fact && reference
+                    ? normalizedControlValue(f, reference.value) : '');
 
-            // Only this contributor's draft is shown. Current and inherited
-            // values remain context for applicability, never selected answers.
+            // Displayed facts are not observations; only deliberate changes
+            // belong in the draft. Visit-specific answers remain fresh.
             setScopedValue(card, f, displayValue);
         }
     }
