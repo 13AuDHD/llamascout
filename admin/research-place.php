@@ -112,12 +112,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
             $error = 'The Place, eligible questions or budget changed. Review the current preview.';
         } else {
             $runId = null;
+            $stage = 'building research inventory';
             try {
                 if ($web) {
                     require_once dirname(__DIR__).'/app/research-scout-broad.php';
                     $context=llama_research_broad_context($db,$context);
                 }
+                $stage = 'creating saved research run';
                 $runId = llama_research_run_start($db,$placeId,(int)$adminUser['id'],$web ? 'web':'local',$context);
+                $stage = 'executing research request';
                 $result = llama_research_run_execute($db,$placeId,$runId,$context,$web);
                 try {
                     $status = !empty($result['web_error']) ? 'partial' : 'completed';
@@ -131,8 +134,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                 if ($runId !== null) {
                     try { llama_research_run_fail($db,$placeId,$runId); } catch (Throwable $ignored) {}
                 }
-                $error = $web && $runId===null && $e instanceof InvalidArgumentException ? $e->getMessage()
-                    : 'Research could not complete. Check saved history and the usage ledger before retrying.';
+                $error = $e instanceof LlamaResearchRequestException
+                    || ($e instanceof InvalidArgumentException && ($runId===null || $e->getMessage()==='Research input exceeds its safe size limit. No provider request was sent.'))
+                    ? $e->getMessage()
+                    : 'Research stopped while '.$stage.'. '.($runId===null ? 'No paid request was started.' : 'Check saved history and the usage ledger before retrying.');
+                // Refresh after POST, rather than showing the pre-request count.
+                try { $history=llama_research_run_history($db,$placeId); } catch (Throwable $ignored) {}
+                if ($runId!==null) $error.=' Run: '.$runId.'.';
             }
             // No automatic retries or questionnaire writes.
             try { $budget = llama_research_budget_snapshot($db); }
@@ -208,6 +216,7 @@ require __DIR__ . '/_header.php';
                         <button type="submit" name="research_mode" value="web" class="admin-button">Research Place &amp; Sites on the web</button>
                     </form>
                     <p class="research-secondary">Temporary budget hold: $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>. Actual estimated usage is recorded after the request. Search results are not exhaustive.</p>
+                <?php elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST'): ?><p class="research-secondary"><a href="/research-place.php?id=<?= $placeId ?>">Reload research page</a> to review the updated budget and run history.</p>
                 <?php else: ?><p class="research-secondary">Paid web research unavailable. Check budget and Research Scout settings.</p><?php endif; ?>
             </div>
             <div class="research-action">

@@ -77,6 +77,26 @@ $ctx=['name'=>'Fixture campground','locality'=>'Colorado','place_fields'=>[],
 $payload=llama_research_broad_payload($ctx);
 $assert($payload['tools']===[['type'=>'web_search']] && $payload['max_tool_calls']===3
     && str_contains($payload['instructions'],'independent camping guides/blogs'),'One broad request without the official-domain allowlist.');
+$large=$ctx;
+$large['site_fields']=llama_research_individual_site_fields(true);
+$keys=array_keys($large['site_fields']);
+$large['targets']=[];
+for ($i=1;$i<=108;$i++) {
+    $missing=array_values(array_filter($keys,static fn(string $key,int $j):bool=>($j+$i)%17!==0 && ($j*$i)%23!==1,ARRAY_FILTER_USE_BOTH));
+    $large['targets'][$i]=['site_id'=>$i,'reference'=>'Site '.$i,'missing'=>$missing];
+}
+$largePayload=llama_research_broad_payload($large);
+$largeInput=json_decode($largePayload['input'],true,512,JSON_THROW_ON_ERROR);
+$assert(count($largeInput['targets'])===108 && strlen(json_encode($largePayload,JSON_THROW_ON_ERROR))<400000,
+    '108 heterogeneous Site inventories fit in one bounded request.');
+foreach ($largeInput['targets'] as $t) {
+    $decodedKeys=array_map(static fn(int $index):string=>$largeInput['site_questions'][$index-1]['key'],$largeInput['missing_sets'][$t['missing_set']]);
+    $expected=$large['targets'][$t['id']]['missing'];
+    sort($decodedKeys);sort($expected);
+    $assert($decodedKeys===$expected,'Compact Site question inventory preserves exact missing keys.');
+}
+$assert(str_contains((new LlamaResearchRequestException('provider HTTP 400',true,false))->getMessage(),'provider HTTP 400'),
+    'Safe failure stage exposed without provider response contents.');
 $fixture=['target_id'=>17,'reference'=>'Site 3','key'=>'amenity_picnic_table','value'=>'1','evidence'=>'Picnic table reported at Site 3.','source_url'=>$blog];
 $shade=array_replace($fixture,['key'=>'environment_notes','value'=>'Camping guide reports substantial afternoon shade.','evidence'=>'Substantial afternoon shade reported for Site 3.']);
 $findings=llama_research_broad_validate($ctx,['proposals'=>[$fixture,$shade]],[$blog]);
