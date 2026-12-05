@@ -179,3 +179,38 @@
         gap: 10px;
     }
 }
+
+
+/* Closure state is prominent on both seasonal and verified closures. */
+.place-map-site-popup-pill.is-closed {
+    background: #b91c1c;
+    border-color: #ef6464;
+    color: #fff;
+    min-height: 26px;
+    padding: 5px 10px;
+    font-size: .78rem;
+    font-weight: 800;
+}
+
+/* A plain, high-contrast number centered beneath each Site marker.
+   Keep the tooltip noninteractive and hide it at overview zoom. */
+.leaflet-container .leaflet-tooltip.place-map-site-number {
+    display: none;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    margin-top: 0;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+    pointer-events: none;
+    text-shadow: 0 1px 2px #000, 1px 0 2px #000, -1px 0 2px #000, 0 -1px 2px #000;
+}
+.leaflet-container.show-site-numbers .leaflet-tooltip.place-map-site-number {
+    display: block;
+}
+.leaflet-tooltip.place-map-site-number::before { display: none; }

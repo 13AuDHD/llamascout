@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/site-visibility.php';
+require_once dirname(__DIR__) . '/app/place-campsites.php';
 require_once dirname(__DIR__) . '/app/campsite-closure-display.php';
 require_once dirname(__DIR__) . '/app/place-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
@@ -24,14 +25,7 @@ function llama_campsite_points_response(array $payload, int $status = 200): neve
 
 function llama_campsite_popup_site_type_label(?string $value): string
 {
-    return match (strtolower(trim((string) $value))) {
-        'rv_site' => 'RV site',
-        'tent_site' => 'Tent site',
-        'mixed_site' => 'Tent / RV',
-        'vehicle_site' => 'Vehicle site',
-        'group_site' => 'Group site',
-        default => trim((string) $value),
-    };
+    return llama_place_campsite_type_label($value);
 }
 
 function llama_campsite_popup_parking_label(?string $value): string
@@ -217,6 +211,7 @@ try {
             $points[] = [
                 'id' => (int) $row['id'],
                 'name' => $name,
+                'site_code' => trim((string) ($row['site_code'] ?? '')),
                 ...$pointRates,
                 'latitude' => (float) $row['latitude'],
                 'longitude' => (float) $row['longitude'],
@@ -234,6 +229,7 @@ try {
         $points[] = [
             'id' => (int) $row['id'],
             'name' => $name,
+            'site_code' => trim((string) ($row['site_code'] ?? '')),
             ...$pointRates,
             'hero_image' => $heroImages[(int) $row['id']] ?? null,
             'latitude' => (float) $row['latitude'],

@@ -102,10 +102,34 @@
             initialZoom
         );
 
+    // Number labels are scoped to this Place map and its already-authorized
+    // Site layers. Keep overview zoom clean; never synthesize a Site number.
+    const siteNumberMinZoom = 18;
+    const syncSiteNumberZoom = () => {
+        mapElement.classList.toggle('show-site-numbers', map.getZoom() >= siteNumberMinZoom);
+    };
+    map.on('zoomend', syncSiteNumberZoom);
+    syncSiteNumberZoom();
+
+    const bindSiteNumber = (marker, code) => {
+        const number = String(code ?? '').trim();
+        if (!number) return;
+        const label = document.createElement('span');
+        label.textContent = number;
+        const iconHeight = marker.options.icon?.options?.iconSize?.[1] || 32;
+        marker.bindTooltip(label, {
+            permanent: true, direction: 'bottom',
+            offset: L.point(0, Math.ceil(iconHeight / 2) + 2),
+            className: 'place-map-site-number',
+            interactive: false, opacity: 1,
+        });
+    };
+
     window.LlamaScoutMap =
         Object.freeze({
             map,
-            mapElement
+            mapElement,
+            bindSiteNumber
         });
 
     L.control.zoom({
@@ -588,6 +612,8 @@
         mixed_site: 'Mixed-use campsite',
         vehicle_site: 'Vehicle campsite',
         group_site: 'Group site',
+        equestrian_site: 'Equestrian',
+        picnic_site: 'Picnic site',
         other: 'Other'
     };
 
@@ -1441,6 +1467,9 @@
                                             geoFeature,
                                             featureLayer
                                         ) => {
+                                            if (type === 'camping_site' && featureLayer instanceof L.Marker) {
+                                                bindSiteNumber(featureLayer, feature.site_details?.site_code);
+                                            }
                                             featureLayer
                                                 .bindPopup(
                                                     createFeaturePopup(

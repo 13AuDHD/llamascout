@@ -179,12 +179,14 @@
             top.appendChild(accessible);
         }
         content.appendChild(top);
-        const status = window.LlamaScoutMarkers.statusLabels(
-            window.LlamaScoutMarkers.siteRecord(site)
-        )[0] || { first_come: 'FCFS', reservable: 'Reservable' }[site.reservation_method];
+        const markerStatus = window.LlamaScoutMarkers.siteRecord(site);
+        const status = window.LlamaScoutMarkers.statusLabels(markerStatus)[0]
+            || { first_come: 'FCFS', reservable: 'Reservable' }[site.reservation_method];
         if (status) {
-            const label = document.createElement('p');
-            label.className = 'place-map-site-popup-meta';
+            const label = document.createElement('span');
+            label.className = markerStatus.is_closed
+                ? 'place-map-site-popup-pill is-closed'
+                : 'place-map-site-popup-meta';
             label.textContent = status;
             content.append(label);
         }
@@ -349,6 +351,7 @@
                     title: name,
                 });
 
+                handle.bindSiteNumber(point, site.site_code);
                 const popupContent = buildPopup(site, id, name);
                 point.bindPopup(popupContent, {
                     className: 'place-map-site-popup-shell',
