@@ -46,7 +46,7 @@ function llama_place_report_approved_question_groups(): array
     'rules_public' => ['Rules and Restrictions', ['overnight_camping_allowed','stay_limit_days','dispersed_camping_allowed','designated_sites_only','pets_allowed','dogs_required_to_be_leashed','generator_restrictions','generator_prohibited','generator_quiet_hours','generator_quiet_hours_begin','generator_quiet_hours_end','generator_run_restrictions','generator_max_run_hours','generator_restriction_details','place_quiet_hours','place_quiet_hours_begin','place_quiet_hours_end','campfire_allowed','collecting_firewood','place_charcoal_grills_allowed','place_propane_fire_pits_allowed','fire_activity_permit_url','current_fire_restrictions_url','food_storage_required','pack_it_in_pack_it_out','place_alcohol_permitted','drone_use_legal','target_shooting_allowed','place_additional_rules']],
     'experience_public' => ['Experience and Recommendations', ['site_rating','condition_rating','location_rating','experience_sunrise_view','experience_sunset_view','experience_overall_scenery','experience_stargazing','experience_sensory_retreat','experience_quiet_evening','recommended_remote_work','recommended_overnight_stop','recommended_extended_stay','recommended_solo_travel','recommended_families','recommended_large_groups','not_recommended_for','experience_summary']],
     'notes_public' => ['Scout Notes', ['scout_note_1','scout_note_2','scout_note_3']],
-    'history_public' => ['Place History', ['visited_at','visit_length_of_stay','visit_setup_types']],
+    'history_public' => ['Visit Details', ['visited_at','visit_length_of_stay','visit_setup_types']],
 ];
 }
 

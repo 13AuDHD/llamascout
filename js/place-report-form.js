@@ -931,7 +931,8 @@ config
 const syncApplicabilityVisibility = (
 form,
 config,
-siteOnlyKeys
+siteOnlyKeys,
+adminWritableSiteKeys = null
 ) => {
 const reviewNode = form.querySelector('[data-place-report-schema-config]');
 const showAllForReview = reviewNode?.dataset.inventoryReview === '1';
@@ -940,9 +941,15 @@ const editingSites = Boolean(sitePicker?.value);
 const fields = new Map(config.fields.map(field => [String(field.key), field]));
 const placeUpdate = config.mode === 'update-report' && !!form.querySelector('[data-place-update-place-fields]');
 const placeActive = !placeUpdate || (form.querySelector('[name="report_target_scope"]')?.value || 'place') === 'place';
-const scopeAllows = key => placeUpdate
-? placeActive && (fields.get(String(key))?.report_scopes || []).includes('place')
-: editingSites || !siteOnlyKeys.has(key);
+const scopeAllows = (key, wrapper) => {
+if (placeUpdate) return placeActive && (fields.get(String(key))?.report_scopes || []).includes('place');
+// The Site panel is shared markup, not permission to write every field.
+// Use exactly the server's Site writer inventory for selected/bulk Sites.
+if (adminWritableSiteKeys && wrapper?.closest('[data-report-main-section="site"], [data-admin-site-shared-questions]')) {
+    return editingSites ? adminWritableSiteKeys.has(key) : !siteOnlyKeys.has(key);
+}
+return editingSites || !siteOnlyKeys.has(key);
+};
 const syncUpdateControls = (wrapper, allowed) => {
 if (!placeUpdate || !wrapper.closest('[data-place-update-place-fields]')) return;
 for (const control of wrapper.querySelectorAll('input, select, textarea, button')) {
@@ -974,7 +981,7 @@ if (sitePolicy && !editingSites) return;
 // Do not reset it when a Place/Site dependency or unrelated select changes.
 if (wrapper.matches('[data-area-question]')) return;
 const key = wrapper.dataset.reportField;
-const inScope = scopeAllows(key);
+const inScope = scopeAllows(key, wrapper);
 const allowed = applicable(key);
 wrapper.hidden = !inScope || !allowed;
 wrapper.classList.toggle('is-force-hidden', !inScope);
@@ -990,7 +997,7 @@ form.querySelectorAll('[data-report-compound-question]').forEach(wrapper => {
 if (wrapper.closest('[data-scoped-report-questions], [data-scoped-field-templates]')) return;
 const controls = [...wrapper.querySelectorAll('input[name], select[name], textarea[name]')];
 const keys = new Set(controls.map(control => String(control.name).replace(/\\[\\]$/, '')));
-const scopedKeys = [...keys].filter(scopeAllows);
+const scopedKeys = [...keys].filter(key => scopeAllows(key, wrapper));
 const allowed = scopedKeys.some(applicable);
 wrapper.hidden = !allowed;
 wrapper.classList.toggle('is-force-hidden', !scopedKeys.length);
@@ -1527,6 +1534,7 @@ form
 );
 
 const siteOnlyKeys = new Set();
+let adminWritableSiteKeys = null;
 const adminSiteConfig = form.querySelector('[data-admin-place-campsites]');
 if (adminSiteConfig) {
 try {
@@ -1534,6 +1542,7 @@ const {site_field_keys = [], place_field_keys = [], site_shared_field_keys = []}
 // A shared policy has two namespaced controls. Its ordinary Place
 // control must not be hidden as though it were a Site-only question.
 const placeKeys = new Set([...place_field_keys, ...site_shared_field_keys]);
+adminWritableSiteKeys = new Set(site_field_keys);
 site_field_keys.forEach(key => {
 if (!placeKeys.has(key)) siteOnlyKeys.add(key);
 });
@@ -1546,7 +1555,8 @@ const sync = () => {
 syncApplicabilityVisibility(
 form,
 config,
-siteOnlyKeys
+siteOnlyKeys,
+adminWritableSiteKeys
 );
 };
 

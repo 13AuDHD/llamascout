@@ -156,17 +156,17 @@ $db->exec("CREATE TABLE place_campsite_images (
 ) ENGINE=InnoDB");
 $siteInsert = $db->prepare('INSERT INTO place_campsites (id,place_id,site_name,is_active) VALUES (?,1,?,1)');
 $legacyInsert = $db->prepare("INSERT INTO place_report_scoped_answers VALUES
-    (1,'site','campsite_record',?,'connectivity_overall','5')");
+    (1,'site','campsite_record',?,'connectivity_att','5')");
 $currentInsert = $db->prepare("INSERT INTO place_report_current_answers VALUES
-    (1,'site','campsite_record',?,'connectivity_overall','answered','0')");
+    (1,'site','campsite_record',?,'connectivity_att','answered','0')");
 for ($id=100; $id<220; $id++) {
     $siteInsert->execute([$id,'Site '.$id]);
     $legacyInsert->execute([$id]);
     $currentInsert->execute([$id]);
 }
 $db->exec("INSERT INTO place_report_scoped_answers VALUES
-    (2,'site','campsite_record',100,'connectivity_overall','4'),
-    (1,'site','campsite_record',14,'connectivity_overall','3'),
+    (2,'site','campsite_record',100,'connectivity_att','4'),
+    (1,'site','campsite_record',14,'connectivity_att','3'),
     (1,'site','campsite_record',100,'pets_allowed','false')");
 $db->exec("INSERT INTO place_campsite_images VALUES
     (1,1,100,'/second.jpg','',0,0), (2,1,100,'/first.jpg','',1,1),
@@ -183,8 +183,8 @@ foreach ([1,33,120] as $count) {
     $after = $selects();
     $check($after-$before === 2, 'Answer reads must remain two for '.$count.' Sites.');
     $check(count($answers)===$count, 'Only requested Site targets are returned.');
-    $expected = llama_place_report_answer_form_value(llama_report_question('connectivity_overall'), 0);
-    $check($answers[100]['connectivity_overall']===$expected, 'Canonical zero must override legacy five.');
+    $expected = llama_place_report_answer_form_value(llama_report_question('connectivity_att'), 0);
+    $check($answers[100]['connectivity_att']===$expected, 'Canonical zero must override legacy five.');
     $check($answers[100]['pets_allowed']===llama_place_report_answer_form_value(llama_report_question('pets_allowed'), false),
         'Legacy explicit No must remain recorded.');
 }

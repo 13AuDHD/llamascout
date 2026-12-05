@@ -123,7 +123,7 @@ function llama_place_report_layout_groups(): array
             'site_accessibility' => 'Accessibility',
             'connectivity_services' => 'Connectivity',
             'experience_recommendations' => 'Experience & Recommendations',
-            'site_photos' => 'Scout Notes & Place History',
+            'site_photos' => 'Scout Notes & Visit Details',
         ],
     ];
 }
