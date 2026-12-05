@@ -103,6 +103,36 @@ if (array_key_exists('site', $_GET)) {
     exit;
 }
 
+require_once __DIR__ . '/app/site-occupancy.php';
+require_once __DIR__ . '/app/place-campsites.php';
+header('Cache-Control: private, no-store');
+
+// Owner-only checkout remains possible if the original Site becomes unlisted
+// or the owner no longer has Complete Access to that Place.
+$stayError = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && ($_POST['checkin_action'] ?? '') === 'checkout_current_stay') {
+    try {
+        if (!llama_place_checkin_verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
+            throw new InvalidArgumentException('Your session expired. Reload and try again.');
+        }
+        $ownStay = llama_site_occupancy_current_own($db, $userId);
+        if (!$ownStay || (int)$ownStay['place_id'] !== (int)($_POST['stay_place_id'] ?? 0)
+            || (int)$ownStay['site_id'] !== (int)($_POST['stay_site_id'] ?? 0)) {
+            throw new InvalidArgumentException('Your active stay changed. Reload before checking out.');
+        }
+        llama_site_occupancy_checkout($db, $userId, (int)$ownStay['place_id'], (int)$ownStay['site_id']);
+        header('Location: /check-in.php?place=' . rawurlencode($slug), true, 303);
+        exit;
+    } catch (Throwable $exception) {
+        if ($exception instanceof InvalidArgumentException) $stayError = $exception->getMessage();
+        else {
+            llama_log_caught_exception($exception, 'site.occupancy.hub.checkout');
+            $stayError = 'Could not check out. Please try again.';
+        }
+    }
+}
+
 $policy =
     llama_place_checkin_policy($db);
 
@@ -274,8 +304,46 @@ if (
     }
 }
 
+// Load the Site picker only for the rendered page, not location requests.
+$siteChoices = [];
+$ownStay = null;
+$manageStayUrl = '';
+$manageStayLabel = '';
+try {
+    $ownStay = llama_site_occupancy_current_own($db, $userId);
+    if (!empty($access['complete_access']) && llama_site_occupancy_ready($db)) {
+        $visiblePlace = place_public_by_slug($slug);
+        if ($visiblePlace) {
+            foreach (llama_place_campsites($db, (int)$place['id']) as $candidate) {
+                if (!llama_site_can_read($visiblePlace, $candidate, true, [])
+                    || !llama_site_occupancy_overnight_eligible($candidate)
+                    || !llama_site_occupancy_has_coordinates($candidate)) continue;
+                $siteChoices[] = $candidate;
+            }
+        }
+    }
+    if ($ownStay) {
+        $stayPlaceId = (int)$ownStay['place_id'];
+        $staySiteId = (int)$ownStay['site_id'];
+        $lookup = $db->prepare('SELECT slug FROM places WHERE id = ? AND status IN ("active", "featured")');
+        $lookup->execute([$stayPlaceId]);
+        $staySlug = (string)$lookup->fetchColumn();
+        if ($staySlug !== '' && user_has_place_complete_access($stayPlaceId, $userId)) {
+            $stayPlace = place_public_by_slug($staySlug);
+            $staySite = $stayPlace ? llama_place_campsite($db, $stayPlaceId, $staySiteId) : null;
+            if ($stayPlace && $staySite && llama_site_can_read($stayPlace, $staySite, true, [])) {
+                $manageStayUrl = '/check-in.php?place=' . rawurlencode($staySlug) . '&site=' . $staySiteId;
+                $manageStayLabel = (string)$stayPlace['name'] . ' · ' . (string)$staySite['display_name'];
+            }
+        }
+    }
+} catch (Throwable $exception) {
+    llama_log_caught_exception($exception, 'site.occupancy.hub');
+    $siteChoices = [];
+}
+
 $pageTitle =
-    'Check In at ' .
+    'Check Ins at ' .
     (string) $place['name'] .
     ' | Llama Scout';
 
@@ -307,7 +375,7 @@ require __DIR__ . '/partials/header.php';
         </a>
 
         <p class="place-checkin-eyebrow">
-            Place check-in
+            Check Ins
         </p>
 
         <h1>
@@ -334,6 +402,49 @@ require __DIR__ . '/partials/header.php';
         </p>
     </header>
 
+    <?php if ($stayError !== ''): ?>
+        <p class="place-checkin-message is-error" role="alert"><?= checkin_h($stayError) ?></p>
+    <?php endif; ?>
+
+    <?php if ($ownStay): ?>
+        <section class="place-checkin-card place-checkin-stay">
+            <h2>Your active Site check-in</h2>
+            <?php if ($manageStayLabel !== ''): ?>
+                <p><?= checkin_h($manageStayLabel) ?></p>
+            <?php endif; ?>
+            <p>Ends <?= checkin_h(checkin_viewer_date((string)$ownStay['expires_at'], 'M j, Y g:i A')) ?></p>
+            <?php if ($manageStayUrl !== ''): ?>
+                <a class="place-checkin-button" href="<?= checkin_h($manageStayUrl) ?>">Manage Stay</a>
+            <?php else: ?>
+                <form method="post" action="/check-in.php?place=<?= rawurlencode($slug) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= checkin_h(llama_place_checkin_csrf_token()) ?>">
+                    <input type="hidden" name="checkin_action" value="checkout_current_stay">
+                    <input type="hidden" name="stay_place_id" value="<?= (int)$ownStay['place_id'] ?>">
+                    <input type="hidden" name="stay_site_id" value="<?= (int)$ownStay['site_id'] ?>">
+                    <button type="submit" class="place-checkin-button">Check Out</button>
+                </form>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
+
+    <?php if ($siteChoices): ?>
+        <section class="place-checkin-card">
+            <h2>Site Check In</h2>
+            <form method="get" action="/check-in.php" class="place-checkin-site-picker">
+                <input type="hidden" name="place" value="<?= checkin_h($slug) ?>">
+                <label for="checkin-site">Select Site</label>
+                <select id="checkin-site" name="site" required>
+                    <option value="">Choose a Site</option>
+                    <?php foreach ($siteChoices as $choice): ?>
+                        <option value="<?= (int)$choice['id'] ?>"><?= checkin_h($choice['display_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button class="place-checkin-button" type="submit">Continue</button>
+            </form>
+        </section>
+    <?php endif; ?>
+
+    <h2 class="place-checkin-section-heading">Place Check In</h2>
     <?php if ($success): ?>
         <section class="place-checkin-card place-checkin-success">
             <i aria-hidden="true"><?= llama_icon('circle-check') ?></i>

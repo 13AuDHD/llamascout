@@ -107,7 +107,7 @@ $placeDirectionsCoordinates = (
                             href="/check-in.php?place=<?= rawurlencode((string) $place['slug']) ?>"
                         >
                             <i aria-hidden="true"><?= llama_icon('current-location') ?></i>
-                            Check In
+                            Check Ins
                         </a>
                     <?php endif; ?>
 
@@ -118,7 +118,7 @@ $placeDirectionsCoordinates = (
                             href="https://account.llamascout.com/update-place.php?slug=<?= rawurlencode((string) $place['slug']) ?>"
                         >
                             <i aria-hidden="true"><?= llama_icon('edit') ?></i>
-                            Suggest Update
+                            Update
                         </a>
                     <?php endif; ?>
                 <?php else: ?>

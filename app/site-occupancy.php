@@ -102,6 +102,19 @@ function llama_site_occupancy_own(PDO $db,int $userId,int $placeId,int $siteId):
     return is_string($value) ? $value : null;
 }
 
+/** Authenticated owner's current stay, including a stay at another Place.
+ * This is private account navigation, never part of a public Site projection.
+ */
+function llama_site_occupancy_current_own(PDO $db, int $userId): ?array
+{
+    if ($userId < 1 || !llama_site_occupancy_ready($db)) return null;
+    $stmt = $db->prepare('SELECT place_id, site_id, expires_at FROM site_occupancy_stays
+        WHERE user_id = ? AND expires_at > UTC_TIMESTAMP() LIMIT 1');
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
 /** A bounded, exact-Place query; never return counts, identity, or expiry. */
 function llama_site_occupancy_ids(PDO $db,int $placeId,array $visibleIds): array
 {

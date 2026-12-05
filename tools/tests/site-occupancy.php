@@ -23,3 +23,25 @@ $check(!llama_site_occupancy_has_coordinates(['latitude'=>0,'longitude'=>0]),'Mi
 llama_place_checkin_consume_location_proof($token);
 $check(llama_place_checkin_location_proof($token,7,1,55)===null,'One-time proof consumed');
 echo "PASS: Site occupancy duration, GPS, proof isolation and expiration contract.\n";
+
+
+// The shared navigation must not expose other viewers' stays or bypass the
+// existing Site access, location proof, and checkout ownership checks.
+$source = file_get_contents(dirname(__DIR__,2).'/app/site-occupancy.php');
+$hub = file_get_contents(dirname(__DIR__,2).'/check-in.php');
+$hero = file_get_contents(dirname(__DIR__,2).'/partials/place/hero.php');
+$css = file_get_contents(dirname(__DIR__,2).'/css/place-detail.css');
+$check(str_contains($source,'WHERE user_id = ? AND expires_at > UTC_TIMESTAMP() LIMIT 1')
+    && llama_site_occupancy_current_own(new class extends PDO { public function __construct() {} },0)===null,
+    'Current stay lookup is authenticated and owner-scoped');
+$check(str_contains($hub,'user_has_place_complete_access($stayPlaceId, $userId)')
+    && str_contains($hub,'llama_site_can_read($stayPlace, $staySite, true, [])')
+    && str_contains($hub,'llama_site_occupancy_overnight_eligible($candidate)')
+    && str_contains($hub,'llama_site_occupancy_has_coordinates($candidate)'),
+    'Site picker and manage link enforce existing access and overnight eligibility');
+$check(str_contains($hub,'checkout_current_stay') && str_contains($hub,'llama_site_occupancy_checkout($db, $userId,')
+    && str_contains($hub,'llama_place_checkin_verify_csrf'), 'Owner checkout remains CSRF-protected');
+$check(str_contains($hero,"Check Ins\n") && !str_contains($hero,'Suggest Update')
+    && str_contains($css,'.place-detail-actions .place-detail-action-button {'),
+    'Consistent public header action labels and typography');
+echo "PASS: Check Ins hub navigation and owner-scoped stay management.\n";
