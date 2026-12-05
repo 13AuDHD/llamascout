@@ -16,6 +16,9 @@ $db->exec("CREATE TABLE ridb_raw_records (id BIGINT AUTO_INCREMENT PRIMARY KEY,
     entity_id VARCHAR(64),entity_type VARCHAR(64),parent_id VARCHAR(64),parent_type VARCHAR(64),
     source_json LONGTEXT,first_seen_at DATETIME,last_seen_at DATETIME) ENGINE=InnoDB");
 $migration=file_get_contents(__DIR__.'/../migrations/20261205_ridb_inspector_lookup_indexes.sql');
+// Strip whole-line SQL comments before splitting statements: comments may
+// themselves contain semicolons. The migration contains only plain DDL.
+$migration = preg_replace('/^\h*--[^\r\n]*/m', '', $migration);
 foreach ([1,2] as $_) foreach (explode(';',$migration) as $sql) if (trim($sql)!=='') $db->exec($sql);
 $raw=['CampsiteID'=>'18','CampsiteName'=>'Scanpay 1','CampsiteType'=>'MANAGEMENT',
     'ENTITYMEDIA'=>[['URL'=>'https://example.com/site18.jpg']],
