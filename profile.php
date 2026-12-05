@@ -439,6 +439,7 @@ require __DIR__ . '/partials/header.php';
         $facts = array_filter([
             ['users-group', 'Squad / club', $profile['squad'] ?? null],
             ['tent', 'Camping style', $profile['camping_style'] ?? null],
+            ['tent', 'Camping setups', implode(', ', llama_public_camping_setup_labels($profile))],
             ['mountain', 'Favorite kind of place', $profile['favorite_places'] ?? null],
             ['music', 'Camping soundtrack', $profile['favorite_camping_music'] ?? null],
         ], static fn (array $item): bool => is_string($item[2]) && trim($item[2]) !== '');

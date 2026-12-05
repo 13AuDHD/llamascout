@@ -477,6 +477,21 @@ require dirname(__DIR__) . '/partials/header.php';
                     >
                 </label>
 
+                <?php if (llama_profile_camping_setups_ready($db)): ?>
+                    <?php $selectedSetups = llama_camping_setup_decode($profile['camping_setups'] ?? null); ?>
+                    <fieldset class="community-profile-field community-profile-field-wide profile-camping-setups">
+                        <legend>Camping setups (optional)</legend>
+                        <small>Select the setups you use. These preferences are shown only on a public profile; they do not identify what you used on a particular visit.</small>
+                        <input type="hidden" name="camping_setups_present" value="1">
+                        <div class="profile-camping-setup-options">
+                            <?php foreach (llama_camping_setup_options() as $key => $label): ?>
+                                <label><input type="checkbox" name="camping_setups[]" value="<?= profile_e($key) ?>"
+                                    <?= in_array($key, $selectedSetups, true) ? 'checked' : '' ?>> <span><?= profile_e($label) ?></span></label>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
+                <?php endif; ?>
+
                 <label class="community-profile-field">
                     <span>Favorite kind of place</span>
                     <input

@@ -232,6 +232,8 @@ unset($missingVisit['site_answers']['visit_length_of_stay']);
 $failure(static fn()=>llama_site_submission_submit($db,7,$missingVisit),'Missing visit length must block new submissions.');
 $siteSubmission = llama_site_submission_submit($db, 7, $payload);
 $check($siteSubmission > 0, 'Site pending submission must be created.');
+$newSiteData=json_decode((string)$db->query('SELECT submission_data FROM place_site_submissions WHERE id='.(int)$siteSubmission)->fetchColumn(),true);
+$check(!isset($newSiteData['answers']['visit_setup_types']),'Retired setup input must not be recorded on a new visit.');
 $check(count(llama_site_submission_queue($db)) === 1, 'Site queue should contain a pending submission.');
 $check((int) $db->query('SELECT COUNT(*) FROM place_campsites')->fetchColumn() === 1,
     'Submitting a Site must not publish a Site until approval.');

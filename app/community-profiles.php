@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
 require_once __DIR__ . '/timezone.php';
+require_once __DIR__ . '/camping-setup-options.php';
 
 const LLAMA_DEFAULT_PROFILE_IMAGE = '/images/default-profile.png';
 
@@ -14,6 +15,21 @@ function llama_ensure_community_profile(PDO $db, int $userId): void
          ON DUPLICATE KEY UPDATE user_id = VALUES(user_id)'
     );
     $stmt->execute([$userId]);
+}
+
+/** Keep existing profiles functional before the additive migration is installed. */
+function llama_profile_camping_setups_ready(PDO $db): bool
+{
+    static $ready;
+    $ready ??= new WeakMap();
+    if (isset($ready[$db])) return $ready[$db];
+    try {
+        $db->query('SELECT camping_setups FROM community_profiles LIMIT 0');
+        return $ready[$db] = true;
+    } catch (PDOException $e) {
+        if ((int)($e->errorInfo[1] ?? 0) !== 1054) throw $e;
+        return $ready[$db] = false;
+    }
 }
 
 function llama_community_profile(PDO $db, int $userId): array
@@ -33,7 +49,13 @@ function llama_community_profile(PDO $db, int $userId): array
     );
     $stmt->execute([$userId]);
 
-    return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $profile = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    if (llama_profile_camping_setups_ready($db)) {
+        $setups = $db->prepare('SELECT camping_setups FROM community_profiles WHERE user_id = ?');
+        $setups->execute([$userId]);
+        $profile['camping_setups'] = $setups->fetchColumn() ?: null;
+    }
+    return $profile;
 }
 
 function llama_community_profile_images(PDO $db, int $userId): array
@@ -277,6 +299,11 @@ function llama_public_profile_by_username(PDO $db, string $username): ?array
     }
 
     $userId = (int) $profile['id'];
+    if (!empty($profile['is_public']) && llama_profile_camping_setups_ready($db)) {
+        $setups = $db->prepare('SELECT camping_setups FROM community_profiles WHERE user_id = ? AND is_public = 1');
+        $setups->execute([$userId]);
+        $profile['camping_setups'] = $setups->fetchColumn() ?: null;
+    }
     $profile['images'] = llama_community_profile_images($db, $userId);
     $profile['badges'] = llama_user_badges($db, $userId);
     $profile['stats'] = llama_profile_stats($db, $userId);
@@ -292,6 +319,12 @@ function llama_profile_save(PDO $db, int $userId, array $input): void
     $timezone = trim((string) ($input['timezone'] ?? ''));
     if (!llama_timezone_is_valid($timezone)) {
         throw new InvalidArgumentException('Choose a valid timezone.');
+    }
+
+    $saveSetups = array_key_exists('camping_setups_present', $input);
+    $setups = $saveSetups ? llama_camping_setup_validate($input['camping_setups'] ?? []) : [];
+    if ($saveSetups && !llama_profile_camping_setups_ready($db)) {
+        throw new RuntimeException('Camping setup preferences are not available yet.');
     }
 
     $fields = [
@@ -371,6 +404,11 @@ function llama_profile_save(PDO $db, int $userId, array $input): void
             $fields['favorite_camping_music'] !== '' ? $fields['favorite_camping_music'] : null,
             $userId,
         ]);
+
+        if ($saveSetups) {
+            $setupStmt = $db->prepare('UPDATE community_profiles SET camping_setups = ? WHERE user_id = ?');
+            $setupStmt->execute([$setups ? json_encode($setups, JSON_THROW_ON_ERROR) : null, $userId]);
+        }
 
         $timezoneStmt = $db->prepare(
             'UPDATE users

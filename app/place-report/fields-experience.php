@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/camping-setup-options.php';
+
 /* Connectivity, sensory/environment, accessibility/safety, and experience. */
 
 function llama_place_report_add_experience_fields(
@@ -371,14 +373,7 @@ function llama_place_report_add_experience_fields(
     $add('visit_setup_types', 'Type of Setup', 'scout_notes', 'multiselect', 'experience.visit_setup_types', [
         'wide' => true,
         'summary' => 'Select setups used',
-        'options' => [
-            'tent' => 'Tent',
-            'motorhome' => 'Motorhome',
-            'trailer' => 'Trailer',
-            'truck_camper' => 'Truck Camper',
-            'car_camping' => 'Car Camping',
-            'hammock' => 'Hammock',
-        ],
+        'options' => llama_camping_setup_options(),
         'help' => 'Select every setup you personally used during this visit.',
         'points_categories' => [],
         'counts_toward_completion' => false,

@@ -1384,6 +1384,7 @@ function llama_place_report_submit_new_place(
         );
     }
 
+    unset($input['visit_setup_types']);
     $data =
         llama_place_report_build_data(
             $input
@@ -1613,6 +1614,7 @@ function llama_place_report_resubmit_new_place(
     if ($submissionKind === 'place') {
         llama_new_place_assert_single_target_input($input);
     }
+    unset($input['visit_setup_types']);
     $data = llama_place_report_build_data($input, $existingData);
     if ($submissionKind === 'place') {
         $data['_submission_target_kind'] = 'place';

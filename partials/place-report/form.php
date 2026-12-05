@@ -181,6 +181,12 @@ $placeReportFields = array_filter(
     static fn (array $field): bool => empty($field['pricing_managed'])
 );
 
+// Camping setup is now an optional profile preference. Retain the legacy
+// question definition for historical reports and moderation, not new input.
+if ($placeReportMode === 'contributor') {
+    unset($placeReportFields['visit_setup_types']);
+}
+
 // Editing canonical Place/Site facts is not a physical visit. Keep visit
 // details on contributor submissions rather than allowing admin or bulk
 // edits to overwrite a visitor's history.
