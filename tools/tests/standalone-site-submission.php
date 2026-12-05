@@ -103,3 +103,14 @@ siteContractAssert(str_contains($code, 'status IN ("active", "featured")')
     && str_contains($parentCss, '.site-parent-place-results[hidden]'),
     'Search must provide alphabetically ordered eligible Places and keyboard-accessible choices.');
 echo "PASS: Independent Site submission, Site Info identity fields and live Parent Place selection.\n";
+
+$visitFacts = ['visited_at'=>'2026-11-17','visit_length_of_stay'=>'overnight',
+    'visit_setup_types'=>['tent'],'site_number'=>'12'];
+siteContractAssert(llama_site_submission_visit_length($visitFacts)==='overnight',
+    'Required stay is preserved');
+$invalid(static fn()=>llama_site_submission_visit_length([]),'missing visit length');
+$invalid(static fn()=>llama_site_submission_visit_length(['visit_length_of_stay'=>'invalid']),'invalid visit length');
+siteContractAssert(llama_site_submission_visit_length([],true)===null,'Legacy pending report may have no stay');
+siteContractAssert(llama_site_submission_facts($visitFacts)===['site_number'=>'12'],
+    'Personal visit metadata never becomes current Site facts');
+echo "PASS: required Site visit length, legacy compatibility and visit metadata isolation.\n";

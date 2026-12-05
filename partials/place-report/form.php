@@ -522,6 +522,7 @@ $renderSelect =
             name="<?= $e(
                 $field['key']
             ) ?>"
+            <?= $field['key'] === 'visit_length_of_stay' && !empty($field['required']) ? 'required' : '' ?>
             <?= !empty(
                 $field['location_field']
             )
@@ -747,7 +748,10 @@ $renderField =
 
         <<?= $fieldContainerTag ?> class="<?= $e(
             $class
-        ) ?>" data-report-field="<?= $e($key) ?>">
+        ) ?>" data-report-field="<?= $e($key) ?>"
+            <?= $placeReportMode === 'contributor' && !empty($field['required'])
+                && in_array($key, ['visited_at','visit_length_of_stay'], true)
+                ? 'data-scout-card-group="Visit Details" data-scout-card-key="visit_details"' : '' ?>>
 
             <<?= $fieldLabelTag ?> class="place-report-field-label" <?= $showNameRefresh ? 'for="place-report-name"' : '' ?>>
                 <span>
