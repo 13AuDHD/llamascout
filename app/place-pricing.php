@@ -398,7 +398,7 @@ function llama_pricing_site_unit(array $site): string
     $raw = llama_pricing_token($site['raw_site_type'] ?? '');
     $type = llama_pricing_token($site['site_type'] ?? '');
     if (preg_match('/\b(?:picnic|shelter|pavilion|day use)\b/', $raw)
-        || in_array($type, ['day use','picnic area','picnic shelter','pavilion','group picnic area'], true)) return 'day';
+        || in_array($type, ['day use','picnic site','picnic area','picnic shelter','pavilion','group picnic area'], true)) return 'day';
     return 'night';
 }
 

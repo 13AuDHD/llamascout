@@ -13,6 +13,7 @@ on:
       - 'app/ridb-existing-site-merge.php'
       - 'tools/migrations/20261205_ridb_site_source_links.sql'
       - 'tools/migrations/20261205_equestrian_site_type.sql'
+      - 'tools/migrations/20261205_picnic_site_type.sql'
       - 'tools/tests/ridb-site-loop-mariadb.php'
       - 'tools/migrations/20261205_ridb_site_loop_identity.sql'
       - '.github/workflows/ridb-site-loop-integration.yml'

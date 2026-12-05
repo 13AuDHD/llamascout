@@ -146,6 +146,11 @@ function llama_ridb_import_site_type(string $rawType): ?string {
         return null;
     }
 
+    // Picnic units are day-use Sites, not overnight group campsites.
+    if (preg_match('/\bPICNIC\b/', $key) === 1) {
+        return 'picnic_site';
+    }
+
     // Horse-specific RIDB types must not become ordinary mixed or group Sites.
     // Group size and hookups remain independent of the Site type.
     if (preg_match('/\bEQUESTRIAN\b|\bHORSE\s+(?:CAMP|SITE)\b/',$key)) {

@@ -46,6 +46,17 @@ check($db->query("SELECT site_type FROM place_map_camping_sites WHERE feature_id
     'Existing default preserved');
 check($db->query("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='place_map_camping_sites' AND COLUMN_NAME='site_type'")->fetchColumn()==='Site classification',
     'Existing comment preserved');
+$picnicMigration = file_get_contents(__DIR__ . '/../migrations/20261205_picnic_site_type.sql');
+foreach ([1,2] as $_) {
+    foreach (explode(';',$picnicMigration) as $statement) {
+        if (trim($statement)!=='') $db->exec($statement);
+    }
+}
+$db->exec("INSERT INTO place_map_camping_sites(feature_id,site_type) VALUES (4,'picnic_site')");
+check($db->query("SELECT site_type FROM place_map_camping_sites WHERE feature_id=4")->fetchColumn()==='picnic_site',
+    'Picnic map Site persists in strict enum');
+check($db->query("SELECT site_type FROM place_map_camping_sites WHERE feature_id=2")->fetchColumn()==='equestrian_site',
+    'Picnic migration preserves existing Equestrian enum');
 check(!llama_ridb_site_loop_storage_ready($db), 'Old schema must remain conservative');
 $migration = file_get_contents(__DIR__ . '/../migrations/20261205_ridb_site_loop_identity.sql');
 $db->exec($migration);
@@ -219,3 +230,17 @@ try { llama_research_individual_source_records($siteStmt,$attrStmt,$model,['123'
 catch (InvalidArgumentException $e) { $blocked = str_contains($e->getMessage(),'identity changed'); }
 check($blocked,'Changed alias blocks research instead of silently using partial group');
 echo "Confirmed RIDB group research cache regression passed\n";
+
+/** Named picnic unit: ordinary exact-ID path, no invented coordinates. */
+$picnic = ['CampsiteID'=>'90001','CampsiteName'=>'Picnic A','CampsiteType'=>'PICNIC','FacilityID'=>'126'];
+check(llama_ridb_site_collision_review([$picnic], [], '126')===[], 'Named picnic is eligible');
+$picnicId = llama_ridb_import_upsert_site($db,6,'90001',llama_ridb_import_site_payload($picnic,[]),'126',$picnic);
+$picnicSaved = $db->query("SELECT site_type,latitude,longitude FROM place_campsites WHERE id=".(int)$picnicId)->fetch(PDO::FETCH_ASSOC);
+check($picnicSaved['site_type']==='picnic_site' && $picnicSaved['latitude']===null && $picnicSaved['longitude']===null,
+    'Named picnic writes canonical enum without invented point');
+$db->exec("UPDATE place_campsites SET site_name='Curated picnic',is_active=0 WHERE id=".(int)$picnicId);
+check(llama_ridb_import_upsert_site($db,6,'90001',llama_ridb_import_site_payload($picnic,[]),'126',$picnic)===$picnicId,
+    'Picnic repeat import retains exact physical ID');
+$picnicSaved = $db->query("SELECT site_name,is_active FROM place_campsites WHERE id=".(int)$picnicId)->fetch(PDO::FETCH_ASSOC);
+check($picnicSaved['site_name']==='Curated picnic' && (int)$picnicSaved['is_active']===0,'Curated picnic and archive state preserved');
+echo "Picnic Site MariaDB regression passed\n";

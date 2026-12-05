@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/site-visibility.php';
+require_once __DIR__ . '/place-pricing.php';
 
 function llama_site_occupancy_ready(PDO $db): bool
 {
@@ -30,10 +31,17 @@ function llama_site_occupancy_has_coordinates(array $site): bool
     return llama_coordinate_status($site['latitude'] ?? null,$site['longitude'] ?? null) !== 'missing';
 }
 
+/** Day-use Sites must never advertise an overnight stay or accept its proof. */
+function llama_site_occupancy_overnight_eligible(array $site): bool
+{
+    return llama_pricing_site_unit($site) === 'night';
+}
+
 /** Verify against this exact Site, not a distant parent Place pin. */
 function llama_site_occupancy_preflight(int $userId,int $placeId,array $site,float $lat,float $lon,float $accuracy): array
 {
     require_once __DIR__ . '/place-checkins.php';
+    if (!llama_site_occupancy_overnight_eligible($site)) throw new InvalidArgumentException('Overnight occupancy is not available at a day-use Site.');
     if ($userId < 1 || $placeId < 1 || (int)($site['id'] ?? 0)<1 || !llama_site_occupancy_has_coordinates($site)
         || !llama_place_checkin_coordinates_valid($lat,$lon) || !is_finite($accuracy) || $accuracy<=0) {
         throw new InvalidArgumentException('A usable Site and device location are required.');
@@ -65,6 +73,7 @@ function llama_site_occupancy_submit(PDO $db,int $userId,int $placeId,array $sit
 {
     require_once __DIR__ . '/place-checkins.php';
     $siteId=(int)($site['id'] ?? 0);
+    if (!llama_site_occupancy_overnight_eligible($site)) throw new InvalidArgumentException('Overnight occupancy is not available at a day-use Site.');
     if (!llama_site_occupancy_has_coordinates($site) || (string)($input['share_occupancy'] ?? '')!=='1'
         || (string)($input['at_site'] ?? '')!=='1') {
         throw new InvalidArgumentException('Confirm you are camping at this Site and choose to share anonymous occupancy.');
@@ -113,8 +122,13 @@ function llama_site_occupancy_ids(PDO $db,int $placeId,array $visibleIds): array
 function llama_site_occupancy_catalog(PDO $db,int $placeId,array $sites,bool $completeAccess): array
 {
     if (!$completeAccess || !$sites || !llama_site_occupancy_ready($db)) return $sites;
-    $occupied=llama_site_occupancy_ids($db,$placeId,array_column($sites,'id'));
+    $overnight = array_filter($sites, 'llama_site_occupancy_overnight_eligible');
+    $occupied=llama_site_occupancy_ids($db,$placeId,array_column($overnight,'id'));
     foreach ($sites as &$site) {
+        if (!llama_site_occupancy_overnight_eligible($site)) {
+            unset($site['occupancy_status'], $site['occupancy_checkin']);
+            continue;
+        }
         $site['occupancy_status']=isset($occupied[(int)$site['id']]) ? 'possibly_occupied' : 'unknown';
         $site['occupancy_checkin']=llama_site_occupancy_has_coordinates($site);
     }

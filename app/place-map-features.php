@@ -53,6 +53,7 @@ function llama_place_map_camping_site_type_options(): array
         'tent_site' => 'Tent site',
         'mixed_site' => 'Mixed-use campsite',
         'equestrian_site' => 'Equestrian',
+        'picnic_site' => 'Picnic site',
         'vehicle_site' => 'Vehicle campsite',
         'group_site' => 'Group site',
         'other' => 'Other',
