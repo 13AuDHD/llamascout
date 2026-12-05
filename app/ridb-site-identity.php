@@ -38,14 +38,28 @@ function llama_ridb_site_source_loop(array $row): string
     return llama_ridb_site_loop_key($loop) !== '' && strlen($loop) <= 255 ? $loop : '';
 }
 
-/** These explicit administrative records are not public campsite import candidates. */
-function llama_ridb_site_management_record(array $row): bool
+/** Classify explicit provider evidence, not physical identity or reservation policy. */
+function llama_ridb_site_record_kind(array $row): string
 {
     $type = llama_ridb_site_candidate_label(llama_ridb_site_identity_value($row,
         ['CampsiteType','CampsiteTypeDescription','campsiteType']));
     $loop = llama_ridb_site_loop_key(llama_ridb_site_source_loop($row));
-    return $type === 'management'
-        || preg_match('/^management sites?(?: \d+)?$/D', $loop) === 1;
+    $name = llama_ridb_site_candidate_label(llama_ridb_site_identity_value($row,
+        ['CampsiteName','campsiteName']));
+    foreach ([$name, $loop] as $label) {
+        if (preg_match('/^scan ?(?:and )?pay(?: \d+)?$/D', $label) === 1) return 'payment';
+    }
+    if ($type === 'management' || preg_match('/^management sites?(?: \d+)?$/D', $loop) === 1) return 'management';
+    if ($type === 'picnic' || $type === 'picnic site') return 'picnic';
+    return 'site';
+}
+
+/** Legacy exclusion guard: payment evidence is not an ordinary Site candidate either.
+ * It requires reconciliation to a physical Site, payment Resource or facility fact.
+ */
+function llama_ridb_site_management_record(array $row): bool
+{
+    return in_array(llama_ridb_site_record_kind($row), ['management','payment'], true);
 }
 
 function llama_ridb_site_source_evidence(array $row, ?string $facilityId): array
@@ -57,7 +71,7 @@ function llama_ridb_site_source_evidence(array $row, ?string $facilityId): array
     if ($scope === '' || strlen($scope) > 64 || ($rawScope !== '' && $rawScope !== $scope)) $scope = '';
     return ['name'=>$name, 'label'=>llama_ridb_site_candidate_label($name), 'loop'=>$loop,
         'loop_key'=>llama_ridb_site_loop_key($loop), 'scope'=>$scope,
-        'management'=>llama_ridb_site_management_record($row)];
+        'management'=>llama_ridb_site_management_record($row), 'kind'=>llama_ridb_site_record_kind($row)];
 }
 
 function llama_ridb_site_distinct_loops(array $a, array $b): bool
@@ -85,7 +99,7 @@ function llama_ridb_site_collision_review(array $incoming, array $existing, ?str
         if ($id === '') continue;
         $key = 'site:' . $id;
         $evidence = llama_ridb_site_source_evidence($row, $facilityId);
-        $signature = json_encode([$evidence['label'], $evidence['loop_key'], $evidence['scope'], $evidence['management']]);
+        $signature = json_encode([$evidence['label'], $evidence['loop_key'], $evidence['scope'], $evidence['kind']]);
         $records[$key][$signature] = $evidence;
     }
 
@@ -132,11 +146,15 @@ function llama_ridb_site_collision_review(array $incoming, array $existing, ?str
         $evidence = reset($variants);
         $reason = null;
         if (count($variants) === 1 && $evidence['management']) {
-            $reason = 'Management record; not imported as a public Site';
+            $reason = $evidence['kind'] === 'payment'
+                ? 'Scan & Pay evidence; physical Site or payment location not established'
+                : 'Management record; not imported as a public Site';
         } elseif (isset($known[$key])) {
             continue;
         } elseif (count($variants) !== 1 || $evidence['label'] === '') {
-            $reason = 'Missing or inconsistent Site identifier or loop';
+            $reason = count($variants) === 1 && $evidence['kind'] === 'picnic'
+                ? 'Unnamed picnic Site; distinct physical identity requires corroboration'
+                : 'Missing or inconsistent Site identifier or loop';
         } else {
             $group = $byLabel['label:' . $evidence['label']] ?? [];
             foreach ($group['incoming'] ?? [] as $otherKey => $other) {
