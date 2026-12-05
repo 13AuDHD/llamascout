@@ -49,7 +49,7 @@ function llama_new_place_assert_single_target(array $data): void
     // requires it as submission provenance. It remains visit-date metadata
     // on this one Place report, not a newly published Site answer.
     $siteAnswers = (array) $answers['site_answers'];
-    unset($siteAnswers['visited_at']);
+    unset($siteAnswers['visited_at'], $siteAnswers['visit_length_of_stay']);
     if ($siteAnswers !== []) {
         throw new InvalidArgumentException(
             'This Place submission includes Site answers. Add the Site separately under its parent Place.'
@@ -94,11 +94,22 @@ function llama_new_place_assert_single_target_input(array $input): void
 function llama_new_place_completion_fields(): array
 {
     return array_filter(llama_report_questions(), static fn (array $field, string $key): bool =>
-        $key === 'visited_at' || (
+        in_array($key, ['visited_at','visit_length_of_stay'], true) || (
             in_array('place', (array) ($field['report_scopes'] ?? []), true)
             && empty($field['pricing_managed'])
             && ($field['approved_question_group'] ?? '') !== 'rules_public'
         ), ARRAY_FILTER_USE_BOTH);
+}
+
+/** New contributor submissions require an actual stay choice, not a Site fact. */
+function llama_new_place_require_visit_length(array $data): string
+{
+    $length = llama_place_report_get_path($data, 'experience.visit_length_of_stay');
+    $options = llama_report_question('visit_length_of_stay')['options'];
+    if (!is_scalar($length) || !array_key_exists((string)$length, $options)) {
+        throw new InvalidArgumentException('Select the length of your Place visit.');
+    }
+    return (string)$length;
 }
 
 /** Place-only pending reports retain visit-date provenance and photo evidence. */

@@ -652,7 +652,7 @@ function llama_scout_report_record_approved_new_place_only(
     // "visited_at" is visit-date provenance for a Place-only submission,
     // even though legacy Site reports also expose it as a Site question.
     $siteAnswers = (array) ($answers['site_answers'] ?? []);
-    unset($siteAnswers['visited_at']);
+    unset($siteAnswers['visited_at'], $siteAnswers['visit_length_of_stay']);
     if ($siteAnswers !== []) {
         throw new InvalidArgumentException('A Place-only report cannot contain Site answers.');
     }
@@ -681,7 +681,8 @@ function llama_scout_report_record_approved_new_place_only(
         $reviewNotes,
         $submittedPhotos,
         $permanentPhotoPaths,
-        ['place_submission_id' => $submissionId, 'target_kind' => 'place']
+        ['place_submission_id' => $submissionId, 'target_kind' => 'place',
+         'visit_length_of_stay' => llama_place_report_get_path($data, 'experience.visit_length_of_stay')]
     );
 }
 

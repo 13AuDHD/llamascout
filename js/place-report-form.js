@@ -2015,6 +2015,9 @@ missing.push(
 );
 }
 
+const visitStayControl = form.querySelector('[name="visit_length_of_stay"][required]');
+if (visitStayControl && !visitStayControl.value) missing.push('length of stay');
+
 if (description === '') {
 missing.push(
 'description'
@@ -2306,7 +2309,7 @@ window.LlamaPlaceReportForm
         const saveStatus = form.querySelector('[data-draft-save-status]');
         // Keep the existing submit control accessible from any Add Site card.
         // Its native required-field validation still applies.
-        const visitSubmit = form.id === 'add-site-main-form'
+        const visitSubmit = !isUpdate && form.querySelector('[data-scout-card-group="Visit Details"]')
             ? form.querySelector('button[name="submit_for_review"]') : null;
         const movable = [save, saveStatus, visitSubmit].filter(Boolean).map(node => {
             const anchor = document.createComment('guided draft control original position');
@@ -2798,18 +2801,29 @@ window.LlamaPlaceReportForm
             optionObserver.observe(select, {subtree:true, childList:true, attributes:true,
                 attributeFilter:['disabled','selected','value','label']});
         }
+        const openVisitCard = () => {
+            if (!active) return false;
+            refreshInventory();
+            const visit = visible().find(card => card.key === 'visit_details');
+            if (!visit) return false;
+            selected = visit;
+            render(true);
+            return true;
+        };
+        // On an explicit Submit, prioritize visit metadata before native
+        // validation of other cards. Never intercept Continue Later.
+        visitSubmit?.addEventListener('click', event => {
+            if (!active) return;
+            const missing = [...form.querySelectorAll('[data-scout-card-group="Visit Details"] [required]')]
+                .some(control => !control.disabled && !control.validity.valid);
+            if (missing && openVisitCard()) event.preventDefault();
+        });
         // Keep browser validation focusable even when another card is showing.
         form.addEventListener('invalid', event => {
             if (!active) return;
-            if (event.target.closest('[data-scout-card-group="Visit Details"]')) {
-                refreshInventory();
-                const visit = visible().find(card => card.key === 'visit_details');
-                if (visit) {
-                    event.preventDefault();
-                    selected = visit;
-                    render(true);
-                    return;
-                }
+            if (event.target.closest('[data-scout-card-group="Visit Details"]') && openVisitCard()) {
+                event.preventDefault();
+                return;
             }
             phoneCards = false;
             setMode(false, false);

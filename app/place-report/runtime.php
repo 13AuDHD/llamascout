@@ -1397,6 +1397,7 @@ function llama_place_report_submit_new_place(
         $data['_submission_target_kind'] = 'place';
         llama_new_place_assert_single_target($data);
         $data = llama_new_place_normalize_pending_applicability($data);
+        llama_new_place_require_visit_length($data);
     }
 
     // First Site GPS is optional Site metadata, never a parent Place answer.
@@ -1617,6 +1618,7 @@ function llama_place_report_resubmit_new_place(
         $data['_submission_target_kind'] = 'place';
         llama_new_place_assert_single_target($data);
         $data = llama_new_place_normalize_pending_applicability($data);
+        llama_new_place_require_visit_length($data);
     }
     if (array_key_exists('site_coordinates', $input)) {
         $siteCoordinates = llama_place_report_parse_first_site_coordinates(

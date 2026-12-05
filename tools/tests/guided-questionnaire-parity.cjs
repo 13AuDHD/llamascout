@@ -113,7 +113,8 @@ async function boot(scope, mobile = true) {
                     label+' Getting There field '+key+' must precede Place Type');
             }
             assert.ok(ordered.indexOf('type')<ordered.indexOf('name'));
-            assert.ok(ordered.indexOf('visited_at')<ordered.indexOf('description'),'Date visited stays before Description');
+            assert.ok(ordered.indexOf('visited_at')>ordered.indexOf('description'),'Visit details stay after ordinary facts');
+            assert.equal(ordered.indexOf('visit_length_of_stay'),ordered.indexOf('visited_at')+1);
         }
         assert.equal(q('[data-scout-card-progress]').textContent,'100%');
         toggle.click();
@@ -190,6 +191,17 @@ async function boot(scope, mobile = true) {
         for (const key of newlyEligible) assert.ok(returned.has(key),'Newly applicable question was skipped: '+key);
         assert.ok(returned.has('rocks'),'Selecting rocks reveals its severity question during the return pass');
         const camp=await p.compareWalk('Developed campground with hazards and restricted vehicle access');
+        p.toggle.click();
+        await p.settle();
+        const visitDate = p.q('[name="visited_at"]');
+        const visitStay = p.q('[name="visit_length_of_stay"]');
+        assert.ok(visitDate.required && visitStay.required);
+        p.q('[name="submit_for_review"]').click();
+        await p.settle();
+        assert.ok(p.form.classList.contains('is-scout-card-view'));
+        assert.ok(p.visibleKeys(true).includes('visited_at') && p.visibleKeys(true).includes('visit_length_of_stay'));
+        p.toggle.click();
+        await p.settle();
         assert.ok(camp.includes('road_surface')&&camp.includes('rocks')&&camp.includes('high_clearance_recommended'));
         // Same native Place type controls, different approved eligibility.
         p.change('type','retail-parking');

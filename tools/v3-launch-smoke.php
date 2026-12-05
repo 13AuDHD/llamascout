@@ -5401,7 +5401,7 @@ $check('Standalone Place form, draft and moderation share the eligible scoring i
     $assert(!isset($fields['pets_allowed']) && !isset($fields['dogs_required_to_be_leashed']),
         'Rules are presented only on Site and must not lower Place-only completion');
     foreach ($fields as $key => $field) {
-        $assert($key === 'visited_at' || in_array('place', (array) $field['report_scopes'], true),
+        $assert(in_array($key, ['visited_at','visit_length_of_stay'], true) || in_array('place', (array) $field['report_scopes'], true),
             'Unowned question in standalone Place scoring: ' . $key);
         $assert(empty($field['pricing_managed']), 'Non-editable pricing question in Place scoring');
     }
@@ -5430,7 +5430,7 @@ $check('Standalone Place form, draft and moderation share the eligible scoring i
         'Saved draft must estimate standalone Place readiness');
 });
 
-$check('Add Place presentation uses Basic date and Site-only name suggestions', static function () use ($assert): void {
+$check('Add Place presentation uses final Visit Details and Site-only name suggestions', static function () use ($assert): void {
     $root = dirname(__DIR__);
     $place = file_get_contents($root . '/add-place.php');
     $site = file_get_contents($root . '/add-site.php');
@@ -5440,8 +5440,9 @@ $check('Add Place presentation uses Basic date and Site-only name suggestions', 
     $assert(!str_contains($place, '/js/add-place-name.js') && str_contains($site, '/js/add-place-name.js'),
         'Name suggestion controller must load only on Add Site');
     $assert(str_contains($identity, 'data-refresh-site-name'), 'Site must provide a manual suggestion control');
-    $assert(!str_contains($place, 'name="visited_at"') && str_contains($form, "$" . "fieldKey === 'description'"),
-        'Standalone date belongs immediately before Description in shared Basic rendering');
+    $assert(!str_contains($place, 'name="visited_at"') && str_contains($form, "foreach (['visited_at','visit_length_of_stay'] as")
+        && !str_contains($form, "$" . "fieldKey === 'description'"),
+        'Standalone visit details belong together after the ordinary questionnaire');
     $assert(str_contains($place, 'data-scout-card-meter') && strpos($place, 'data-scout-card-controls') > strpos($place, '/partials/place-report/form.php'),
         'Guided progress and below-question navigation required');
 });
@@ -5617,6 +5618,18 @@ $check('Public nearest details supplement matching approved distance answers', s
     $assert(str_contains(file_get_contents($root . '/terms.php'),'/api/osm-nearest-data.php'), 'ODbL reference data remains available');
 });
 
+$check('Standalone Place stay is contribution metadata, not a child Site', static function () use ($assert): void {
+    $data = llama_place_report_build_data(['name'=>'Visit example','type'=>'developed-campground',
+        'visited_at'=>'2026-11-26','visit_length_of_stay'=>'overnight']);
+    llama_new_place_assert_single_target($data);
+    $assert(llama_new_place_require_visit_length($data)==='overnight', 'Retain selected stay');
+    $answers = llama_place_report_submission_answers($data);
+    $assert(!isset($answers['place_answers']['visit_length_of_stay']), 'Stay never published to Place current answers');
+    $rejected = false;
+    try { llama_new_place_require_visit_length(['name'=>'Legacy']); } catch (InvalidArgumentException) { $rejected=true; }
+    $assert($rejected, 'New contributor report must require length');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
@@ -5624,3 +5637,4 @@ $check('Canonical field contract', static function () use ($assert): void {
 echo "\n$checks checks; " . count($failures) . " failures\n";
 foreach ($failures as $f) echo " - $f\n";
 exit($failures ? 1 : 0);
+

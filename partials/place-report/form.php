@@ -314,12 +314,8 @@ $placeReportSchemaFields = $placeReportFields;
 // affects schema/completion only, never the writable scope or layout.
 if (!empty($placeReportNewPlaceOnly)) {
     $placeReportSchemaFields = llama_new_place_completion_fields();
-    // Visit provenance is presented in Basic, immediately before Description,
-    // without changing the canonical Site observation's storage ownership.
-    if (isset($placeReportSchemaFields['visited_at'], $placeReportSchemaFields['description'])) {
-        $placeReportSchemaFields['visited_at']['layout_section'] = $placeReportSchemaFields['description']['layout_section'];
-        $placeReportSchemaFields['visited_at']['layout_group'] = $placeReportSchemaFields['description']['layout_group'];
-    }
+    // Visit metadata has a dedicated panel at the end of the Place questionnaire.
+    // It is not a Site fact or a second reporting target.
 }
 // Read-only parent definitions enable dependency evaluation, not controls or scoring.
 foreach ((array) ($placeReportContextKeys ?? []) as $contextKey) {
@@ -1581,12 +1577,6 @@ foreach ($reportMainLabels as $reportMainKey => [$reportMainLabel, $reportMainIc
                             ?>
                             <?php foreach ($approvedSection['fields'] as $fieldKey => $field): ?>
                                 <?php
-                                if (!empty($placeReportNewPlaceOnly) && $fieldKey === 'description') {
-                                    $visitField = llama_report_question('visited_at');
-                                    $visitField['label'] = 'Date visited *';
-                                    $visitField['required'] = true;
-                                    $renderField($visitField);
-                                }
                                 $compoundKey =
                                     trim(
                                         (string) (
@@ -1644,6 +1634,20 @@ foreach ($reportMainLabels as $reportMainKey => [$reportMainLabel, $reportMainIc
     </div>
 </details>
 <?php endforeach; ?>
+
+<?php if (!empty($placeReportNewPlaceOnly)): ?>
+<details class="contribution-section" data-report-subsection="history_public">
+    <summary><span>Visit Details</span></summary>
+    <div class="contribution-section-body"><div class="contribution-grid">
+        <?php foreach (['visited_at','visit_length_of_stay'] as $visitKey) {
+            $visitField = llama_report_question($visitKey);
+            $visitField['required'] = true;
+            $visitField['label'] = rtrim($visitField['label'], ' *') . ' *';
+            $renderField($visitField);
+        } ?>
+    </div></div>
+</details>
+<?php endif; ?>
 
 <?php
 /*
