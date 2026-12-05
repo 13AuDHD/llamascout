@@ -1308,6 +1308,17 @@ require __DIR__ . '/_header.php';
     </div>
 </section>
 
+<?php if (!empty($campsiteDetail['mirror_warnings'])): ?>
+<section class="admin-panel">
+    <h2>Cached source evidence</h2>
+    <p>Some supplementary mirror records could not be loaded within the inspection limit. Nothing was deleted or imported by this lookup. The cached Site record, embedded photos and normalized attributes remain available below.</p>
+    <ul><?php foreach ($campsiteDetail['mirror_warnings'] as $mirrorWarning): ?>
+        <li><?= moderation_e($mirrorWarning) ?></li>
+    <?php endforeach; ?></ul>
+    <p>Check the RIDB mirror lookup indexes before retrying. Do not confirm physical identity until you have enough evidence.</p>
+</section>
+<?php endif; ?>
+
 <?php if ($embeddedMedia || $mirroredMedia): ?>
 <section class="admin-panel">
     <header class="admin-panel-header">

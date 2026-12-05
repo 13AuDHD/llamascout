@@ -233,6 +233,60 @@ function llama_ridb_inspector_load_facility(
     ];
 }
 
+/** Optional mirror queries must not block access to the normalized cached Site.
+ * MariaDB's session statement deadline works with native prepared statements.
+ * Restore the original session limit even on errors; preserve a stricter limit.
+ */
+function llama_ridb_inspector_mirror_query(PDO $db, string $sql, array $params, array &$warnings, string $label): array
+{
+    $original = (float)$db->query('SELECT @@SESSION.max_statement_time')->fetchColumn();
+    $limit = $original > 0 ? min($original, 2.0) : 2.0;
+    $db->exec('SET SESSION max_statement_time = ' . sprintf('%.6F', $limit));
+    try {
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        // 1969: MariaDB statement deadline. Do not silently hide unrelated failures.
+        if ((int)($e->errorInfo[1] ?? 0) !== 1969) throw $e;
+        $warnings[] = $label . ' exceeded the local mirror lookup limit. Cached Site data remains available.';
+        return [];
+    } finally {
+        $db->exec('SET SESSION max_statement_time = ' . sprintf('%.6F', $original));
+    }
+}
+
+/** Separate exact relationship lookups so the optimizer can use composite keys.
+ * A media row can match both relationship paths; deduplicate by immutable row ID.
+ */
+function llama_ridb_inspector_mirrored_site_rows(PDO $db, string $siteId, array &$warnings): array
+{
+    $columns = 'id, feed, source_record_id, source_endpoint, entity_id, entity_type,
+        parent_id, parent_type, source_json, first_seen_at, last_seen_at';
+    $queries = [
+        ['media','entity_id','LOWER(COALESCE(NULLIF(entity_type,""),parent_type)) = "campsite"'],
+        ['media','parent_id','LOWER(COALESCE(NULLIF(entity_type,""),parent_type)) = "campsite"'],
+        ['campsite_attributes','parent_id','LOWER(parent_type) = "campsite"'],
+        ['campsite_permitted_equipment','parent_id','LOWER(parent_type) = "campsite"'],
+    ];
+    $rows = [];
+    foreach ($queries as [$feed,$key,$type]) {
+        // SQL identifiers and predicates come only from the fixed list above.
+        $found = llama_ridb_inspector_mirror_query($db,
+            'SELECT '.$columns.' FROM ridb_raw_records WHERE feed = ? AND '.$key.' = ? AND '.$type.
+            ' ORDER BY source_record_id ASC LIMIT 501', [$feed,$siteId], $warnings, $feed.' / '.$key);
+        if (count($found)>500) {
+            $warnings[] = $feed.' / '.$key.' has more than 500 matching records; the preview is limited, and all records remain cached.';
+            $found = array_slice($found,0,500);
+        }
+        foreach ($found as $row) $rows[(string)$row['id']] = $row;
+    }
+    $rows = array_values($rows);
+    usort($rows, static fn(array $a,array $b): int =>
+        strcmp((string)$a['feed'],(string)$b['feed']) ?: strcmp((string)$a['source_record_id'],(string)$b['source_record_id']));
+    return $rows;
+}
+
 function llama_ridb_inspector_load_campsite(
     PDO $ridbDb,
     string $facilityId,
@@ -264,36 +318,18 @@ function llama_ridb_inspector_load_campsite(
         )
         ?: null;
 
-    $rawStmt =
-        $ridbDb->prepare(
-            'SELECT
-                id,
-                source_record_id,
-                source_endpoint,
-                entity_id,
-                entity_type,
-                parent_id,
-                parent_type,
-                source_json,
-                first_seen_at,
-                last_seen_at
-             FROM ridb_raw_records
-             WHERE feed = ?
-               AND source_record_id = ?
-             ORDER BY id DESC
-             LIMIT 1'
-        );
+    if (!$selected) {
+        throw new RuntimeException('This campsite is not present in the selected facility cache.');
+    }
 
-    $rawStmt->execute([
-        'campsites',
-        $campsiteId,
-    ]);
-
-    $rawRow =
-        $rawStmt->fetch(
-            PDO::FETCH_ASSOC
-        )
-        ?: null;
+    $warnings = [];
+    $rawRows = llama_ridb_inspector_mirror_query($ridbDb,
+        'SELECT id, source_record_id, source_endpoint, entity_id, entity_type,
+            parent_id, parent_type, source_json, first_seen_at, last_seen_at
+         FROM ridb_raw_records WHERE feed = ? AND source_record_id = ?
+         ORDER BY id DESC LIMIT 1',
+        ['campsites',$campsiteId],$warnings,'Raw campsite record');
+    $rawRow = $rawRows[0] ?? null;
 
     $rawRecord =
         $rawRow
@@ -348,65 +384,13 @@ function llama_ridb_inspector_load_campsite(
             ]
         );
 
-    $relatedStmt =
-        $ridbDb->prepare(
-            'SELECT
-                feed,
-                source_record_id,
-                source_endpoint,
-                entity_id,
-                entity_type,
-                parent_id,
-                parent_type,
-                source_json,
-                first_seen_at,
-                last_seen_at
-             FROM ridb_raw_records
-             WHERE
-                (
-                    feed = ?
-                    AND (
-                        entity_id = ?
-                        OR parent_id = ?
-                    )
-                    AND LOWER(
-                        COALESCE(
-                            NULLIF(entity_type, ""),
-                            parent_type
-                        )
-                    ) = "campsite"
-                )
-                OR (
-                    feed IN (
-                        "campsite_attributes",
-                        "campsite_permitted_equipment"
-                    )
-                    AND parent_id = ?
-                    AND LOWER(parent_type) = "campsite"
-                )
-             ORDER BY
-                feed ASC,
-                source_record_id ASC'
-        );
-
-    $relatedStmt->execute([
-        'media',
-        $campsiteId,
-        $campsiteId,
-        $campsiteId,
-    ]);
+    $relatedRows = llama_ridb_inspector_mirrored_site_rows($ridbDb,$campsiteId,$warnings);
 
     $mirroredAttributes = [];
     $mirroredEquipment = [];
     $mirroredMedia = [];
 
-    foreach (
-        $relatedStmt->fetchAll(
-            PDO::FETCH_ASSOC
-        )
-        ?: []
-        as $row
-    ) {
+    foreach ($relatedRows as $row) {
         $item = [
             'meta' => [
                 'feed' =>
@@ -504,6 +488,7 @@ function llama_ridb_inspector_load_campsite(
             $selected,
         'raw_row' =>
             $rawRow,
+        'mirror_warnings' => $warnings,
         'raw_record' =>
             $rawRecord,
         'embedded_attributes' =>
