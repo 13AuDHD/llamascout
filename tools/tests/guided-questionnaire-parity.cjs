@@ -284,6 +284,8 @@ async function boot(scope, mobile = true) {
     const s=await boot('site');
     try {
         const developed=await s.compareWalk('Site under developed campground');
+        assert.equal(s.q('[name="visit_setup_types[]"]'),null,'Setup preferences belong to profiles, not new Site reports');
+        assert.ok(!developed.includes('visit_setup_types'));
         assert.ok(developed.includes('visited_at') && developed.includes('visit_length_of_stay'));
         s.toggle.click();
         await s.settle();

@@ -384,6 +384,7 @@ function llama_site_submission_submit(
         $db->beginTransaction();
         // Lock the parent submission before inserting the Site so approval
         // cannot race past a newly linked Site.
+        unset($input['site_answers']['visit_setup_types']);
         $data = llama_site_submission_prepare($db, $input, $userId, true);
         $observations = llama_site_submission_facts($data['answers']);
         if (!$observations && !$submittedPhotos) {
@@ -541,6 +542,11 @@ function llama_site_submission_resubmit(
         }
 
         $input['site_place_id'] = $parentRef;
+        unset($input['site_answers']['visit_setup_types']);
+        // Preserve actual historical visit answers on an older revision.
+        if (isset($previous['answers']['visit_setup_types'])) {
+            $input['site_answers']['visit_setup_types'] = $previous['answers']['visit_setup_types'];
+        }
         $data = llama_site_submission_prepare($db, $input, $userId);
         $data['parent_submission_id'] = $originalPendingId ?: null;
         $observations = llama_site_submission_facts($data['answers']);

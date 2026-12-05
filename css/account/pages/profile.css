@@ -373,3 +373,35 @@
         justify-content: center;
     }
 }
+
+.profile-camping-setups {
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+.profile-camping-setups legend {
+    font-weight: 700;
+    font-size: .9rem;
+    padding: 0 0 7px;
+}
+.profile-camping-setup-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.profile-camping-setup-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--account-control-radius);
+    padding: 9px 12px;
+    cursor: pointer;
+}
+.profile-camping-setup-options input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--focus);
+}
