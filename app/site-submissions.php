@@ -6,6 +6,7 @@ require_once __DIR__ . '/place-report.php';
 require_once __DIR__ . '/place-report/scoped-answers.php';
 require_once __DIR__ . '/location-photo-policy.php';
 require_once __DIR__ . '/photo-staging.php';
+require_once __DIR__ . '/site-creation-guard.php';
 
 /**
  * Independent Site submissions. A Site is created only on approval.
@@ -662,18 +663,9 @@ function llama_site_submission_moderate(
             if ($siteCode === llama_place_report_unknown_token()) {
                 $siteCode = '';
             }
-            if ($siteCode !== '') {
-                $existing = $db->prepare(
-                    'SELECT id FROM place_campsites
-                     WHERE place_id = ? AND site_code = ? AND is_active = 1 LIMIT 1 FOR UPDATE'
-                );
-                $existing->execute([$placeId, $siteCode]);
-                if ($existing->fetchColumn()) {
-                    throw new RuntimeException(
-                        'A Site with this number already exists at the parent Place. Resolve that duplicate first.'
-                    );
-                }
-            }
+            llama_site_creation_lock($db,$placeId);
+            llama_site_creation_assert_unique($db,$placeId,$siteCode,$data['site_name'],
+                (string)($data['answers']['site_loop'] ?? ''));
             $insert = $db->prepare(
                 'INSERT INTO place_campsites
                     (place_id, site_code, site_name, latitude, longitude, raw_site_type,

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/place-campsites.php';
+require_once __DIR__ . '/site-creation-guard.php';
 
 /**
  * Resolve one mapped camping_site to the single Site record that owns it.
@@ -39,6 +40,7 @@ function llama_place_site_identity_ensure(
     }
 
     try {
+        llama_site_creation_lock($db,$placeId);
         $featureStmt =
             $db->prepare(
                 'SELECT
@@ -229,33 +231,9 @@ function llama_place_site_identity_ensure(
          * Imported/existing Sites are reused by exact Site code only when that
          * code identifies one active Site unambiguously.
          */
-        if (
-            $campsiteId < 1
-            && $siteCode !== ''
-        ) {
-            $matchingStmt =
-                $db->prepare(
-                    'SELECT
-                        id,
-                        map_feature_id
-                     FROM place_campsites
-                     WHERE place_id = ?
-                       AND site_code = ?
-                       AND is_active = 1
-                     ORDER BY id ASC
-                     FOR UPDATE'
-                );
-
-            $matchingStmt->execute([
-                $placeId,
-                $siteCode,
-            ]);
-
-            $matches =
-                $matchingStmt->fetchAll(
-                    PDO::FETCH_ASSOC
-                )
-                ?: [];
+        if ($campsiteId < 1) {
+            $matches = llama_site_creation_candidates($db,$placeId,$siteCode,$siteLabel,
+                (string)($details['site_loop'] ?? ''));
 
             if (count($matches) > 1) {
                 throw new InvalidArgumentException(
@@ -266,6 +244,12 @@ function llama_place_site_identity_ensure(
             }
 
             if (count($matches) === 1) {
+                // Keep the established exact-code map-link behavior, but
+                // never automatically link a normalized-only or archived match.
+                if (!(int)$matches[0]['is_active'] || $siteCode === ''
+                    || strcasecmp(trim((string)$matches[0]['site_code']),$siteCode)!==0) {
+                    throw new InvalidArgumentException('A Site with this name or number may already exist. Select the existing Site instead of adding another.');
+                }
                 $matchId =
                     (int) (
                         $matches[0]['id']

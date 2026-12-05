@@ -573,3 +573,29 @@ echo "PASS: Site submit, revision, rejection, one-target approval, immutable/cur
  $check((int)$db->query("SELECT COUNT(*) FROM place_report_scoped_answers WHERE place_id=400")->fetchColumn()===316,'All 316 scoped writes committed.');
  $check((int)$db->query("SELECT COUNT(*) FROM place_report_current_answers WHERE place_id=400")->fetchColumn()===316,'All 316 canonical mirrors committed.');
  echo "PASS: 79 Sites / 316 answers; SELECT workload $ordinary -> $batched.\n";
+
+
+// Manual publication checks the normalized identifier even if the original
+// submission was entered with another spelling or before the Site existed.
+$duplicatePayload = array_replace($payload, ['site_name'=>'Another name',
+    'site_answers'=>array_replace($payload['site_answers'],['site_number'=>'012'])]);
+$duplicate = llama_site_submission_submit($db,7,$duplicatePayload);
+$failure(static fn()=>llama_site_submission_moderate($db,$duplicate,9,'approved'),
+    'Leading zero must not bypass Site duplicate protection.');
+$db->exec("INSERT INTO place_campsites (place_id,site_name,is_active) VALUES (2,'Roadside Site',0)");
+$check(count(llama_site_creation_candidates($db,2,'','roadside site'))===1,
+    'Archived named Site remains protected');
+$check(!llama_site_creation_candidates($db,1,'','roadside site'),
+    'Names at another Place are independent');
+$db->exec("INSERT INTO place_campsites (place_id,site_code,site_name) VALUES (2,'024','24 (Elk)')");
+$loopSite = (int)$db->lastInsertId();
+$db->exec("INSERT INTO place_report_current_answers
+    (place_id,target_scope,target_source,target_id,question_key,answer_state,value_json)
+    VALUES (2,'site','campsite_record',$loopSite,'site_loop','answered','\"ELK\"')");
+$check(count(llama_site_creation_candidates($db,2,'24','Site 24','Elk Loop'))===1,
+    'Same loop aliases are duplicate candidates');
+$check(!llama_site_creation_candidates($db,2,'24','Site 24','MULE'),
+    'Explicit distinct loops are allowed');
+$check(count(llama_site_creation_candidates($db,2,'24','Site 24'))===1,
+    'Unknown loop does not bypass protection');
+echo "PASS: normalized manual Site duplicate protection.\n";
