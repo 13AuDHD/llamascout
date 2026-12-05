@@ -7,6 +7,7 @@ require_once __DIR__ . '/research-scout-reviews.php';
 function llama_research_apply_place_plan(array $base,array $current,array $proposals,array $states): array
 {
     $eligible = llama_research_pilot_fields($base,$current);
+    $broadEligible = llama_research_pilot_fields($base,$current,true);
     $rows = [];
     $input = [];
     $byKey = [];
@@ -28,11 +29,11 @@ function llama_research_apply_place_plan(array $base,array $current,array $propo
         } elseif (($state['decision'] ?? 'pending') === 'approved') {
             if (!empty($current[$key]['recorded']) || llama_place_report_answer_state($base,$key) !== 'unanswered') {
                 $row['status'] = 'already_recorded';
-            } elseif (!isset($eligible[$key])) {
+            } elseif (!isset((!empty($item['broad_research']) ? $broadEligible : $eligible)[$key])) {
                 $row['status'] = 'not_eligible';
             } else {
                 $row['status'] = 'invalid_value';
-                $question = $eligible[$key];
+                $question = (!empty($item['broad_research']) ? $broadEligible : $eligible)[$key];
                 $field = llama_report_question($key);
                 try {
                     if (!$field || !empty($field['derived']) || !in_array('place',(array)($field['report_scopes'] ?? []),true)

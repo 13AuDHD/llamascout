@@ -12,7 +12,7 @@ $budget = null;
 $error = '';
 $result = null;
 $canRun = false;
-$canVisitor = false;
+$canBroad = false;
 $history = [];
 $selectedRun = null;
 $storageReady = false;
@@ -58,8 +58,8 @@ try {
         && function_exists('curl_init') && $context['fields']
         && ($context['source'] !== '' || $budget['available'] >= llama_research_pilot_reservation(true))
         && session_status() === PHP_SESSION_ACTIVE;
-    $canVisitor = $storageReady && $budget['model_id'] === 'gpt-6-luna'
-        && $budget['available'] >= llama_research_pilot_reservation()
+    $canBroad = $storageReady && $budget['model_id'] === 'gpt-6-luna'
+        && $budget['available'] >= llama_research_pilot_reservation(true)
         && llama_research_openai_key(app_config()) !== null && function_exists('curl_init')
         && session_status() === PHP_SESSION_ACTIVE;
 } catch (Throwable $e) {
@@ -95,9 +95,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     }
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $mode = $_POST['research_mode'] ?? 'local';
-    $visitor = $mode === 'visitor';
-    $visitorText = is_string($_POST['visitor_text'] ?? null) ? trim($_POST['visitor_text']) : '';
-    $web = $mode === 'web' || ($visitor && $visitorText==='');
+    $web = $mode === 'web';
     $nonce = $_POST['pilot_nonce'] ?? null;
     $pending = $_SESSION['research_pilot_nonce'] ?? null;
     if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])
@@ -107,24 +105,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         $error = 'The research form expired or was already submitted. Review the preview before running again.';
     } else {
         unset($_SESSION['research_pilot_nonce']);
-        if (($visitor ? !$canVisitor : !$canRun) || !in_array($mode,['local','web','visitor'],true)
-            || (!$visitor && !$web && $context['source'] === '')
-            || $budget['available'] < ($visitor ? llama_research_pilot_reservation($web)
-                : ($web ? llama_research_pilot_workflow_reservation($context['source'] !== '') : llama_research_pilot_reservation()))
+        if (($web ? !$canBroad : !$canRun) || !in_array($mode,['local','web'],true)
+            || (!$web && $context['source'] === '')
+            || $budget['available'] < llama_research_pilot_reservation($web)
             || ($pending['hash'] ?? '') !== llama_research_run_hash($context)) {
             $error = 'The Place, eligible questions or budget changed. Review the current preview.';
         } else {
             $runId = null;
             try {
-                if ($visitor) {
-                    require_once dirname(__DIR__).'/app/research-scout-visitor.php';
-                    $url=is_string($_POST['visitor_url'] ?? null) ? trim($_POST['visitor_url']) : '';
-                    $context=llama_research_visitor_context($db,$context,$url,$visitorText,($_POST['visitor_authorized'] ?? '')==='1');
+                if ($web) {
+                    require_once dirname(__DIR__).'/app/research-scout-broad.php';
+                    $context=llama_research_broad_context($db,$context);
                 }
                 $runId = llama_research_run_start($db,$placeId,(int)$adminUser['id'],$web ? 'web':'local',$context);
                 $result = llama_research_run_execute($db,$placeId,$runId,$context,$web);
                 try {
-                    $status = !empty($result['web_error']) || ($visitor && ($result['visitor_coverage']['status'] ?? '')!=='review_text_read') ? 'partial' : 'completed';
+                    $status = !empty($result['web_error']) ? 'partial' : 'completed';
                     llama_research_run_save($db,$placeId,$runId,$result,$status);
                     header('Location: /research-place.php?id='.$placeId.'&run='.$runId,true,303);
                     exit;
@@ -135,7 +131,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                 if ($runId !== null) {
                     try { llama_research_run_fail($db,$placeId,$runId); } catch (Throwable $ignored) {}
                 }
-                $error = $visitor && $runId===null && $e instanceof InvalidArgumentException ? $e->getMessage()
+                $error = $web && $runId===null && $e instanceof InvalidArgumentException ? $e->getMessage()
                     : 'Research could not complete. Check saved history and the usage ledger before retrying.';
             }
             // No automatic retries or questionnaire writes.
@@ -146,7 +142,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     }
 }
 $nonce = '';
-if (($canRun || $canVisitor) && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+if (($canRun || $canBroad) && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     $nonce = bin2hex(random_bytes(32));
     $_SESSION['research_pilot_nonce'] = ['token'=>$nonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],
         'hash'=>llama_research_run_hash($context)];
@@ -202,39 +198,29 @@ require __DIR__ . '/_header.php';
         </div>
         <?php if ($context !== null): ?>
         <div class="research-action-grid">
-            <?php if ($context['site_count'] > 0): ?>
-                <div class="research-action research-action-primary">
-                    <h3>Entire campground</h3><p>Research the Place, individual Sites, pricing and shared amenities together.</p>
-                    <a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>">Research and fill campground</a>
-                </div>
-            <?php endif; ?>
-            <div class="research-action">
-                <h3>Place &amp; shared Site facts</h3>
-                <?php if ($nonce !== ''): ?>
+            <div class="research-action research-action-primary">
+                <h3>Research Place &amp; Sites</h3>
+                <p>Search the broader public web for useful missing details across this Place and its named Sites. One paid request, up to three web search calls. Findings require review.</p>
+                <?php if ($canBroad && $nonce !== ''): ?>
                     <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                         <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                        <button type="submit" name="research_mode" value="local" class="admin-button is-muted" <?= $context['source'] === '' ? 'disabled' : '' ?>>Research imported data</button>
-                        <button type="submit" name="research_mode" value="web" class="admin-button" <?= $budget['available'] < llama_research_pilot_workflow_reservation($context['source'] !== '') ? 'disabled' : '' ?>>Research imported data + web</button>
+                        <button type="submit" name="research_mode" value="web" class="admin-button">Research Place &amp; Sites on the web</button>
                     </form>
-                    <p class="research-secondary">Budget required: <?= moderation_e('$'.number_format(llama_research_pilot_reservation()/1000000,2)) ?> imported / <?= moderation_e('$'.number_format(llama_research_pilot_workflow_reservation($context['source'] !== '')/1000000,2)) ?> with web. Temporary holds, not fixed charges.</p>
-                <?php else: ?><p class="research-secondary">Paid research unavailable. Check budget, eligible questions and Research Scout settings.</p><?php endif; ?>
+                    <p class="research-secondary">Temporary budget hold: $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>. Actual estimated usage is recorded after the request. Search results are not exhaustive.</p>
+                <?php else: ?><p class="research-secondary">Paid web research unavailable. Check budget and Research Scout settings.</p><?php endif; ?>
             </div>
             <div class="research-action">
-                <h3>Visitor observations</h3>
-                <p>Research a permitted public review page for missing Place and individual Site facts. Results always require review.</p>
-                <?php if ($canVisitor && $nonce !== ''): ?>
+                <h3>Imported data</h3>
+                <p>Extract supported missing Place and shared Site facts from cached records.</p>
+                <?php if ($canRun && $nonce !== '' && $context['source'] !== ''): ?>
                     <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                         <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                        <label>Public source page <input type="url" name="visitor_url" required maxlength="2048" placeholder="https://..." value="<?= !empty($context['ridb_id']) ? moderation_e('https://www.recreation.gov/camping/campgrounds/'.$context['ridb_id']) : '' ?>"></label>
-                        <label>Optional review text <textarea name="visitor_text" rows="5" maxlength="42000" placeholder="Paste permitted comment text without reviewer names if the public page cannot be read."></textarea></label>
-                        <p class="research-secondary">Leaving text blank uses one bounded web research request. Supplied text uses one local extraction request. Full review-page coverage is not guaranteed. Never use internal APIs or circumvent access restrictions.</p>
-                        <label><input type="checkbox" name="visitor_authorized" value="1" required> I have verified permission to use this source in the selected way and removed personal information from any supplied text.</label>
-                        <button type="submit" name="research_mode" value="visitor" class="admin-button">Research visitor observations</button>
-                        <p class="research-secondary">Budget hold: $0.27 supplied text / $1.20 web. Actual estimated usage is recorded as usual.</p>
+                        <button type="submit" name="research_mode" value="local" class="admin-button is-muted">Research imported data</button>
                     </form>
-                <?php else: ?><p class="research-secondary">Paid research unavailable.</p><?php endif; ?>
+                <?php endif; ?>
+                <?php if ($context['site_count'] > 0): ?><p><a class="admin-button is-muted" href="/research-campground.php?id=<?= $placeId ?>">Advanced cached campground research</a></p><?php endif; ?>
             </div>
             <div class="research-action">
                 <h3>Free research</h3><p>Find structured facts without an AI request.</p>
@@ -291,7 +277,7 @@ require __DIR__ . '/_header.php';
             <?php if (!$storageReady): ?><p>Saved research is unavailable.</p><?php elseif (!$history): ?><p>No saved runs yet.</p><?php endif; ?>
             <?php foreach ($history as $saved): ?>
                 <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($saved['run_id']) ?>#research-results"><?= moderation_e($saved['created_at']) ?></a> ·
-                <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence','gpt-6-luna-rates'=>'Rates & Closures AI','ridb-structured'=>'Free Site scan',default=>$saved['research_mode'] === 'web' ? 'Imported + web' : 'Imported only' }) ?> ·
+                <?= moderation_e(match ($saved['model_id']) { 'ridb-rates'=>'Rates & Closures evidence','gpt-6-luna-rates'=>'Rates & Closures AI','ridb-structured'=>'Free Site scan',default=>$saved['research_mode'] === 'web' ? 'Web research' : 'Imported only' }) ?> ·
                 <?= moderation_e(match ($saved['status']) {'completed'=>'Completed','partial'=>'Partial','failed'=>'Failed','running'=>'In progress',default=>'Status unavailable'}) ?> · <?= (int)$saved['proposal_count'] ?> findings</p>
             <?php endforeach; ?><p>Opening a saved run does not use AI funds.</p>
         </details>

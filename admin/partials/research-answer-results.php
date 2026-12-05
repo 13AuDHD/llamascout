@@ -41,9 +41,10 @@ $renderEvidence = static function(array $item): void {
         <p><?= nl2br(moderation_e((string)($item['evidence'] ?? ''))) ?></p>
         <p class="research-secondary"><?= moderation_e((string)($item['source_label'] ?? '')) ?>
             <?php if (!empty($item['visitor_observation'])) require_once dirname(__DIR__,2).'/app/research-scout-visitor.php'; ?>
+            <?php if (!empty($item['broad_research'])) require_once dirname(__DIR__,2).'/app/research-scout-broad.php'; ?>
             <?php if (!empty($item['visitor_observation']) && !empty($item['observation_date'])): ?> · Visit <?= moderation_e($item['observation_date']) ?><?php endif; ?>
-            <?php if (!empty($item['external']) && (!empty($item['visitor_observation']) ? llama_research_visitor_source_url($item['source_url'] ?? null) : llama_research_pilot_web_url($item['source_url'] ?? null))): ?>
-                · <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer"><?= !empty($item['visitor_observation']) ? 'Open visitor source' : 'Open official source' ?></a>
+            <?php if (!empty($item['external']) && (!empty($item['broad_research']) ? llama_research_broad_source_url($item['source_url'] ?? null) : (!empty($item['visitor_observation']) ? llama_research_visitor_source_url($item['source_url'] ?? null) : llama_research_pilot_web_url($item['source_url'] ?? null)))): ?>
+                · <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer"><?= !empty($item['broad_research']) ? 'Open web source' : (!empty($item['visitor_observation']) ? 'Open visitor source' : 'Open official source') ?></a>
             <?php endif; ?>
         </p>
     </details>
@@ -56,6 +57,9 @@ $renderEvidence = static function(array $item): void {
             <?php if ($researchRun !== null): ?> · <?= moderation_e($researchRun['created_at']) ?><?php endif; ?></p>
     </div>
 </div>
+<?php if (is_array($researchResult['broad_research'] ?? null)): $broadSummary=$researchResult['broad_research']; ?>
+    <p class="research-secondary">Broad web research · <?= (int)($broadSummary['source_count'] ?? 0) ?> eligible source URLs returned by search · <?= (int)($broadSummary['eligible_sites'] ?? 0) ?> Sites with missing eligible questions. This is a bounded search, not a full survey of every Site or review. Verify findings before saving.</p>
+<?php endif; ?>
 <?php if (is_array($researchResult['visitor_coverage'] ?? null)): $coverage=$researchResult['visitor_coverage']; ?>
     <p class="research-secondary">Visitor research: <?= moderation_e(match ($coverage['status'] ?? '') {
         'review_text_read'=>!empty($coverage['supplied_text']) ? 'Supplied text processed; original website coverage not verified.' : 'Provider reports reading comment text; complete page coverage not verified.',

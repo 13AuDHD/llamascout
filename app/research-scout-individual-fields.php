@@ -29,13 +29,13 @@ function llama_research_individual_attribute_map(): array
     ];
 }
 
-function llama_research_individual_site_fields(): array
+function llama_research_individual_site_fields(bool $broad=false): array
 {
     $editable = array_fill_keys(admin_place_campsite_field_keys(),true);
     $fields = [];
     foreach (llama_place_report_fields_for_scope('site') as $key=>$field) {
         if (!isset($editable[$key])) continue;
-        $question = llama_research_inventory_question($field,'site');
+        $question = llama_research_inventory_question($field,'site',$broad);
         if ($question !== null) $fields[$key] = $question;
     }
     return $fields;

@@ -32,6 +32,7 @@ try {
             }
             unset($_SESSION['research_campground_nonce']);
             $mode = $_POST['mode'];
+            if (!in_array($mode,['free','local'],true)) throw new InvalidArgumentException('Start new web research from Research Place & Sites.');
             if ($mode !== 'free' && (!$budget || $budget['model_id'] !== 'gpt-6-luna'
                 || $budget['available'] < llama_research_pilot_reservation($mode === 'web')
                 || llama_research_openai_key(app_config()) === null || !function_exists('curl_init'))) {
@@ -178,7 +179,7 @@ require __DIR__ . '/_header.php';
             <?php endif; ?>
         <?php elseif ($models && $nonce !== ''): ?>
             <h3>Choose how to research</h3>
-            <p class="research-secondary">Free research scans cached Site facts. Paid modes also research Place facts, individual Sites, rates and seasons.</p>
+            <p class="research-secondary">Free research scans cached Site facts. The optional paid cached mode also researches Place facts, individual Sites, rates and seasons. For one broad web pass, use <a href="/research-place.php?id=<?= $placeId ?>">Research Place &amp; Sites</a>.</p>
             <form method="post" action="<?= moderation_e($url) ?>">
                 <input type="hidden" name="action" value="start">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
@@ -187,7 +188,6 @@ require __DIR__ . '/_header.php';
                 <select id="batch-mode" name="mode">
                     <option value="free">Free cached structured Site facts</option>
                     <option value="local">Cached facts + AI for Place and Sites</option>
-                    <option value="web" selected>Cached facts + AI + official web research</option>
                 </select>
                 <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically save supported findings</label></p>
                 <p class="research-secondary">Fills missing answers, eligible rates and seasons, and confirmed shared amenities without overwriting existing facts.</p>
@@ -195,7 +195,7 @@ require __DIR__ . '/_header.php';
                 <p class="research-secondary">Paid research uses the available budget and pauses when the next request cannot fit.</p>
                 <button class="admin-button" type="submit">Start campground research</button>
             </form>
-            <details class="research-disclosure"><summary>How campground research works</summary><p>Cached facts are checked first. Web mode researches exact official Site pages. Confirmed shared amenities are matched to existing mapped Resources before any missing Resources are created. Visitor-review ingestion is not enabled.</p><p>Actual usage varies. Conservative holds are released when usage is settled; uncertain requests may retain a hold.</p></details>
+            <details class="research-disclosure"><summary>How campground research works</summary><p>Cached facts are checked first. Confirmed shared amenities are matched to existing mapped Resources before any missing Resources are created. Existing saved web batches can still be resumed; new broad web research runs from Research Place.</p><p>Actual usage varies. Conservative holds are released when usage is settled; uncertain requests may retain a hold.</p></details>
         <?php else: ?><p>No active Site inventory available for campground-wide research.</p><?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
     </div>
