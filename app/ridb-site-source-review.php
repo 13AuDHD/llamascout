@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/ridb-import.php';
 require_once __DIR__ . '/ridb-safe-sync.php';
+require_once __DIR__ . '/ridb-existing-site-merge.php';
 
 /** Conflict comparison treats 0 and false as known; only null/empty is missing. */
 function llama_ridb_site_review_values(array $payloads): array
@@ -87,6 +88,7 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     }
     $existing = llama_ridb_site_existing_rows($db,$placeId);
     $target = null;
+    $owners = [];
     $outside = [];
     $owner = $db->prepare("SELECT id,place_id,is_active FROM place_campsites WHERE source_provider='ridb' AND source_external_id=?");
     foreach ($group as $key=>$raw) {
@@ -94,13 +96,18 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
         foreach ($owner->fetchAll(PDO::FETCH_ASSOC) as $row) {
             if ((int)$row['place_id'] !== $placeId || !(int)$row['is_active'])
                 throw new RuntimeException('A source belongs to another Place or an archived Site.');
-            if ($target !== null && $target !== (int)$row['id'])
-                throw new RuntimeException('Multiple existing Sites require the separate existing-Site merge workflow.');
-            $target = (int)$row['id'];
-            $selectedId = substr($key,5);
+            $owners[$key] = (int)$row['id'];
         }
     }
-    foreach ($existing as $row) if ((int)$row['id'] !== $target) $outside[] = $row;
+    // Clicking a particular existing record selects the Site to keep.
+    if ($owners) {
+        $primary = isset($owners['site:' . $selectedId]) ? 'site:' . $selectedId : array_key_first($owners);
+        $selectedId = substr($primary,5);
+        $target = $owners[$primary];
+    }
+    $donors = array_values(array_diff(array_unique(array_values($owners)),[$target]));
+    $merge = $donors ? llama_ridb_existing_merge_plan($db,$placeId,$target,$donors) : [];
+    foreach ($existing as $row) if (!in_array((int)$row['id'],array_values($owners),true)) $outside[] = $row;
     $outside = llama_ridb_site_review_rows($outside,$links);
     $remaining = array_diff_key($all,$group);
     $primaryKey = 'site:' . $selectedId;
@@ -117,6 +124,10 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
         $stmt = $db->prepare('SELECT * FROM place_campsite_facts WHERE campsite_id=?');
         $stmt->execute([$target]);
         $current['facts'] = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        if ($merge) {
+            $current['identity'] = $merge['identity'];
+            $current['facts'] = $merge['combined_facts'];
+        }
         foreach ($combined['values'] as $section=>$fields) foreach ($fields as $field=>$byId) {
             $old = $field === 'point'
                 ? (($current['identity']['latitude'] ?? null) !== null && ($current['identity']['longitude'] ?? null) !== null
@@ -131,9 +142,9 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     $primaryEvidence = llama_ridb_site_source_evidence($group[$primaryKey],$facilityId);
     $combined['payload']['identity']['site_code'] = $primaryEvidence['name'];
     $combined['payload']['identity']['site_name'] = $primaryEvidence['name'];
-    $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current],JSON_THROW_ON_ERROR));
+    $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current,$merge],JSON_THROW_ON_ERROR));
     return $combined + ['place_id'=>$placeId,'facility_id'=>$facilityId,'primary_id'=>$selectedId,'target'=>$target,
-        'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current];
+        'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current,'merge'=>$merge,'owners'=>$owners];
 }
 
 /** Verify preview again under the same Place lock used by all RIDB import writers. */
@@ -156,6 +167,7 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
             if ($field === 'point') unset($payload['identity']['latitude'],$payload['identity']['longitude']);
             else unset($payload[$section][$field]);
         }
+        llama_ridb_existing_merge_apply($db,$placeId,$plan['merge']);
         $siteId = llama_ridb_import_upsert_site($db,$placeId,$primary,$payload,$facilityId,$raw);
         if ($plan['target'] !== null && $siteId !== $plan['target']) throw new RuntimeException('Target identity changed.');
         llama_ridb_import_upsert_site_facts($db,$siteId,$primary,$payload['facts']);
@@ -164,6 +176,12 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
             VALUES (?,?,?,?,?,?)');
         foreach ($plan['snapshots'] as $key=>$snapshot) {
             $snapshot['conflicts'] = $plan['conflicts'];
+            $oldId = $plan['owners'][$key] ?? null;
+            if ($plan['merge'] && $oldId !== null) {
+                $snapshot['previous_site'] = $plan['merge']['sites'][$oldId];
+                $snapshot['previous_facts'] = $plan['merge']['facts'][$oldId];
+                $snapshot['previous_related'] = $plan['merge']['related'][$oldId] ?? [];
+            }
             $insert->execute([substr($key,5),$placeId,$siteId,$facilityId,
                 json_encode($snapshot,JSON_THROW_ON_ERROR),$userId]);
         }

@@ -133,3 +133,44 @@ check(llama_ridb_site_source_confirm($db,$db,'124','3002',$plan['fingerprint'],1
 $stored = $db->query('SELECT c.site_name,f.max_people,f.max_vehicle_length_ft FROM place_campsites c JOIN place_campsite_facts f ON f.campsite_id=c.id WHERE c.id='.$old)->fetch(PDO::FETCH_ASSOC);
 check($stored['site_name']==='Curated name' && (int)$stored['max_people']===8 && (int)$stored['max_vehicle_length_ft']===45,'Curated answers preserved; absent data filled');
 echo "RIDB confirmed source groups MariaDB regression passed\n";
+
+
+// Already imported duplicates: choose which canonical ID survives.
+$db->exec("INSERT INTO places VALUES (5),(6)");
+$db->exec("INSERT INTO place_external_sources VALUES (5,'ridb','125'),(6,'ridb','126')");
+$db->exec("CREATE TABLE place_campsite_images (id INT PRIMARY KEY, place_id BIGINT UNSIGNED, campsite_id BIGINT UNSIGNED, src VARCHAR(255)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_campsite_features (id INT PRIMARY KEY, campsite_id BIGINT UNSIGNED, feature_key VARCHAR(80)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE scout_reports (id INT PRIMARY KEY, place_id BIGINT UNSIGNED, target_scope VARCHAR(32), target_source VARCHAR(32), target_id BIGINT UNSIGNED) ENGINE=InnoDB");
+$m1 = ['CampsiteID'=>'4001','CampsiteName'=>'07','Loop'=>'PINE','CampsiteType'=>'STANDARD NONELECTRIC'];
+$m2 = ['CampsiteID'=>'4002','CampsiteName'=>'7','Loop'=>'PINE','CampsiteType'=>'STANDARD NONELECTRIC'];
+foreach ([$m1,$m2] as $raw) $insert->execute([$raw['CampsiteID'],'125',json_encode($raw)]);
+$first = llama_ridb_import_upsert_site($db,5,'4001',llama_ridb_import_site_payload($m1,[]),'125',$m1);
+$second = llama_ridb_import_upsert_site($db,5,'4002',llama_ridb_import_site_payload($m2,[]),'125',$m2);
+llama_ridb_import_upsert_site_facts($db,$first,'4001',['max_people'=>4]);
+llama_ridb_import_upsert_site_facts($db,$second,'4002',['max_vehicle_length_ft'=>45]);
+$db->exec("INSERT INTO place_campsite_images VALUES (1,5,$first,'/photo.jpg')");
+$db->exec("INSERT INTO place_campsite_features VALUES (1,$first,'picnic_table')");
+$db->exec("INSERT INTO scout_reports VALUES (1,5,'site','campsite_record',$first)");
+$blocked = false;
+try { llama_ridb_site_source_plan($db,$db,'125','4002'); } catch (RuntimeException $e) { $blocked = str_contains($e->getMessage(),'scout_reports'); }
+check($blocked,'Immutable donor reports block the merge instead of being deleted');
+$db->exec("DELETE FROM scout_reports WHERE id=1");
+$db->exec("UPDATE place_campsite_facts SET max_people='6' WHERE campsite_id=$second");
+$blocked = false;
+try { llama_ridb_site_source_plan($db,$db,'125','4002'); } catch (RuntimeException $e) { $blocked = str_contains($e->getMessage(),'max people'); }
+check($blocked,'Conflicting stored facts block merge');
+$db->exec("UPDATE place_campsite_facts SET max_people=NULL WHERE campsite_id=$second");
+$plan = llama_ridb_site_source_plan($db,$db,'125','4002');
+check($plan['target']===$second && $plan['merge']['donors']===[$first],'Selected source determines survivor');
+check(llama_ridb_site_source_confirm($db,$db,'125','4002',$plan['fingerprint'],1)===$second,'Existing Sites consolidated');
+check((int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=5')->fetchColumn()===1,'Exactly one canonical Site remains');
+$fact = $db->query("SELECT * FROM place_campsite_facts WHERE campsite_id=$second")->fetch(PDO::FETCH_ASSOC);
+check((int)$fact['max_people']===4 && (int)$fact['max_vehicle_length_ft']===45,'Both existing facts preserved');
+check((int)$db->query('SELECT campsite_id FROM place_campsite_images WHERE id=1')->fetchColumn()===$second,'Photo moved intact');
+check((int)$db->query('SELECT campsite_id FROM place_campsite_features WHERE id=1')->fetchColumn()===$second,'Feature moved intact');
+$links = llama_ridb_site_links($db,5);
+check(count($links)===2 && (int)$links['site:4001']['campsite_id']===$second,'Both sources now resolve to retained Site');
+check((int)json_decode($links['site:4001']['source_snapshot'],true)['previous_site']['id']===$first,'Original canonical Site snapshot retained');
+$screen = llama_ridb_site_import_screen($db,5,[$m1,$m2],'125');
+check(count($screen['retained'])===2 && !$screen['review'],'Reimport cannot recreate the removed duplicate');
+echo "Existing RIDB duplicate merge regression passed\n";

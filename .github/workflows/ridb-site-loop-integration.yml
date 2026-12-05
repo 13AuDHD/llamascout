@@ -6,6 +6,7 @@ on:
       - 'app/ridb-site-identity.php'
       - 'app/ridb-import.php'
       - 'app/ridb-site-source-review.php'
+      - 'app/ridb-existing-site-merge.php'
       - 'tools/migrations/20261205_ridb_site_source_links.sql'
       - 'tools/tests/ridb-site-loop-mariadb.php'
       - 'tools/migrations/20261205_ridb_site_loop_identity.sql'

@@ -221,6 +221,15 @@ if ($campsites) {
             ? llama_ridb_site_import_screen($mainDb,$placeId,$cachedRows,$facilityId)
             : ['review'=>llama_ridb_site_collision_review($cachedRows,$existingSites,$siteIdentityLoopReady ? $facilityId : null),'retained'=>[]];
         $held = $screen['review'];
+        $groupCounts = [];
+        $groupKeys = [];
+        foreach ($cachedRows as $key=>$raw) {
+            $evidence = llama_ridb_site_source_evidence($raw,$facilityId);
+            if ($evidence['management'] || $evidence['scope']==='' || $evidence['label']==='' || $evidence['loop_key']==='') continue;
+            $groupKey = json_encode([$evidence['label'],$evidence['loop_key']]);
+            $groupKeys[$key] = $groupKey;
+            $groupCounts[$groupKey] = ($groupCounts[$groupKey] ?? 0) + 1;
+        }
         foreach ($cachedRows as $key => $raw) {
             $siteIdentityPreview[$key] = [
                 'loop'=>llama_ridb_site_source_loop($raw),
@@ -228,6 +237,7 @@ if ($campsites) {
                     ? 'Linked to Site #' . $screen['retained'][$key]
                     : (isset($knownSiteIds[$key]) ? 'Existing Site' : 'Eligible to import')),
                 'held'=>isset($held[$key]),
+                'reviewable'=>!isset($screen['retained'][$key]) && ($groupCounts[$groupKeys[$key] ?? ''] ?? 0)>1,
             ];
         }
     } catch (Throwable $previewError) {
@@ -1096,7 +1106,7 @@ require __DIR__ . '/_header.php';
                         <td><?= moderation_e($siteIdentityPreview['site:' . $siteId]['status'] ?? 'Not evaluated') ?></td>
                         <td>
                             <?php if ($siteId !== ''): ?>
-                                <?php if (!empty($siteIdentityPreview['site:' . $siteId]['held']) && $sourceLinksReady): ?>
+                                <?php if ((!empty($siteIdentityPreview['site:' . $siteId]['held']) || !empty($siteIdentityPreview['site:' . $siteId]['reviewable'])) && $sourceLinksReady): ?>
                                     <a class="admin-button is-secondary"
                                        href="<?= moderation_e($inspectionReturn . '&campsite=' . rawurlencode($siteId) . '&review_sources=1#ridb-source-review') ?>">Review source group</a>
                                 <?php endif; ?>
@@ -1129,7 +1139,13 @@ require __DIR__ . '/_header.php';
         <p><?= count($sourceReview['group']) ?> source records with the same Site identifier and loop.
             <?= $sourceReview['target'] === null ? 'Create one canonical Site.' : 'Keep existing Site #' . (int)$sourceReview['target'] . '.' ?>
             Confirm only after verifying these records represent one physical Site. Existing answers, photos and rates stay in place.
-            Conflicting fields are not written. Source snapshots are retained; future imports will not overwrite this group.</p>
+            Conflicting source fields are not written. Source snapshots are retained; future imports will not overwrite this group.</p>
+        <?php if ($sourceReview['merge']): ?>
+            <p><strong>Keep Site #<?= (int)$sourceReview['target'] ?>.</strong>
+                Merge and remove duplicate Site IDs <?= moderation_e(implode(', ', $sourceReview['merge']['donors'])) ?>.
+                Compatible facts, photos and source features will move to the retained Site.
+                If you want to keep a different Site, open its source record's Review source group instead.</p>
+        <?php endif; ?>
         <div class="admin-table-wrap"><table class="admin-table">
             <thead><tr><th>RIDB ID</th><th>Site</th><th>Loop</th><th>Type</th><th>Coordinates</th></tr></thead>
             <tbody>
@@ -1159,7 +1175,7 @@ require __DIR__ . '/_header.php';
             <input type="hidden" name="action" value="confirm_site_sources">
             <input type="hidden" name="source_fingerprint" value="<?= moderation_e($sourceReview['fingerprint']) ?>">
             <label><input type="checkbox" required name="confirm_physical_site" value="1"> These records describe the same physical Site.</label>
-            <button class="admin-button" type="submit">Confirm and link sources</button>
+            <button class="admin-button" type="submit"><?= $sourceReview['merge'] ? 'Merge Sites' : 'Confirm and link sources' ?></button>
         </form>
     <?php endif; ?>
 </section>
