@@ -33,7 +33,7 @@ function llama_research_run_encode(array $result): string
     $allowed = ['proposals','diagnostics','input_tokens','output_tokens','estimated_microusd',
         'web_calls','web_mode','local_count','web_count','local_cost','web_cost','web_error',
         'web_attempted','web_question_count','request_ids','site_target','campground_batch',
-        'rate_closure_findings','rate_closure_omitted','rate_closure_cache_status','rate_closure_proposals','rate_closure_evidence_run'];
+        'rate_closure_findings','rate_closure_omitted','rate_closure_cache_status','rate_closure_proposals','rate_closure_evidence_run','visitor_coverage'];
     $json = json_encode(array_intersect_key($result,array_fill_keys($allowed,true)),
         JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     if (strlen($json) > 1048576) throw new RuntimeException('Research result snapshot exceeds storage limit.');
@@ -96,6 +96,9 @@ function llama_research_run_execute(PDO &$db,int $placeId,string $id,array $cont
     $runner ??= static function(array $input,bool $search) use (&$db): array {
         return llama_research_pilot_run($db,$input,$search);
     };
+    // Visitor research is one explicitly authorized source request, not
+    // the official imported-data + web workflow.
+    if (!empty($context['visitor_mode'])) return $runner($context,$web);
     $checkpoint = static function(array $input,bool $search) use (&$db,$placeId,$id,$runner): array {
         $result = $runner($input,$search);
         if (!$search) llama_research_run_save($db,$placeId,$id,$result,'partial');

@@ -702,7 +702,10 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
     if ($rates) {
         require_once __DIR__ . '/research-scout-rates-ai.php';
     }
-    $payload = json_encode($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web), JSON_THROW_ON_ERROR);
+    $visitor = !empty($context['visitor_mode']);
+    if ($visitor) require_once __DIR__ . '/research-scout-visitor.php';
+    $payload = json_encode($visitor ? llama_research_visitor_payload($context,$web)
+        : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web)), JSON_THROW_ON_ERROR);
     if (strlen($payload) > 100000) throw new RuntimeException('Pilot input too large.');
     $curl = curl_init('https://api.openai.com/v1/responses');
     if ($curl === false) throw new RuntimeException('OpenAI connection unavailable.');
@@ -762,6 +765,19 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
                 'unrecognized'=>$validated['rejected']], 'rate_closure_proposals'=>$validated['items'],
                 'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,
                 'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
+        }
+        if ($visitor) {
+            $urls=[];
+            foreach ($reply['output'] ?? [] as $item) {
+                if (($item['type'] ?? '')==='web_search_call') {
+                    foreach ($item['action']['sources'] ?? [] as $s) if (is_string($s['url'] ?? null)) $urls[]=$s['url'];
+                }
+                foreach ($item['content'] ?? [] as $part) {
+                    foreach ($part['annotations'] ?? [] as $a) if (($a['type'] ?? '')==='url_citation' && is_string($a['url'] ?? null)) $urls[]=$a['url'];
+                }
+            }
+            return llama_research_visitor_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$web,$urls)
+                + ['input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
         }
         $diagnostics = null;
         $proposals = llama_research_pilot_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$diagnostics,

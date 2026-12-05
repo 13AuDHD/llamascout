@@ -37,11 +37,13 @@ $renderFinding = static function(array $item): void {
 $renderEvidence = static function(array $item): void {
     ?>
     <details class="research-evidence">
-        <summary><?= !empty($item['external']) ? 'Web source · verify' : 'View evidence' ?></summary>
+        <summary><?= !empty($item['visitor_observation']) ? 'Visitor observation · verify' : (!empty($item['external']) ? 'Web source · verify' : 'View evidence') ?></summary>
         <p><?= nl2br(moderation_e((string)($item['evidence'] ?? ''))) ?></p>
         <p class="research-secondary"><?= moderation_e((string)($item['source_label'] ?? '')) ?>
-            <?php if (!empty($item['external']) && llama_research_pilot_web_url($item['source_url'] ?? null)): ?>
-                · <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer">Open official source</a>
+            <?php if (!empty($item['visitor_observation'])) require_once dirname(__DIR__,2).'/app/research-scout-visitor.php'; ?>
+            <?php if (!empty($item['visitor_observation']) && !empty($item['observation_date'])): ?> · Visit <?= moderation_e($item['observation_date']) ?><?php endif; ?>
+            <?php if (!empty($item['external']) && (!empty($item['visitor_observation']) ? llama_research_visitor_source_url($item['source_url'] ?? null) : llama_research_pilot_web_url($item['source_url'] ?? null))): ?>
+                · <a href="<?= moderation_e($item['source_url']) ?>" target="_blank" rel="noopener noreferrer"><?= !empty($item['visitor_observation']) ? 'Open visitor source' : 'Open official source' ?></a>
             <?php endif; ?>
         </p>
     </details>
@@ -54,6 +56,13 @@ $renderEvidence = static function(array $item): void {
             <?php if ($researchRun !== null): ?> · <?= moderation_e($researchRun['created_at']) ?><?php endif; ?></p>
     </div>
 </div>
+<?php if (is_array($researchResult['visitor_coverage'] ?? null)): $coverage=$researchResult['visitor_coverage']; ?>
+    <p class="research-secondary">Visitor research: <?= moderation_e(match ($coverage['status'] ?? '') {
+        'review_text_read'=>!empty($coverage['supplied_text']) ? 'Supplied text processed; original website coverage not verified.' : 'Provider reports reading comment text; complete page coverage not verified.',
+        'partial'=>'Partial evidence only; some comments or findings may be missing.',
+        default=>'No accessible visitor comment bodies confirmed.',
+    }) ?> <?= (int)($coverage['eligible_sites'] ?? 0) ?> eligible Sites; <?= (int)($coverage['excluded_sites'] ?? 0) ?> without eligible unambiguous missing fields. Verify each observation before saving.</p>
+<?php endif; ?>
 <?php if ($researchReviewError !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($researchReviewError) ?></div><?php endif; ?>
 <?php if (!$researchReviewReady && $readOnly): ?>
     <p>These findings are not currently available to save. Open a saved, reviewable run before applying them.</p>
@@ -61,7 +70,7 @@ $renderEvidence = static function(array $item): void {
         <article class="research-row"><div class="research-secondary"><?= moderation_e($headings[$item['scope']]) ?></div><div class="research-finding"><?php $renderFinding($item); ?></div><?php $renderEvidence($item); ?></article>
     <?php endforeach; ?>
 <?php elseif ($remaining > 0): ?>
-    <p class="research-secondary">Choose answers below or save all findings at once. Existing answers stay protected. Check official web evidence before saving.</p>
+    <p class="research-secondary">Choose answers below or save all findings at once. Existing answers stay protected. Check source evidence before saving.</p>
     <form method="post" action="<?= moderation_e($saveUrl) ?>" data-research-selection>
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($researchProposals,$researchStates)) ?>">
