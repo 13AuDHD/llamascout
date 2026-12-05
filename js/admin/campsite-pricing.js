@@ -617,10 +617,12 @@
             });
         $('copy-season').disabled = !enabled || state.saving || state.profileSaving || !detailed() || state.seasons.length < 2;
         $('edit-season').disabled = !state.place || !state.seasonId || state.saving;
-        $('add-season').disabled = !state.place || state.saving;
-        $('manage-seasons').disabled = !state.place || !state.allSeasons.length || state.saving;
-        $('manage-holidays').disabled = state.saving ||
-            !(state.sitePayload?.version || (isMatching() && state.groupVersion));
+        $('manage-seasons').disabled = !state.place || !state.seasonVersion || state.saving;
+        $('manage-holidays').disabled = !state.place || state.saving ||
+            !(state.sitePayload?.version || state.groupVersion);
+        root.querySelectorAll('.cpr-holiday-choice').forEach(button => {
+            button.disabled = $('manage-holidays').disabled;
+        });
         syncProfile();
         syncReportFacts();
         syncSaveButton();
@@ -640,7 +642,7 @@
         $('site').append(option);
         $('site').disabled = true;
         clearBulk();
-        $('add-season').disabled = true;
+        $('manage-seasons').disabled = true;
         state.paidSites = [];
         state.rateGroups = [];
         state.groupVersion = null;
@@ -716,8 +718,7 @@
                 select.append(row);
             }
             select.disabled = !state.sites.length;
-            $('add-season').disabled = false;
-            $('manage-seasons').disabled = !state.allSeasons.length;
+            $('manage-seasons').disabled = !state.seasonVersion;
             setSiteSummary();
             renderSeasons();
             renderEditor();
@@ -861,16 +862,43 @@
         loadSelectedSite();
     });
 
+    // Dated entries use their actual start date. Recurring periods use the
+    // current occurrence (including cross-year periods) or the next occurrence.
+    // Retain the source date format for display; this is presentation only.
+    const calendarEntries = (seasons, holidays, today) => {
+        const year = Number(today.slice(0, 4));
+        const sortDate = (item, kind) => {
+            const recurring = kind === 'holiday' ? Boolean(item.recurring) : item.recurring !== false && item.recurring !== 0;
+            const start = recurring || kind === 'holiday' ? item.start : item.starts_on;
+            const end = recurring || kind === 'holiday' ? item.end : item.ends_on;
+            if (!start || !end) return '9999-12-31';
+            if (!recurring) return start;
+            const wraps = end < start;
+            for (const y of [year - 1, year, year + 1]) {
+                if (String(y + Number(wraps)) + '-' + end >= today)
+                    return String(y) + '-' + start;
+            }
+            return '9999-12-31';
+        };
+        return [...seasons.map(item => ({kind:'season',item})),
+            ...holidays.map(item => ({kind:'holiday',item}))]
+            .map(entry => ({...entry, date:sortDate(entry.item,entry.kind)}))
+            .sort((a,b) => a.date.localeCompare(b.date)
+                || (a.kind === b.kind ? 0 : a.kind === 'season' ? -1 : 1)
+                || String(a.item.name).localeCompare(String(b.item.name))
+                || String(a.item.id).localeCompare(String(b.item.id)));
+    };
+    const calendarToday = () => {
+        const now = new Date();
+        return [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+    };
+    const calendarHolidays = () => state.sitePayload?.holidays || state.pricingHolidays;
     const makeSeasonChoice = season => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'cpr-season-choice';
         if (String(season.id) === String(state.seasonId)) button.classList.add('is-selected');
         button.setAttribute('aria-pressed', String(String(season.id) === String(state.seasonId)));
-        const icon = document.createElement('span');
-        icon.textContent = String(season.name).toLowerCase().includes('winter') ||
-            String(season.name).toLowerCase().includes('off') ? '❄' : '☼';
-        icon.setAttribute('aria-hidden', 'true');
         const words = document.createElement('span');
         const name = document.createElement('strong');
         name.textContent = season.name;
@@ -879,13 +907,38 @@
         words.append(name, dates);
         const arrow = document.createElement('span');
         arrow.textContent = '›';
+        arrow.className = 'cpr-calendar-arrow';
         arrow.setAttribute('aria-hidden', 'true');
-        button.append(icon, words, arrow);
+        button.append(words, arrow);
         button.addEventListener('click', () => {
             state.seasonId = season.id;
             renderSeasons();
             renderEditor();
         });
+        return button;
+    };
+    const makeHolidayChoice = holiday => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'cpr-season-choice cpr-holiday-choice';
+        button.disabled = $('manage-holidays').disabled;
+        const words = document.createElement('span');
+        const name = document.createElement('strong');
+        name.textContent = holiday.name;
+        const dates = document.createElement('small');
+        dates.textContent = dateLabel(holiday.start) +
+            (holiday.end === holiday.start ? '' : ' – ' + dateLabel(holiday.end)) +
+            (holiday.recurring ? ' · annually' : '');
+        const type = document.createElement('small');
+        type.className = 'cpr-calendar-kind';
+        type.textContent = 'Holiday';
+        words.append(name, dates, type);
+        const arrow = document.createElement('span');
+        arrow.className = 'cpr-calendar-arrow';
+        arrow.textContent = '›';
+        arrow.setAttribute('aria-hidden', 'true');
+        button.append(words, arrow);
+        button.addEventListener('click', () => openHolidayDialog(holiday.id));
         return button;
     };
     const renderSeasons = () => {
@@ -894,18 +947,20 @@
         if (!state.place) {
             const message = document.createElement('p');
             message.className = 'cpr-muted';
-            message.textContent = 'Select a Place to load its seasons.';
+            message.textContent = 'Select a Place to load its seasons and holidays.';
             list.append(message);
             return;
         }
-        if (!state.seasons.length) {
+        const entries = calendarEntries(state.seasons, calendarHolidays(), calendarToday());
+        if (!entries.length) {
             const message = document.createElement('p');
             message.className = 'cpr-muted';
-            message.textContent = 'No seasons yet. Select Add Season above to create the first one here.';
+            message.textContent = 'No seasons or holidays yet. Use the Manage buttons above to add dates.';
             list.append(message);
             return;
         }
-        state.seasons.forEach(season => list.append(makeSeasonChoice(season)));
+        for (const entry of entries) list.append(entry.kind === 'season'
+            ? makeSeasonChoice(entry.item) : makeHolidayChoice(entry.item));
     };
     const renderEditor = () => {
         const season = state.seasons.find(s => String(s.id) === String(state.seasonId));
@@ -930,42 +985,6 @@
         });
         updateSegments('[data-availability]', enabled ? draft.availability : '');
         syncProfile();
-        renderPreview();
-    };
-    const renderPreview = () => {
-        const season = state.seasons.find(s => String(s.id) === String(state.seasonId));
-        const draft = selected();
-        if ((!state.site && !isMatching()) || !season || !draft) {
-            $('preview').textContent = 'Select a Place, Site and season to preview rates.';
-            return;
-        }
-        const availability = draft.availability
-            ? titleCase(draft.availability)
-            : (isMatching() ? 'Existing Site statuses unchanged' : 'Status not set');
-        if (!detailed()) {
-            $('preview').textContent = season.name + ': ' + availability + ' · Place-wide ' +
-                (state.profile.profile.mode === 'estimated' ? 'estimated pricing' : 'contact for pricing');
-            return;
-        }
-        $('preview').textContent = season.name + ': ' + availability +
-            '  ·  Rates per ' + rateUnit() + ': Weekday ' + money(draft.weekday) +
-            '  ·  Weekend ' + money(draft.weekend) +
-            '  ·  Holiday ' + money(draft.holiday)
-            + (rateUnit() === 'day' ? '' : '  ·  Extra vehicle ' + money(draft.vehicle))
-            + (isMatching() ? ' · ' + state.matchingCount + ' matched Sites' : '');
-        if (draft.holiday !== ''
-            && !(isMatching() ? state.pricingHolidays.length
-                : state.sitePayload?.holidays?.length)) {
-            $('preview').textContent += ' · No holiday dates configured for this Place';
-        }
-        if (state.placeClosure?.reported) {
-            const begins = state.placeClosure.begins;
-            const ends = state.placeClosure.ends;
-            $('preview').textContent += begins && ends
-                ? ' · Place closure is reported from ' + begins + ' through ' + ends
-                  + ' and overrides Site availability on those dates'
-                : ' · Place has a reported seasonal closure; closure dates are not provided';
-        }
     };
 
     root.querySelectorAll('[data-cpr-rate]').forEach(input => {
@@ -975,7 +994,6 @@
             const key = event.target.dataset.cprRate;
             draft[key] = event.target.value;
             draft.changed = true;
-            renderPreview();
             status('Unsaved pricing changes.');
             syncSaveButton();
         });
@@ -985,7 +1003,6 @@
                 const draft = selected();
                 if (draft) draft[event.target.dataset.cprRate] = event.target.value;
             }
-            renderPreview();
             syncSaveButton();
         });
     });
@@ -996,7 +1013,6 @@
             draft.availability = button.dataset.availability;
             draft.changed = true;
             updateSegments('[data-availability]', draft.availability);
-            renderPreview();
             status('Unsaved seasonal availability changes.');
             syncSaveButton();
         });
@@ -1062,7 +1078,6 @@
         fillSeasonForm(id);
         seasonDialog.showModal();
     };
-    $('add-season').addEventListener('click', () => openSeasonDialog());
     $('edit-season').addEventListener('click', () => openSeasonDialog(state.seasonId));
     $('manage-seasons').addEventListener('click', () => {
         openSeasonDialog(state.seasonId || state.allSeasons[0]?.id || '');
@@ -1281,7 +1296,6 @@
                 + (state.matchingUnknown
                     ? '; ' + state.matchingUnknown + ' missing attributes' : '');
             syncSaveButton();
-            renderPreview();
         } catch (error) {
             if (request !== state.groupPreviewSeq) return;
             $('matching-count').textContent = 'Match unavailable';
@@ -1581,27 +1595,33 @@
         return row;
     };
 
-    $('manage-holidays').addEventListener('click', () => {
-        if (!state.place || state.saving || !(state.sitePayload?.version
-            || (isMatching() && state.groupVersion))) return;
-        if (changesForSave().length) {
-            status('Save or cancel pricing changes before editing Place holiday dates.', true);
+    const openHolidayDialog = (id = null) => {
+        if (!state.place || state.saving || !(state.sitePayload?.version || state.groupVersion)) return;
+        if (changesForSave().length || bulkDirty() || profileDirty() || reportDirty()) {
+            status('Save or cancel unsaved changes before editing Place holiday dates.', true);
             return;
         }
         holidayRows.replaceChildren();
-        for (const item of (isMatching()
-            ? state.pricingHolidays : state.sitePayload.holidays) || []) addHolidayRow(item);
+        let selectedRow = null;
+        for (const entry of calendarEntries([], calendarHolidays(), calendarToday())) {
+            const row = addHolidayRow(entry.item);
+            if (id !== null && String(entry.item.id) === String(id)) selectedRow = row;
+        }
         if (!holidayRows.childElementCount) addHolidayRow();
         holidayStatus('Use YYYY-MM-DD for specific dates, or MM-DD with Repeats yearly.');
         holidayDialog.showModal();
-    });
+        if (selectedRow) selectedRow.querySelector('[data-holiday-field="name"]').focus();
+    };
+    $('manage-holidays').addEventListener('click', () => openHolidayDialog());
     $('holiday-add').addEventListener('click', () => addHolidayRow());
     $('holiday-cancel').addEventListener('click', () => holidayDialog.close());
     $('holiday-save').addEventListener('click', async () => {
-        if (!state.place || state.saving || !(state.sitePayload?.version
-            || (isMatching() && state.groupVersion))) return;
-        const holidayMatchingMode = isMatching();
+        if (!state.place || state.saving || !(state.sitePayload?.version || state.groupVersion)) return;
+        const holidaySiteId = state.sitePayload?.version && state.site ? state.site.id : 0;
+        const holidayVersion = holidaySiteId ? state.sitePayload.version : state.groupVersion;
         const placeBefore = {...state.place};
+        const choiceBefore = $('site').value;
+        const seasonBefore = state.seasonId;
         const filtersBefore = {...state.matchingFilters};
         const holidays = [];
         for (const row of holidayRows.querySelectorAll('.cpr-holiday-row')) {
@@ -1633,9 +1653,8 @@
                     action: 'save-holidays',
                     csrf_token: $('csrf').value,
                     place_id: state.place.id,
-                    site_id: holidayMatchingMode ? 0 : state.site.id,
-                    version: holidayMatchingMode
-                        ? state.groupVersion : state.sitePayload.version,
+                    site_id: holidaySiteId,
+                    version: holidayVersion,
                     holidays,
                 }),
             });
@@ -1643,12 +1662,15 @@
             if (!response.ok || data.success !== true) {
                 throw new Error(data.message || 'Holiday dates were not saved.');
             }
-            if (holidayMatchingMode) {
-                await loadPlace(placeBefore);
-                state.matchingFilters = filtersBefore;
-                $('site').value = 'matching';
-            }
+            await loadPlace(placeBefore);
+            state.matchingFilters = filtersBefore;
+            $('site').value = choiceBefore;
             await loadSelectedSite();
+            if (state.seasons.some(season => String(season.id) === String(seasonBefore))) {
+                state.seasonId = seasonBefore;
+                renderSeasons();
+                renderEditor();
+            }
             holidayDialog.close();
             status('Saved ' + Number(data.holidays_saved) + ' holiday date period(s) for this Place.');
         } catch (error) {
