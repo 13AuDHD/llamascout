@@ -27,4 +27,12 @@ expect_same(held_ids([source_site('1','A 24'),source_site('2','B 24')]), [], 'ex
 expect_same(held_ids([source_site('1','24'),source_site('1','25')]), ['site:1'], 'inconsistent ID held');
 expect_same(held_ids([source_site('1','0'),source_site('2','000')]), ['site:1','site:2'], 'zero label retained');
 expect_same(held_ids([source_site('1','24'),source_site('2','24')],[]), ['site:1','site:2'], 'unknown loops not guessed');
+expect_same(held_ids([
+    'site:10'=>['CampsiteName'=>'24'],
+    'site:20'=>['CampsiteID'=>'unexpected','CampsiteName'=>'024'],
+]), ['site:10','site:20'], 'cached writer IDs used even when raw ID is absent or inconsistent');
+expect_same(held_ids([
+    ['CampsiteID'=>'','campsiteID'=>'10','CampsiteName'=>'','campsiteName'=>'24'],
+    source_site('20','024'),
+]), ['site:10','site:20'], 'first nonempty aliases match writer');
 echo "RIDB Site collision review passed\n";

@@ -12,6 +12,15 @@ function llama_ridb_site_candidate_label(mixed $value): string
     return $label;
 }
 
+/** Match the importer's first-nonempty alias semantics. */
+function llama_ridb_site_identity_value(array $row, array $keys): string
+{
+    foreach ($keys as $key) {
+        if (isset($row[$key]) && $row[$key] !== '') return (string)$row[$key];
+    }
+    return '';
+}
+
 /**
  * Hold every new ID in a collision, rather than importing whichever ID came first.
  * Existing exact source IDs remain mapped to their current Site, including archived
@@ -33,11 +42,14 @@ function llama_ridb_site_collision_review(array $incoming, array $existing): arr
 
     $labels = [];
     $names = [];
-    foreach ($incoming as $row) {
-        $id = trim((string)($row['CampsiteID'] ?? $row['campsiteID'] ?? $row['campsite_id'] ?? ''));
+    foreach ($incoming as $cacheKey => $row) {
+        // Safe sync writes by mirror key; review exactly that same identity.
+        $id = is_string($cacheKey) && str_starts_with($cacheKey, 'site:')
+            ? trim(substr($cacheKey, 5))
+            : trim(llama_ridb_site_identity_value($row, ['CampsiteID','campsiteID','campsite_id']));
         if ($id === '') continue;
         $key = 'site:' . $id;
-        $name = (string)($row['CampsiteName'] ?? $row['campsiteName'] ?? '');
+        $name = llama_ridb_site_identity_value($row, ['CampsiteName','campsiteName']);
         $label = llama_ridb_site_candidate_label($name);
         $labels[$key][$label] = true;
         $names[$key] = $name;
