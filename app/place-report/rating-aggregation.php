@@ -167,15 +167,61 @@ function llama_report_community_ratings_for_display(array $ratings, array $seaso
 
 /** Overlay only the authorized, applicable public projection, never mutable
  * current-answer envelopes or form values. No-history values remain intact. */
-function llama_report_apply_community_rating_projection(array $projection, array $ratings, array $seasonSources = []): array
-{
+function llama_report_apply_community_rating_projection(
+    array $projection, array $ratings, array $seasonSources = [], ?float &$calculatedCellRating = null
+): array {
+    $calculatedCellRating = null;
     $ratings = llama_report_community_ratings_for_display($ratings, $seasonSources);
     foreach ($ratings as $key => $rating) {
-        if (!array_key_exists($key, $projection['report_answer_states'] ?? [])) continue;
+        if ($key === 'connectivity_overall' || !array_key_exists($key, $projection['report_answer_states'] ?? [])) continue;
         $display = llama_report_community_rating_display($rating);
         $projection['report_effective_values'][$key] = $display;
         $projection['report_answer_states'][$key] = 'answered';
         $projection['report_answer_sources'][$key] = llama_report_community_rating_source($rating);
+    }
+
+    // Derive the score from the same eligible Site carrier cards the reader
+    // sees. Older current answers may predate the immutable Scout ledger.
+    // They are valid inputs to a calculation, but NOT identifiable votes.
+    $overallKey = 'connectivity_overall';
+    if (!array_key_exists($overallKey, $projection['report_answer_states'] ?? [])) return $projection;
+    unset($projection['report_effective_values'][$overallKey], $projection['report_answer_sources'][$overallKey]);
+    $projection['report_answer_states'][$overallKey] = 'unanswered';
+    $values = [];
+    $communityInputs = 0;
+    $communityCarriers = 0;
+    foreach (['connectivity_att', 'connectivity_t_mobile', 'connectivity_verizon'] as $key) {
+        if (isset($ratings[$key])) ++$communityCarriers;
+        if (($projection['report_answer_states'][$key] ?? '') !== 'answered') continue;
+        if (isset($ratings[$key])) {
+            // Keep full precision for calculations and warning thresholds.
+            $value = (float) $ratings[$key]['value'];
+        } else {
+            $display = $projection['report_effective_values'][$key] ?? null;
+            if (!is_string($display) || !preg_match('~^([0-5](?:\\.\\d+)?)/5$~D', $display, $match)) continue;
+            $value = (float) $match[1];
+        }
+        if (!is_finite($value) || $value < 0 || $value > 5) continue;
+        $values[] = $value;
+        if (isset($ratings[$key])) ++$communityInputs;
+    }
+    if (!$values) return $projection;
+
+    $count = count($values);
+    $calculatedCellRating = array_sum($values) / $count;
+    $projection['report_effective_values'][$overallKey] = llama_report_community_rating_display(['value'=>$calculatedCellRating]);
+    $projection['report_answer_states'][$overallKey] = 'answered';
+    if ($communityInputs === $count && $communityCarriers === $count
+        && isset($ratings[$overallKey]) && (int) $ratings[$overallKey]['carrier_count'] === $count) {
+        $projection['report_answer_sources'][$overallKey] = llama_report_community_rating_source($ratings[$overallKey]);
+    } else {
+        // Without complete contributor provenance, report the number of
+        // carriers, not a fabricated number of people or observation date.
+        $projection['report_answer_sources'][$overallKey] = [
+            'kind'=>'calculated_carriers',
+            'label'=>$count . ($count === 1 ? ' carrier' : ' carriers'),
+            'carrierCount'=>$count,
+        ];
     }
     return $projection;
 }

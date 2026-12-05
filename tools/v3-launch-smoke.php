@@ -3139,7 +3139,8 @@ $check('Community ratings distinguish observations, facts and derived values', s
         && $ratings['connectivity_overall']['carrier_count'] === 3,'Equal carrier weight, unique users, no satellite or other carriers');
     $assert($ratings['daytime_noise']['value'] == 3.5 && !isset($ratings['max_people']) && !isset($ratings['nighttime_noise']),'Do not average facts or unknowns');
     $assert(!isset(llama_report_summarize_community_ratings([$row('connectivity_satellite',1,5)],0)['connectivity_overall']),'Missing cellular data cannot generate a score');
-    $projection = ['report_answer_states'=>['connectivity_overall'=>'unanswered','connectivity_att'=>'answered','max_people'=>'answered'],
+    $projection = ['report_answer_states'=>['connectivity_overall'=>'unanswered','connectivity_att'=>'answered',
+        'connectivity_t_mobile'=>'unanswered','connectivity_verizon'=>'unanswered','max_people'=>'answered'],
         'report_effective_values'=>['connectivity_att'=>'5/5','max_people'=>'8'],
         'report_answer_sources'=>['connectivity_att'=>['kind'=>'member','label'=>'Original']]];
     $published = llama_report_apply_community_rating_projection($projection,$ratings);
@@ -3151,9 +3152,46 @@ $check('Community ratings distinguish observations, facts and derived values', s
         && $published['report_effective_values']['max_people']==='8'
         && $projection['report_effective_values']['connectivity_att']==='5/5','Respect eligible keys and preserve current data');
     $seasonal = llama_report_apply_community_rating_projection($projection,$ratings,['connectivity_att'=>['kind'=>'season']]);
-    $assert($seasonal===$projection,'Seasonal carrier override keeps its existing value and avoids a misleading overall aggregate');
+    $assert($seasonal['report_effective_values']['connectivity_att']==='5/5'
+        && $seasonal['report_effective_values']['connectivity_overall']==='2.0/5'
+        && $seasonal['report_answer_sources']['connectivity_overall']['label']==='3 carriers',
+        'Seasonal carrier override contributes its displayed value, not all-season history');
     $legacy = llama_report_summarize_community_ratings([$row('connectivity_att',1,1)],1);
     $assert($legacy['connectivity_overall']['value'] == 1,'Legacy scale is not silently converted');
+
+    // Regression: existing Rocky Camp-style Site with three published 4/5
+    // carrier answers but no immutable observations must still show 4.0/5.
+    $current = [
+        'report_answer_states'=>['connectivity_overall'=>'unanswered','connectivity_att'=>'answered',
+            'connectivity_t_mobile'=>'answered','connectivity_verizon'=>'answered','connectivity_satellite'=>'answered'],
+        'report_effective_values'=>['connectivity_att'=>'4/5','connectivity_t_mobile'=>'4/5',
+            'connectivity_verizon'=>'4/5','connectivity_satellite'=>'5/5','connectivity_overall'=>'1/5'],
+        'report_answer_sources'=>[],
+    ];
+    $score = null;
+    $result = llama_report_apply_community_rating_projection($current,[],[],$score);
+    $assert($score===4.0 && $result['report_effective_values']['connectivity_overall']==='4.0/5'
+        && $result['report_answer_sources']['connectivity_overall']['label']==='3 carriers'
+        && !isset($result['report_answer_sources']['connectivity_overall']['userCount']),
+        'Existing published carriers calculate overall without inventing users or trusting manual overall');
+    $current['report_effective_values']['connectivity_att']='0/5';
+    $current['report_effective_values']['connectivity_t_mobile']='0/5';
+    $current['report_effective_values']['connectivity_verizon']='1/5';
+    $result=llama_report_apply_community_rating_projection($current,[],[],$score);
+    $assert(abs($score-1/3)<0.000001 && $result['report_effective_values']['connectivity_overall']==='0.3/5'
+        && isset(llama_scoped_report_quick_warnings([], 'developed-campground', $score)['warning_no_cell_service']),
+        'Explicit zero counts, and the warning uses the same unrounded score');
+    $current['report_answer_states']['connectivity_att']='unknown';
+    $current['report_answer_states']['connectivity_t_mobile']='unanswered';
+    $current['report_answer_states']['connectivity_verizon']='unanswered';
+    $result=llama_report_apply_community_rating_projection($current,[],[],$score);
+    $assert($score===null && !isset($result['report_effective_values']['connectivity_overall'])
+        && $result['report_answer_states']['connectivity_overall']==='unanswered',
+        'Missing carriers and a stale overall cannot generate a rating');
+    unset($current['report_answer_states']['connectivity_overall']);
+    $result=llama_report_apply_community_rating_projection($current,[],[],$score);
+    $assert($score===null && !isset($result['report_answer_states']['connectivity_overall']),
+        'Inapplicable Overall remains inapplicable');
 });
 
 $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warnings', static function () use ($assert): void {

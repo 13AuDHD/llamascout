@@ -287,21 +287,20 @@ try {
         (string) ($place['type'] ?? $publicPlace['type'] ?? ''),
         array_replace(llama_report_answer_sources($db, $currentAnswers), $seasonSpecificSources)
     );
-    $calculatedCellRating = null;
+    $ratings = [];
     try {
         $ratings = llama_report_community_ratings_for_verified_target(
             $db, $placeId, $currentModel['target'], llama_place_report_rating_scale_version()
         );
-        $projection = llama_report_apply_community_rating_projection($projection, $ratings, $seasonSpecificSources);
-        $displayRatings = llama_report_community_ratings_for_display($ratings, $seasonSpecificSources);
-        // Use the same unrounded calculated score shown on the Site, not
-        // the legacy manually entered overall rating, when evidence exists.
-        if (($projection['report_answer_sources']['connectivity_overall']['kind'] ?? '') === 'community_average') {
-            $calculatedCellRating = (float) $displayRatings['connectivity_overall']['value'];
-        }
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception, 'scout-report.site-community-ratings');
     }
+    // Current published carrier answers still support a calculated score
+    // when the optional ledger has no eligible history or cannot be read.
+    $calculatedCellRating = null;
+    $projection = llama_report_apply_community_rating_projection(
+        $projection, $ratings, $seasonSpecificSources, $calculatedCellRating
+    );
     $site = array_replace($site, $projection);
 
     $site['report_warnings'] =
