@@ -81,3 +81,24 @@ $assert(admin_place_plan_bulk_site_answers($context,['extra_vehicle_fee'=>5],[],
 $zero = llama_place_report_submission_answer($fields['extra_vehicle_fee'],'0.00');
 $assert($zero['recorded'] && (float)$zero['scoped_value']===0.0,'No additional vehicle fee can be recorded as zero');
 echo "PASS: Site-only vehicle fee and discount bulk planning.\n";
+
+
+// Audit the entire visible Fees and Reservations group, not just one field.
+foreach (llama_place_report_approved_question_groups()['fees'][1] as $key) {
+    $assert(isset($adminSite[$key]), 'Visible fee/reservation question must be writable on Site: '.$key);
+}
+$feeAnswers = [];
+foreach (['membership_required'=>'1','membership_fee'=>'20.00','membership_url'=>'https://example.org/membership',
+    'parking_entrance_required'=>'1','parking_entrance_fee'=>'5.00'] as $key=>$raw) {
+    $assert(($fields[$key]['report_scopes'] ?? []) === ['site'], 'Site-only ownership: '.$key);
+    $answer = llama_place_report_submission_answer($fields[$key],$raw);
+    $assert($answer['recorded'], 'Must parse: '.$key);
+    $feeAnswers[$key] = $answer['scoped_value'];
+}
+$assert(admin_place_plan_bulk_site_answers($context,[],[],$feeAnswers,false,'Site 1')===$feeAnswers,
+    'Bulk save validates parents and children in the same prospective Site');
+$no = llama_place_report_submission_answer($fields['membership_required'],'0');
+$assert($no['recorded'] && admin_place_plan_bulk_site_answers($context,[],[],
+    ['membership_required'=>$no['scoped_value']],false,'Site 2')===['membership_required'=>$no['scoped_value']],
+    'Membership No must save rather than be treated as blank');
+echo "PASS: all Fees and Reservations questions editable; membership and parking fee bulk planning.\n";

@@ -441,10 +441,10 @@ require __DIR__ . '/_header.php';
     </section>
 
     <section class="cpr-card cpr-profile" id="cpr-report-facts" hidden>
-        <h2><?= llama_icon('tag') ?> Reservations &amp; Membership</h2>
-        <p>These answers are shared with the Place Scout Report. Site-specific overrides remain independent. Edit Site discounts and extra vehicle fee observations in the Site Scout Report (individual, Multiple Sites or All Sites).</p>
+        <h2><?= llama_icon('tag') ?> Reservations</h2>
+        <p>These answers are shared with the Place Scout Report. Site-specific overrides remain independent. Edit Site discounts and extra vehicle fee observations, membership and entrance/parking fees in the Site Scout Report (individual, Multiple Sites or All Sites).</p>
         <fieldset id="cpr-report-fields" disabled>
-            <h3>Reservations &amp; membership</h3>
+            <h3>Reservation details</h3>
             <div id="cpr-report-reservations" class="cpr-report-grid"></div>
             <div class="cpr-profile-actions">
                 <button type="button" class="cpr-ghost" id="cpr-report-cancel">Discard changes</button>

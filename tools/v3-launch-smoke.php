@@ -3369,17 +3369,8 @@ $check('Fees and Reservations renders on Site with reviewed ownership preserved'
 
     $assert(($fields['fee']['report_scope_group'] ?? '') === 'place',
         'Base Camping Fee should remain Place-only');
-    foreach ([
-        'membership_required',
-        'membership_fee',
-        'membership_url',
-        'parking_entrance_required',
-        'parking_entrance_fee',
-    ] as $key) {
-        $assert(($fields[$key]['report_scope_group'] ?? '') === 'place_area',
-            'Shared fee policy lost Place/Area ownership: ' . $key);
-    }
-    foreach (['extra_vehicle_fee', 'discounts_available'] as $key) {
+    foreach (['extra_vehicle_fee', 'discounts_available', 'membership_required',
+        'membership_fee', 'membership_url', 'parking_entrance_required', 'parking_entrance_fee'] as $key) {
         $assert(($fields[$key]['report_scopes'] ?? []) === ['site']
             && ($fields[$key]['scope_inheritance'] ?? '') === 'none',
             'Site-specific fees and discounts must not inherit a Place/Area answer: ' . $key);
@@ -4103,10 +4094,11 @@ $check('Rates & Closures keeps Site discounts out of the Place writer', static f
     $discount = llama_report_question('discounts_available');
     $assert(is_array($discount) && $discount['type'] === 'multiselect'
         && !empty($discount['options']), 'Use the approved discounts catalog');
-    $assert(!isset($fields['discounts_available'],$fields['extra_vehicle_fee'])
-        && !isset($fields['discounts_available']) && !isset($fields['extra_vehicle_fee']),
-        'Site-only fees must not be editable through Place pricing facts');
-    foreach (['reservation_required','reservation_url','reservation_fee','membership_required'] as $key) {
+    foreach (['discounts_available','extra_vehicle_fee','membership_required','membership_fee','membership_url',
+        'parking_entrance_required','parking_entrance_fee'] as $key) {
+        $assert(!isset($fields[$key]), 'Site-only fee must not be editable through Place pricing facts: '.$key);
+    }
+    foreach (['reservation_required','reservation_url','reservation_fee'] as $key) {
         $assert(isset($fields[$key]), 'Expected approved Place fact missing: ' . $key);
     }
     $input = admin_cpr_report_input(['reservation_required' => ['state'=>'answered','value'=>false]]);
@@ -4115,6 +4107,11 @@ $check('Rates & Closures keeps Site discounts out of the Place writer', static f
     foreach ([
         ['discounts_available'=>['state'=>'answered','value'=>['senior']]],
         ['extra_vehicle_fee'=>['state'=>'answered','value'=>8]],
+        ['membership_required'=>['state'=>'answered','value'=>false]],
+        ['membership_fee'=>['state'=>'answered','value'=>20]],
+        ['membership_url'=>['state'=>'answered','value'=>'https://example.org/membership']],
+        ['parking_entrance_required'=>['state'=>'answered','value'=>false]],
+        ['parking_entrance_fee'=>['state'=>'answered','value'=>5]],
         ['name'=>['state'=>'answered','value'=>'Not authorized']],
         ['reservation_url'=>['state'=>'answered','value'=>'javascript:alert(1)']],
     ] as $invalid) {
