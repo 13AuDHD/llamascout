@@ -74,8 +74,12 @@ siteContractAssert(str_contains($code, 'llama_scout_report_record_approved(')
     'Site publisher must create a Site ledger and scoped answers, never Place answers.');
 siteContractAssert(str_contains($code, 'FOR UPDATE')
     && str_contains($code, 'UPDATE place_site_submissions')
-    && str_contains($code, 'WHERE place_id = ? AND site_code = ?'),
-    'Moderation must lock and verify the single Site target and duplicate code.');
+    && str_contains($code, 'llama_site_creation_lock($db,$placeId)')
+    && str_contains($code, 'llama_site_creation_assert_unique($db,$placeId,$siteCode'),
+    'Moderation must lock the Place and run the shared Site duplicate guard.');
+siteContractAssert(llama_site_creation_labels('024','Site 24') === [24=>true]
+    && llama_site_creation_loop('Elk Loop') === llama_site_creation_loop('ELK'),
+    'Shared guard must normalize Site number and loop aliases.');
 $addPage = (string) file_get_contents(dirname(__DIR__, 2) . '/add-site.php');
 $siteForm = (string) file_get_contents(dirname(__DIR__, 2) . '/partials/place-report/form.php');
 $identityFields = (string) file_get_contents(dirname(__DIR__, 2)
