@@ -74,6 +74,8 @@ jobs:
         run: php tools/tests/standalone-site-submission.php
       - name: Verify optional profile camping setups
         run: php tools/tests/profile-camping-setups.php
+      - name: Verify approved Community Activity projection
+        run: php tools/tests/community-activity.php
       - name: Verify scoped Update draft types
         run: php tools/tests/scoped-update-draft-parity.php
       - name: Audit canonical Update question coverage

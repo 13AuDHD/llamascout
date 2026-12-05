@@ -645,3 +645,20 @@ unset($profileInput['camping_setups']);
 llama_profile_save($db,7,$profileInput);
 $check(llama_community_profile($db,7)['camping_setups']===null,'All choices can be cleared.');
 echo "PASS: Profile setup migration, persistence, privacy and clear behavior.\n";
+
+
+// Real Site activity comes from the approved immutable report, not mutable
+// current answers, pending submissions, or any check-in table.
+require_once dirname(__DIR__,2).'/app/community-activity.php';
+$db->exec("ALTER TABLE users ADD COLUMN status VARCHAR(30) NOT NULL DEFAULT 'active'");
+llama_profile_save($db,7,array_replace($profileInput,['camping_setups'=>['tent','car_camping']]));
+$activitySiteId=(int)$db->query("SELECT target_id FROM scout_reports WHERE place_id=1 AND target_scope='site' ORDER BY id LIMIT 1")->fetchColumn();
+$activity=llama_community_activity($db,1,$activitySiteId,7,true);
+$check(count($activity)===1 && $activity[0]['action']==='Added Site'
+    && $activity[0]['stay']==='Overnight' && $activity[0]['setups']===['Tent','Car Camping'],
+    'Exact approved Site activity includes actual stay and shared profile preferences.');
+$check(llama_community_activity($db,1,$activitySiteId,7,false)===[],'No Complete Access, no Site feed.');
+$check(llama_community_activity($db,1,$activitySiteId,0,true)===[],'Guest cannot read Site history.');
+$check(llama_community_activity($db,1,null,7)===[],'Parent Place activity cannot contain child Site reports.');
+$failure(static fn()=>llama_community_activity($db,2,$activitySiteId,7,true),'Reject unrelated Site target.');
+echo "PASS: Community Activity exact target, approved history and Complete Access.\n";

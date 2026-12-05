@@ -13,8 +13,10 @@ require_once dirname(__DIR__) . '/app/place-report.php';
 require_once dirname(__DIR__) . '/app/place-report/scoped-warnings.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
 require_once dirname(__DIR__) . '/app/place-report/site-booking.php';
+require_once dirname(__DIR__) . '/app/community-activity.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
 
 function llama_place_campsite_detail_json(array $payload, int $status = 200): never
 {
@@ -302,6 +304,16 @@ try {
         $projection, $ratings, $seasonSpecificSources, $calculatedCellRating
     );
     $site = array_replace($site, $projection);
+
+    // This runs only after Complete Place access and exact Site visibility checks.
+    // Do not let optional activity history prevent loading the Site report.
+    try {
+        $site['community_activity_html'] = llama_community_activity_html(
+            llama_community_activity($db,$placeId,$campsiteId,$userId,$canRead)
+        );
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception,'scout-report.site-community-activity');
+    }
 
     $site['report_warnings'] =
         llama_scoped_report_quick_warnings(
