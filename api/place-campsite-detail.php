@@ -16,6 +16,7 @@ require_once dirname(__DIR__) . '/app/place-report/site-booking.php';
 require_once dirname(__DIR__) . '/app/community-activity.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
 
 function llama_place_campsite_detail_json(array $payload, int $status = 200): never
 {

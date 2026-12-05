@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/community-profiles.php';
 require_once __DIR__ . '/place-report.php';
+require_once __DIR__ . '/place-report/report-targets.php';
 
 /** Dates are recorded calendar dates, never inferred from check-ins. */
 function llama_community_activity_date(mixed $raw): ?string
