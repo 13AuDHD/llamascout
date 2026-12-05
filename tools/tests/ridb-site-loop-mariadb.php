@@ -14,12 +14,38 @@ function check(bool $condition, string $message): void {
 $db = loop_test_db();
 $db->exec('CREATE TABLE place_campsites (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, place_id BIGINT UNSIGNED NOT NULL,
-    site_code VARCHAR(80), site_name VARCHAR(160), raw_site_type VARCHAR(80), site_type VARCHAR(64),
+    site_code VARCHAR(80), site_name VARCHAR(160), raw_site_type VARCHAR(80), site_type ENUM(\'rv_site\',\'tent_site\',\'mixed_site\',\'vehicle_site\',\'group_site\',\'other\') NULL,
     parking_style VARCHAR(64), hookup_status VARCHAR(64), accessible_status VARCHAR(64),
     latitude DECIMAL(10,7), longitude DECIMAL(10,7), source_provider VARCHAR(32),
     source_external_id VARCHAR(64), is_active TINYINT NOT NULL DEFAULT 1,
     UNIQUE KEY source_id (source_provider, source_external_id)
 ) ENGINE=InnoDB');
+// Production Site columns can use ENUM rather than the permissive VARCHAR
+// used in the old fixture. Reproduce error 1265 before applying the migration.
+$db->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'");
+$db->exec("CREATE TABLE place_map_camping_sites (
+    feature_id BIGINT UNSIGNED PRIMARY KEY,
+    site_type ENUM('rv_site','tent_site','mixed_site','vehicle_site','group_site','other','legacy_custom') NOT NULL DEFAULT 'other' COMMENT 'Site classification'
+) ENGINE=InnoDB");
+$db->exec("INSERT INTO place_map_camping_sites(feature_id,site_type) VALUES (1,'legacy_custom')");
+$refused = false;
+try { $db->exec("INSERT INTO place_map_camping_sites(feature_id,site_type) VALUES (2,'equestrian_site')"); }
+catch (PDOException $e) { $refused = (int)($e->errorInfo[1] ?? 0) === 1265; }
+check($refused,'Old ENUM reproduces production truncation error');
+$typeMigration = file_get_contents(__DIR__ . '/../migrations/20261205_equestrian_site_type.sql');
+foreach ([1,2] as $_) {
+    foreach (explode(';',$typeMigration) as $statement) {
+        if (trim($statement)!=='') $db->exec($statement);
+    }
+}
+$db->exec("INSERT INTO place_map_camping_sites(feature_id,site_type) VALUES (2,'equestrian_site')");
+$db->exec("INSERT INTO place_map_camping_sites(feature_id) VALUES (3)");
+check($db->query("SELECT site_type FROM place_map_camping_sites WHERE feature_id=1")->fetchColumn()==='legacy_custom',
+    'Existing enum member and value preserved');
+check($db->query("SELECT site_type FROM place_map_camping_sites WHERE feature_id=3")->fetchColumn()==='other',
+    'Existing default preserved');
+check($db->query("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='place_map_camping_sites' AND COLUMN_NAME='site_type'")->fetchColumn()==='Site classification',
+    'Existing comment preserved');
 check(!llama_ridb_site_loop_storage_ready($db), 'Old schema must remain conservative');
 $migration = file_get_contents(__DIR__ . '/../migrations/20261205_ridb_site_loop_identity.sql');
 $db->exec($migration);
