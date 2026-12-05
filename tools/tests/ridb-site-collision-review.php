@@ -61,4 +61,25 @@ $wrongLoop = $existingElk; $wrongLoop['ridb_source_loop'] = 'BEAR';
 expect_same($check($houston,[$wrongLoop]), ['site:73115','site:73234','site:73593'], 'changed loop blocks new matching number');
 expect_same($check($houston,[['source_provider'=>'manual','site_code'=>'27']]), ['site:10055842','site:73115','site:73234','site:73593'], 'manual matching label blocks both');
 expect_same(llama_ridb_site_qualified_name(llama_ridb_site_source_evidence($houston[0],'232355')), '027 (ELK)', 'qualified name retains site number');
+// Upper Tonto Creek: exact record IDs, with fixture labels for the six named units.
+$tonto = [];
+foreach (['10240759','10240760','10240758','10240766','10240765','10240761'] as $i=>$id) {
+    $tonto[] = ['CampsiteID'=>$id,'CampsiteName'=>(string)($i+1),'CampsiteType'=>'STANDARD NONELECTRIC','FacilityID'=>'10215934'];
+}
+foreach (['10240757','10240762','10240763'] as $id) {
+    $tonto[] = ['CampsiteID'=>$id,'CampsiteName'=>'','CampsiteType'=>'PICNIC','FacilityID'=>'10215934'];
+}
+foreach (['10215935','10215936','10215937','10215938'] as $i=>$id) {
+    $tonto[] = ['CampsiteID'=>$id,'CampsiteName'=>'Scanpay '.($i+1),'Loop'=>'Scan and Pay','CampsiteType'=>'MANAGEMENT','FacilityID'=>'10215934'];
+}
+$tontoHeld = llama_ridb_site_collision_review($tonto, [], '10215934');
+expect_same(array_keys($tontoHeld), ['site:10215935','site:10215936','site:10215937','site:10215938','site:10240757','site:10240762','site:10240763'], 'Upper Tonto Creek: only six named overnight records eligible before physical corroboration');
+expect_same($tontoHeld['site:10215935']['reason'], 'Scan & Pay evidence; physical Site or payment location not established', 'payment evidence visible separately');
+expect_same($tontoHeld['site:10240757']['reason'], 'Unnamed picnic Site; distinct physical identity requires corroboration', 'unnamed picnic evidence visible separately');
+expect_same(llama_ridb_site_record_kind(loop_site('18','18','Scan & Pay','MANAGEMENT')), 'payment', 'numbered payment record does not establish separate Site');
+expect_same($check([loop_site('18','18','Scan & Pay','MANAGEMENT'),loop_site('19','18','ELK')]), ['site:18'], 'payment evidence does not collide with named public Site');
+expect_same(llama_ridb_site_record_kind(loop_site('99','Staff','MANAGEMENT SITES 3','MANAGEMENT')), 'management', 'genuine management excluded');
+expect_same(llama_ridb_site_record_kind(loop_site('99','Picnic 1','DAY USE','PICNIC')), 'picnic', 'named picnic classification');
+expect_same(llama_ridb_site_record_kind(loop_site('99','Scanpay 1','N/A','STANDARD NONELECTRIC')), 'payment', 'explicit payment name not overnight Site');
+expect_same(llama_ridb_site_collision_review(array_reverse($tonto), [], '10215934'), $tontoHeld, 'Tonto results order independent');
 echo "RIDB Site collision review passed\n";

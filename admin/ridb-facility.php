@@ -1106,7 +1106,7 @@ require __DIR__ . '/_header.php';
                         <td><?= moderation_e($siteIdentityPreview['site:' . $siteId]['status'] ?? 'Not evaluated') ?></td>
                         <td>
                             <?php if ($siteId !== ''): ?>
-                                <?php if ((!empty($siteIdentityPreview['site:' . $siteId]['held']) || !empty($siteIdentityPreview['site:' . $siteId]['reviewable'])) && $sourceLinksReady): ?>
+                                <?php if (!empty($siteIdentityPreview['site:' . $siteId]['reviewable']) && $sourceLinksReady): ?>
                                     <a class="admin-button is-secondary"
                                        href="<?= moderation_e($inspectionReturn . '&campsite=' . rawurlencode($siteId) . '&review_sources=1#ridb-source-review') ?>">Review source group</a>
                                 <?php endif; ?>
