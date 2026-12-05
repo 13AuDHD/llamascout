@@ -24,6 +24,7 @@ $placeReportFields =
     llama_report_questions();
 
 $publicPlaceReportAttribution = [];
+$publicCommunityRatings = [];
 if (
     $placeReportReadMode === 'scout-report'
     && !empty($place['id'])
@@ -50,6 +51,20 @@ if (
         if (function_exists('llama_log_caught_exception')) {
             llama_log_caught_exception($exception, 'scout-report.attribution');
         }
+    }
+}
+
+// Community averages are read-only and scoped to this exact Place.
+if ($placeReportReadMode === 'scout-report' && $placeReportCanViewCommunity
+    && empty($isDemoScoutReport) && !empty($place['id'])) {
+    try {
+        $placeId = (int) $place['id'];
+        $publicCommunityRatings = llama_report_community_ratings_for_display(
+            llama_report_community_ratings(db(), $placeId, ['scope'=>'place','source'=>'place','id'=>$placeId]),
+            (array) ($publicSeasonAttribution ?? [])
+        );
+    } catch (Throwable $exception) {
+        if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($exception, 'scout-report.place-community-ratings');
     }
 }
 
@@ -323,6 +338,7 @@ $renderValue =
         $campsiteSwitchableFields,
         $renderSafeDescription,
         $publicPlaceReportAttribution,
+        $publicCommunityRatings,
         $placeReportCanViewCommunity,
         $publicNearestMatches
     ): void {
@@ -367,6 +383,13 @@ $renderValue =
         ) {
             $state = 'unanswered';
             $value = null;
+        }
+        $aggregate = !$isAccessLocked && $placeReportReadMode === 'scout-report'
+            && in_array('place', (array) ($field['report_scopes'] ?? []), true)
+            ? ($publicCommunityRatings[$key] ?? null) : null;
+        if ($aggregate !== null) {
+            $state = 'answered';
+            $value = llama_report_community_rating_display($aggregate);
         }
         if (!$isAccessLocked && $longitudeField !== null) {
             $longitudeState = llama_place_report_answer_state($placeReportData, 'longitude');
@@ -548,13 +571,10 @@ $renderValue =
                 </div>
 
                 <?php
-                $rating =
-                    $state === 'answered'
-                        ? (int) llama_place_report_get_path(
-                            $placeReportData,
-                            (string) $field['storage']
-                        )
-                        : 0;
+                $rating = $aggregate !== null ? (float) $aggregate['value'] :
+                    ($state === 'answered' ? (int) llama_place_report_get_path(
+                        $placeReportData, (string) $field['storage']
+                    ) : 0);
                 ?>
 
                 <div
@@ -564,6 +584,9 @@ $renderValue =
                     <?php for ($i = 1; $i <= 5; $i++): ?>
                         <span
                             class="scout-rating-dot<?= $i <= $rating ? ' is-filled' : '' ?>"
+                            <?php if ($rating > $i - 1 && $rating < $i): ?>
+                                style="--scout-rating-fill: <?= (int) round(($rating - $i + 1) * 100) ?>%"
+                            <?php endif; ?>
                             aria-hidden="true"
                         ></span>
                     <?php endfor; ?>
@@ -680,7 +703,9 @@ $renderValue =
             <?php endif; ?>
 
                 <?php
-                $attributions = $isCampsiteSwitchable ? [] : [$publicPlaceReportAttribution[$key] ?? null];
+                $attributions = $isAccessLocked ? [] : ($aggregate !== null
+                    ? [llama_report_community_rating_source($aggregate)]
+                    : ($isCampsiteSwitchable ? [] : [$publicPlaceReportAttribution[$key] ?? null]));
                 if ($longitudeField !== null && !$isAccessLocked) {
                     $attributions[] = $publicPlaceReportAttribution['longitude'] ?? null;
                 }
@@ -1147,7 +1172,8 @@ foreach (
         }
     }
     foreach ($applicableFields as $fieldKey => $field) {
-        $missing = llama_place_report_answer_state($placeReportData, (string) $fieldKey) === 'unanswered';
+        $missing = !isset($publicCommunityRatings[$fieldKey])
+            && llama_place_report_answer_state($placeReportData, (string) $fieldKey) === 'unanswered';
         if ($missing) { ++$missingApplicableCount; }
         if (!in_array((string) $fieldKey, $campsiteSwitchableFields, true)) {
             ++$fixedApplicableCount;

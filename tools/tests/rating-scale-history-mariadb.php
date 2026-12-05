@@ -50,6 +50,28 @@ $place=llama_scout_report_record_approved($db,$identity,$target,$answers,8,'Revi
     [['path'=>'/submitted/test.png','alt'=>'test']],[$photo],['site_identity_changes'=>['site_number'=>'1']]);
 $db->commit();
 unlink($absolute);
+
+// Read real MariaDB history with the production ranking query, but roll back
+// these extra fixture observations before testing the scale migration.
+$db->beginTransaction();
+try {
+    $addObservation=static function(int $user,string $key,array $values,array $reportTarget,string $channel='web') use($db,$identity): void {
+        $reportIdentity=array_replace($identity,['contributor_id'=>$user,'logical_report_key'=>'agg:'.$key,
+            'submission_bundle_key'=>'agg:'.$key,'client_submission_key'=>'agg:'.$key,'source_channel'=>$channel]);
+        llama_scout_report_record_approved($db,$reportIdentity,$reportTarget,$values,8,'Aggregation fixture',[],[]);
+    };
+    $addObservation(7,'old',['connectivity_att'=>5],$target);
+    $addObservation(7,'latest',['connectivity_att'=>1,'connectivity_t_mobile'=>1],$target);
+    $addObservation(9,'second',['connectivity_att'=>3,'connectivity_verizon'=>2],$target);
+    $addObservation(10,'other-site',['connectivity_att'=>5],array_replace($target,['id'=>6]));
+    $addObservation(11,'other-place',['connectivity_att'=>5],array_replace($target,['id'=>7]),'import');
+    $addObservation(12,'non-web',['connectivity_att'=>5],$target,'import');
+    $ratings=llama_report_community_ratings_for_verified_target($db,42,$target,1);
+    $assert($ratings['connectivity_att']['value']==2 && $ratings['connectivity_att']['user_count']===2,'Exact Site, latest distinct web users.');
+    $assert(abs($ratings['connectivity_overall']['value']-5/3)<0.000001
+        && $ratings['connectivity_overall']['user_count']===2,'Three carriers equally weighted, unique people across carriers.');
+    $assert(llama_report_community_ratings_for_verified_target($db,42,$target,2)===[],'Different schema scale cannot be mixed.');
+} finally { $db->rollBack(); }
 $db->prepare("INSERT INTO resources (id,resource_type,name,latitude,longitude,status,parent_place_id,created_by,experience_json)
     VALUES (1,'restroom_facility','Facility',37.4,-107.5,'available',42,7,?)")->execute([llama_scout_report_json([
         'toilet'=>['men'=>['facility_cleanliness'=>'1','facility_toilet_paper'=>'unknown','facility_toilet_count'=>'1'],

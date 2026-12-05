@@ -695,3 +695,6 @@
 .scout-report .scout-report-section[hidden] {
     display: none !important;
 }
+
+/* Fractional community ratings retain the existing five-dot layout. */
+.scout-rating-dot:not(.is-filled) { background: linear-gradient(to right, currentColor var(--scout-rating-fill, 0%), transparent var(--scout-rating-fill, 0%)); }

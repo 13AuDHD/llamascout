@@ -281,12 +281,27 @@ try {
     // One canonical report projection for Site and mapped Facility. The
     // report_inapplicable_keys list also prevents legacy client fallback.
     // Keep raw effective answers privately for the separate warning engine.
-    $site = array_replace($site, llama_public_scoped_report_projection(
+    $projection = llama_public_scoped_report_projection(
         $currentAnswers,
         ['scope' => 'site', 'source' => 'campsite_record', 'id' => $campsiteId],
         (string) ($place['type'] ?? $publicPlace['type'] ?? ''),
         array_replace(llama_report_answer_sources($db, $currentAnswers), $seasonSpecificSources)
-    ));
+    );
+    try {
+        $ratings = llama_report_community_ratings_for_verified_target(
+            $db, $placeId, $currentModel['target'], llama_place_report_rating_scale_version()
+        );
+        $projection = llama_report_apply_community_rating_projection($projection, $ratings, $seasonSpecificSources);
+        $displayRatings = llama_report_community_ratings_for_display($ratings, $seasonSpecificSources);
+        // Use the same unrounded calculated score shown on the Site, not
+        // the legacy manually entered overall rating, when evidence exists.
+        if (($projection['report_answer_sources']['connectivity_overall']['kind'] ?? '') === 'community_average') {
+            $effectiveValues['connectivity_overall'] = $displayRatings['connectivity_overall']['value'];
+        }
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception, 'scout-report.site-community-ratings');
+    }
+    $site = array_replace($site, $projection);
 
     $site['report_warnings'] =
         llama_scoped_report_quick_warnings(
