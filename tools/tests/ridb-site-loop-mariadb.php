@@ -87,9 +87,9 @@ $db = loop_test_db();
 check(llama_ridb_site_links_ready($db),'Source association migration is idempotent');
 $insert = $db->prepare('INSERT INTO ridb_campsites VALUES (?,?,?)');
 $a = ['CampsiteID'=>'2001','CampsiteName'=>'024','Loop'=>'PINE','CampsiteType'=>'STANDARD NONELECTRIC',
-    'ATTRIBUTES'=>[['AttributeName'=>'Max Vehicle Length','AttributeValue'=>'45'],['AttributeName'=>'Max People','AttributeValue'=>'4']]];
+    'ATTRIBUTES'=>[['AttributeName'=>'Max Vehicle Length','AttributeValue'=>'45'],['AttributeName'=>'Max Num of People','AttributeValue'=>'4']]];
 $b = ['CampsiteID'=>'2002','CampsiteName'=>'24','Loop'=>'PINE','CampsiteType'=>'STANDARD NONELECTRIC',
-    'ATTRIBUTES'=>[['AttributeName'=>'Max People','AttributeValue'=>'6'],['AttributeName'=>'Max Vehicles','AttributeValue'=>'2']]];
+    'ATTRIBUTES'=>[['AttributeName'=>'Max Num of People','AttributeValue'=>'6'],['AttributeName'=>'Max Num of Vehicles','AttributeValue'=>'2']]];
 $c = ['CampsiteID'=>'2003','CampsiteName'=>'24','Loop'=>'ELK','CampsiteType'=>'STANDARD NONELECTRIC'];
 foreach ([$a,$b,$c] as $raw) $insert->execute([$raw['CampsiteID'],'123',json_encode($raw)]);
 $plan = llama_ridb_site_source_plan($db,$db,'123','2001');
