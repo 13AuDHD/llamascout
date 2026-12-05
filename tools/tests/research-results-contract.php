@@ -67,6 +67,23 @@ $assert(llama_research_broad_source_url($blog) && !llama_research_broad_source_u
 $siteFields=llama_research_individual_site_fields(true);
 $assert(isset($siteFields['environment_notes']) && !isset($siteFields['environment_shade']),
     'Qualitative environmental notes are allowed; invented scores remain excluded.');
+$official=['phone'=>'(360) 854-7200','address'=>'810 State Route 20','reservation_url'=>'https://www.recreation.gov/camping/campgrounds/234060',
+    'links'=>[['title'=>'Official website','url'=>'https://www.nps.gov/noca/']]];
+$base=['name'=>'Fixture','type'=>'developed-campground','_answer_state'=>[]];
+$known=llama_research_official_known_fields($official);
+$assert(isset($known['contact_phone'],$known['contact_mailing_address'],$known['contact_reservations_url'],$known['contact_website_url']),
+    'Imported contact baselines are recognized without a canonical Scout answer.');
+$before=llama_research_pilot_fields($base,[],true);
+$after=llama_research_pilot_fields($base,[],true,$official);
+$assert(isset($before['contact_phone']) && !isset($after['contact_phone'],$after['contact_mailing_address'],$after['contact_reservations_url'],$after['contact_website_url']),
+    'Research must not spend a request on already visible imported contact information.');
+$old=['scope'=>'place','key'=>'contact_phone','label'=>'Phone Number','value'=>'(360) 854-7200','answer_label'=>'(360) 854-7200','broad_research'=>true];
+$oldPlan=llama_research_apply_place_plan($base,[],['old'=>$old],['old'=>['decision'=>'approved']],$official);
+$assert($oldPlan['rows']['old']['status']==='already_recorded' && !$oldPlan['input'],
+    'Previously saved duplicate contact proposals cannot overwrite or promote imported defaults.');
+$assert(!llama_research_broad_map_url('https://www.recreation.gov/camping/campgrounds/234060')
+    && llama_research_broad_map_url('https://www.nps.gov/noca/campground-map.pdf'),
+    'Generic reservation listing is not a facility map.');
 $siteQuestion=$siteFields['amenity_picnic_table'];
 $model=['label'=>'Site 3','values'=>[],'ridb_site_id'=>'','place_type'=>'developed-campground','overrides'=>[],'baseline'=>[],'imported'=>[]];
 $identity=llama_research_broad_site_identity(17,$model);
@@ -76,7 +93,10 @@ $ctx=['name'=>'Fixture campground','locality'=>'Colorado','place_fields'=>[],
         18=>['site_id'=>18,'site_label'=>'Site 4','reference'=>'Site 4','site_identity'=>str_repeat('b',64),'missing'=>['amenity_picnic_table']]]];
 $payload=llama_research_broad_payload($ctx);
 $assert($payload['tools']===[['type'=>'web_search']] && $payload['max_tool_calls']===3
-    && str_contains($payload['instructions'],'independent camping guides/blogs'),'One broad request without the official-domain allowlist.');
+    && str_contains($payload['instructions'],'independent camping guides/blogs')
+    && str_contains($payload['instructions'],'first search on Site-specific details')
+    && str_contains($payload['instructions'],'at least half of the findings to be Site answers if supported'),
+    'One broad request prioritizes individual Site evidence without a government-domain allowlist.');
 $large=$ctx;
 $large['site_fields']=llama_research_individual_site_fields(true);
 $keys=array_keys($large['site_fields']);

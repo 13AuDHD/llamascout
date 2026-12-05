@@ -4,10 +4,19 @@ declare(strict_types=1);
 require_once __DIR__ . '/research-scout-budget.php';
 require_once __DIR__ . '/admin-place-report.php';
 
+/** Existing provider contact defaults are visible on the Admin and public
+ * reports even when no canonical questionnaire answer has been recorded. */
+function llama_research_official_known_fields(array $official): array
+{
+    return array_filter(llama_place_report_official_contact_baselines($official),
+        static fn(string $value): bool => trim($value)!=='');
+}
+
 /** Research candidates are reviewed facts, never firsthand observations. */
-function llama_research_pilot_fields(array $base, array $current, bool $broad = false): array
+function llama_research_pilot_fields(array $base, array $current, bool $broad = false, array $official=[]): array
 {
     $input = llama_place_report_form_input_from_data($base);
+    $knownOfficial = llama_research_official_known_fields($official);
     // Current canonical answers take precedence over legacy columns.
     foreach ($current as $key => $answer) {
         $field = llama_report_questions()[$key] ?? null;
@@ -18,7 +27,7 @@ function llama_research_pilot_fields(array $base, array $current, bool $broad = 
     }
     $fields = [];
     foreach (llama_place_report_fields_for_scope('place') as $key => $field) {
-        if (!empty($current[$key]['recorded'])
+        if (!empty($current[$key]['recorded']) || isset($knownOfficial[$key])
             || llama_place_report_answer_state($base, $key) !== 'unanswered'
             || !llama_research_question_may_apply($input,$field)) continue;
         $question = llama_research_inventory_question($field, 'place', $broad);
@@ -369,7 +378,7 @@ function llama_research_pilot_context(PDO $db, int $placeId, array $refresh = []
     $sources = $evidence['sources'];
     $cacheStatus = $ids ? count($ids).' linked RIDB facilities included in source review.' : 'No linked RIDB facility.';
     if ($evidence['truncated']) $cacheStatus .= ' Evidence exceeds the preview limit; some passages are shortened or omitted.';
-    $fields = llama_research_pilot_fields($base,$current);
+    $fields = llama_research_pilot_fields($base,$current,false,$official);
     $petField = llama_report_question('pets_allowed');
     $petInput = llama_place_report_form_input_from_data($base);
     $petState = llama_place_report_answer_state($base,'pets_allowed');
