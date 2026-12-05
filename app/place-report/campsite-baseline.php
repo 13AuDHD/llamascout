@@ -258,9 +258,11 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $siteType === 'tent_site'
         || str_contains($rawSiteType, 'TENT ONLY');
 
-    $isStandard =
+    $isEquestrian = $siteType === 'equestrian_site' || str_contains($rawSiteType, 'EQUESTRIAN')
+        || preg_match('/\bHORSE\s+(?:CAMP|SITE)\b/',$rawSiteType) === 1;
+    $isStandard = !$isEquestrian && (
         $siteType === 'mixed_site'
-        || str_contains($rawSiteType, 'STANDARD');
+        || str_contains($rawSiteType, 'STANDARD'));
 
     $isRvOnly =
         $siteType === 'rv_site'

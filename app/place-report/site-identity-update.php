@@ -13,6 +13,7 @@ function llama_update_site_identity_types(): array
         'rv_site' => 'RV site',
         'tent_site' => 'Tent site',
         'mixed_site' => 'Tent / RV',
+        'equestrian_site' => 'Equestrian',
         'vehicle_site' => 'Vehicle / parking site',
         'group_site' => 'Group site',
     ];

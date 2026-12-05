@@ -146,6 +146,12 @@ function llama_ridb_import_site_type(string $rawType): ?string {
         return null;
     }
 
+    // Horse-specific RIDB types must not become ordinary mixed or group Sites.
+    // Group size and hookups remain independent of the Site type.
+    if (preg_match('/\bEQUESTRIAN\b|\bHORSE\s+(?:CAMP|SITE)\b/',$key)) {
+        return 'equestrian_site';
+    }
+
     if (str_contains($key, 'GROUP')) {
         return 'group_site';
     }

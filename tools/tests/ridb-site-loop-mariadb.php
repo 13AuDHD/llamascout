@@ -43,6 +43,8 @@ foreach ($rows as $row) {
 check(count($ids) === 2 && $ids[0] !== $ids[1], 'Different physical loops must have distinct IDs');
 $sites = llama_ridb_site_existing_rows($db,1);
 check(count($sites) === 2, 'Exactly two Sites created');
+check($db->query("SELECT site_type FROM place_campsites WHERE source_external_id='73593'")->fetchColumn()==='equestrian_site',
+    'Equestrian RIDB Site persists as its own canonical type');
 foreach ($sites as $site) {
     check($site['site_code'] === '027' && $site['ridb_source_site_label'] === '027'
         && $site['ridb_source_facility_id'] === $facility

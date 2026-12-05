@@ -143,7 +143,7 @@ function llama_pricing_validate(mixed $raw): array
             $cleanMatch[$key] = $v;
         }
         $siteType = (string) ($match['site_type'] ?? '');
-        if (!in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site'], true)) throw new InvalidArgumentException('Invalid camping Site type.');
+        if (!in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site', 'equestrian_site'], true)) throw new InvalidArgumentException('Invalid camping Site type.');
         if ($siteType !== '') $cleanMatch['site_type'] = $siteType;
         foreach (['raw_type', 'legacy_category', 'legacy_site', 'loop'] as $key) $cleanMatch[$key] = mb_substr(trim((string) ($match[$key] ?? '')), 0, 120);
         foreach (['site_ids', 'feature_ids', 'area_ids'] as $key) {
@@ -501,7 +501,7 @@ function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSi
         }
         $conditions = array_filter([
             ucfirst((string) ($match['category'] ?? '')),
-            match ($match['site_type'] ?? '') { 'tent_site'=>'Tent only', 'rv_site'=>'RV', 'mixed_site'=>'Tent / RV', default=>'' },
+            match ($match['site_type'] ?? '') { 'tent_site'=>'Tent only', 'rv_site'=>'RV', 'mixed_site'=>'Tent / RV', 'equestrian_site'=>'Equestrian', default=>'' },
             match ($match['hookups'] ?? '') {
                 'none'=>'Non-electric', 'electric'=>'Electric', 'full'=>'Full hookups', default=>'',
             },

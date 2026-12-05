@@ -376,3 +376,11 @@ check(llama_pricing_for_site($equipmentRates,array_replace($rv,['electric_hookup
 check(admin_cpr_group_key('','none','')==='cpr-group--none-any','Old rate group identifiers stay unchanged');
 check($equipmentRates['rows'][0]['match']['site_type']==='tent_site' && $equipmentRates['rows'][1]['match']['site_type']==='rv_site','Validated rows retain independent Site type selectors');
 echo "PASS: Tent-only, RV and mixed Site pricing, cross-year seasons and legacy group identity\n";
+
+
+$horseSite = ['id'=>94,'site_type'=>'equestrian_site','raw_site_type'=>'EQUESTRIAN NONELECTRIC'];
+$horseRates = llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['id'=>'horse','name'=>'Equestrian','match'=>['site_type'=>'equestrian_site'],'unit'=>'night','price'=>32]
+]]);
+check(llama_pricing_for_site($horseRates,$horseSite)['label']==='$32 / night','Equestrian-specific rate supported');
+check(llama_pricing_for_site($horseRates,$tent)['state']==='unknown','Equestrian rate does not apply to ordinary tent Site');

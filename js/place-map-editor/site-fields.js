@@ -16,6 +16,9 @@
         mixed_site:
             'Mixed-use campsite',
 
+        equestrian_site:
+            'Equestrian',
+
         vehicle_site:
             'Vehicle campsite',
 
