@@ -18,6 +18,8 @@ on:
       - 'tools/tests/place-area-scope-registry.php'
       - 'css/site/features/place-report-form.css'
       - 'js/place-campsites.js'
+      - 'css/site/features/place-campsites.css'
+      - 'tools/tests/site-occupancy-ui.cjs'
       - 'tools/tests/public-facility-resource-roles.cjs'
       - 'tools/tests/contribution-four-tab-switcher.cjs'
       - 'tools/tests/contribution-four-tab-switcher.php'
@@ -110,6 +112,7 @@ jobs:
       - name: Verify dedicated Campsite Pricing and Admin asset loading
         run: |
           npm install --prefix "$RUNNER_TEMP/llama-pricing-ui" --no-save --ignore-scripts jsdom@26.1.0
+          NODE_PATH="$RUNNER_TEMP/llama-pricing-ui/node_modules" node tools/tests/site-occupancy-ui.cjs
           node tools/tests/campsite-pricing-contract.cjs
           node tools/tests/closure-schedule-contract.cjs
           node tools/tests/public-facility-resource-roles.cjs

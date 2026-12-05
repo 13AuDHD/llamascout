@@ -711,19 +711,15 @@
     // Keep closure details, but do not repeat the Site number above photos.
     // Keep the detail mount for the independent photo/equipment renderer.
     // Only the redundant selected-site heading is removed.
-    const occupancyLabel = (site) => site.occupancy_status === 'possibly_occupied' ? 'Possibly occupied'
-        : site.occupancy_status === 'unknown' ? 'Occupancy unknown' : '';
+    const occupancyPill = (site) => site.occupancy_status === 'possibly_occupied'
+        ? '<span class="place-campsite-status-badge is-possibly-occupied" title="Anonymous active check-in; the Site may be occupied." aria-label="Checked in; Site may be occupied">Checked in</span>'
+        : '';
     const renderSiteDetail = (site) => `
         <article
-            class="place-campsite-detail${closureStatus(site) ? ' is-closed' : ''}"
+            class="place-campsite-detail"
             data-campsite-detail-id="${escapeHtml(site.feature_id)}"
         >
             ${closureDetails(site)}
-            ${occupancyLabel(site) ? `<aside class="place-campsite-occupancy" role="status">
-                <strong>${occupancyLabel(site)}</strong>
-                <small>Community-reported occupancy, not a guarantee of availability.</small>
-                ${site.occupancy_checkin ? `<a href="/check-in.php?place=${encodeURIComponent(slug)}&amp;site=${encodeURIComponent(site.feature_id)}">Check In / Manage Stay</a>` : ''}
-            </aside>` : ''}
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status === 'open'
                 ? '<aside class="place-campsite-seasonal-open" role="status">Normally open during this season. Check current conditions before traveling.</aside>'
                 : ''}
@@ -2103,9 +2099,7 @@
                                                 : site.reservation_method === 'reservable'
                                                     ? '<span class="place-campsite-status-badge is-reservable" title="This Site can normally be reserved; current availability is not confirmed.">Reservable</span>'
                                                     : ''}
-                                        ${site.occupancy_status === 'possibly_occupied'
-                                            ? '<span class="place-campsite-status-badge is-possibly-occupied" title="Anonymous active check-in; availability is not guaranteed.">Possibly occupied</span>'
-                                            : ''}
+                                        ${occupancyPill(site)}
                                         ${site.accessible_pill === true
                                             ? '<span class="place-campsite-status-badge is-accessible">Accessible</span>'
                                             : ''}
