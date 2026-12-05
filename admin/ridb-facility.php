@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/app/ridb.php';
 require_once dirname(__DIR__) . '/app/ridb-schema.php';
 require_once dirname(__DIR__) . '/app/ridb-facility-inspector.php';
 require_once dirname(__DIR__) . '/app/ridb-import.php';
+require_once dirname(__DIR__) . '/app/ridb-site-source-review.php';
 
 $adminUser =
     moderation_require_admin();
@@ -74,7 +75,12 @@ try {
                 )
             );
 
-        if (
+        if ($action === 'confirm_site_sources' && $selectedCampsiteId !== '') {
+            if (($_POST['confirm_physical_site'] ?? '') !== '1') throw new RuntimeException('Confirm the physical Site first.');
+            $site = llama_ridb_site_source_confirm(db(),$ridbDb,$facilityId,$selectedCampsiteId,
+                (string)($_POST['source_fingerprint'] ?? ''),(int)($adminUser['id'] ?? 0));
+            $notice = 'Confirmed source records linked to canonical Site #' . $site . '.';
+        } elseif (
             $action
             === 'refresh_facility'
         ) {
@@ -187,6 +193,9 @@ $campsites =
 $siteIdentityPreview = [];
 $siteIdentityPreviewError = '';
 $siteIdentityLoopReady = false;
+$sourceReview = null;
+$sourceReviewError = '';
+$sourceLinksReady = false;
 if ($campsites) {
     try {
         $mainDb = db();
@@ -207,17 +216,29 @@ if ($campsites) {
             if (!$raw) continue;
             $cachedRows['site:' . $id] = $raw;
         }
-        $held = llama_ridb_site_collision_review($cachedRows, $existingSites,
-            $siteIdentityLoopReady ? $facilityId : null);
+        $sourceLinksReady = llama_ridb_site_links_ready($mainDb);
+        $screen = $placeId !== null
+            ? llama_ridb_site_import_screen($mainDb,$placeId,$cachedRows,$facilityId)
+            : ['review'=>llama_ridb_site_collision_review($cachedRows,$existingSites,$siteIdentityLoopReady ? $facilityId : null),'retained'=>[]];
+        $held = $screen['review'];
         foreach ($cachedRows as $key => $raw) {
             $siteIdentityPreview[$key] = [
                 'loop'=>llama_ridb_site_source_loop($raw),
-                'status'=>$held[$key]['reason'] ?? (isset($knownSiteIds[$key]) ? 'Existing Site' : 'Eligible to import'),
+                'status'=>$held[$key]['reason'] ?? (isset($screen['retained'][$key])
+                    ? 'Linked to Site #' . $screen['retained'][$key]
+                    : (isset($knownSiteIds[$key]) ? 'Existing Site' : 'Eligible to import')),
                 'held'=>isset($held[$key]),
             ];
         }
     } catch (Throwable $previewError) {
         $siteIdentityPreviewError = 'Site identity preview unavailable. Import will still evaluate Site identities.';
+    }
+}
+if ($error === '' && $selectedCampsiteId !== '' && isset($_GET['review_sources'])) {
+    try {
+        $sourceReview = llama_ridb_site_source_plan(db(),$ridbDb,$facilityId,$selectedCampsiteId);
+    } catch (Throwable $reviewError) {
+        $sourceReviewError = $reviewError->getMessage();
     }
 }
 $campsiteDetail = [];
@@ -1075,6 +1096,10 @@ require __DIR__ . '/_header.php';
                         <td><?= moderation_e($siteIdentityPreview['site:' . $siteId]['status'] ?? 'Not evaluated') ?></td>
                         <td>
                             <?php if ($siteId !== ''): ?>
+                                <?php if (!empty($siteIdentityPreview['site:' . $siteId]['held']) && $sourceLinksReady): ?>
+                                    <a class="admin-button is-secondary"
+                                       href="<?= moderation_e($inspectionReturn . '&campsite=' . rawurlencode($siteId) . '&review_sources=1#ridb-source-review') ?>">Review source group</a>
+                                <?php endif; ?>
                                 <a
                                     class="admin-button is-secondary"
                                     href="/ridb-facility.php?id=<?= rawurlencode(
@@ -1094,6 +1119,51 @@ require __DIR__ . '/_header.php';
         </div>
     <?php endif; ?>
 </section>
+
+<?php if ($sourceReview !== null || $sourceReviewError !== ''): ?>
+<section class="admin-panel" id="ridb-source-review">
+    <header class="admin-panel-header"><h2>Review duplicate Site sources</h2></header>
+    <?php if ($sourceReviewError !== ''): ?>
+        <p><?= moderation_e($sourceReviewError) ?></p>
+    <?php else: ?>
+        <p><?= count($sourceReview['group']) ?> source records with the same Site identifier and loop.
+            <?= $sourceReview['target'] === null ? 'Create one canonical Site.' : 'Keep existing Site #' . (int)$sourceReview['target'] . '.' ?>
+            Confirm only after verifying these records represent one physical Site. Existing answers, photos and rates stay in place.
+            Conflicting fields are not written. Source snapshots are retained; future imports will not overwrite this group.</p>
+        <div class="admin-table-wrap"><table class="admin-table">
+            <thead><tr><th>RIDB ID</th><th>Site</th><th>Loop</th><th>Type</th><th>Coordinates</th></tr></thead>
+            <tbody>
+            <?php foreach ($sourceReview['group'] as $key=>$raw): ?>
+                <?php $point = $sourceReview['snapshots'][$key]['payload']['identity']; ?>
+                <tr><td><a target="_blank" rel="noopener" href="<?= moderation_e($inspectionReturn . '&campsite=' . rawurlencode(substr($key,5)) . '#ridb-campsite-detail') ?>"><?= moderation_e(substr($key,5)) ?></a></td>
+                    <td><?= moderation_e(llama_ridb_site_identity_value($raw,['CampsiteName','campsiteName'])) ?></td>
+                    <td><?= moderation_e(llama_ridb_site_source_loop($raw)) ?></td>
+                    <td><?= moderation_e((string)($point['raw_site_type'] ?? '')) ?></td>
+                    <td><?= moderation_e(isset($point['latitude'],$point['longitude']) ? $point['latitude'].', '.$point['longitude'] : 'Not supplied') ?></td></tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table></div>
+        <div class="admin-table-wrap"><table class="admin-table">
+            <thead><tr><th>Field</th><th>Source values</th><th>Decision</th></tr></thead>
+            <tbody><?php foreach ($sourceReview['values'] as $section=>$fields): foreach ($fields as $field=>$values): ?>
+                <?php $conflict = $sourceReview['conflicts'][$section.'.'.$field] ?? null; ?>
+                <tr><td><?= moderation_e(ucfirst(str_replace('_',' ',$field))) ?></td>
+                    <td><?php foreach ($conflict ?? $values as $key=>$value): ?>
+                        <div><?= moderation_e(str_replace('site:','RIDB ',(string)$key)) ?>: <?= moderation_e(is_bool($value) ? ($value ? 'Yes' : 'No') : (is_array($value) ? implode(', ',$value) : (string)$value)) ?></div>
+                    <?php endforeach; ?></td>
+                    <td><?= $conflict !== null ? 'Conflict: do not write' : 'Fill missing only' ?></td></tr>
+            <?php endforeach; endforeach; ?></tbody>
+        </table></div>
+        <form method="post" action="<?= moderation_e($inspectionReturn . '&campsite=' . rawurlencode($selectedCampsiteId)) ?>">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="action" value="confirm_site_sources">
+            <input type="hidden" name="source_fingerprint" value="<?= moderation_e($sourceReview['fingerprint']) ?>">
+            <label><input type="checkbox" required name="confirm_physical_site" value="1"> These records describe the same physical Site.</label>
+            <button class="admin-button" type="submit">Confirm and link sources</button>
+        </form>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
 
 <?php if ($selectedCampsiteId !== ''): ?>
 <section

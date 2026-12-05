@@ -1,0 +1,176 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/ridb-import.php';
+require_once __DIR__ . '/ridb-safe-sync.php';
+
+/** Conflict comparison treats 0 and false as known; only null/empty is missing. */
+function llama_ridb_site_review_values(array $payloads): array
+{
+    $values = [];
+    foreach ($payloads as $id=>$payload) {
+        foreach (['identity','facts'] as $section) {
+            foreach ($payload[$section] as $field=>$value) {
+                if (in_array($field,['site_code','site_name','latitude','longitude','internal_map_x','internal_map_y','internal_map_placed'],true)
+                    || $value === null || $value === '' || $value === 'unknown') continue;
+                $values[$section][$field][$id] = $value;
+            }
+        }
+        $lat = $payload['identity']['latitude'] ?? null;
+        $lng = $payload['identity']['longitude'] ?? null;
+        if ($lat !== null && $lng !== null) $values['identity']['point'][$id] = [$lat,$lng];
+    }
+    $merged = ['identity'=>[], 'facts'=>[], 'features'=>[]];
+    $conflicts = [];
+    foreach ($values as $section=>$fields) {
+        foreach ($fields as $field=>$byId) {
+            $distinct = [];
+            foreach ($byId as $value) {
+                $key = is_array($value) ? json_encode($value,JSON_THROW_ON_ERROR)
+                    : (is_bool($value) ? (string)(int)$value : (string)$value);
+                $distinct[$key] = $value;
+            }
+            if (count($distinct) > 1) {
+                $conflicts[$section . '.' . $field] = $byId;
+                continue;
+            }
+            $value = reset($distinct);
+            if ($field === 'point') {
+                [$merged['identity']['latitude'],$merged['identity']['longitude']] = $value;
+            } else {
+                $merged[$section][$field] = $value;
+            }
+        }
+    }
+    // Hookup summary is derived from atomic facts, not a conflicting source summary.
+    if (isset($conflicts['facts.electric_hookup']) || isset($conflicts['facts.water_hookup'])
+        || isset($conflicts['facts.sewer_hookup'])) unset($merged['identity']['hookup_status']);
+    return ['payload'=>$merged,'conflicts'=>$conflicts,'values'=>$values];
+}
+
+/** Build a complete group from the local facility cache; never accept arbitrary IDs from POST. */
+function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId): array
+{
+    if (!llama_ridb_site_links_ready($db) || !llama_ridb_site_loop_storage_ready($db))
+        throw new RuntimeException('Install both Site identity migrations before confirming source links.');
+    $placeId = llama_ridb_import_find_place($db,$facilityId);
+    if ($placeId === null) throw new RuntimeException('Import the Place first; ambiguous Sites will remain held.');
+    $all = llama_ridb_safe_cached_campsites($ridbDb,$facilityId);
+    $selected = $all['site:' . $selectedId] ?? null;
+    if (!$selected || llama_ridb_site_management_record($selected)) throw new RuntimeException('Select a public Site record.');
+    $e = llama_ridb_site_source_evidence($selected,$facilityId);
+    if ($e['scope'] === '' || $e['label'] === '' || $e['loop_key'] === '') throw new RuntimeException('A meaningful Site number and loop are required.');
+    $group = [];
+    $payloads = [];
+    $rawSnapshots = [];
+    foreach ($all as $key=>$raw) {
+        $other = llama_ridb_site_source_evidence($raw,$facilityId);
+        if ($other['management'] || $other['scope'] !== $e['scope'] || $other['label'] !== $e['label']
+            || $other['loop_key'] !== $e['loop_key']) continue;
+        $id = substr($key,5);
+        if (!preg_match('/^[0-9]{1,20}$/D',$id)
+            || trim(llama_ridb_site_identity_value($raw,['CampsiteID','campsiteID','campsite_id'])) !== $id)
+            throw new RuntimeException('Source identity mismatch; refresh the facility.');
+        $attributes = llama_ridb_safe_cached_attributes($ridbDb,$id);
+        $embedded = $raw['ATTRIBUTES'] ?? $raw['Attributes'] ?? $raw['attributes'] ?? [];
+        if (!$attributes && is_array($embedded)) $attributes = $embedded;
+        $group[$key] = $raw;
+        $payloads[$key] = llama_ridb_import_site_payload($raw,$attributes);
+        $rawSnapshots[$key] = ['raw'=>$raw,'attributes'=>$attributes,'payload'=>$payloads[$key]];
+    }
+    if (count($group)<2 || count($group)>50) throw new RuntimeException('Review requires 2 to 50 matching source records.');
+    ksort($group); ksort($payloads); ksort($rawSnapshots);
+    $links = llama_ridb_site_links($db,$placeId);
+    // Never expand or rewrite a confirmed group without a new explicit reconciliation workflow.
+    foreach ($group as $key=>$raw) {
+        if (isset($links[$key])) throw new RuntimeException('This group already has confirmed source links. Existing links are preserved.');
+        if (llama_ridb_site_link_owner($db,substr($key,5)) !== null) throw new RuntimeException('Source already linked to another Site or Place.');
+    }
+    $existing = llama_ridb_site_existing_rows($db,$placeId);
+    $target = null;
+    $outside = [];
+    $owner = $db->prepare("SELECT id,place_id,is_active FROM place_campsites WHERE source_provider='ridb' AND source_external_id=?");
+    foreach ($group as $key=>$raw) {
+        $owner->execute([substr($key,5)]);
+        foreach ($owner->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ((int)$row['place_id'] !== $placeId || !(int)$row['is_active'])
+                throw new RuntimeException('A source belongs to another Place or an archived Site.');
+            if ($target !== null && $target !== (int)$row['id'])
+                throw new RuntimeException('Multiple existing Sites require the separate existing-Site merge workflow.');
+            $target = (int)$row['id'];
+            $selectedId = substr($key,5);
+        }
+    }
+    foreach ($existing as $row) if ((int)$row['id'] !== $target) $outside[] = $row;
+    $outside = llama_ridb_site_review_rows($outside,$links);
+    $remaining = array_diff_key($all,$group);
+    $primaryKey = 'site:' . $selectedId;
+    $remaining[$primaryKey] = $group[$primaryKey];
+    $collision = llama_ridb_site_collision_review($remaining,$outside,$facilityId);
+    if (isset($collision[$primaryKey])) throw new RuntimeException('Another unresolved Site matches this group; no consolidation performed.');
+    $combined = llama_ridb_site_review_values($payloads);
+    // Explicitly compare current stored identity and facts; never overwrite them.
+    $current = [];
+    if ($target !== null) {
+        $stmt = $db->prepare('SELECT * FROM place_campsites WHERE id=? AND place_id=?');
+        $stmt->execute([$target,$placeId]);
+        $current['identity'] = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $stmt = $db->prepare('SELECT * FROM place_campsite_facts WHERE campsite_id=?');
+        $stmt->execute([$target]);
+        $current['facts'] = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        foreach ($combined['values'] as $section=>$fields) foreach ($fields as $field=>$byId) {
+            $old = $field === 'point'
+                ? (($current['identity']['latitude'] ?? null) !== null && ($current['identity']['longitude'] ?? null) !== null
+                    ? [(float)$current['identity']['latitude'],(float)$current['identity']['longitude']] : null)
+                : ($current[$section][$field] ?? null);
+            if ($old === null || $old === '' || $old === 'unknown') continue;
+            foreach ($byId as $new) {
+                if ($old != $new) { $combined['conflicts'][$section.'.'.$field] = $byId + ['Current Site'=>$old]; break; }
+            }
+        }
+    }
+    $primaryEvidence = llama_ridb_site_source_evidence($group[$primaryKey],$facilityId);
+    $combined['payload']['identity']['site_code'] = $primaryEvidence['name'];
+    $combined['payload']['identity']['site_name'] = $primaryEvidence['name'];
+    $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current],JSON_THROW_ON_ERROR));
+    return $combined + ['place_id'=>$placeId,'facility_id'=>$facilityId,'primary_id'=>$selectedId,'target'=>$target,
+        'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current];
+}
+
+/** Verify preview again under the same Place lock used by all RIDB import writers. */
+function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId, string $fingerprint, int $userId): int
+{
+    if ($userId < 1) throw new InvalidArgumentException('Admin identity required.');
+    $placeId = llama_ridb_import_find_place($db,$facilityId);
+    if ($placeId === null) throw new RuntimeException('Place not imported.');
+    $db->beginTransaction();
+    try {
+        llama_ridb_site_lock_place($db,$placeId);
+        $plan = llama_ridb_site_source_plan($db,$ridbDb,$facilityId,$selectedId);
+        if ($plan['place_id'] !== $placeId || !hash_equals($plan['fingerprint'],$fingerprint))
+            throw new RuntimeException('Source data or target changed. Review again before confirming.');
+        $primary = $plan['primary_id'];
+        $raw = $plan['group']['site:' . $primary];
+        $payload = $plan['payload'];
+        foreach ($plan['conflicts'] as $key=>$values) {
+            [$section,$field] = explode('.',$key,2);
+            if ($field === 'point') unset($payload['identity']['latitude'],$payload['identity']['longitude']);
+            else unset($payload[$section][$field]);
+        }
+        $siteId = llama_ridb_import_upsert_site($db,$placeId,$primary,$payload,$facilityId,$raw);
+        if ($plan['target'] !== null && $siteId !== $plan['target']) throw new RuntimeException('Target identity changed.');
+        llama_ridb_import_upsert_site_facts($db,$siteId,$primary,$payload['facts']);
+        $insert = $db->prepare('INSERT INTO place_campsite_ridb_sources
+            (source_external_id,place_id,campsite_id,facility_id,source_snapshot,confirmed_by_user_id)
+            VALUES (?,?,?,?,?,?)');
+        foreach ($plan['snapshots'] as $key=>$snapshot) {
+            $snapshot['conflicts'] = $plan['conflicts'];
+            $insert->execute([substr($key,5),$placeId,$siteId,$facilityId,
+                json_encode($snapshot,JSON_THROW_ON_ERROR),$userId]);
+        }
+        $db->commit();
+        return $siteId;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}

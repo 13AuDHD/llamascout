@@ -203,3 +203,100 @@ function llama_ridb_site_remember_loop(PDO $db, int $placeId, int $siteId, strin
         AND ridb_source_facility_id IS NULL AND ridb_source_loop IS NULL AND ridb_source_site_label IS NULL");
     $stmt->execute([$evidence['scope'],$evidence['loop'],$evidence['name'],$siteId,$placeId,$externalId]);
 }
+
+
+/** Optional migration: pre-migration installs retain the old collision guard. */
+function llama_ridb_site_links_ready(PDO $db): bool
+{
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (isset($cache[$db])) return $cache[$db];
+    return $cache[$db] = (bool)$db->query("SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'place_campsite_ridb_sources'")->fetchColumn();
+}
+
+/** All explicitly confirmed source IDs, including the representative source. */
+function llama_ridb_site_links(PDO $db, int $placeId): array
+{
+    if (!llama_ridb_site_links_ready($db)) return [];
+    $stmt = $db->prepare("SELECT s.*, c.is_active, c.source_external_id AS primary_id,
+        c.id AS verified_site_id FROM place_campsite_ridb_sources s
+        LEFT JOIN place_campsites c ON c.id=s.campsite_id AND c.place_id=s.place_id
+        WHERE s.place_id=?");
+    $stmt->execute([$placeId]);
+    $links = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $links['site:' . $row['source_external_id']] = $row;
+    return $links;
+}
+
+function llama_ridb_site_link_owner(PDO $db, string $externalId): ?array
+{
+    if (!llama_ridb_site_links_ready($db)) return null;
+    $stmt = $db->prepare('SELECT place_id,campsite_id FROM place_campsite_ridb_sources WHERE source_external_id=?');
+    $stmt->execute([$externalId]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/** The reviewed snapshot is immutable. Changed identity stays held, not reassigned. */
+function llama_ridb_site_link_matches(array $link, array $raw, string $facilityId): bool
+{
+    if (empty($link['verified_site_id']) || $link['facility_id'] !== $facilityId) return false;
+    $snapshot = json_decode($link['source_snapshot'], true);
+    if (!is_array($snapshot) || !is_array($snapshot['raw'] ?? null)) return false;
+    $a = llama_ridb_site_source_evidence($snapshot['raw'], $facilityId);
+    $b = llama_ridb_site_source_evidence($raw, $facilityId);
+    return !$b['management'] && $a['scope'] !== '' && $a['scope'] === $b['scope']
+        && $a['label'] !== '' && $a['label'] === $b['label']
+        && $a['loop_key'] !== '' && $a['loop_key'] === $b['loop_key'];
+}
+
+/** Add alias rows to screening only, not to any canonical Site inventory. */
+function llama_ridb_site_review_rows(array $existing, array $links): array
+{
+    foreach ($links as $link) {
+        if (empty($link['verified_site_id']) || $link['source_external_id'] === $link['primary_id']) continue;
+        $snapshot = json_decode($link['source_snapshot'], true);
+        $raw = is_array($snapshot) ? ($snapshot['raw'] ?? []) : [];
+        $e = llama_ridb_site_source_evidence($raw, $link['facility_id']);
+        $existing[] = ['id'=>$link['campsite_id'], 'source_provider'=>'ridb',
+            'source_external_id'=>$link['source_external_id'], 'site_code'=>$e['name'],
+            'ridb_source_facility_id'=>$link['facility_id'], 'ridb_source_loop'=>$e['loop'],
+            'ridb_source_site_label'=>$e['name']];
+    }
+    return $existing;
+}
+
+/** Shared import preflight: recognized links are never passed to ordinary Site writers. */
+function llama_ridb_site_import_screen(PDO $db, int $placeId, array $incoming, string $facilityId): array
+{
+    $links = llama_ridb_site_links($db, $placeId);
+    $existing = llama_ridb_site_review_rows(llama_ridb_site_existing_rows($db,$placeId), $links);
+    $review = llama_ridb_site_collision_review($incoming, $existing,
+        llama_ridb_site_loop_storage_ready($db) ? $facilityId : null);
+    $retained = [];
+    $changed = [];
+    foreach ($incoming as $key=>$raw) {
+        $external = is_string($key) && str_starts_with($key,'site:') ? substr($key,5)
+            : trim(llama_ridb_site_identity_value($raw,['CampsiteID','campsiteID','campsite_id']));
+        $key = 'site:' . $external;
+        if (!isset($links[$key])) continue;
+        if (!isset($changed[$key]) && llama_ridb_site_link_matches($links[$key],$raw,$facilityId)) {
+            $retained[$key] = (int)$links[$key]['campsite_id'];
+            unset($review[$key]);
+        } else {
+            $changed[$key] = true;
+            unset($retained[$key]);
+            $review[$key] = ['id'=>$external,'name'=>llama_ridb_site_identity_value($raw,['CampsiteName','campsiteName']),
+                'loop'=>llama_ridb_site_source_loop($raw),'reason'=>'Confirmed source identity changed or target unavailable; review required'];
+        }
+    }
+    return ['review'=>$review,'retained'=>$retained];
+}
+
+function llama_ridb_site_lock_place(PDO $db, int $placeId): void
+{
+    if (!$db->inTransaction()) throw new LogicException('Site source changes require a transaction.');
+    $stmt = $db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+    $stmt->execute([$placeId]);
+    if ((int)$stmt->fetchColumn() !== $placeId) throw new RuntimeException('Place no longer exists.');
+}

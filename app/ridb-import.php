@@ -867,6 +867,10 @@ function llama_ridb_import_upsert_site(
     [$latitude, $longitude] = llama_ridb_import_coordinate_pair(
         $identity['latitude'] ?? null, $identity['longitude'] ?? null
     );
+    // A reviewed multi-source Site may only be written through the review workflow.
+    if (llama_ridb_site_link_owner($db, $siteId) !== null) {
+        throw new RuntimeException('This RIDB source is already linked to a reviewed Site.');
+    }
     // A source ID must not be silently moved between canonical Places.
     $owner = $db->prepare('SELECT place_id FROM place_campsites WHERE source_provider = ? AND source_external_id = ? AND place_id <> ? LIMIT 1');
     $owner->execute(['ridb',$siteId,$placeId]);
@@ -1025,8 +1029,8 @@ function llama_ridb_import_upsert_site_facts(
     $values[] = $siteId;
     $placeholders[] = '?';
 
-    $updates[] = 'source_provider = VALUES(source_provider)';
-    $updates[] = 'source_external_id = VALUES(source_external_id)';
+    $updates[] = 'source_provider = COALESCE(source_provider, VALUES(source_provider))';
+    $updates[] = 'source_external_id = COALESCE(source_external_id, VALUES(source_external_id))';
 
     $stmt = $db->prepare(
         'INSERT INTO place_campsite_facts ('
@@ -1214,7 +1218,10 @@ function llama_ridb_import_facility(
         // Only explicit moderation may deactivate an existing Site.
 
         $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
-        $review = llama_ridb_site_collision_review($campsites, llama_ridb_site_existing_rows($mainDb, $placeId), $loopFacility);
+        llama_ridb_site_lock_place($mainDb, $placeId);
+        $screen = llama_ridb_site_import_screen($mainDb,$placeId,$campsites,$facilityId);
+        $review = $screen['review'];
+        $retained = $screen['retained'];
         $siteCount = 0;
         $attributeCount = 0;
 
@@ -1227,7 +1234,7 @@ function llama_ridb_import_facility(
                 )
             );
 
-            if ($siteId === '' || isset($review['site:' . $siteId])) {
+            if ($siteId === '' || isset($review['site:' . $siteId]) || isset($retained['site:' . $siteId])) {
                 continue;
             }
 
@@ -1300,6 +1307,7 @@ function llama_ridb_import_facility(
             'created' => $created,
             'campsites' => $siteCount,
             'review_sites' => count($review),
+            'linked_source_records' => count($retained),
             'site_identity_review' => array_values($review),
             'attributes' => $attributeCount,
         ];

@@ -5,6 +5,8 @@ on:
     paths:
       - 'app/ridb-site-identity.php'
       - 'app/ridb-import.php'
+      - 'app/ridb-site-source-review.php'
+      - 'tools/migrations/20261205_ridb_site_source_links.sql'
       - 'tools/tests/ridb-site-loop-mariadb.php'
       - 'tools/migrations/20261205_ridb_site_loop_identity.sql'
       - '.github/workflows/ridb-site-loop-integration.yml'
@@ -36,7 +38,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y php-mysql
           fi
-      - name: Verify loop migration, exact ID and repeat imports
+      - name: Verify loop migration, exact ID, source groups and repeat imports
         env:
           LLAMA_RIDB_LOOP_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_ridb_loop_test;charset=utf8mb4
           LLAMA_RIDB_LOOP_TEST_PASSWORD: ridb-loop-test-only

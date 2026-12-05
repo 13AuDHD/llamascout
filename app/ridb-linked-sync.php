@@ -151,7 +151,9 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
     if (!$db->inTransaction()) throw new LogicException('Linked import requires a transaction.');
     $existing = llama_ridb_site_existing_rows($db, $placeId, true);
     $loopFacility = llama_ridb_site_loop_storage_ready($db) ? $facilityId : null;
-    $review = llama_ridb_site_collision_review(array_column($sites, 'raw'), $existing, $loopFacility);
+    $screen = llama_ridb_site_import_screen($db,$placeId,array_column($sites,'raw'),(string)$facilityId);
+    $review = $screen['review'];
+    $retained = $screen['retained'];
     $counts = ['campsites'=>0,'attributes'=>0,'existing_sites'=>0,'review_sites'=>0,
         'sites_enriched'=>0,'site_metadata_imported'=>0,'site_media_imported'=>0];
     foreach ($sites as $site) {
@@ -160,6 +162,7 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
             WHERE source_provider = ? AND source_external_id = ? AND place_id <> ? LIMIT 1 FOR UPDATE');
         $owner->execute(['ridb',$id,$placeId]);
         if ($owner->fetchColumn() !== false) throw new RuntimeException('An incoming Site already belongs to a different Place.');
+        if (isset($retained['site:' . $id])) { $counts['existing_sites']++; continue; }
         if (isset($review['site:' . $id])) { $counts['review_sites']++; continue; }
         $decision = llama_ridb_link_site_decision($existing,$id,$payload['identity']);
         if ($decision === 'existing') { $counts['existing_sites']++; continue; }
@@ -177,6 +180,7 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
         $existing[] = $payload['identity'] + ['source_provider'=>'ridb','source_external_id'=>$id];
     }
     $counts['site_identity_review'] = array_values($review);
+    $counts['linked_source_records'] = count($retained);
     return $counts;
 }
 

@@ -697,7 +697,12 @@ function llama_ridb_safe_sync_facility(
     // A cached mirror can be empty or partial. Absence is not a closure.
 
     $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
-    $review = llama_ridb_site_collision_review($sites, llama_ridb_site_existing_rows($mainDb, $placeId), $loopFacility);
+    $mainDb->beginTransaction();
+    try {
+    llama_ridb_site_lock_place($mainDb, $placeId);
+    $screen = llama_ridb_site_import_screen($mainDb,$placeId,$sites,$facilityId);
+    $review = $screen['review'];
+    $retained = $screen['retained'];
     $siteCount = 0;
     $attributeCount = 0;
 
@@ -714,7 +719,7 @@ function llama_ridb_safe_sync_facility(
 
         $siteId = trim($siteId);
 
-        if ($siteId === '' || isset($review['site:' . $siteId])) {
+        if ($siteId === '' || isset($review['site:' . $siteId]) || isset($retained['site:' . $siteId])) {
             continue;
         }
 
@@ -759,6 +764,12 @@ function llama_ridb_safe_sync_facility(
         $siteCount++;
         $attributeCount +=
             count($attributes);
+    }
+
+    $mainDb->commit();
+    } catch (Throwable $siteError) {
+        if ($mainDb->inTransaction()) $mainDb->rollBack();
+        throw $siteError;
     }
 
     $canonical = llama_ridb_safe_canonical_sync(
@@ -827,6 +838,7 @@ function llama_ridb_safe_sync_facility(
         'sync_mode' => 'safe',
         'campsites' => $siteCount,
         'review_sites' => count($review),
+        'linked_source_records' => count($retained),
         'site_identity_review' => array_values($review),
         'attributes' => $attributeCount,
         'canonical_answers' =>
