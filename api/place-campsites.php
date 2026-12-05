@@ -158,7 +158,7 @@ try {
     if (($_GET['mode'] ?? '') === 'catalog') {
         $state = llama_place_campsite_browser_state($place, $sites);
         $catalog = [];
-        $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id')) : [];
+        $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id'),(string)($place['type'] ?? $publicPlace['type'] ?? '')) : [];
 
         foreach ($sites as $site) {
             if (!$canRead) {

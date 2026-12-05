@@ -225,3 +225,59 @@ function llama_report_apply_community_rating_projection(
     }
     return $projection;
 }
+
+/** Batch history for the exact authorized Site IDs; identical latest-user
+ * ranking and scale policy to the individual report history reader. */
+function llama_report_site_carrier_history(PDO $db,int $placeId,array $ids,int $version): array
+{
+    if (!$ids) return [];
+    if (!in_array($version,[1,2],true)) throw new InvalidArgumentException('Invalid rating scale version.');
+    $marks = implode(',',array_fill(0,count($ids),'?'));
+    $query = $db->prepare("SELECT target_id, question_key, contributor_id, answer_state, value_json, visit_date, submitted_at
+        FROM (
+            SELECT r.target_id, a.question_key, r.contributor_id, a.answer_state, a.value_json,
+                r.visit_date, r.submitted_at,
+                ROW_NUMBER() OVER (PARTITION BY r.target_id, a.question_key, r.contributor_id ORDER BY r.id DESC, a.id DESC) AS observation_rank
+            FROM scout_reports r
+            JOIN scout_report_answers a ON a.report_id = r.id
+            JOIN scout_report_schemas s ON s.schema_version = r.schema_version
+            WHERE r.place_id = ? AND r.target_scope = 'site' AND r.target_source = 'campsite_record'
+                AND r.target_id IN ($marks) AND r.source_channel = 'web' AND r.contributor_id > 0
+                AND a.answer_state = 'answered'
+                AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.definition_json, '$.rating_scale_version')), '1') = ?
+                AND a.question_key IN ('connectivity_att','connectivity_t_mobile','connectivity_verizon')
+        ) ranked WHERE observation_rank = 1");
+    $query->execute([$placeId,...$ids,(string)$version]);
+    $rows = [];
+    foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $row) $rows[(int)$row['target_id']][] = $row;
+    $out = [];
+    foreach ($rows as $id=>$observations) $out[$id] = llama_report_summarize_community_ratings($observations,$version===2?0:1);
+    return $out;
+}
+
+/** Lightweight projection for the catalog. Connectivity is Site-only and
+ * has no seasonal override or parent-answer dependencies. Reuse the same
+ * canonical display and derived-rating calculation as the detailed report. */
+function llama_report_catalog_cell_rating(array $raw,array $history,string $placeType): ?float
+{
+    $states = []; $values = [];
+    $unknown = llama_place_report_unknown_token();
+    foreach (['connectivity_att','connectivity_t_mobile','connectivity_verizon','connectivity_overall'] as $key) {
+        if (!llama_place_report_question_applicable(['type'=>$placeType],$key,true)) continue;
+        $states[$key] = 'unanswered';
+        if ($key === 'connectivity_overall' || !array_key_exists($key,$raw)) continue;
+        if ($raw[$key] === $unknown) {
+            $states[$key] = 'unknown';
+            continue;
+        }
+        $value = $raw[$key];
+        if ((!is_int($value) && !is_string($value)) || !preg_match('/^[0-5]$/D',(string)$value)) continue;
+        $states[$key] = 'answered';
+        $values[$key] = $value;
+    }
+    $projection = ['report_answer_states'=>$states,'report_effective_values'=>llama_scoped_report_display_values($values),
+        'report_answer_sources'=>[]];
+    $score = null;
+    llama_report_apply_community_rating_projection($projection,$history,[],$score);
+    return $score;
+}

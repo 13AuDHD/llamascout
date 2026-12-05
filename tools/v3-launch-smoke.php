@@ -3198,6 +3198,19 @@ $check('Community ratings distinguish observations, facts and derived values', s
     $result=llama_report_apply_community_rating_projection($current,[],[],$score);
     $assert($score===null && !isset($result['report_answer_states']['connectivity_overall']),
         'Inapplicable Overall remains inapplicable');
+    $assert(llama_report_catalog_cell_rating(['connectivity_att'=>4,'connectivity_t_mobile'=>4,'connectivity_verizon'=>4,'connectivity_overall'=>1],[],'developed-campground')===4.0,
+        'Catalog derives existing carrier answers, never stale manual overall.');
+    $assert(llama_report_catalog_cell_rating(['connectivity_overall'=>5],[],'developed-campground')===null,
+        'No major carrier data means unknown, even with an obsolete manual value.');
+    $assert(llama_report_catalog_cell_rating(['connectivity_att'=>1,'connectivity_t_mobile'=>3],[],'developed-campground')===2.0,
+        'Catalog uses the same equal carrier weighting for partial coverage.');
+    $assert(abs(llama_report_catalog_cell_rating([], $ratings,'developed-campground')-$ratings['connectivity_overall']['value'])<0.000001,
+        'Catalog uses the same community averages as detail.');
+    $assert(llama_report_catalog_cell_rating(['connectivity_att'=>5],[],'public-parking')===null,
+        'Catalog must respect the existing question applicability mask.');
+    $js = file_get_contents(dirname(__DIR__).'/js/place-campsites.js');
+    $assert(str_contains($js,'rating >= 0 && rating <= 5') && str_contains($js,'length:5') && str_contains($js,'value.trim() !==') && str_contains($js,'Number.isFinite(rating)'),
+        'Signal renderer accepts zero and fractional scores, while missing data stays unknown.');
 });
 
 $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warnings', static function () use ($assert): void {

@@ -71,6 +71,10 @@ if ($new) {
         'Endpoint labels distinguish absence, silence and poor quality.');
     $assert(llama_report_community_rating_display(['value'=>0])==='0.0/5',
         'Public rating displays zero instead of treating it as missing.');
+    $assert(llama_report_catalog_cell_rating(['connectivity_att'=>0],[],'developed-campground')===0.0
+        && abs(llama_report_catalog_cell_rating(['connectivity_att'=>0,'connectivity_verizon'=>2,'connectivity_t_mobile'=>1],[],'developed-campground')-1.0)<0.000001,
+        'New-scale catalog distinguishes explicit zero from no observation and counts all reported carriers.');
+
 }
 // Retired Unknown values must never be recorded after cutover.
 $tri = ['key'=>'test_tri','label'=>'Test tri','type'=>'tri','allow_unknown'=>true];
