@@ -71,6 +71,13 @@ try {
     $assert(abs($ratings['connectivity_overall']['value']-5/3)<0.000001
         && $ratings['connectivity_overall']['user_count']===2,'Three carriers equally weighted, unique people across carriers.');
     $assert(llama_report_community_ratings_for_verified_target($db,42,$target,2)===[],'Different schema scale cannot be mixed.');
+    $catalog = llama_report_site_carrier_history($db,42,[5,6,7],1);
+    $assert($catalog[5]['connectivity_overall']===$ratings['connectivity_overall']
+        && $catalog[6]['connectivity_overall']['value']==5 && !isset($catalog[7]),
+        'Catalog batch agrees with detail, isolates Sites and excludes non-web history.');
+    $assert(llama_report_site_carrier_history($db,42,[5],2)===[]
+        && array_keys(llama_report_site_carrier_history($db,42,[6],1))===[6],
+        'Catalog history excludes incompatible scales and nonrequested Sites.');
 } finally { $db->rollBack(); }
 $db->prepare("INSERT INTO resources (id,resource_type,name,latitude,longitude,status,parent_place_id,created_by,experience_json)
     VALUES (1,'restroom_facility','Facility',37.4,-107.5,'available',42,7,?)")->execute([llama_scout_report_json([

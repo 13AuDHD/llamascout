@@ -165,24 +165,54 @@ function llama_authorized_site_accessibility_overrides(
     return $out;
 }
 
-/** Only for authorized Site catalog consumers. Connectivity never inherits. */
-function llama_authorized_site_cell_ratings(PDO $db,int $placeId,array $authorizedSiteIds): array
+/** Only for authorized Site catalog consumers. Connectivity never inherits.
+ * Batch the three carrier inputs, never read the retired manual overall field.
+ */
+function llama_authorized_site_cell_ratings(PDO $db,int $placeId,array $authorizedSiteIds,string $placeType): array
 {
+    require_once __DIR__ . '/rating-aggregation.php';
     $ids = array_values(array_unique(array_filter(array_map('intval',$authorizedSiteIds),
         static fn(int $id): bool => $id > 0)));
+    if ($placeId < 1 || !$ids) return [];
     $out = [];
+    $version = llama_place_report_rating_scale_version();
     foreach (array_chunk($ids,400) as $batch) {
         $marks = implode(',',array_fill(0,count($batch),'?'));
-        $q = $db->prepare('SELECT target_id, answer_state, value_json FROM place_report_current_answers
-            WHERE place_id = ? AND target_scope = ? AND target_source = ? AND question_key = ?
-            AND target_id IN ('.$marks.')');
-        $q->execute([$placeId,'site','campsite_record','connectivity_overall',...$batch]);
-        foreach ($q->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-            $value = json_decode((string)$row['value_json'],true);
-            if ($row['answer_state'] === 'answered' && (is_int($value) || is_string($value))
-                && preg_match('/^[1-5]$/D',(string)$value)) {
-                $out[(int)$row['target_id']] = (int)$value;
+        $keys = ['connectivity_att','connectivity_t_mobile','connectivity_verizon'];
+        $raw = [];
+        // Match the detail reader's legacy fallback and V3 precedence.
+        $legacy = $db->prepare("SELECT scope_id AS target_id, field_key AS question_key, value_json
+            FROM place_report_scoped_answers WHERE place_id = ? AND scope_type = 'site'
+            AND scope_source = 'campsite_record' AND field_key IN (?,?,?)
+            AND scope_id IN ($marks)");
+        $legacy->execute([$placeId,...$keys,...$batch]);
+        foreach ($legacy->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $raw[(int)$row['target_id']][$row['question_key']] = json_decode((string)$row['value_json'],true,512,JSON_THROW_ON_ERROR);
+        }
+        if (llama_report_current_store_available($db)) {
+            $current = $db->prepare("SELECT target_id, question_key, answer_state, value_json
+                FROM place_report_current_answers WHERE place_id = ? AND target_scope = 'site'
+                AND target_source = 'campsite_record' AND question_key IN (?,?,?)
+                AND target_id IN ($marks)");
+            $current->execute([$placeId,...$keys,...$batch]);
+            foreach ($current->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $answer = llama_report_current_store_decode($row,'site');
+                if ($answer === null) continue;
+                $raw[(int)$row['target_id']][$row['question_key']] = $answer['state']==='unknown'
+                    ? llama_place_report_unknown_token() : $answer['value'];
             }
+        }
+        $history = [];
+        try {
+            $history = llama_report_site_carrier_history($db,$placeId,$batch,$version);
+        } catch (Throwable $exception) {
+            // As with the detail endpoint, published carrier answers remain
+            // usable if the optional immutable history cannot be queried.
+            llama_log_caught_exception($exception,'scout-report.catalog-cell-ratings');
+        }
+        foreach ($batch as $id) {
+            $score = llama_report_catalog_cell_rating($raw[$id] ?? [],$history[$id] ?? [],$placeType);
+            if ($score !== null) $out[$id] = $score;
         }
     }
     return $out;
