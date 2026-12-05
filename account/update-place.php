@@ -406,6 +406,7 @@ $editPhotos =
 
 $editVisitedAt =
     '';
+$editVisitLength = '';
 
 
 $editContributorNotes =
@@ -474,6 +475,7 @@ if ($isNeedsChanges) {
 
 
     if ($editHistoryRow) {
+        $editVisitLength = llama_place_update_visit_length_from_history($editHistoryRow) ?? '';
         $editProposedUnknownFields =
             llama_place_update_latest_unknown_fields(
                 $editHistoryRow
@@ -976,10 +978,10 @@ $placeReportAllowedStoragePaths = array_keys(array_filter(
  * Do not also render the Add Place date field inside the Place questions:
  * its empty required control would block native browser submission.
  */
-$placeReportExternalFieldKeys = ['visited_at'];
+$placeReportExternalFieldKeys = ['visited_at','visit_length_of_stay','visit_setup_types'];
 if (!$isNeedsChanges) {
     foreach (llama_place_report_fields() as $key => $field) {
-        if ($key !== 'visited_at' && !llama_place_update_allows_field($field)) {
+        if (!in_array($key, $placeReportExternalFieldKeys, true) && !llama_place_update_allows_field($field)) {
             $placeReportExternalFieldKeys[] = $key;
         }
     }
@@ -1038,6 +1040,8 @@ $visitedAtValue =
         ?? $editVisitedAt
     );
 
+
+$visitLengthValue = (string) ($_POST['visit_length_of_stay'] ?? $editVisitLength);
 
 $contributorNotesValue =
     (string) (
@@ -1525,82 +1529,7 @@ $e =
             ) ?></script>
 
 
-            <details
-                class="contribution-section place-update-observation-section"
-                data-scout-card-step="Your observation" open
-            >
-
-
-                <summary>
-
-                    <span>
-
-                        <i
-                            aria-hidden="true"
-                        ><?= llama_icon('calendar-check') ?></i>
-
-                        Your observation
-
-                    </span>
-
-
-                    <small>
-                        When you personally observed these changes
-                    </small>
-
-                </summary>
-
-
-                <div class="contribution-section-body">
-
-
-                    <div class="contribution-grid">
-
-
-                        <label class="contribution-field">
-
-                            <span>
-                                Date visited
-                            </span>
-
-                            <input
-                                type="date"
-                                name="visited_at"
-                                value="<?= $e(
-                                    $visitedAtValue
-                                ) ?>"
-                            >
-
-                        </label>
-
-
-                        <label
-                            class="contribution-field contribution-field-wide"
-                        >
-
-                            <span>
-                                Notes for the reviewer
-                            </span>
-
-                            <textarea
-                                name="contributor_notes"
-                                rows="4"
-                                placeholder="Explain what changed, what you personally observed, or anything the moderator should verify."
-                            ><?= $e(
-                                $contributorNotesValue
-                            ) ?></textarea>
-
-                        </label>
-
-
-                    </div>
-
-
-                </div>
-
-
-            </details>
-
+            <?php require dirname(__DIR__) . '/partials/place-report/update-visit-details.php'; ?>
 
             <section class="contribution-section place-update-photo-section" id="contribution-photos" data-update-evidence-section data-scout-card-step="Photos">
                 <div class="photo-fallback-card">
@@ -1731,6 +1660,7 @@ $e =
                 <button
                     class="contribution-submit"
                     type="submit"
+                    data-update-visit-submit
                 >
 
                     <i

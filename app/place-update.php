@@ -50,7 +50,7 @@ function llama_place_update_definitions(): array
 function llama_place_update_allows_field(array $field): bool
 {
     return empty($field['derived']) && empty($field['pricing_managed'])
-        && !in_array($field['key'] ?? '', ['site_number', 'visited_at'], true);
+        && !in_array($field['key'] ?? '', ['site_number', 'visited_at', 'visit_length_of_stay', 'visit_setup_types'], true);
 }
 
 
@@ -744,6 +744,28 @@ function llama_place_update_latest_contributor_event(
 }
 
 
+/** Contributor visit metadata is independent of the proposed physical facts. */
+function llama_place_update_require_visit_details(array $input): array
+{
+    $date = llama_place_report_metadata($input, 'visited_at');
+    if (!is_string($date) || $date === '') {
+        throw new InvalidArgumentException('Enter the date you visited.');
+    }
+    $length = llama_place_report_metadata($input, 'visit_length_of_stay');
+    if (!is_scalar($length) || !array_key_exists((string)$length, llama_report_question('visit_length_of_stay')['options'])) {
+        throw new InvalidArgumentException('Select the length of your visit.');
+    }
+    return ['visited_at'=>$date, 'visit_length_of_stay'=>(string)$length];
+}
+
+function llama_place_update_visit_length_from_history(array $row): ?string
+{
+    $event = llama_place_update_latest_contributor_event($row);
+    $length = $event['visit_length_of_stay'] ?? null;
+    return is_scalar($length) && array_key_exists((string)$length, llama_report_question('visit_length_of_stay')['options'])
+        ? (string)$length : null;
+}
+
 function llama_place_update_latest_unknown_fields(
     array $row
 ): array {
@@ -985,8 +1007,8 @@ function llama_place_update_submit(
     }
 
 
-    $visitedAt =
-        llama_place_report_metadata($input, 'visited_at');
+    $visit = llama_place_update_require_visit_details($input);
+    $visitedAt = $visit['visited_at'];
 
 
     $notes =
@@ -1154,6 +1176,7 @@ function llama_place_update_submit(
 
                 'visited_at' =>
                     $visitedAt,
+                'visit_length_of_stay' => $visit['visit_length_of_stay'],
 
                 'contributor_notes' =>
                     $notes,
@@ -1359,8 +1382,8 @@ function llama_place_update_resubmit(
     }
 
 
-    $visitedAt =
-        llama_place_report_metadata($input, 'visited_at');
+    $visit = llama_place_update_require_visit_details($input);
+    $visitedAt = $visit['visited_at'];
 
 
     $notes =
@@ -1535,6 +1558,7 @@ function llama_place_update_resubmit(
 
                 'visited_at' =>
                     $visitedAt,
+                'visit_length_of_stay' => $visit['visit_length_of_stay'],
 
                 'contributor_notes' =>
                     $notes,
@@ -2111,7 +2135,10 @@ function llama_place_update_approve(
         $reviewedBy,
         $reviewNotes,
         $photos,
-        $reportPhotoPaths
+        $reportPhotoPaths,
+        false,
+        [],
+        llama_place_update_visit_length_from_history($historyRow ?? [])
     );
 
 

@@ -2812,7 +2812,8 @@ window.LlamaPlaceReportForm
         };
         // On an explicit Submit, prioritize visit metadata before native
         // validation of other cards. Never intercept Continue Later.
-        visitSubmit?.addEventListener('click', event => {
+        const visitTrigger = isUpdate ? form.querySelector('[data-update-visit-submit]') : visitSubmit;
+        visitTrigger?.addEventListener('click', event => {
             if (!active) return;
             const missing = [...form.querySelectorAll('[data-scout-card-group="Visit Details"] [required]')]
                 .some(control => !control.disabled && !control.validity.valid);
@@ -2820,7 +2821,14 @@ window.LlamaPlaceReportForm
         });
         // Keep browser validation focusable even when another card is showing.
         form.addEventListener('invalid', event => {
-            if (!active) return;
+            if (!active) {
+                if (event.target.closest('[data-scout-card-group="Visit Details"]')) {
+                    for (let node = event.target.parentElement; node && node !== form; node = node.parentElement) {
+                        if (node.tagName === 'DETAILS') node.open = true;
+                    }
+                }
+                return;
+            }
             if (event.target.closest('[data-scout-card-group="Visit Details"]') && openVisitCard()) {
                 event.preventDefault();
                 return;

@@ -96,3 +96,29 @@ echo 'ADMIN Site section: ' . count($adminSiteKeys)
     . ' keys (intentionally restricted to site layout section)' . PHP_EOL;
 
 echo 'PASS: Canonical Place/Site/Area Update questions have reusable PHP controls, with writable Place identity and contact controls.' . PHP_EOL;
+
+foreach (['visited_at','visit_length_of_stay','visit_setup_types'] as $key) {
+    if (llama_place_update_allows_field(llama_report_question($key))) {
+        throw new RuntimeException('Personal visit question can be written as a fact: '.$key);
+    }
+}
+$visit = llama_place_update_require_visit_details(['visited_at'=>'2026-11-18','visit_length_of_stay'=>'overnight']);
+if ($visit !== ['visited_at'=>'2026-11-18','visit_length_of_stay'=>'overnight']) {
+    throw new RuntimeException('Visit metadata changed');
+}
+foreach ([[], ['visited_at'=>'2026-11-18'], ['visited_at'=>'2026-02-30','visit_length_of_stay'=>'overnight'],
+    ['visited_at'=>'2026-11-18','visit_length_of_stay'=>'not-an-option']] as $invalid) {
+    try { llama_place_update_require_visit_details($invalid); }
+    catch (InvalidArgumentException) { continue; }
+    throw new RuntimeException('Accepted invalid visit details');
+}
+$history = ['revision_history'=>json_encode([
+    ['type'=>'submitted','visit_length_of_stay'=>'overnight'],
+    ['type'=>'resubmitted','visit_length_of_stay'=>'3'],
+    ['type'=>'needs-changes','visit_length_of_stay'=>'30']
+])];
+if (llama_place_update_visit_length_from_history($history)!=='3'
+    || llama_place_update_visit_length_from_history([])!==null) {
+    throw new RuntimeException('Visit metadata must come from the most recent contributor revision, not a moderator or old report');
+}
+echo "PASS: required visit metadata separated from update facts and revision history.\n";

@@ -250,6 +250,37 @@ async function boot(scope, mobile = true) {
         }
         dom.window.close();
     }
+    // Render the production Update Visit Details partial, not a duplicate form.
+    const visitMarkup = execFileSync('php', ['-r', `
+        require 'app/icons.php'; require 'app/place-report.php';
+        $e = static fn($v) => htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');
+        $visitedAtValue=''; $visitLengthValue=''; $contributorNotesValue='';
+        require 'partials/place-report/update-visit-details.php';
+    `], {cwd:root,encoding:'utf8'});
+    const updateMarkup = fixtures.place.replace('id="add-place-main-form"', 'id="update-place-main-form"')
+        .replace(/<details class="contribution-section" data-report-subsection="history_public">[\s\S]*?<\/details>/, visitMarkup)
+        .replace('<button type="submit" name="submit_for_review" value="1">Submit</button>',
+            '<button type="submit" data-update-visit-submit>Submit Update</button>');
+    const updateDom=new JSDOM(updateMarkup,{runScripts:'outside-only',url:'https://account.llamascout.com/update-place.php'});
+    const uw=updateDom.window, ud=uw.document;
+    uw.CSS=uw.CSS||{}; uw.CSS.escape=value=>String(value);
+    uw.matchMedia=()=>({matches:true,addEventListener(){}});
+    uw.LlamaPlaceReportForm={setupRecovery(){}};
+    uw.eval(source);
+    await new Promise(resolve=>ud.addEventListener('DOMContentLoaded',resolve,{once:true}));
+    const uf=ud.querySelector('form'), uv=ud.querySelector('.place-update-observation-section');
+    const udt=uv.querySelector('[name="visited_at"]'), ul=uv.querySelector('[name="visit_length_of_stay"]');
+    assert.ok(udt.required && ul.required);
+    ud.querySelector('[data-update-visit-submit]').click();
+    assert.ok(uf.classList.contains('is-scout-card-view'));
+    assert.equal(ud.querySelector('[data-scout-card-heading]').textContent,'Visit Details');
+    assert.equal(uv.classList.contains('is-scout-card-offstage'),false);
+    udt.value='2026-11-18'; ul.value='overnight';
+    assert.ok(udt.checkValidity() && ul.checkValidity());
+    // The existing All Sites switch hides and disables the observation panel.
+    uv.hidden=true; for (const control of uv.querySelectorAll('input,select,textarea')) control.disabled=true;
+    assert.ok(udt.disabled && ul.disabled && uf.classList.contains('is-scout-card-view'));
+    updateDom.window.close();
     const s=await boot('site');
     try {
         const developed=await s.compareWalk('Site under developed campground');

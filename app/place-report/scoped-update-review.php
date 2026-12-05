@@ -222,7 +222,8 @@ function llama_scoped_update_build_payload(
             );
         }
 
-        if (!$isRevision && !llama_place_update_allows_field($field)) {
+        if (in_array($key, ['visited_at','visit_length_of_stay','visit_setup_types'], true)
+            || (!$isRevision && !llama_place_update_allows_field($field))) {
             throw new InvalidArgumentException('This question is managed in the Place or Site editor.');
         }
 
@@ -394,8 +395,8 @@ function llama_scoped_update_submit(
     $original =
         $built['original'];
 
-    $visited =
-        $built['visited'];
+    $visit = llama_place_update_require_visit_details($input);
+    $visited = $visit['visited_at'];
 
     $photoToken =
         trim(
@@ -558,6 +559,7 @@ function llama_scoped_update_submit(
 
                 'visited_at' =>
                     $visited,
+                'visit_length_of_stay' => $visit['visit_length_of_stay'],
 
                 'contributor_notes' =>
                     (string) (
@@ -732,8 +734,8 @@ function llama_scoped_update_resubmit(
     $original =
         $built['original'];
 
-    $visited =
-        $built['visited'];
+    $visit = llama_place_update_require_visit_details($input);
+    $visited = $visit['visited_at'];
 
     $notes =
         (string) (llama_place_report_metadata($input, 'contributor_notes') ?? '');
@@ -923,6 +925,7 @@ function llama_scoped_update_resubmit(
 
                 'visited_at' =>
                     $visited,
+                'visit_length_of_stay' => $visit['visit_length_of_stay'],
 
                 'contributor_notes' =>
                     $notes,
@@ -1342,7 +1345,8 @@ function llama_scoped_update_approve(
         $photos,
         $reportPhotoPaths,
         (bool) $siteIdentityChanges,
-        $siteIdentityChanges
+        $siteIdentityChanges,
+        llama_place_update_visit_length_from_history(llama_place_update_fetch_row($db, $updateId) ?? [])
     );
 
     // Identity corrections are reviewed alongside canonical answers and
