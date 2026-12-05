@@ -95,6 +95,10 @@ foreach ($largeInput['targets'] as $t) {
     sort($decodedKeys);sort($expected);
     $assert($decodedKeys===$expected,'Compact Site question inventory preserves exact missing keys.');
 }
+$assert($largePayload['max_output_tokens']===16384 && $largePayload['reasoning']['effort']==='low'
+    && str_contains($largePayload['instructions'],'at most 25'),'Broad pass prioritizes a handful of findings with room to finish.');
+$assert(llama_research_pilot_web_cost(4200000,16384,3,true)<=llama_research_pilot_reservation(true),
+    'Expanded broad output ceiling remains inside existing conservative hold.');
 $assert(str_contains((new LlamaResearchRequestException('provider HTTP 400',true,false))->getMessage(),'provider HTTP 400'),
     'Safe failure stage exposed without provider response contents.');
 $fixture=['target_id'=>17,'reference'=>'Site 3','key'=>'amenity_picnic_table','value'=>'1','evidence'=>'Picnic table reported at Site 3.','source_url'=>$blog];
