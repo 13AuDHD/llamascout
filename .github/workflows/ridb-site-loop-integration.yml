@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths:
       - 'app/ridb-site-identity.php'
+      - 'app/ridb-facility-inspector.php'
+      - 'admin/ridb-facility.php'
+      - 'tools/tests/ridb-inspector-mariadb.php'
+      - 'tools/migrations/20261205_ridb_inspector_lookup_indexes.sql'
       - 'app/ridb-import.php'
       - 'app/ridb-site-source-review.php'
       - 'app/research-scout-individual-sites.php'
@@ -49,4 +53,6 @@ jobs:
         env:
           LLAMA_RIDB_LOOP_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_ridb_loop_test;charset=utf8mb4
           LLAMA_RIDB_LOOP_TEST_PASSWORD: ridb-loop-test-only
-        run: php tools/tests/ridb-site-loop-mariadb.php
+        run: |
+          php tools/tests/ridb-site-loop-mariadb.php
+          php tools/tests/ridb-inspector-mariadb.php
