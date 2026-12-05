@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -71,14 +71,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $actorId,
                 (string) ($input['group_version'] ?? ''),
                 (array) ($input['group'] ?? [])
-            );
-        } elseif ($input['action'] === 'save-review') {
-            $result = admin_cpr_save_review(
-                $db,
-                (int) ($input['place_id'] ?? 0),
-                (int) ($input['site_id'] ?? 0),
-                $actorId,
-                (array) ($input['review'] ?? [])
             );
         } elseif ($input['action'] === 'save-season') {
             if (!isset($input['season']) || !is_array($input['season'])
@@ -244,10 +236,6 @@ if (isset($_GET['ajax'])) {
                 'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId),
                 'report_facts' => admin_cpr_report_snapshot($db, $placeId),
                 'sites' => $sites,
-                'review_queue_ready' => admin_cpr_reviews_ready($db),
-                'paid_sites' => admin_cpr_paid_site_queue(
-                    $db, $placeId, $rawSites, $seasons
-                ),
                 'rate_groups' => admin_cpr_group_catalog(
                     $db, $placeId, $rawSites
                 ),
@@ -465,19 +453,7 @@ require __DIR__ . '/_header.php';
         <p id="cpr-profile-status" role="status"></p>
     </section>
 
-    <section class="cpr-card cpr-profile" id="cpr-report-facts" hidden>
-        <h2><?= llama_icon('tag') ?> Reservations</h2>
-        <p>These answers are shared with the Place Scout Report. Site-specific overrides remain independent. Edit Site discounts and extra vehicle fee observations, membership and entrance/parking fees in the Site Scout Report (individual, Multiple Sites or All Sites).</p>
-        <fieldset id="cpr-report-fields" disabled>
-            <h3>Reservation details</h3>
-            <div id="cpr-report-reservations" class="cpr-report-grid"></div>
-            <div class="cpr-profile-actions">
-                <button type="button" class="cpr-ghost" id="cpr-report-cancel">Discard changes</button>
-                <button type="button" class="cpr-save" id="cpr-report-save" disabled>Save Scout Report answers</button>
-            </div>
-        </fieldset>
-        <p id="cpr-report-status" role="status"></p>
-    </section>
+
 
     <div class="cpr-editor-layout" id="cpr-editor-layout">
         <aside class="cpr-card cpr-seasons">
@@ -570,36 +546,6 @@ require __DIR__ . '/_header.php';
 
         </div>
     </div>
-    <section class="cpr-card cpr-review-section" aria-labelledby="cpr-review-title">
-        <header class="cpr-review-header">
-            <div>
-                <h2 id="cpr-review-title"><?= llama_icon('calendar') ?> Paid Site review queue</h2>
-                <p>Review published season dates, pricing, and booking release dates.
-                   Verified closure alarms are included when applicable.</p>
-            </div>
-            <label>Show
-                <select id="cpr-review-filter">
-                    <option value="all">All paid Sites</option>
-                    <option value="due">Due for review</option>
-                    <option value="upcoming">Upcoming reviews</option>
-                    <option value="unscheduled">Not scheduled</option>
-                </select>
-            </label>
-        </header>
-        <p class="cpr-review-count" id="cpr-review-count">Choose a Place to see its paid Sites.</p>
-        <div class="cpr-review-table-wrap">
-            <table class="cpr-review-table">
-                <thead><tr>
-                    <th>Site</th><th>Season dates</th><th>Rate range</th>
-                    <th>Next review</th><th>Availability released</th><th>Actions</th>
-                </tr></thead>
-                <tbody id="cpr-review-rows"><tr><td colspan="6">No Place selected.</td></tr></tbody>
-            </table>
-        </div>
-        <p class="cpr-review-footnote" id="cpr-review-footnote">
-            Review reminders are not closures and do not change availability.
-        </p>
-    </section>
     <footer class="cpr-footer">
         <p class="cpr-save-status" id="cpr-save-status" role="status">
             Choose a Place, Site, and season to manage pricing. Changes save to existing Llama Scout records.
@@ -609,36 +555,21 @@ require __DIR__ . '/_header.php';
             <button type="button" class="cpr-save" id="cpr-save" disabled>Save Pricing</button>
         </div>
     </footer>
-<dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-review-dialog"
-        aria-labelledby="cpr-review-dialog-title">
-    <form id="cpr-review-form" class="cpr-holiday-modal" method="dialog">
-        <header>
-            <h2 id="cpr-review-dialog-title">Schedule pricing review</h2>
-            <p id="cpr-review-dialog-site">Selected Site</p>
-        </header>
-        <label class="cpr-season-dialog-label">
-            <span>Next pricing review</span>
-            <input type="date" id="cpr-review-on">
-        </label>
-        <label class="cpr-season-dialog-label">
-            <span>Booking availability release (if published)</span>
-            <input type="datetime-local" id="cpr-review-release">
-        </label>
-        <label class="cpr-season-dialog-label">
-            <span>Official source link</span>
-            <input type="url" id="cpr-review-source" placeholder="https://www.recreation.gov/...">
-        </label>
-        <label class="cpr-season-repeat-label">
-            <input type="checkbox" id="cpr-review-checked">
-            <span>Mark pricing as checked today</span>
-        </label>
-        <div class="cpr-holiday-actions">
-            <button type="button" class="cpr-ghost" id="cpr-review-cancel">Cancel</button>
-            <button type="submit" class="cpr-save" id="cpr-review-save">Save review schedule</button>
-        </div>
-        <p class="cpr-save-status" id="cpr-review-dialog-status" role="status"></p>
-    </form>
-</dialog>
+
+    <section class="cpr-card cpr-profile" id="cpr-report-facts" hidden>
+        <h2><?= llama_icon('tag') ?> Reservations</h2>
+        <p>These answers are shared with the Place Scout Report. Site-specific overrides remain independent. Edit Site discounts and extra vehicle fee observations, membership and entrance/parking fees in the Site Scout Report (individual, Multiple Sites or All Sites).</p>
+        <fieldset id="cpr-report-fields" disabled>
+            <h3>Reservation details</h3>
+            <div id="cpr-report-reservations" class="cpr-report-grid"></div>
+            <div class="cpr-profile-actions">
+                <button type="button" class="cpr-ghost" id="cpr-report-cancel">Discard changes</button>
+                <button type="button" class="cpr-save" id="cpr-report-save" disabled>Save Scout Report answers</button>
+            </div>
+        </fieldset>
+        <p id="cpr-report-status" role="status"></p>
+    </section>
+
 <dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-season-dialog"
         aria-labelledby="cpr-season-dialog-title">
     <form class="cpr-holiday-modal" id="cpr-season-form" method="dialog">

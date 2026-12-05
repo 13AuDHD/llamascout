@@ -32,7 +32,7 @@ has(summary, '/campsite-pricing.php?place_id=',
 assert.ok(!summary.includes('place-report-seasons.php'),
     'Retired seasonal controls must not be embedded in the Place Report');
 
-for (const action of ['save', 'save-group', 'save-season', 'save-holidays', 'save-review']) {
+for (const action of ['save', 'save-group', 'save-season', 'save-holidays']) {
     has(browser, "action: '" + action + "'", 'Missing browser save action: ' + action);
     has(controller, "'" + action + "'", 'Missing controller save action: ' + action);
 }
@@ -46,8 +46,7 @@ for (const value of ['available', 'reservable', 'fcfs', 'unavailable']) {
     has(service, "'" + value + "'", 'Missing backend availability: ' + value);
 }
 for (const functionName of ['admin_cpr_save(', 'admin_cpr_save_rate_group(',
-                            'admin_cpr_save_season(', 'admin_cpr_save_holidays(',
-                            'admin_cpr_save_review(']) {
+                            'admin_cpr_save_season(', 'admin_cpr_save_holidays(']) {
     has(controller, functionName, 'Controller is not wired to ' + functionName);
 }
 has(service, "hash_equals($before['version'], $expectedVersion)",
@@ -197,7 +196,8 @@ console.log('PASS: combined chronological seasons and holidays, management contr
 // Place pricing compacts only the two requested field pairs.
 assert.doesNotMatch(controller,/id="cpr-copy-season"|Existing exact rates are retained when switching methods/);
 assert.doesNotMatch(browser,/\$\('copy-season'\)/);
-const profileSection = controller.slice(controller.indexOf('id="cpr-profile"'), controller.indexOf('id="cpr-report-facts"'));
+const profileStart = controller.indexOf('id="cpr-profile"');
+const profileSection = controller.slice(profileStart, controller.indexOf('</section>',profileStart));
 const pairs = Array.from(profileSection.matchAll(/<div class="cpr-profile-pair">([\s\S]*?)<\/div>/g), m=>m[1]);
 assert.equal(pairs.length,2);
 assert.match(pairs[0],/id="cpr-profile-fee"[\s\S]*id="cpr-profile-mode"/);
@@ -240,3 +240,12 @@ assert.equal(pickerPriceFn({rate_unit:'night',picker_rates:{1:{weekday:null,week
 assert.equal(pickerPriceFn({rate_unit:'night',picker_rates:{1:{weekday:0}}},1).label,'$0.00/night');
 assert.equal(pickerPriceFn({rate_unit:'day',picker_rates:{1:{weekday:5,weekend:10}}},1).label,'$5.00–$10.00/day');
 console.log('PASS: Listed switches, sortable Site columns, and exact prices including explicit zero');
+
+
+// Remove per-Site review scheduling from Rates & Closures without changing stored review records.
+assert.doesNotMatch(controller,/Paid Site review queue|cpr-review-dialog|save-review|admin_cpr_paid_site_queue|review_queue_ready/);
+assert.doesNotMatch(browser,/renderReviewQueue|paidSites|reviewReady|save-review/);
+assert.doesNotMatch(compactPricingCSS,/\.cpr-review-/);
+assert.ok(controller.indexOf('id="cpr-report-facts"') > controller.indexOf('class="cpr-footer"'), 'Reservations is the final page section, below the pricing save controls');
+assert.ok(controller.indexOf('id="cpr-report-facts"') < controller.indexOf('id="cpr-season-dialog"'));
+console.log('PASS: retired paid Site review queue and bottom Reservations section');
