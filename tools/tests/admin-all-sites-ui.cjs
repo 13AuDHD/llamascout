@@ -18,6 +18,7 @@ const keys = [
     'site_potable_water',
     'amenity_lantern_post',
     'extra_vehicle_fee', 'discounts_available',
+    'membership_required', 'parking_entrance_required',
 ];
 const source = {
     amenity_fire_ring: '1',
@@ -254,6 +255,19 @@ w.eval(script);
     changeTarget('campsite_record:2');
     assert.equal(Number(fee.value),8);
     assert.equal(d.querySelectorAll('[name="discounts_available[]"]:checked').length,2);
+
+    changeTarget('all-sites');
+    choose('membership_required','0');
+    choose('parking_entrance_required','0');
+    query('[data-place-report-admin-save]').click();
+    await settled();
+    assert.equal(requests.length,6);
+    assert.deepEqual(requests[5].payload,{
+        answers:{membership_required:'0',parking_entrance_required:'0'},overwrite:false
+    },'Membership and parking No are explicit bulk answers');
+    changeTarget('campsite_record:2');
+    assert.equal(selected('membership_required'),'0');
+    assert.equal(selected('parking_entrance_required'),'0');
 
     dom.window.close();
     console.log('PASS: All Sites common Yes/No prefill, mixed/Unknown, per-Site switching, '

@@ -179,11 +179,6 @@ function llama_place_report_scope_overrides(): array
              * Rules whose meaning is inherently Place/Area-wide rather than a
              * physical attribute of one campsite.
              */
-            'membership_required',
-            'membership_url',
-            'membership_fee',
-            'parking_entrance_required',
-            'parking_entrance_fee',
             'entrance_facility_fee',
             'parking_fee',
             'existing_sites_encouraged',
@@ -227,6 +222,11 @@ function llama_place_report_scope_overrides(): array
             // Fees and discounts may differ between individual campsites.
             'extra_vehicle_fee',
             'discounts_available',
+            'membership_required',
+            'membership_url',
+            'membership_fee',
+            'parking_entrance_required',
+            'parking_entrance_fee',
             'max_people',
             'vehicle_capacity',
             'max_vehicle_length_feet',
