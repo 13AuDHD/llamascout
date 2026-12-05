@@ -3104,6 +3104,11 @@ $check('Community ratings distinguish observations, facts and derived values', s
         $assert(($fields[$key]['type'] ?? '') === 'rating', 'Community rating must be a registered rating: ' . $key);
     }
     $assert(llama_report_rating_aggregation_policy('max_people') === 'current', 'Capacity is a fact');
+    foreach (['site_rating', 'condition_rating', 'location_rating'] as $key) {
+        $assert(($fields[$key]['type'] ?? '') === 'select'
+            && llama_report_rating_aggregation_policy($key) === 'current',
+            'Official categorical classifications are not numeric community ratings: ' . $key);
+    }
     $assert(llama_report_rating_aggregation_policy('connectivity_overall') === 'derived', 'Overall is derived');
     $row = static fn(string $key, int $user, mixed $value, string $date = '2026-12-04'): array => [
         'question_key'=>$key,'contributor_id'=>$user,'value_json'=>json_encode($value),

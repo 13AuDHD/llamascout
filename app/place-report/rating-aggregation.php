@@ -26,7 +26,6 @@ function llama_report_community_rating_keys(): array
         'environment_shade', 'experience_sunrise_view', 'experience_sunset_view',
         'experience_overall_scenery', 'experience_stargazing',
         'experience_quiet_evening', 'experience_sensory_retreat',
-        'site_rating', 'condition_rating', 'location_rating',
     ];
 }
 
