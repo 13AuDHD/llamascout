@@ -5618,14 +5618,6 @@ $check('Public nearest details supplement matching approved distance answers', s
     $assert(str_contains(file_get_contents($root . '/terms.php'),'/api/osm-nearest-data.php'), 'ODbL reference data remains available');
 });
 
-$check('Canonical field contract', static function () use ($assert): void {
-    $issues = llama_place_report_contract_issues();
-    $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
-});
-echo "\n$checks checks; " . count($failures) . " failures\n";
-foreach ($failures as $f) echo " - $f\n";
-exit($failures ? 1 : 0);
-
 $check('Standalone Place stay is contribution metadata, not a child Site', static function () use ($assert): void {
     $data = llama_place_report_build_data(['name'=>'Visit example','type'=>'developed-campground',
         'visited_at'=>'2026-11-26','visit_length_of_stay'=>'overnight']);
@@ -5637,3 +5629,12 @@ $check('Standalone Place stay is contribution metadata, not a child Site', stati
     try { llama_new_place_require_visit_length(['name'=>'Legacy']); } catch (InvalidArgumentException) { $rejected=true; }
     $assert($rejected, 'New contributor report must require length');
 });
+
+$check('Canonical field contract', static function () use ($assert): void {
+    $issues = llama_place_report_contract_issues();
+    $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
+});
+echo "\n$checks checks; " . count($failures) . " failures\n";
+foreach ($failures as $f) echo " - $f\n";
+exit($failures ? 1 : 0);
+

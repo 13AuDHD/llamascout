@@ -36,7 +36,7 @@ if ($scope === 'place') {
         <h2 data-scout-card-heading tabindex="-1"></h2>
     </div>
     <?php require dirname(__DIR__, 2) . '/partials/place-report/form.php'; ?>
-    <div data-scout-card-step="Review and submit"><button type="submit">Submit</button></div>
+    <div data-scout-card-step="Review and submit"><button type="submit" name="submit_for_review" value="1">Submit</button></div>
     <div data-scout-card-controls hidden><span data-scout-card-gesture-help>← Swipe →</span>
         <div class="scout-card-buttons"><button type="button" data-scout-card-back>Back</button><button type="button" data-scout-card-next>Next</button></div>
     </div>

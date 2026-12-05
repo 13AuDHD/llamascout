@@ -196,7 +196,7 @@ async function boot(scope, mobile = true) {
         const visitDate = p.q('[name="visited_at"]');
         const visitStay = p.q('[name="visit_length_of_stay"]');
         assert.ok(visitDate.required && visitStay.required);
-        visitDate.dispatchEvent(new p.w.Event('invalid',{cancelable:true}));
+        p.q('[name="submit_for_review"]').click();
         await p.settle();
         assert.ok(p.form.classList.contains('is-scout-card-view'));
         assert.ok(p.visibleKeys(true).includes('visited_at') && p.visibleKeys(true).includes('visit_length_of_stay'));
