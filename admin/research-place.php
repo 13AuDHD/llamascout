@@ -122,8 +122,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                     $context=llama_research_visitor_context($db,$context,$url,$visitorText,($_POST['visitor_authorized'] ?? '')==='1');
                 }
                 $runId = llama_research_run_start($db,$placeId,(int)$adminUser['id'],$web ? 'web':'local',$context);
-                $result = $visitor ? llama_research_pilot_run($db,$context,$web)
-                    : llama_research_run_execute($db,$placeId,$runId,$context,$web);
+                $result = llama_research_run_execute($db,$placeId,$runId,$context,$web);
                 try {
                     $status = !empty($result['web_error']) || ($visitor && ($result['visitor_coverage']['status'] ?? '')!=='review_text_read') ? 'partial' : 'completed';
                     llama_research_run_save($db,$placeId,$runId,$result,$status);

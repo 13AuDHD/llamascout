@@ -96,6 +96,9 @@ function llama_research_run_execute(PDO &$db,int $placeId,string $id,array $cont
     $runner ??= static function(array $input,bool $search) use (&$db): array {
         return llama_research_pilot_run($db,$input,$search);
     };
+    // Visitor research is one explicitly authorized source request, not
+    // the official imported-data + web workflow.
+    if (!empty($context['visitor_mode'])) return $runner($context,$web);
     $checkpoint = static function(array $input,bool $search) use (&$db,$placeId,$id,$runner): array {
         $result = $runner($input,$search);
         if (!$search) llama_research_run_save($db,$placeId,$id,$result,'partial');
