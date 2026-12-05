@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/place-checkins.php';
 require_once __DIR__ . '/site-visibility.php';
 
 function llama_site_occupancy_ready(PDO $db): bool
@@ -34,6 +33,7 @@ function llama_site_occupancy_has_coordinates(array $site): bool
 /** Verify against this exact Site, not a distant parent Place pin. */
 function llama_site_occupancy_preflight(int $userId,int $placeId,array $site,float $lat,float $lon,float $accuracy): array
 {
+    require_once __DIR__ . '/place-checkins.php';
     if ($userId < 1 || $placeId < 1 || (int)($site['id'] ?? 0)<1 || !llama_site_occupancy_has_coordinates($site)
         || !llama_place_checkin_coordinates_valid($lat,$lon) || !is_finite($accuracy) || $accuracy<=0) {
         throw new InvalidArgumentException('A usable Site and device location are required.');
@@ -63,6 +63,7 @@ function llama_site_occupancy_store(PDO $db,int $userId,int $placeId,int $siteId
 
 function llama_site_occupancy_submit(PDO $db,int $userId,int $placeId,array $site,array $input): void
 {
+    require_once __DIR__ . '/place-checkins.php';
     $siteId=(int)($site['id'] ?? 0);
     if (!llama_site_occupancy_has_coordinates($site) || (string)($input['share_occupancy'] ?? '')!=='1'
         || (string)($input['at_site'] ?? '')!=='1') {
