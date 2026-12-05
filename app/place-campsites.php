@@ -448,6 +448,13 @@ function llama_place_campsites(
                 );
         }
 
+        // Keep numeric site_code for sorting/range selection, while showing
+        // the qualified imported Site name (e.g. 027 (Elk)) to distinguish loops.
+        $qualifiedName = trim((string)($row['site_name'] ?? ''));
+        if ($row['display_name'] !== '' && str_starts_with($qualifiedName, $row['display_name'] . ' (')
+            && str_ends_with($qualifiedName, ')')) {
+            $row['display_name'] = $qualifiedName;
+        }
         if ($row['display_name'] === '') {
             $row['display_name'] =
                 'Site ' . $siteId;

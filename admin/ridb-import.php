@@ -408,6 +408,9 @@ require __DIR__ . '/_header.php';
                 <summary>View held Site records</summary>
                 <?php foreach ($result['site_identity_review'] as $held): ?>
                     <small><?= moderation_e($held['name'] !== '' ? $held['name'] : '(unnamed)') ?>
+                        <?php if (!empty($held['loop'])): ?>
+                            (<?= moderation_e($held['loop']) ?>)
+                        <?php endif; ?>
                         (RIDB <?= moderation_e($held['id']) ?>): <?= moderation_e($held['reason']) ?></small>
                 <?php endforeach; ?>
             </details>

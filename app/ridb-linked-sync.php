@@ -146,14 +146,12 @@ function llama_ridb_link_cached_input(PDO $ridbDb,string $id): array
 }
 
 /** Called with the canonical Place row locked. No existing Site is rewritten. */
-function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites): array
+function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites,?string $facilityId = null): array
 {
     if (!$db->inTransaction()) throw new LogicException('Linked import requires a transaction.');
-    $stmt = $db->prepare('SELECT id,site_name,site_code,source_provider,source_external_id
-        FROM place_campsites WHERE place_id = ? FOR UPDATE');
-    $stmt->execute([$placeId]);
-    $existing = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    $review = llama_ridb_site_collision_review(array_column($sites, 'raw'), $existing);
+    $existing = llama_ridb_site_existing_rows($db, $placeId, true);
+    $loopFacility = llama_ridb_site_loop_storage_ready($db) ? $facilityId : null;
+    $review = llama_ridb_site_collision_review(array_column($sites, 'raw'), $existing, $loopFacility);
     $counts = ['campsites'=>0,'attributes'=>0,'existing_sites'=>0,'review_sites'=>0,
         'sites_enriched'=>0,'site_metadata_imported'=>0,'site_media_imported'=>0];
     foreach ($sites as $site) {
@@ -165,8 +163,10 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
         if (isset($review['site:' . $id])) { $counts['review_sites']++; continue; }
         $decision = llama_ridb_link_site_decision($existing,$id,$payload['identity']);
         if ($decision === 'existing') { $counts['existing_sites']++; continue; }
-        if ($decision === 'review') { $counts['review_sites']++; continue; }
-        $campsiteId = llama_ridb_import_upsert_site($db,$placeId,$id,$payload);
+        // The batch review is authoritative for new IDs. The older label-only
+        // check cannot distinguish legitimate different loops.
+        if ($decision === 'review' && $loopFacility === null) { $counts['review_sites']++; continue; }
+        $campsiteId = llama_ridb_import_upsert_site($db,$placeId,$id,$payload,$loopFacility,$site['raw']);
         llama_ridb_import_upsert_site_facts($db,$campsiteId,$id,$payload['facts']);
         llama_ridb_import_replace_site_features($db,$campsiteId,$id,$payload['features']);
         $counts['site_metadata_imported'] += llama_ridb_complete_site_metadata($db,$campsiteId,$id,$site['raw']);
@@ -220,7 +220,7 @@ function llama_ridb_link_sync(PDO $db,PDO $ridbDb,int $userId,int $placeId,strin
             llama_ridb_record_value($input['facility'],['FacilityLongitude','facilityLongitude'])
         );
         llama_ridb_import_fill_place_point($db,$placeId,$lat,$lng);
-        $counts = llama_ridb_link_add_sites($db,$placeId,$userId,$input['sites']);
+        $counts = llama_ridb_link_add_sites($db,$placeId,$userId,$input['sites'],$id);
         $stamp = $db->prepare('UPDATE place_external_sources SET source_updated_at = COALESCE(?,source_updated_at),
             synced_at = UTC_TIMESTAMP() WHERE place_id = ? AND source_provider = ? AND source_type = ? AND source_external_id = ?');
         $stamp->execute([llama_ridb_import_datetime(llama_ridb_record_value($input['facility'],['LastUpdatedDate','lastUpdatedDate'])),

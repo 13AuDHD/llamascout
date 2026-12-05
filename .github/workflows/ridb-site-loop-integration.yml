@@ -1,0 +1,43 @@
+name: RIDB Site Loop MariaDB Integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/ridb-site-identity.php'
+      - 'app/ridb-import.php'
+      - 'tools/tests/ridb-site-loop-mariadb.php'
+      - 'tools/migrations/20261205_ridb_site_loop_identity.sql'
+      - '.github/workflows/ridb-site-loop-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ridb-loop-identity:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: ridb-loop-test-only
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_ridb_loop_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PHP MySQL adapter if needed
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql
+          fi
+      - name: Verify loop migration, exact ID and repeat imports
+        env:
+          LLAMA_RIDB_LOOP_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_ridb_loop_test;charset=utf8mb4
+          LLAMA_RIDB_LOOP_TEST_PASSWORD: ridb-loop-test-only
+        run: php tools/tests/ridb-site-loop-mariadb.php

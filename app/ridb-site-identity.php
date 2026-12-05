@@ -21,66 +21,185 @@ function llama_ridb_site_identity_value(array $row, array $keys): string
     return '';
 }
 
-/**
- * Hold every new ID in a collision, rather than importing whichever ID came first.
- * Existing exact source IDs remain mapped to their current Site, including archived
- * Sites. Distinct loops cannot yet be proved from a canonical Site row; hold for review.
- * The raw RIDB mirror is not modified. No automatic merge or source reassignment.
- */
-function llama_ridb_site_collision_review(array $incoming, array $existing): array
+/** A source loop is evidence only when its name is meaningful. */
+function llama_ridb_site_loop_key(mixed $value): string
 {
+    $key = llama_ridb_site_candidate_label($value);
+    $key = preg_replace('/^loop\s+|\s+loop$/u', '', $key) ?? $key;
+    if (preg_match('/^\d+$/D', $key)) $key = ltrim($key, '0') ?: '0';
+    return in_array($key, ['', 'loop', 'n a', 'na', 'none', 'unknown', 'not applicable', 'unspecified', 'null'], true)
+        ? '' : $key;
+}
+
+function llama_ridb_site_source_loop(array $row): string
+{
+    $loop = trim(html_entity_decode(strip_tags(llama_ridb_site_identity_value($row,
+        ['Loop','loop','CampsiteLoop','campsiteLoop'])), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    return llama_ridb_site_loop_key($loop) !== '' && strlen($loop) <= 255 ? $loop : '';
+}
+
+/** These explicit administrative records are not public campsite import candidates. */
+function llama_ridb_site_management_record(array $row): bool
+{
+    $type = llama_ridb_site_candidate_label(llama_ridb_site_identity_value($row,
+        ['CampsiteType','CampsiteTypeDescription','campsiteType']));
+    $loop = llama_ridb_site_loop_key(llama_ridb_site_source_loop($row));
+    return $type === 'management'
+        || preg_match('/^management sites?(?: \d+)?$/D', $loop) === 1;
+}
+
+function llama_ridb_site_source_evidence(array $row, ?string $facilityId): array
+{
+    $name = trim(llama_ridb_site_identity_value($row, ['CampsiteName','campsiteName']));
+    $loop = llama_ridb_site_source_loop($row);
+    $scope = trim((string)$facilityId);
+    $rawScope = trim(llama_ridb_site_identity_value($row, ['FacilityID','ParentFacilityID','facilityID','parentFacilityID']));
+    if ($scope === '' || strlen($scope) > 64 || ($rawScope !== '' && $rawScope !== $scope)) $scope = '';
+    return ['name'=>$name, 'label'=>llama_ridb_site_candidate_label($name), 'loop'=>$loop,
+        'loop_key'=>llama_ridb_site_loop_key($loop), 'scope'=>$scope,
+        'management'=>llama_ridb_site_management_record($row)];
+}
+
+function llama_ridb_site_distinct_loops(array $a, array $b): bool
+{
+    return ($a['scope'] ?? '') !== '' && $a['scope'] === ($b['scope'] ?? '')
+        && ($a['loop_key'] ?? '') !== '' && ($b['loop_key'] ?? '') !== ''
+        && $a['loop_key'] !== $b['loop_key'];
+}
+
+/**
+ * Source IDs remain exact. Same-number records are separate only when a
+ * meaningful loop differs inside the same source facility. Missing scope,
+ * loop, conflicting data, or a manual Site is never proof of distinct identity.
+ * No automatic merges, deactivation or source reassignment.
+ */
+function llama_ridb_site_collision_review(array $incoming, array $existing, ?string $facilityId = null): array
+{
+    $records = [];
     $byLabel = [];
     $known = [];
-    foreach ($existing as $row) {
-        $id = 'site:' . (string)($row['source_external_id'] ?? '');
-        if (($row['source_provider'] ?? '') === 'ridb' && $id !== 'site:') $known[$id] = true;
-        foreach (['site_code', 'site_name'] as $field) {
-            $label = llama_ridb_site_candidate_label($row[$field] ?? '');
-            if ($label !== '') $byLabel['label:' . $label]['existing'] = true;
-        }
-    }
-
-    $labels = [];
-    $names = [];
     foreach ($incoming as $cacheKey => $row) {
-        // Safe sync writes by mirror key; review exactly that same identity.
         $id = is_string($cacheKey) && str_starts_with($cacheKey, 'site:')
             ? trim(substr($cacheKey, 5))
             : trim(llama_ridb_site_identity_value($row, ['CampsiteID','campsiteID','campsite_id']));
         if ($id === '') continue;
         $key = 'site:' . $id;
-        $name = llama_ridb_site_identity_value($row, ['CampsiteName','campsiteName']);
-        $label = llama_ridb_site_candidate_label($name);
-        $labels[$key][$label] = true;
-        $names[$key] = $name;
-        if ($label !== '') $byLabel['label:' . $label]['incoming'][$key] = true;
+        $evidence = llama_ridb_site_source_evidence($row, $facilityId);
+        $signature = json_encode([$evidence['label'], $evidence['loop_key'], $evidence['scope'], $evidence['management']]);
+        $records[$key][$signature] = $evidence;
+    }
+
+    foreach ($records as $key => $variants) {
+        $single = count($variants) === 1;
+        foreach ($variants as $evidence) {
+            if ($single && $evidence['management']) continue;
+            if ($evidence['label'] === '') continue;
+            $byLabel['label:' . $evidence['label']]['incoming'][$key] = $single
+                ? $evidence : ['scope'=>'','loop_key'=>''];
+        }
+    }
+
+    foreach ($existing as $index => $row) {
+        $key = 'site:' . (string)($row['source_external_id'] ?? '');
+        $isRidb = ($row['source_provider'] ?? '') === 'ridb' && $key !== 'site:';
+        if ($isRidb) $known[$key] = true;
+        $raw = $isRidb && count($records[$key] ?? []) === 1 ? reset($records[$key]) : null;
+        if ($raw !== null && $raw['management']) continue; // preserve existing row, do not import/update it
+        $storedScope = $isRidb ? trim((string)($row['ridb_source_facility_id'] ?? '')) : '';
+        $storedLoop = $isRidb ? llama_ridb_site_loop_key($row['ridb_source_loop'] ?? '') : '';
+        $storedLabel = $isRidb ? llama_ridb_site_candidate_label($row['ridb_source_site_label'] ?? '') : '';
+        $evidence = ['scope'=>'','loop_key'=>''];
+        // Only a current exact source record corroborates a distinct loop. An old
+        // record absent from this batch might be a renamed/replaced reservation.
+        if ($raw !== null && $raw['scope'] !== '' && $raw['loop_key'] !== ''
+            && ($storedScope === '' || $storedScope === $raw['scope'])
+            && ($storedLoop === '' || $storedLoop === $raw['loop_key'])
+            && ($storedLabel === '' || $storedLabel === $raw['label'])) {
+            $evidence = $raw;
+        }
+        $labels = [$storedLabel];
+        foreach (['site_code','site_name'] as $field) {
+            $labels[] = llama_ridb_site_candidate_label($row[$field] ?? '');
+        }
+        if ($raw !== null) $labels[] = $raw['label'];
+        foreach (array_unique($labels) as $label) {
+            if ($label !== '') $byLabel['label:' . $label]['existing'][$index] = $evidence;
+        }
     }
 
     $review = [];
-    foreach ($labels as $key => $candidates) {
-        if (isset($known[$key])) continue;
+    foreach ($records as $key => $variants) {
+        $evidence = reset($variants);
         $reason = null;
-        if (count($candidates) !== 1 || isset($candidates[''])) {
-            $reason = 'Missing or inconsistent Site identifier';
+        if (count($variants) === 1 && $evidence['management']) {
+            $reason = 'Management record; not imported as a public Site';
+        } elseif (isset($known[$key])) {
+            continue;
+        } elseif (count($variants) !== 1 || $evidence['label'] === '') {
+            $reason = 'Missing or inconsistent Site identifier or loop';
         } else {
-            $label = array_key_first($candidates);
-            $group = $byLabel['label:' . $label];
-            if (!empty($group['existing']) || count($group['incoming'] ?? []) > 1) {
-                $reason = 'Repeated Site identifier; physical Site or loop needs review';
+            $group = $byLabel['label:' . $evidence['label']] ?? [];
+            foreach ($group['incoming'] ?? [] as $otherKey => $other) {
+                if ($otherKey !== $key && !llama_ridb_site_distinct_loops($evidence, $other)) {
+                    $reason = 'Repeated Site identifier in the same or unresolved loop; review required';
+                    break;
+                }
+            }
+            if ($reason === null) {
+                foreach ($group['existing'] ?? [] as $other) {
+                    if (!llama_ridb_site_distinct_loops($evidence, $other)) {
+                        $reason = 'Repeated Site identifier matches an existing or unresolved Site; review required';
+                        break;
+                    }
+                }
             }
         }
         if ($reason !== null) {
-            $review[$key] = ['id'=>substr($key, 5), 'name'=>$names[$key], 'reason'=>$reason];
+            $review[$key] = ['id'=>substr($key, 5), 'name'=>$evidence['name'],
+                'loop'=>$evidence['loop'], 'reason'=>$reason];
         }
     }
     ksort($review, SORT_STRING);
     return $review;
 }
 
-function llama_ridb_site_existing_rows(PDO $db, int $placeId): array
+/** Keep pre-migration imports conservative instead of breaking the importer. */
+function llama_ridb_site_loop_storage_ready(PDO $db): bool
 {
-    $stmt = $db->prepare('SELECT id, site_code, site_name, source_provider, source_external_id
-        FROM place_campsites WHERE place_id = ?');
+    static $ready = null;
+    $ready ??= new WeakMap();
+    if (isset($ready[$db])) return $ready[$db];
+    $stmt = $db->query("SELECT COUNT(*) FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'place_campsites'
+        AND COLUMN_NAME IN ('ridb_source_facility_id','ridb_source_loop','ridb_source_site_label')");
+    return $ready[$db] = (int)$stmt->fetchColumn() === 3;
+}
+
+function llama_ridb_site_existing_rows(PDO $db, int $placeId, bool $lock = false): array
+{
+    $metadata = llama_ridb_site_loop_storage_ready($db)
+        ? ', ridb_source_facility_id, ridb_source_loop, ridb_source_site_label' : '';
+    $stmt = $db->prepare('SELECT id, site_code, site_name, source_provider, source_external_id'
+        . $metadata . ' FROM place_campsites WHERE place_id = ?' . ($lock ? ' FOR UPDATE' : ''));
     $stmt->execute([$placeId]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function llama_ridb_site_qualified_name(array $evidence): ?string
+{
+    if ($evidence['name'] === '' || $evidence['scope'] === '' || $evidence['loop_key'] === '') return null;
+    $name = $evidence['name'] . ' (' . $evidence['loop'] . ')';
+    return strlen($name) <= 160 ? $name : null;
+}
+
+/** Preserve first source evidence. Never change a curated name, Site ID or loop on refresh. */
+function llama_ridb_site_remember_loop(PDO $db, int $placeId, int $siteId, string $externalId, array $evidence): void
+{
+    if ($evidence['scope'] === '' || $evidence['loop_key'] === '' || $evidence['label'] === ''
+        || strlen($evidence['name']) > 160 || !llama_ridb_site_loop_storage_ready($db)) return;
+    $stmt = $db->prepare("UPDATE place_campsites
+        SET ridb_source_facility_id = ?, ridb_source_loop = ?, ridb_source_site_label = ?
+        WHERE id = ? AND place_id = ? AND source_provider = 'ridb' AND source_external_id = ?
+        AND ridb_source_facility_id IS NULL AND ridb_source_loop IS NULL AND ridb_source_site_label IS NULL");
+    $stmt->execute([$evidence['scope'],$evidence['loop'],$evidence['name'],$siteId,$placeId,$externalId]);
 }

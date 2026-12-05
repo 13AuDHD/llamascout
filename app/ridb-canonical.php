@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
 require_once __DIR__ . '/ridb-normalization.php';
+require_once __DIR__ . '/ridb-site-identity.php';
 
 function llama_ridb_canonical_bool(mixed $value): ?bool
 {
@@ -158,7 +159,8 @@ function llama_ridb_canonical_site_rows(
             ridb_campsite_id,
             campsite_name,
             campsite_type,
-            campsite_accessible
+            campsite_accessible,
+            source_json
          FROM ridb_campsites
          WHERE ridb_facility_id = ?'
     );
@@ -170,7 +172,8 @@ function llama_ridb_canonical_site_rows(
 
 function llama_ridb_canonical_evidence(
     PDO $ridbDb,
-    string $facilityId
+    string $facilityId,
+    ?array $allowedIds = null
 ): array {
     $evidence = [];
 
@@ -181,6 +184,7 @@ function llama_ridb_canonical_evidence(
         )
         as $row
     ) {
+        if ($allowedIds !== null && !isset($allowedIds['site:' . (string)$row['ridb_campsite_id']])) continue;
         $name = trim(
             (string) (
                 $row['attribute_name']
@@ -615,15 +619,30 @@ function llama_ridb_canonical_sync_place(
         $facilityId
     );
 
-    $evidence = llama_ridb_canonical_evidence(
-        $ridbDb,
-        $facilityId
-    );
-
-    $sites = llama_ridb_canonical_site_rows(
-        $ridbDb,
-        $facilityId
-    );
+    // A held source record is not an imported physical Site. Exclude
+    // management records and withhold campground-wide Site summaries if any
+    // public identity remains unresolved; do not publish a partial count.
+    $sourceRows = llama_ridb_canonical_site_rows($ridbDb, $facilityId);
+    $sourceRecords = [];
+    $sites = [];
+    foreach ($sourceRows as $sourceRow) {
+        $raw = json_decode((string)($sourceRow['source_json'] ?? ''), true);
+        $raw = is_array($raw) ? $raw : [];
+        $raw += ['CampsiteName'=>$sourceRow['campsite_name'], 'CampsiteType'=>$sourceRow['campsite_type']];
+        if (llama_ridb_site_management_record($raw)) continue;
+        $key = 'site:' . (string)$sourceRow['ridb_campsite_id'];
+        $sourceRecords[$key] = $raw;
+        $sites[$key] = $sourceRow;
+    }
+    $stmt = $mainDb->prepare("SELECT source_external_id FROM place_campsites
+        WHERE place_id = ? AND source_provider = 'ridb' AND is_active = 1");
+    $stmt->execute([$placeId]);
+    $activeIds = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $activeIds['site:' . (string)$id] = true;
+    $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
+    $unresolved = llama_ridb_site_collision_review($sourceRecords, [], $loopFacility);
+    if ($unresolved || array_diff_key($sites, $activeIds)) $sites = [];
+    $evidence = $sites ? llama_ridb_canonical_evidence($ridbDb, $facilityId, $sites) : [];
 
     $amenities = [];
     $details = [];

@@ -696,7 +696,8 @@ function llama_ridb_safe_sync_facility(
 
     // A cached mirror can be empty or partial. Absence is not a closure.
 
-    $review = llama_ridb_site_collision_review($sites, llama_ridb_site_existing_rows($mainDb, $placeId));
+    $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
+    $review = llama_ridb_site_collision_review($sites, llama_ridb_site_existing_rows($mainDb, $placeId), $loopFacility);
     $siteCount = 0;
     $attributeCount = 0;
 
@@ -734,7 +735,9 @@ function llama_ridb_safe_sync_facility(
                 $mainDb,
                 $placeId,
                 $siteId,
-                $payload
+                $payload,
+                $loopFacility,
+                $site
             );
 
         llama_ridb_import_upsert_site_facts(
