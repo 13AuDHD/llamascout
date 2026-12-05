@@ -3161,13 +3161,19 @@ $check('Community ratings distinguish observations, facts and derived values', s
 
     // Regression: existing Rocky Camp-style Site with three published 4/5
     // carrier answers but no immutable observations must still show 4.0/5.
-    $current = [
-        'report_answer_states'=>['connectivity_overall'=>'unanswered','connectivity_att'=>'answered',
-            'connectivity_t_mobile'=>'answered','connectivity_verizon'=>'answered','connectivity_satellite'=>'answered'],
-        'report_effective_values'=>['connectivity_att'=>'4/5','connectivity_t_mobile'=>'4/5',
-            'connectivity_verizon'=>'4/5','connectivity_satellite'=>'5/5','connectivity_overall'=>'1/5'],
-        'report_answer_sources'=>[],
+    require_once dirname(__DIR__) . '/app/place-report/scoped-warnings.php';
+    $answer = static fn ($value): array => [
+        'recorded'=>true,'state'=>'answered','value'=>$value,'inherited'=>false,
+        'origin'=>['origin_type'=>'scoped_override'],
     ];
+    $current = llama_public_scoped_report_projection([
+        'connectivity_att'=>$answer(4),'connectivity_t_mobile'=>$answer(4),
+        'connectivity_verizon'=>$answer(4),'connectivity_satellite'=>$answer(5),
+        'connectivity_overall'=>$answer(1),
+    ], ['scope'=>'site','source'=>'campsite_record','id'=>13], 'developed-campground');
+    $assert(!isset($current['report_effective_values']['connectivity_overall']),
+        'Canonical projection removes legacy manual overall');
+    $current['report_effective_values']['connectivity_overall']='1/5';
     $score = null;
     $result = llama_report_apply_community_rating_projection($current,[],[],$score);
     $assert($score===4.0 && $result['report_effective_values']['connectivity_overall']==='4.0/5'
