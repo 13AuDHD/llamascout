@@ -102,3 +102,24 @@ $assert($no['recorded'] && admin_place_plan_bulk_site_answers($context,[],[],
     ['membership_required'=>$no['scoped_value']],false,'Site 2')===['membership_required'=>$no['scoped_value']],
     'Membership No must save rather than be treated as blank');
 echo "PASS: all Fees and Reservations questions editable; membership and parking fee bulk planning.\n";
+
+
+// Reverse audit: the shared renderer contains Site-layout questions that
+// may have a different owner or belong to a separate identity/history path.
+// Print the full inventory independently of the Site-eligible filter.
+$visibleCandidates = [];
+$nonwritable = [];
+foreach (llama_report_questions() as $key=>$field) {
+    if (($field['layout_section'] ?? '') !== 'site' || !empty($field['pricing_managed'])
+        || ($field['report_scope_group'] ?? '') === 'area' || $key === 'site_number'
+        || ($field['approved_question_group'] ?? '') === 'rules_public') continue;
+    $visibleCandidates[$key] = $field;
+    if (!isset($adminSite[$key])) $nonwritable[$key] = [
+        'label'=>$field['label'], 'owner'=>$field['report_scope_group'] ?? '', 'type'=>$field['type']
+    ];
+}
+echo "ADMIN SITE REVERSE AUDIT ".json_encode([
+    'writable'=>count($adminSite),'site_layout_candidates'=>count($visibleCandidates),
+    'nonwritable_layout_candidates'=>$nonwritable,
+    'missing_writable'=>$gap
+],JSON_THROW_ON_ERROR).PHP_EOL;

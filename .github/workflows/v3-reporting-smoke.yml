@@ -305,7 +305,9 @@ jobs:
       - name: Exercise All Sites consensus and bulk save persistence
         env:
           NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules
-        run: node tools/tests/admin-all-sites-ui.cjs
+        run: |
+          node tools/tests/admin-all-sites-ui.cjs
+          node tools/tests/admin-site-scope-visibility.cjs
       - name: Exercise inline Place and Site photo gallery editing
         env:
           NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules
