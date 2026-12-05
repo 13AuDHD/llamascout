@@ -4075,11 +4075,13 @@ $check('Dedicated Campsite Pricing controls seasonal Site availability', static 
     $assert(str_contains($controller, 'admin_cpr_save(')
         && str_contains($controller, 'admin_cpr_save_profile('),
         'Rates & Closures must retain Site rate saves and support Place pricing profiles');
-    foreach (['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability'] as $saveAction) {
+    foreach (['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability'] as $saveAction) {
         $assert(str_contains($controller, "'" . $saveAction . "'")
             && str_contains($script, "action: '" . $saveAction . "'"),
             'Missing Rates & Closures save action: ' . $saveAction);
     }
+    $assert(!str_contains($controller, "'save-review'") && !str_contains($script, "action: 'save-review'"),
+        'Retired per-Site review scheduling must not be exposed by Rates & Closures');
     $assert(str_contains($actions, 'Site availability is now managed in Campsite Pricing.')
         && str_contains($actions, 'Site availability and booking methods belong to Campsite Pricing.'),
         'Legacy Place Report forms must not overwrite dedicated Site availability');
