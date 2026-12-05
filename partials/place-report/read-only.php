@@ -20,8 +20,8 @@ $placeReportCanViewCommunity =
  * Site content is switched client-side and must receive its own provenance
  * alongside its Site-scoped answer, not a Place-level attribution.
  */
-$placeReportFields =
-    llama_report_questions();
+$placeReportFields = $placeReportReadMode === 'scout-report'
+    ? llama_report_display_questions() : llama_report_questions();
 
 $publicPlaceReportAttribution = [];
 $publicCommunityRatings = [];
@@ -387,6 +387,10 @@ $renderValue =
         $aggregate = !$isAccessLocked && $placeReportReadMode === 'scout-report'
             && in_array('place', (array) ($field['report_scopes'] ?? []), true)
             ? ($publicCommunityRatings[$key] ?? null) : null;
+        if (!$isAccessLocked && !empty($field['public_derived'])) {
+            $state = 'unanswered';
+            $value = null;
+        }
         if ($aggregate !== null) {
             $state = 'answered';
             $value = llama_report_community_rating_display($aggregate);
@@ -472,7 +476,8 @@ $renderValue =
                     && !empty($field['applicable_if'])
                     && !llama_place_report_question_applicable(
                         $placeReportApplicabilityInput,
-                        $key
+                        $key,
+                        true
                     )
                 )
             );
@@ -514,6 +519,7 @@ $renderValue =
             <?php endif; ?>
             <?php if ($placeReportReadMode === 'scout-report'): ?>
                 data-report-owner="<?= $e((string) ($field['report_scope_group'] ?? 'place')) ?>"
+                <?php if (!empty($field['public_derived'])): ?>data-report-derived="1"<?php endif; ?>
             <?php endif; ?>
             <?php if ($isAccessLocked): ?>
                 data-report-access-locked="1"
@@ -1153,7 +1159,8 @@ foreach (
     $applicableFields = $fields;
     if ($placeReportReadMode === 'scout-report') {
         $applicableFields = array_filter($fields, static fn (array $field, string $key): bool =>
-            in_array('place', (array) ($field['report_scopes'] ?? []), true)
+            empty($field['public_derived'])
+            && in_array('place', (array) ($field['report_scopes'] ?? []), true)
             && llama_place_report_question_applicable($placeReportApplicabilityInput, $key)
             && ($placeReportCanViewCommunity
                 || ($field['approved_visibility'] ?? $field['report_visibility'] ?? 'community') === 'public'),

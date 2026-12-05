@@ -702,7 +702,7 @@ function llama_place_report_effective_report_groups(array $fields): array
         $definition[1] = array_values(array_filter(
             (array) ($definition[1] ?? []),
             static fn (string $key): bool =>
-                isset($fields[$key]) && empty($fields[$key]['derived'])
+                isset($fields[$key]) && (empty($fields[$key]['derived']) || !empty($fields[$key]['public_derived']))
                     && empty($fields[$key]['hide_public'])
         ));
         foreach ($definition[1] as $key) {
@@ -716,7 +716,7 @@ function llama_place_report_effective_report_groups(array $fields): array
         if (isset($included[$key])
             || empty($field['approved_question'])
             || empty($field['approved_visibility'])
-            || !empty($field['derived'])
+            || (!empty($field['derived']) && empty($field['public_derived']))
             || !empty($field['hide_public'])) {
             continue;
         }

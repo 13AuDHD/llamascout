@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /* Answer state, parsing, completion, validation, persistence, and publishing. */
 
-function llama_place_report_quick_warnings(array $data): array
+function llama_place_report_quick_warnings(array $data, ?float $calculatedCellRating = null): array
 {
     $fields = llama_place_report_fields();
     $warnings = [];
@@ -69,13 +69,14 @@ function llama_place_report_quick_warnings(array $data): array
     };
 
     /*
-     * Warn at both 0 and 1; preserve the legacy meaning of 1 until cutover.
+     * Only the unrounded calculated Site score may generate this warning.
+     * Historical manually-entered overall scores are no longer evidence.
      */
     if (
-        $state('connectivity_overall') === 'answered'
-        && is_numeric($value('connectivity_overall'))
-        && (float) $value('connectivity_overall') >= 0
-        && (float) $value('connectivity_overall') <= 1
+        $calculatedCellRating !== null
+        && llama_place_report_question_applicable($applicabilityInput, 'connectivity_overall', true)
+        && $calculatedCellRating >= 0
+        && $calculatedCellRating <= 1
     ) {
         $add(
             'warning_no_cell_service',
@@ -716,7 +717,8 @@ function llama_place_report_applicability_rule_matches(
 
 function llama_place_report_question_applicable(
     array $input,
-    string $fieldKey
+    string $fieldKey,
+    bool $includeDisplayDerived = false
 ): bool {
     $field =
         llama_place_report_fields()[$fieldKey]
@@ -726,7 +728,7 @@ function llama_place_report_question_applicable(
         return false;
     }
 
-    if (!empty($field['derived'])) {
+    if (!empty($field['derived']) && (!$includeDisplayDerived || empty($field['public_derived']))) {
         return false;
     }
 

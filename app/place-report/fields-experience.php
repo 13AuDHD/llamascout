@@ -21,11 +21,18 @@ function llama_place_report_add_experience_fields(
         $add($key, $label, 'connectivity', 'rating', $storage, [
             'allow_unknown' => true,
             'help' => $key === 'connectivity_overall'
-                ? 'A rating of 1/5 automatically displays a Limited Cell Service Quick Warning on this Site. Satellite internet is measured separately.'
+                ? 'Calculated from reported AT&T, T-Mobile and Verizon ratings on this Site. A result of 1/5 or below displays Limited Cell Service.'
                 : '',
             'low' => $low,
             'high' => $high,
-            'points_categories' => ['connectivity'],
+            'points_categories' => $key === 'connectivity_overall' ? [] : ['connectivity'],
+            ...($key === 'connectivity_overall' ? [
+                'derived' => true,
+                'public_derived' => true,
+                'counts_toward_completion' => false,
+                'allow_unknown' => false,
+                'historical_rating' => true,
+            ] : []),
         ]);
     }
 

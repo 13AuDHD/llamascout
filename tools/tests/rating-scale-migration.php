@@ -20,7 +20,7 @@ foreach (['amenity_wifi','amenity_picnic_table','max_people','site_width_feet','
     $assert(!isset($keys[$key]), 'Not a numeric rating: ' . $key);
 }
 foreach ($fields as $key => $field) {
-    $assert(isset($keys[$key]) === (($field['type'] === 'rating') && empty($field['derived'])),
+    $assert(isset($keys[$key]) === (($field['type'] === 'rating') && (empty($field['derived']) || !empty($field['historical_rating']))),
         'Inventory must follow the canonical field type: ' . $key);
 }
 $assert(isset($inventory['columns']['place_sensory.noise:daytime'],

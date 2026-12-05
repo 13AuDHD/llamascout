@@ -336,6 +336,7 @@
                         }
                         const cards = [...reportSection.querySelectorAll('[data-campsite-report-field]')]
                             .filter(card => !card.hidden
+                                && card.dataset.reportDerived !== '1'
                                 && !card.classList.contains('is-applicability-hidden')
                                 && !card.classList.contains('is-access-locked')
                                 && (card.dataset.reportScopes || '').split(/\s+/).includes(scope)
