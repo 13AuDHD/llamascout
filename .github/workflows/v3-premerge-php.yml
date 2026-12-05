@@ -51,6 +51,8 @@ jobs:
           for file in "${files[@]}"; do
             php -l "$file"
           done
+      - name: Verify RIDB Site collision review
+        run: php tools/tests/ridb-site-collision-review.php
       - name: Verify consolidated maintenance and connection workload
         run: php tools/tests/connection-workload.php
       - name: Verify reporting contract

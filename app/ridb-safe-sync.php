@@ -696,6 +696,7 @@ function llama_ridb_safe_sync_facility(
 
     // A cached mirror can be empty or partial. Absence is not a closure.
 
+    $review = llama_ridb_site_collision_review($sites, llama_ridb_site_existing_rows($mainDb, $placeId));
     $siteCount = 0;
     $attributeCount = 0;
 
@@ -712,7 +713,7 @@ function llama_ridb_safe_sync_facility(
 
         $siteId = trim($siteId);
 
-        if ($siteId === '') {
+        if ($siteId === '' || isset($review['site:' . $siteId])) {
             continue;
         }
 
@@ -822,6 +823,8 @@ function llama_ridb_safe_sync_facility(
         'created' => false,
         'sync_mode' => 'safe',
         'campsites' => $siteCount,
+        'review_sites' => count($review),
+        'site_identity_review' => array_values($review),
         'attributes' => $attributeCount,
         'canonical_answers' =>
             (int) (
