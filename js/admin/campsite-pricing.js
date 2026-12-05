@@ -615,7 +615,6 @@
                     ? 'Select a matching filter. Tap again to include all values.'
                     : 'Site facts are read from its existing record.';
             });
-        $('copy-season').disabled = !enabled || state.saving || state.profileSaving || !detailed() || state.seasons.length < 2;
         $('edit-season').disabled = !state.place || !state.seasonId || state.saving;
         $('manage-seasons').disabled = !state.place || !state.seasonVersion || state.saving;
         $('manage-holidays').disabled = !state.place || state.saving ||
@@ -1192,28 +1191,6 @@
         }
     });
 
-    $('copy-season').addEventListener('click', () => {
-        const draft = selected();
-        if (!draft || state.seasons.length < 2) return;
-        const choices = state.seasons.filter(s => String(s.id) !== String(state.seasonId));
-        const raw = window.prompt('Copy displayed rates into which season?\n' +
-            choices.map((s, i) => (i + 1) + '. ' + s.name).join('\n'));
-        const chosen = choices[Number(raw) - 1];
-        if (!chosen) return;
-        state.drafts.set(String(chosen.id), {
-            ...state.drafts.get(String(chosen.id)),
-            weekday: draft.weekday, weekend: draft.weekend, holiday: draft.holiday,
-            vehicle: draft.vehicle, group: draft.group,
-            changed: true,
-        });
-        state.seasonId = chosen.id;
-        renderSeasons();
-        renderEditor();
-        status(isMatching()
-            ? 'Copied rates are ready to save for matching Sites.'
-            : 'Copied rates are ready to save to the selected Site.');
-        syncSaveButton();
-    });
     $('cancel').addEventListener('click', () => {
         if (isMatching() && state.place) {
             loadMatchingDrafts();

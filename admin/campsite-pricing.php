@@ -356,12 +356,7 @@ require __DIR__ . '/_header.php';
                 <span aria-hidden="true"><?= llama_icon('tent') ?></span>
                 <select id="cpr-site" disabled><option value="">Select a Place first</option></select>
             </div>
-            <div class="cpr-quick-actions">
-                <button type="button" class="cpr-ghost" id="cpr-copy-season" disabled>
-                    <?= llama_icon('copy') ?> Copy season
-                </button>
-                <span id="cpr-matching-count" class="cpr-matching-count" aria-live="polite"></span>
-            </div>
+            <span id="cpr-matching-count" class="cpr-matching-count" aria-live="polite"></span>
         </div>
     </div>
 
@@ -403,22 +398,24 @@ require __DIR__ . '/_header.php';
 
     <section class="cpr-card cpr-profile" id="cpr-profile" hidden>
         <h2><?= llama_icon('tag') ?> Place pricing</h2>
-        <p>Choose how camping prices are reported for this Place. Existing exact rates are retained when switching methods.</p>
+        <p>Choose how camping prices are reported for this Place.</p>
         <fieldset id="cpr-profile-fields" disabled>
-            <label>Camping fee classification
-                <select id="cpr-profile-fee">
-                    <option value="">Automatic (use existing evidence)</option>
-                    <option value="free">Free</option><option value="paid">Paid</option>
-                    <option value="mixed">Mixed free and paid</option><option value="unknown">Unknown</option>
-                </select>
-            </label>
-            <label>Pricing method
-                <select id="cpr-profile-mode">
-                    <option value="detailed">Detailed</option>
-                    <option value="estimated">Estimated</option>
-                    <option value="contact">Contact for pricing</option>
-                </select>
-            </label>
+            <div class="cpr-profile-pair">
+                <label>Camping fee classification
+                    <select id="cpr-profile-fee">
+                        <option value="">Automatic (use existing evidence)</option>
+                        <option value="free">Free</option><option value="paid">Paid</option>
+                        <option value="mixed">Mixed free and paid</option><option value="unknown">Unknown</option>
+                    </select>
+                </label>
+                <label>Pricing method
+                    <select id="cpr-profile-mode">
+                        <option value="detailed">Detailed</option>
+                        <option value="estimated">Estimated</option>
+                        <option value="contact">Contact for pricing</option>
+                    </select>
+                </label>
+            </div>
             <div id="cpr-profile-ranges" hidden>
                 <p>Enter any known minimum or maximum. Leave unknown amounts blank. Rates are estimates, not booking quotes.</p>
                 <?php foreach (['night'=>'Nightly','week'=>'Weekly','month'=>'Monthly'] as $unit => $label): ?>
@@ -430,8 +427,10 @@ require __DIR__ . '/_header.php';
                 <?php endforeach; ?>
             </div>
             <label>Pricing notes<textarea id="cpr-profile-notes" rows="3" maxlength="2000" placeholder="Rates vary by Site, season or length of stay."></textarea></label>
-            <label>Pricing source or official website<input id="cpr-profile-url" type="url" placeholder="https://"></label>
-            <label>Last verified<input id="cpr-profile-verified" type="date"></label>
+            <div class="cpr-profile-pair">
+                <label>Pricing source or official website<input id="cpr-profile-url" type="url" placeholder="https://"></label>
+                <label>Last verified<input id="cpr-profile-verified" type="date"></label>
+            </div>
             <div class="cpr-profile-actions">
                 <button type="button" class="cpr-ghost" id="cpr-profile-cancel">Discard changes</button>
                 <button type="button" class="cpr-save" id="cpr-profile-save" disabled>Save Place pricing</button>

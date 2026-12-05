@@ -131,7 +131,7 @@
     outline: none;
 }
 .cpr-site-select select option { color: #fff; background: #202322; }
-.cpr-quick-actions { display: flex; justify-content: flex-end; margin-left: auto; flex-wrap: wrap; gap: 10px; }
+.cpr-site-row > .cpr-matching-count:empty { display: none; }
 .cpr-ghost {
     border: 1px solid #505254;
     border-radius: 10px;
@@ -375,7 +375,6 @@
 }
 @media (max-width: 900px) {
     .cpr-search-hint { display: none; }
-    .cpr-quick-actions { flex-basis: 100%; }
     .cpr-site-row { flex-wrap: wrap; }
     .cpr-editor-layout { grid-template-columns: minmax(0,1fr); }
     .cpr-seasons { min-height: 0; }
@@ -389,8 +388,6 @@
     .cpr-search-row { padding: 14px; gap: 9px; align-items: stretch; flex-direction: column; }
     .cpr-search-row > label { flex: 0 0 auto; }
     .cpr-place-search-wrap, .cpr-site-select { flex: none; max-width: none; width: 100%; }
-    .cpr-quick-actions { justify-content: stretch; }
-    .cpr-quick-actions button { flex: 1; font-size: .73rem; padding: 10px 7px; }
     .cpr-site-banner { padding: 14px; grid-template-columns: repeat(2,minmax(0,1fr)); }
     .cpr-site-stat:nth-child(2n) { border-left: 0; }
     .cpr-site-identity { gap: 12px; }
@@ -649,6 +646,10 @@
 .cpr-profile p { color:var(--cpr-muted); font-size:.9rem; }
 .cpr-profile fieldset { border:0; padding:0; margin:0; min-width:0; display:grid; gap:12px; }
 .cpr-profile label { display:grid; gap:5px; font-weight:650; font-size:.88rem; min-width:0; }
+.cpr-profile-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:end; min-width:0; }
+@media (max-width: 600px) {
+    .cpr-profile-pair { grid-template-columns:minmax(0,1fr); }
+}
 .cpr-profile input,.cpr-profile select,.cpr-profile textarea { width:100%; min-width:0; border:1px solid var(--cpr-border); border-radius:9px; background:var(--cpr-input); color:var(--cpr-ink); padding:10px; font:inherit; }
 .cpr-profile-range { display:grid; grid-template-columns:minmax(72px,1fr) minmax(0,2fr) minmax(0,2fr); gap:9px; align-items:end; margin-top:10px; }
 .cpr-profile-range strong { padding-bottom:12px; font-size:.88rem; }
