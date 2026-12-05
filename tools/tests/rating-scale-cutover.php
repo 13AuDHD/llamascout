@@ -52,8 +52,8 @@ foreach ([null,0,1,2,5] as $rating) {
     $warning = $warnings['warning_no_cell_service'] ?? null;
     $assert(($warning !== null) === in_array($rating,[0,1],true), 'Only confirmed zero or one triggers cellular warning.');
     if ($warning) {
-        $assert($warning['label'] === ($rating===1 && $new ? 'Very poor cell service' : 'No cell service'),
-            'Warning wording reflects old/new rating meaning.');
+        $assert($warning['label'] === 'Limited Cell Service',
+            'Warning wording describes limited coverage without implying every carrier is unavailable.');
     }
 }
 $scoped=llama_scoped_report_quick_warnings(['type'=>'developed-campground','connectivity_overall'=>'0']);

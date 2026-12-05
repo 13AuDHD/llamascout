@@ -187,6 +187,7 @@ const html = [
         new w.CustomEvent('llama:contribution-mode', {detail:{mode:'site'}}));
     await flush();
     assert.deepEqual(seen,[10]);
+    assert.equal(form.dataset.scoutTargetScope,'site','Guided update accent follows exact Site scope');
     assert.equal(value('site_number'),'14', 'Site number carries forward.');
     assert.equal(value('parking_surface'),'gravel','Site surface carries forward.');
     assert.equal(value('overnight_camping_allowed'),'1',
@@ -318,6 +319,7 @@ const html = [
     await flush();
     assert.equal(d.querySelector('[data-report-target-scope]').value,'site');
     assert.equal(d.querySelector('[data-report-target-source]').value,'all_sites');
+    assert.equal(form.dataset.scoutTargetScope,'site','Bulk Site edits retain Site accent');
     assert.equal(d.querySelector('[data-place-update-place-fields]').hidden,true);
     assert.equal(d.querySelector('[data-place-update-site-identity]').hidden,true);
     assert.equal(d.querySelector('[data-update-evidence-section]').hidden,true);

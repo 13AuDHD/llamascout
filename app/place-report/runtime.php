@@ -74,12 +74,12 @@ function llama_place_report_quick_warnings(array $data): array
     if (
         $state('connectivity_overall') === 'answered'
         && is_numeric($value('connectivity_overall'))
-        && in_array((int) $value('connectivity_overall'), [0,1], true)
+        && (float) $value('connectivity_overall') >= 0
+        && (float) $value('connectivity_overall') <= 1
     ) {
         $add(
             'warning_no_cell_service',
-            (int) $value('connectivity_overall') === 0 || llama_place_report_rating_min() === 1
-                ? 'No cell service' : 'Very poor cell service',
+            'Limited Cell Service',
             'warning_no_cell_service'
         );
     }

@@ -1,0 +1,125 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Read-only community rating policy. Never use averages as submitted answers,
+ * current-answer storage, moderation snapshots or editable form defaults.
+ * Publication is a separate consumer of this model.
+ */
+function llama_report_community_rating_keys(): array
+{
+    return [
+        'connectivity_att', 'connectivity_t_mobile', 'connectivity_verizon',
+        'connectivity_other_cell', 'connectivity_satellite', 'site_wifi_rating',
+        'daytime_noise', 'daytime_traffic', 'daytime_crowds', 'daytime_privacy',
+        'daytime_light_pollution', 'daytime_sensory_comfort', 'daytime_social_interaction',
+        'nighttime_noise', 'nighttime_traffic', 'nighttime_crowds', 'nighttime_privacy',
+        'nighttime_light_pollution', 'nighttime_sensory_comfort', 'nighttime_social_interaction',
+        'felt_safe_daytime_rating', 'felt_safe_nighttime_rating',
+        'sensory_dust_from_traffic', 'road_exposure', 'sensory_generator_noise',
+        'sensory_aircraft_noise', 'sensory_train_noise', 'sensory_dog_barking',
+        'sensory_wildlife_noise',
+        'sensory_wind_noise', 'sensory_smoke_risk', 'sensory_strong_odors',
+        'sensory_visual_exposure', 'sensory_predictability',
+        'environment_wind_exposure', 'environment_wildlife_activity', 'critter_activity',
+        'environment_bug_nuisance', 'environment_open_sky', 'environment_sun_exposure',
+        'environment_shade', 'experience_sunrise_view', 'experience_sunset_view',
+        'experience_overall_scenery', 'experience_stargazing',
+        'experience_quiet_evening', 'experience_sensory_retreat',
+    ];
+}
+
+function llama_report_rating_aggregation_policy(string $key): string
+{
+    if ($key === 'connectivity_overall') return 'derived';
+    return in_array($key, llama_report_community_rating_keys(), true) ? 'average' : 'current';
+}
+
+/**
+ * Summarize rows for ONE verified target. SQL supplies the newest approved
+ * numeric observation per question and contributor, ordered by report ID.
+ * Ignore unknown, malformed and incompatible scale observations, not zero.
+ * Contributor sets stay private; only distinct counts leave this function.
+ */
+function llama_report_summarize_community_ratings(iterable $rows, int $minimum): array
+{
+    if (!in_array($minimum, [0, 1], true)) {
+        throw new InvalidArgumentException('Unsupported rating scale.');
+    }
+    $keys = array_fill_keys(llama_report_community_rating_keys(), true);
+    $observations = [];
+    foreach ($rows as $row) {
+        $key = (string) ($row['question_key'] ?? '');
+        $id = (int) ($row['contributor_id'] ?? 0);
+        if (!isset($keys[$key]) || $id < 1 || isset($observations[$key][$id])
+            || ($row['answer_state'] ?? '') !== 'answered') continue;
+        $value = json_decode((string) ($row['value_json'] ?? ''), true);
+        if (!is_int($value) && !(is_string($value) && preg_match('/^[0-5]$/D', $value))) continue;
+        $value = (int) $value;
+        if ($value < $minimum || $value > 5) continue;
+        $date = substr((string) (($row['visit_date'] ?? '') ?: ($row['submitted_at'] ?? '')), 0, 10);
+        $observations[$key][$id] = ['value' => $value, 'date' => $date];
+    }
+    $result = [];
+    foreach ($observations as $key => $users) {
+        $result[$key] = [
+            'value' => array_sum(array_column($users, 'value')) / count($users),
+            'user_count' => count($users),
+            'latest_date' => max(array_column($users, 'date')),
+        ];
+    }
+    $carriers = ['connectivity_att', 'connectivity_t_mobile', 'connectivity_verizon'];
+    $values = []; $users = []; $dates = [];
+    foreach ($carriers as $key) {
+        if (!isset($result[$key])) continue;
+        $values[] = $result[$key]['value'];
+        $dates[] = $result[$key]['latest_date'];
+        foreach ($observations[$key] as $id => $_) $users[$id] = true;
+    }
+    if ($values) {
+        $result['connectivity_overall'] = [
+            'value' => array_sum($values) / count($values),
+            'user_count' => count($users),
+            'carrier_count' => count($values),
+            'latest_date' => max($dates),
+        ];
+    }
+    return $result;
+}
+
+/**
+ * Exact target only. Caller must independently authorize public visibility.
+ * The existing append-only ledger contains approved observations, including
+ * the contributor and schema version; imports/current rows are not votes.
+ * No inheritance, cross-Site rollups, synthetic votes or writes.
+ * Read only a single scale and web contributions; audit additional channels
+ * before enabling public projections. No database migration is required.
+ */
+function llama_report_community_ratings(PDO $db, int $placeId, array $target): array
+{
+    require_once __DIR__ . '/report-targets.php';
+    $scope = (string) ($target['scope'] ?? '');
+    $source = (string) ($target['source'] ?? '');
+    $id = (int) ($target['id'] ?? 0);
+    llama_report_verified_target($db, $placeId, $scope, $source, $id);
+    $version = llama_place_report_rating_scale_version();
+    $keys = llama_report_community_rating_keys();
+    $placeholders = implode(',', array_fill(0, count($keys), '?'));
+    $sql = "SELECT question_key, contributor_id, answer_state, value_json, visit_date, submitted_at
+        FROM (
+            SELECT a.question_key, r.contributor_id, a.answer_state, a.value_json,
+                r.visit_date, r.submitted_at,
+                ROW_NUMBER() OVER (PARTITION BY a.question_key, r.contributor_id ORDER BY r.id DESC, a.id DESC) AS observation_rank
+            FROM scout_reports r
+            JOIN scout_report_answers a ON a.report_id = r.id
+            JOIN scout_report_schemas s ON s.schema_version = r.schema_version
+            WHERE r.place_id = ? AND r.target_scope = ? AND r.target_source = ? AND r.target_id = ?
+                AND r.source_channel = 'web' AND r.contributor_id > 0
+                AND a.answer_state = 'answered'
+                AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.definition_json, '$.rating_scale_version')), '1') = ?
+                AND a.question_key IN ($placeholders)
+        ) ranked WHERE observation_rank = 1";
+    $stmt = $db->prepare($sql);
+    $stmt->execute([$placeId, $scope, $source, $id, (string) $version, ...$keys]);
+    return llama_report_summarize_community_ratings($stmt->fetchAll(PDO::FETCH_ASSOC), $version === 2 ? 0 : 1);
+}
