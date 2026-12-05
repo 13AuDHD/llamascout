@@ -401,6 +401,9 @@ require __DIR__ . '/_header.php';
     <?php if (($result['sync_mode'] ?? '') === 'linked'): ?>
         <small><?= (int)$result['existing_sites'] ?> existing retained.</small>
     <?php endif; ?>
+    <?php if (!empty($result['linked_source_records'])): ?>
+        <small><?= (int)$result['linked_source_records'] ?> confirmed source records retained without creating or overwriting Sites.</small>
+    <?php endif; ?>
     <?php if (!empty($result['review_sites'])): ?>
         <small><?= (int)$result['review_sites'] ?> source records held for Site identity review; not imported as new Sites.</small>
         <?php if (!empty($result['site_identity_review'])): ?>

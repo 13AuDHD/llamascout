@@ -274,15 +274,18 @@ function llama_ridb_site_import_screen(PDO $db, int $placeId, array $incoming, s
     $review = llama_ridb_site_collision_review($incoming, $existing,
         llama_ridb_site_loop_storage_ready($db) ? $facilityId : null);
     $retained = [];
+    $changed = [];
     foreach ($incoming as $key=>$raw) {
         $external = is_string($key) && str_starts_with($key,'site:') ? substr($key,5)
             : trim(llama_ridb_site_identity_value($raw,['CampsiteID','campsiteID','campsite_id']));
         $key = 'site:' . $external;
         if (!isset($links[$key])) continue;
-        if (llama_ridb_site_link_matches($links[$key],$raw,$facilityId)) {
+        if (!isset($changed[$key]) && llama_ridb_site_link_matches($links[$key],$raw,$facilityId)) {
             $retained[$key] = (int)$links[$key]['campsite_id'];
             unset($review[$key]);
         } else {
+            $changed[$key] = true;
+            unset($retained[$key]);
             $review[$key] = ['id'=>$external,'name'=>llama_ridb_site_identity_value($raw,['CampsiteName','campsiteName']),
                 'loop'=>llama_ridb_site_source_loop($raw),'reason'=>'Confirmed source identity changed or target unavailable; review required'];
         }

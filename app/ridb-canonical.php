@@ -645,17 +645,24 @@ function llama_ridb_canonical_sync_place(
     // group-wide attribute reconciliation is available, avoid promoting
     // potentially contradictory source attributes to Place-level answers.
     $linkedGroups = [];
+    $invalidLink = false;
     $unlinkedRecords = $sourceRecords;
     $unlinkedSites = $sites;
     foreach ($sourceRecords as $key=>$raw) {
         if (!isset($links[$key])) continue;
         $link = $links[$key];
-        if (!llama_ridb_site_link_matches($link,$raw,$facilityId) || !(int)$link['is_active']) continue;
+        if (!llama_ridb_site_link_matches($link,$raw,$facilityId) || !(int)$link['is_active']) {
+            $invalidLink = true;
+            continue;
+        }
         $linkedGroups[(int)$link['campsite_id']] = $sites[$key];
         unset($unlinkedRecords[$key],$unlinkedSites[$key]);
     }
     $unresolved = llama_ridb_site_collision_review($unlinkedRecords, [], $loopFacility);
-    if ($unresolved || array_diff_key($unlinkedSites, $activeIds)) $sites = [];
+    // The ordinary screening also catches newly arrived records that collide
+    // with a confirmed group. Never publish a partial total.
+    $screen = llama_ridb_site_import_screen($mainDb,$placeId,$sourceRecords,$facilityId);
+    if ($invalidLink || $unresolved || $screen['review'] || array_diff_key($unlinkedSites, $activeIds)) $sites = [];
     else $sites = array_merge(array_values($unlinkedSites),array_values($linkedGroups));
     $evidence = $sites && !$linkedGroups ? llama_ridb_canonical_evidence($ridbDb,$facilityId,$unlinkedSites) : [];
 

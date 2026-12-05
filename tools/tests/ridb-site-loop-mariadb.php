@@ -65,3 +65,71 @@ try {
 check($blocked && (int)$db->query('SELECT COUNT(*) FROM place_campsites')->fetchColumn() === 2,
     'External source cannot be moved across Places');
 echo "RIDB loop identity MariaDB regression passed\n";
+
+
+require_once __DIR__ . '/../../app/ridb-site-source-review.php';
+
+$db->exec("CREATE TABLE places (id BIGINT UNSIGNED PRIMARY KEY) ENGINE=InnoDB");
+$db->exec("INSERT INTO places VALUES (1),(2),(3),(4)");
+$db->exec("CREATE TABLE place_external_sources (place_id BIGINT UNSIGNED, source_provider VARCHAR(32), source_external_id VARCHAR(64)) ENGINE=InnoDB");
+$db->exec("INSERT INTO place_external_sources VALUES (3,'ridb','123'),(4,'ridb','124')");
+$db->exec("CREATE TABLE ridb_campsites (ridb_campsite_id VARCHAR(64) PRIMARY KEY, ridb_facility_id VARCHAR(64), source_json LONGTEXT) ENGINE=InnoDB");
+$db->exec("CREATE TABLE ridb_campsite_attributes (id INT AUTO_INCREMENT PRIMARY KEY, ridb_campsite_id VARCHAR(64), source_record_id VARCHAR(64), attribute_name VARCHAR(100), attribute_value VARCHAR(100), source_json LONGTEXT) ENGINE=InnoDB");
+$sample = llama_ridb_import_site_payload([],[]);
+$columns = [];
+foreach (array_keys($sample['facts']) as $field) $columns[] = $field . ' VARCHAR(255) NULL';
+$db->exec('CREATE TABLE place_campsite_facts (campsite_id BIGINT UNSIGNED PRIMARY KEY, source_provider VARCHAR(64), source_external_id VARCHAR(64), ' . implode(',',$columns) . ') ENGINE=InnoDB');
+check(!llama_ridb_site_links_ready($db),'Missing links migration must not break ordinary imports');
+$sql = file_get_contents(__DIR__ . '/../migrations/20261205_ridb_site_source_links.sql');
+$db->exec($sql);
+$db->exec($sql);
+$db = loop_test_db();
+check(llama_ridb_site_links_ready($db),'Source association migration is idempotent');
+$insert = $db->prepare('INSERT INTO ridb_campsites VALUES (?,?,?)');
+$a = ['CampsiteID'=>'2001','CampsiteName'=>'024','Loop'=>'PINE','CampsiteType'=>'STANDARD NONELECTRIC',
+    'ATTRIBUTES'=>[['AttributeName'=>'Max Vehicle Length','AttributeValue'=>'45'],['AttributeName'=>'Max People','AttributeValue'=>'4']]];
+$b = ['CampsiteID'=>'2002','CampsiteName'=>'24','Loop'=>'PINE','CampsiteType'=>'STANDARD NONELECTRIC',
+    'ATTRIBUTES'=>[['AttributeName'=>'Max People','AttributeValue'=>'6'],['AttributeName'=>'Max Vehicles','AttributeValue'=>'2']]];
+$c = ['CampsiteID'=>'2003','CampsiteName'=>'24','Loop'=>'ELK','CampsiteType'=>'STANDARD NONELECTRIC'];
+foreach ([$a,$b,$c] as $raw) $insert->execute([$raw['CampsiteID'],'123',json_encode($raw)]);
+$plan = llama_ridb_site_source_plan($db,$db,'123','2001');
+check(count($plan['group'])===2 && $plan['target']===null,'Review group excludes different loop');
+check(isset($plan['conflicts']['facts.max_people']),'Conflicting people limits must be visible');
+check((int)$plan['payload']['facts']['max_vehicle_length_ft']===45 && (int)$plan['payload']['facts']['max_vehicles']===2,
+    'Complementary normalized values collected');
+$stale = false;
+try { llama_ridb_site_source_confirm($db,$db,'123','2001',str_repeat('0',64),1); } catch (RuntimeException) { $stale=true; }
+check($stale && (int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=3')->fetchColumn()===0,'Stale review writes nothing');
+$new = llama_ridb_site_source_confirm($db,$db,'123','2001',$plan['fingerprint'],1);
+check((int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=3')->fetchColumn()===1,'Two sources create exactly one Site');
+$fact = $db->query('SELECT * FROM place_campsite_facts WHERE campsite_id=' . $new)->fetch(PDO::FETCH_ASSOC);
+check((int)$fact['max_vehicle_length_ft']===45 && (int)$fact['max_vehicles']===2 && $fact['max_people']===null,
+    'Complementary facts saved and contradictory values withheld');
+$links = llama_ridb_site_links($db,3);
+check(count($links)===2 && (int)$links['site:2002']['campsite_id']===$new,'Both raw source IDs retained');
+check(isset(json_decode($links['site:2002']['source_snapshot'],true)['conflicts']['facts.max_people']), 'Conflict retained in snapshot');
+$screen = llama_ridb_site_import_screen($db,3,[$a,$b,$c],'123');
+check(count($screen['retained'])===2 && !$screen['review'],'Reimport retains confirmed sources; distinct loop eligible');
+$changed = $b; $changed['Loop']='OTHER';
+$screen = llama_ridb_site_import_screen($db,3,[$a,$changed,$c],'123');
+check(isset($screen['review']['site:2002']) && !isset($screen['retained']['site:2002']),'Changed source identity held');
+$blocked=false;
+try { llama_ridb_import_upsert_site($db,4,'2002',llama_ridb_import_site_payload($b,[]),'124',$b); } catch (RuntimeException) {$blocked=true;}
+check($blocked,'Alias cannot become a new Site in another Place');
+$blocked=false;
+try { llama_ridb_site_source_confirm($db,$db,'123','2001',$plan['fingerprint'],1); } catch (RuntimeException) {$blocked=true;}
+check($blocked,'Confirmed group cannot be reapplied');
+
+// Existing canonical Site: retain its ID and curated values.
+$x = $a; $x['CampsiteID']='3001'; $x['CampsiteName']='10';
+$y = $b; $y['CampsiteID']='3002'; $y['CampsiteName']='010';
+foreach ([$x,$y] as $raw) $insert->execute([$raw['CampsiteID'],'124',json_encode($raw)]);
+$old = llama_ridb_import_upsert_site($db,4,'3001',llama_ridb_import_site_payload($x,[]),'124',$x);
+$db->exec("UPDATE place_campsites SET site_name='Curated name' WHERE id=".$old);
+llama_ridb_import_upsert_site_facts($db,$old,'3001',['max_people'=>8]);
+$plan = llama_ridb_site_source_plan($db,$db,'124','3002');
+check($plan['target']===$old && $plan['primary_id']==='3001','Existing primary identity retained even if another source selected');
+check(llama_ridb_site_source_confirm($db,$db,'124','3002',$plan['fingerprint'],1)===$old,'Existing canonical Site preserved');
+$stored = $db->query('SELECT c.site_name,f.max_people,f.max_vehicle_length_ft FROM place_campsites c JOIN place_campsite_facts f ON f.campsite_id=c.id WHERE c.id='.$old)->fetch(PDO::FETCH_ASSOC);
+check($stored['site_name']==='Curated name' && (int)$stored['max_people']===8 && (int)$stored['max_vehicle_length_ft']===45,'Curated answers preserved; absent data filled');
+echo "RIDB confirmed source groups MariaDB regression passed\n";

@@ -735,7 +735,6 @@ function llama_ridb_complete_campsite_import(
             $placeId
         );
 
-    $links = llama_ridb_site_links($mainDb,$placeId);
     $siteCount = 0;
     $featureCount = 0;
     $mediaCount = 0;
@@ -743,6 +742,8 @@ function llama_ridb_complete_campsite_import(
     $mainDb->beginTransaction();
 
     try {
+        llama_ridb_site_lock_place($mainDb,$placeId);
+        $links = llama_ridb_site_links($mainDb,$placeId);
         foreach (
             $productionSites
             as $siteId => $campsiteId

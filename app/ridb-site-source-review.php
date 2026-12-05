@@ -128,8 +128,9 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
             }
         }
     }
-    $combined['payload']['identity']['site_code'] = $e['name'];
-    $combined['payload']['identity']['site_name'] = $e['name'];
+    $primaryEvidence = llama_ridb_site_source_evidence($group[$primaryKey],$facilityId);
+    $combined['payload']['identity']['site_code'] = $primaryEvidence['name'];
+    $combined['payload']['identity']['site_name'] = $primaryEvidence['name'];
     $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current],JSON_THROW_ON_ERROR));
     return $combined + ['place_id'=>$placeId,'facility_id'=>$facilityId,'primary_id'=>$selectedId,'target'=>$target,
         'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current];
