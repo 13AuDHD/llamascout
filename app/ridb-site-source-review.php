@@ -192,3 +192,77 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
         throw $e;
     }
 }
+
+
+/** A blank provider label is not a Site number. Review one distinct physical
+ * picnic unit against the whole cached facility and current canonical inventory.
+ */
+function llama_ridb_unnamed_picnic_plan(PDO $db, PDO $ridbDb, string $facilityId, string $sourceId): array
+{
+    if (!llama_ridb_site_links_ready($db)) throw new RuntimeException('Install the Site source links migration first.');
+    $placeId = llama_ridb_import_find_place($db,$facilityId);
+    if ($placeId === null) throw new RuntimeException('Import the Place first.');
+    $all = llama_ridb_safe_cached_campsites($ridbDb,$facilityId);
+    $raw = $all['site:'.$sourceId] ?? [];
+    if (!llama_ridb_site_unnamed_picnic($raw,$facilityId,$sourceId))
+        throw new RuntimeException('Select a genuinely unnamed picnic source record.');
+    if (llama_ridb_site_link_owner($db,$sourceId) !== null)
+        throw new RuntimeException('This source already has a confirmed Site association.');
+    $owner = $db->prepare("SELECT id FROM place_campsites WHERE source_provider='ridb' AND source_external_id=?");
+    $owner->execute([$sourceId]);
+    if ($owner->fetchColumn() !== false) throw new RuntimeException('This source already belongs to a Site, including archived Sites.');
+    $existing = llama_ridb_site_existing_rows($db,$placeId);
+    usort($existing,static fn(array $a,array $b): int => (int)$a['id'] <=> (int)$b['id']);
+    $localName = 'Picnic site (RIDB '.$sourceId.')';
+    foreach ($existing as $site) {
+        foreach (['site_code','site_name'] as $field) {
+            if (llama_ridb_site_candidate_label($site[$field] ?? '') === llama_ridb_site_candidate_label($localName))
+                throw new RuntimeException('A Site already uses this local label; review that Site instead.');
+        }
+    }
+    $attributes = llama_ridb_safe_cached_attributes($ridbDb,$sourceId);
+    $embedded = $raw['ATTRIBUTES'] ?? $raw['Attributes'] ?? $raw['attributes'] ?? [];
+    if (!$attributes && is_array($embedded)) $attributes = $embedded;
+    $payload = llama_ridb_import_site_payload($raw,$attributes);
+    if (($payload['identity']['site_type'] ?? '') !== 'picnic_site')
+        throw new RuntimeException('This source is not a canonical picnic Site.');
+    $payload['identity']['site_code'] = null;
+    $payload['identity']['site_name'] = $localName;
+    $links = llama_ridb_site_links($db,$placeId);
+    ksort($links,SORT_STRING);
+    $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$sourceId,$all,$attributes,$existing,$links],JSON_THROW_ON_ERROR));
+    return ['place_id'=>$placeId,'raw'=>$raw,'attributes'=>$attributes,'payload'=>$payload,
+        'existing'=>$existing,'fingerprint'=>$fingerprint,'local_name'=>$localName];
+}
+
+function llama_ridb_unnamed_picnic_confirm(PDO $db, PDO $ridbDb, string $facilityId, string $sourceId,
+    string $fingerprint, string $corroboration, int $userId): int
+{
+    $corroboration = trim($corroboration);
+    if ($userId < 1 || strlen($corroboration)<12 || strlen($corroboration)>1500)
+        throw new InvalidArgumentException('Describe the evidence that this is a distinct physical picnic Site (12 to 1500 characters).');
+    $placeId = llama_ridb_import_find_place($db,$facilityId);
+    if ($placeId === null) throw new RuntimeException('Place not imported.');
+    $db->beginTransaction();
+    try {
+        llama_ridb_site_lock_place($db,$placeId);
+        $plan = llama_ridb_unnamed_picnic_plan($db,$ridbDb,$facilityId,$sourceId);
+        if ($plan['place_id'] !== $placeId || !hash_equals($plan['fingerprint'],$fingerprint))
+            throw new RuntimeException('Source data or Site inventory changed. Inspect again before confirming.');
+        $payload = $plan['payload'];
+        $siteId = llama_ridb_import_upsert_site($db,$placeId,$sourceId,$payload,$facilityId,$plan['raw']);
+        llama_ridb_import_upsert_site_facts($db,$siteId,$sourceId,$payload['facts']);
+        llama_ridb_import_replace_site_features($db,$siteId,$sourceId,$payload['features']);
+        $snapshot = ['raw'=>$plan['raw'],'attributes'=>$plan['attributes'],'payload'=>$payload,
+            'review_kind'=>'distinct_unnamed_picnic','corroboration'=>$corroboration];
+        $stmt = $db->prepare('INSERT INTO place_campsite_ridb_sources
+            (source_external_id,place_id,campsite_id,facility_id,source_snapshot,confirmed_by_user_id)
+            VALUES (?,?,?,?,?,?)');
+        $stmt->execute([$sourceId,$placeId,$siteId,$facilityId,json_encode($snapshot,JSON_THROW_ON_ERROR),$userId]);
+        $db->commit();
+        return $siteId;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
