@@ -592,7 +592,8 @@ function llama_scout_report_record_approved_update(
     array $submittedPhotos,
     array $permanentPhotoPaths,
     bool $allowIdentityOnly = false,
-    array $siteIdentityChanges = []
+    array $siteIdentityChanges = [],
+    ?string $visitLength = null
 ): int {
     if ($updateId < 1) {
         throw new InvalidArgumentException('Invalid approved Place update identity.');
@@ -622,7 +623,7 @@ function llama_scout_report_record_approved_update(
         [
             'place_update_submission_id' => $updateId,
             'site_identity_changes' => $siteIdentityChanges,
-        ],
+        ] + ($visitLength !== null ? ['visit_length_of_stay' => $visitLength] : []),
         $allowIdentityOnly
     );
 }
