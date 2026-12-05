@@ -63,6 +63,33 @@ function llama_research_site_ai_evidence(array $raw,array $attrs,array $fields,a
     return ['sources'=>$sources,'fields'=>$fields,'structured_count'=>count($structured),'truncated'=>$truncated];
 }
 
+/** One bounded AI context per physical Site, not per reservation record. */
+function llama_research_site_ai_group_evidence(array $records,array $fields,array $identity): array
+{
+    $combined = llama_research_individual_group_extract($records);
+    foreach ($combined['facts'] + $combined['blocked'] as $key=>$_) unset($fields[$key]);
+    $attrs = [];
+    foreach ($records as $record) $attrs = array_merge($attrs,$record['attrs']);
+    $screen = llama_research_site_ai_evidence([],$attrs,$fields,$identity);
+    $fields = $screen['fields'];
+    $sources = []; $seen = []; $remaining = 24000; $truncated = false;
+    foreach ($records as $id=>$record) {
+        $one = llama_research_site_ai_evidence($record['raw'],$record['attrs'],$fields,[
+            'ridb_site_id'=>(string)$id,'ridb_facility_id'=>$record['facility']]);
+        $fields = array_intersect_key($fields,$one['fields']);
+        $truncated = $truncated || $one['truncated'];
+        foreach ($one['sources'] as $source) {
+            $text = $source['text'];
+            if (isset($seen[$text])) continue;
+            if (strlen($text)>$remaining) { $truncated = true; continue; }
+            $remaining -= strlen($text);
+            $seen[$text] = true;
+            $sources[] = $source;
+        }
+    }
+    return ['sources'=>$sources,'fields'=>$fields,'structured_count'=>count($combined['facts']),'truncated'=>$truncated];
+}
+
 function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $siteId,?array $models=null): array
 {
     if ($placeId<1 || $siteId<1) throw new InvalidArgumentException('Choose one individual Site.');
@@ -72,26 +99,17 @@ function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $sit
     $model = $models[$siteId] ?? null;
     if (!$model) throw new InvalidArgumentException('Site is not active at this Place.');
     $sourceId = $model['ridb_site_id'];
-    if (!preg_match('/^[0-9]{1,20}$/D',$sourceId)) throw new InvalidArgumentException('Site has no RIDB source.');
     $stmt = $cache->prepare('SELECT ridb_campsite_id,ridb_facility_id,source_json FROM ridb_campsites
         WHERE ridb_campsite_id=? LIMIT 2');
-    $stmt->execute([$sourceId]);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    $row = count($rows) === 1 ? $rows[0] : null;
-    if (!$row || !in_array((string)$row['ridb_facility_id'],$model['ridb_facility_ids'],true)) {
-        throw new InvalidArgumentException('No unambiguous cached Site record linked to this Place.');
-    }
-    $raw = json_decode((string)$row['source_json'],true);
-    if (!is_array($raw) || (string)llama_ridb_record_value($raw,['CampsiteID','campsiteID'],'') !== $sourceId) {
-        throw new InvalidArgumentException('Cached Site identity mismatch.');
-    }
-    $identity = ['site_id'=>$siteId,'site_label'=>$model['label'],'ridb_site_id'=>$sourceId,
-        'ridb_facility_id'=>(string)$row['ridb_facility_id']];
-    $stmt = $cache->prepare('SELECT attribute_name,attribute_value FROM ridb_campsite_attributes
+    $attrStmt = $cache->prepare('SELECT attribute_name,attribute_value FROM ridb_campsite_attributes
         WHERE ridb_campsite_id=? ORDER BY id LIMIT 1001');
-    $stmt->execute([$sourceId]);
-    $attrs = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    if (count($attrs)>1000) throw new InvalidArgumentException('Cached attribute limit exceeded.');
+    $records = llama_research_individual_source_records($stmt,$attrStmt,$model,$model['ridb_facility_ids']);
+    $identity = ['site_id'=>$siteId,'site_label'=>$model['label'],'ridb_site_id'=>$sourceId,
+        'ridb_facility_id'=>$records[$sourceId]['facility']];
+    if (isset($model['ridb_group_identity'])) {
+        $identity['ridb_group_identity'] = $model['ridb_group_identity'];
+        $identity['ridb_site_ids'] = array_map('strval',array_keys($records));
+    }
     $form = admin_place_site_applicability_input($model['values']);
     $form['type'] = (string)$model['place_type'];
     $fields = llama_research_individual_site_fields();
@@ -100,7 +118,7 @@ function llama_research_site_ai_context(PDO $db,PDO $cache,int $placeId,int $sit
             || array_key_exists($key,$model['baseline']) || array_key_exists($key,$model['imported'])
             || !llama_research_question_may_apply($form,llama_report_question($key))) unset($fields[$key]);
     }
-    $evidence = llama_research_site_ai_evidence($raw,$attrs,$fields,$identity);
+    $evidence = llama_research_site_ai_group_evidence($records,$fields,$identity);
     return ['id'=>$placeId,'name'=>(string)$place['name'],'site_count'=>count($models),
         'individual_site'=>$identity,'ridb_id'=>$identity['ridb_facility_id'],'ridb_ids'=>[$identity['ridb_facility_id']],
         'sources'=>$evidence['sources'],'source'=>implode("\n\n",array_column($evidence['sources'],'text')),

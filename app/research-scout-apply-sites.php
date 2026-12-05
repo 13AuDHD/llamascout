@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/research-scout-reviews.php';
 require_once __DIR__ . '/research-scout-individual-fields.php';
+require_once __DIR__ . '/ridb-site-identity.php';
 
 /** Plan only canonical, active campsite records. Effective inherited answers,
  * direct overrides, explicit Unknown, and imported baselines are protected. */
@@ -66,7 +67,8 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
                         $matchesIdentity = hash_equals(llama_research_broad_site_identity((int)$siteId,$model),(string)$item['site_identity']);
                     } else {
                         $matchesIdentity = ($model['ridb_site_id'] ?? '') === $item['ridb_site_id']
-                            && in_array($item['ridb_facility_id'],$model['ridb_facility_ids'] ?? [],true);
+                            && in_array($item['ridb_facility_id'],$model['ridb_facility_ids'] ?? [],true)
+                            && (string)($item['ridb_group_identity'] ?? '') === (string)($model['ridb_group_identity'] ?? '');
                     }
                     if (!$matchesIdentity) {
                         $rows[$hash]['status'] = 'target_changed';
@@ -139,6 +141,11 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
         $sourceIds[(int)$source['id']] = (string)$source['source_external_id'];
     }
     $facilityIds = llama_research_pilot_linked_ids($db,$placeId);
+    $groups = [];
+    foreach (llama_ridb_site_links($db,$placeId) as $key=>$link) {
+        if (empty($link['verified_site_id']) || !(int)$link['is_active']) continue;
+        $groups[(int)$link['campsite_id']][$key] = $link;
+    }
     $catalog = [];
     foreach (llama_report_targets($db,$placeId) as $target) {
         if ($target['scope']==='site' && $target['source']==='campsite_record') $catalog[$target['id']] = $target;
@@ -158,6 +165,13 @@ function llama_research_apply_site_models(PDO $db,int $placeId): array
         $model['place_type'] = $values['type'] ?? '';
         $model['ridb_site_id'] = $sourceIds[$id] ?? '';
         $model['ridb_facility_ids'] = $facilityIds;
+        $model['ridb_source_group'] = $groups[$id] ?? [];
+        if ($model['ridb_source_group']) {
+            ksort($model['ridb_source_group'],SORT_STRING);
+            $model['ridb_group_identity'] = hash('sha256',serialize(array_map(static fn(array $link): array =>
+                [$link['source_external_id'],$link['facility_id'],hash('sha256',$link['source_snapshot'])],
+                $model['ridb_source_group'])));
+        }
         $model['label'] = (string)($targets[$id]['label'] ?? ('Site #'.$id));
         $model['imported'] = array_filter($imported,static fn($value): bool =>
             $value !== null && $value !== '' && $value !== llama_place_report_unanswered_token());

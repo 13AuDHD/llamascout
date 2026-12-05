@@ -139,3 +139,26 @@ $conflict=array_replace($fixture,['value'=>'0']);
 $assert(!llama_research_broad_validate($ctx,['proposals'=>[$fixture,$conflict]],[$blog])['proposals'],'Conflicting values rejected.');
 $assert(!llama_research_broad_validate($ctx,['proposals'=>[$fixture]],[])['proposals'],'Invented/unreturned source rejected.');
 echo "PASS: Research results render grouped available answers, exact scoped selections, saved/rejected separation, and collapsed evidence; broad public web source, target, notes and review protections.\n";
+
+
+require_once dirname(__DIR__,2).'/app/research-scout-site-ai.php';
+$records = [
+    '101'=>['raw'=>['CampsiteAccessible'=>false,'CampsiteNotes'=>'First source note.'],'attrs'=>[
+        ['attribute_name'=>'Max Num of People','attribute_value'=>'4']], 'label'=>'RIDB 101','facility'=>'55'],
+    '102'=>['raw'=>['CampsiteAccessible'=>true,'CampsiteNotes'=>'Second source note.'],'attrs'=>[
+        ['attribute_name'=>'Max Num of People','attribute_value'=>'6'],
+        ['attribute_name'=>'Max Vehicle Length','attribute_value'=>'45']], 'label'=>'RIDB 102','facility'=>'55']
+];
+$group = llama_research_individual_group_extract($records);
+$assert($group['facts']['max_vehicle_length_feet']['value']==='45' && $group['facts']['max_vehicle_length_feet']['source_label']==='RIDB 102',
+    'Complementary alias fact and actual provenance retained.');
+$assert(isset($group['blocked']['max_people'],$group['blocked']['site_accessible']) && !isset($group['facts']['max_people']),
+    'Cross-source disagreements withheld.');
+$identity = ['ridb_site_id'=>'101','ridb_site_ids'=>['101','102'],'ridb_facility_id'=>'55'];
+$fields = array_fill_keys(['max_people','site_accessible','max_vehicle_length_feet','environment_notes'],[]);
+$evidence = llama_research_site_ai_group_evidence($records,$fields,$identity);
+$assert(!isset($evidence['fields']['max_people'],$evidence['fields']['site_accessible'],$evidence['fields']['max_vehicle_length_feet'])
+    && count($evidence['sources'])===2,'One AI context uses both sources and excludes known or disputed structured facts.');
+$assert(llama_research_site_web_url('https://www.recreation.gov/camping/campsites/102',$identity)
+    && !llama_research_site_web_url('https://www.recreation.gov/camping/campsites/103',$identity),'Only confirmed exact Site pages accepted.');
+echo "PASS: linked RIDB Site research evidence and conflict protection.\n";
