@@ -17,6 +17,7 @@ const keys = [
     'amenity_bear_box',
     'site_potable_water',
     'amenity_lantern_post',
+    'extra_vehicle_fee', 'discounts_available',
 ];
 const source = {
     amenity_fire_ring: '1',
@@ -68,7 +69,10 @@ const html = '<!doctype html><html><body>'
     + '<label data-admin-overwrite-site-panel hidden>'
     + '<input type="checkbox" data-admin-overwrite-site-answers>'
     + 'Overwrite existing Site answers</label>'
-    + keys.map(field).join('')
+    + keys.filter(key => !['extra_vehicle_fee','discounts_available'].includes(key)).map(field).join('')
+    + '<label data-report-field="extra_vehicle_fee"><input type="number" step=".01" name="extra_vehicle_fee"></label>'
+    + '<div data-report-field="discounts_available"><input type="checkbox" name="discounts_available[]" value="senior">'
+    + '<input type="checkbox" name="discounts_available[]" value="disability_access"></div>'
     + '</details>'
     + '<div class="admin-place-report-savebar">'
     + '<button type="button" data-place-report-admin-save>Save Place Report</button>'
@@ -231,6 +235,25 @@ w.eval(script);
     query('[data-admin-multiple-all]').click();
     assert.equal(query('[data-admin-multiple-count]').textContent, '3 selected');
     assert.equal(selected('amenity_fire_ring'), '', 'All three Sites have mixed answers');
+
+    changeTarget('all-sites');
+    const fee = query('[name="extra_vehicle_fee"]');
+    fee.value = '8.00';
+    fee.dispatchEvent(new w.Event('input', {bubbles:true}));
+    for (const checkbox of d.querySelectorAll('[name="discounts_available[]"]')) {
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new w.Event('change',{bubbles:true}));
+    }
+    query('[data-place-report-admin-save]').click();
+    await settled();
+    assert.equal(requests.length,5);
+    assert.deepEqual(requests[4].payload,{
+        answers:{extra_vehicle_fee:'8.00',discounts_available:['senior','disability_access']},
+        overwrite:false
+    },'Actual changed currency and discount controls must reach bulk save');
+    changeTarget('campsite_record:2');
+    assert.equal(Number(fee.value),8);
+    assert.equal(d.querySelectorAll('[name="discounts_available[]"]:checked').length,2);
 
     dom.window.close();
     console.log('PASS: All Sites common Yes/No prefill, mixed/Unknown, per-Site switching, '
