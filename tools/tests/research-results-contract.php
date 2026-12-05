@@ -54,4 +54,36 @@ if (isset($argv[1])) {
     $html = preg_replace('/<script defer[^>]*><\\/script>/','',$html);
     file_put_contents($argv[1],'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--background:#141714;--surface:#202320;--text:#f3f4f3;--text-muted:#b8bcb8;--border:#494d49;--place-accent:#70a77b}body{font:16px system-ui;background:var(--background);color:var(--text);margin:16px}a{color:var(--text)}.admin-button{display:inline-flex;align-items:center;padding:8px 12px;background:#355d3b;color:white;border:1px solid #657967;border-radius:8px;box-sizing:border-box;font:inherit;cursor:pointer}.admin-button.is-muted{background:var(--surface)}'.$css.'</style></head><body><main class="research-workspace">'.$html.'</main><script>'.$js.'</script></body></html>');
 }
-echo "PASS: Research results render grouped available answers, exact scoped selections, saved/rejected separation, and collapsed evidence.\n";
+require_once dirname(__DIR__,2).'/app/research-scout-visitor.php';
+require_once dirname(__DIR__,2).'/app/research-scout-batch.php';
+$url='https://www.recreation.gov/camping/campgrounds/233250';
+$assert(llama_research_visitor_source_url($url) && !llama_research_visitor_source_url('https://www.recreation.gov/api/reviews')
+    && !llama_research_visitor_source_url('https://127.0.0.1/reviews') && !llama_research_visitor_source_url($url.'?token=secret'),
+    'Visitor research only accepts public HTTPS page identities, not internal APIs or secrets.');
+$assert(llama_research_visitor_page_consulted($url,[$url]) && !llama_research_visitor_page_consulted($url,['https://www.recreation.gov/camping/campgrounds/1']),
+    'Visitor web evidence must be from the selected page.');
+$siteQuestion=llama_research_individual_site_fields()['amenity_picnic_table'];
+$ctx=['name'=>'Fixture campground','locality'=>'Colorado','source'=>'Site 17 has a picnic table. Site 18 has no picnic table.',
+    'visitor_source_url'=>$url,'visitor_place_fields'=>[],'visitor_site_fields'=>['amenity_picnic_table'=>$siteQuestion],
+    'visitor_targets'=>[17=>['site_id'=>17,'site_label'=>'Site 17','reference'=>'Site 17','ridb_site_id'=>'11','ridb_facility_id'=>'22','missing'=>['amenity_picnic_table']],
+        18=>['site_id'=>18,'site_label'=>'Site 18','reference'=>'Site 18','ridb_site_id'=>'12','ridb_facility_id'=>'22','missing'=>['amenity_picnic_table']]]];
+$fixture=['target_id'=>17,'reference'=>'Site 17','key'=>'amenity_picnic_table','value'=>'1','evidence'=>'Picnic table reported at Site 17.',
+    'anchor'=>'Site 17 has a picnic table','observation_date'=>''];
+$second=array_replace($fixture,['target_id'=>18,'reference'=>'Site 18','value'=>'0','evidence'=>'Site 18 reportedly lacks a picnic table.','anchor'=>'Site 18 has no picnic table']);
+$findings=llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$fixture,$second]],false,[]);
+$assert(count($findings['proposals'])===2 && $findings['proposals'][0]['site_id']===17 && $findings['proposals'][1]['value']==='0',
+    'Separate numbered Site observations from one comment page become distinct canonical proposals.');
+$assert(!isset($findings['proposals'][0]['anchor']) && count(llama_research_review_proposals($findings))===2
+    && !llama_research_auto_eligible($findings['proposals'][0],['22']),'No stored quote anchor; manual review only.');
+$bad=array_replace($fixture,['reference'=>'Site 18']);
+$assert(!llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$bad]],false,[])['proposals'],
+    'Do not redirect an observation to a different target.');
+$conflict=array_replace($fixture,['value'=>'0']);
+$assert(!llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$fixture,$conflict]],false,[])['proposals'],
+    'Conflicting claims cannot silently win.');
+$web=array_replace($fixture,['anchor'=>'']);
+$assert(!llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$web]],true,[])['proposals'],
+    'No provider-confirmed exact page, no web findings.');
+$assert(!llama_research_visitor_validate($ctx,['coverage'=>'unavailable','proposals'=>[$web]],true,[$url])['proposals'],
+    'Unavailable comment bodies never become facts.');
+echo "PASS: Research results render grouped available answers, exact scoped selections, saved/rejected separation, and collapsed evidence; visitor source, target and review protections.\n";

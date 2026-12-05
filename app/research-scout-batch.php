@@ -220,7 +220,7 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
  */
 function llama_research_auto_eligible(array $item,array $linkedIds,array $agencyPages=[]): bool
 {
-    if (!in_array($item['scope'] ?? '',['place','site'],true)
+    if (!empty($item['visitor_observation']) || !in_array($item['scope'] ?? '',['place','site'],true)
         || trim((string)($item['evidence'] ?? '')) === '') return false;
     // Notes and contact links are preserved as research candidates, but
     // free-form generated text or contact details require review. Numeric
