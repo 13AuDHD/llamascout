@@ -2306,7 +2306,7 @@ window.LlamaPlaceReportForm
         const saveStatus = form.querySelector('[data-draft-save-status]');
         // Keep the existing submit control accessible from any Add Site card.
         // Its native required-field validation still applies.
-        const visitSubmit = form.id === 'add-site-main-form'
+        const visitSubmit = form.querySelector('[data-scout-card-group="Visit Details"]')
             ? form.querySelector('button[name="submit_for_review"]') : null;
         const movable = [save, saveStatus, visitSubmit].filter(Boolean).map(node => {
             const anchor = document.createComment('guided draft control original position');
