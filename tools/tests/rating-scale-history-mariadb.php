@@ -51,6 +51,10 @@ $place=llama_scout_report_record_approved($db,$identity,$target,$answers,8,'Revi
 $db->commit();
 unlink($absolute);
 
+$db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
+require_once $root.'/app/place-report/site-booking.php';
+
 // Read real MariaDB history with the production ranking query, but roll back
 // these extra fixture observations before testing the scale migration.
 $db->beginTransaction();
@@ -78,6 +82,21 @@ try {
     $assert(llama_report_site_carrier_history($db,42,[5],2)===[]
         && array_keys(llama_report_site_carrier_history($db,42,[6],1))===[6],
         'Catalog history excludes incompatible scales and nonrequested Sites.');
+    $db->exec("INSERT INTO place_report_scoped_answers VALUES
+        (42,'site','campsite_record',8,'connectivity_att','4'),
+        (42,'site','campsite_record',8,'connectivity_t_mobile','5'),
+        (42,'site','campsite_record',8,'connectivity_verizon','3'),
+        (42,'site','campsite_record',9,'connectivity_att','5'),
+        (42,'site','campsite_record',99,'connectivity_att','5')");
+    $db->exec("INSERT INTO place_report_current_answers VALUES
+        (42,'site','campsite_record',8,'connectivity_t_mobile','answered','2'),
+        (42,'site','campsite_record',9,'connectivity_att','unknown','null'),
+        (42,'site','campsite_record',10,'connectivity_overall','answered','5')");
+    $scores=llama_authorized_site_cell_ratings($db,42,[5,6,8,9,10],'developed-campground');
+    $assert(array_keys($scores)===[5,6,8] && abs($scores[5]-5/3)<0.000001
+        && $scores[6]===5.0 && $scores[8]===3.0,
+        'Real catalog reads combine exact-target history, legacy and canonical answers; Unknown suppresses stale fallback.');
+
 } finally { $db->rollBack(); }
 $db->prepare("INSERT INTO resources (id,resource_type,name,latitude,longitude,status,parent_place_id,created_by,experience_json)
     VALUES (1,'restroom_facility','Facility',37.4,-107.5,'available',42,7,?)")->execute([llama_scout_report_json([
@@ -198,8 +217,6 @@ $db->exec('ALTER TABLE place_details ADD COLUMN wildlife_activity TINYINT NULL')
 $assert(count(llama_rating_migration_legacy_column_operations($inventory,$db))===count($actualOps)+1,
     'Present optional mirror remains a conversion destination.');
 $db->exec('ALTER TABLE place_details DROP COLUMN wildlife_activity');
-$db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
-$db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_season_answers (id INT PRIMARY KEY,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,target_scope VARCHAR(16)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_drafts (id INT PRIMARY KEY,form_data JSON) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_submissions (id INT PRIMARY KEY,submission_data JSON,revision_history JSON) ENGINE=InnoDB");
