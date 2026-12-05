@@ -55,35 +55,43 @@ if (isset($argv[1])) {
     file_put_contents($argv[1],'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--background:#141714;--surface:#202320;--text:#f3f4f3;--text-muted:#b8bcb8;--border:#494d49;--place-accent:#70a77b}body{font:16px system-ui;background:var(--background);color:var(--text);margin:16px}a{color:var(--text)}.admin-button{display:inline-flex;align-items:center;padding:8px 12px;background:#355d3b;color:white;border:1px solid #657967;border-radius:8px;box-sizing:border-box;font:inherit;cursor:pointer}.admin-button.is-muted{background:var(--surface)}'.$css.'</style></head><body><main class="research-workspace">'.$html.'</main><script>'.$js.'</script></body></html>');
 }
 require_once dirname(__DIR__,2).'/app/research-scout-visitor.php';
+require_once dirname(__DIR__,2).'/app/research-scout-broad.php';
 require_once dirname(__DIR__,2).'/app/research-scout-batch.php';
 $url='https://www.recreation.gov/camping/campgrounds/233250';
-$assert(llama_research_visitor_source_url($url) && !llama_research_visitor_source_url('https://www.recreation.gov/api/reviews')
-    && !llama_research_visitor_source_url('https://127.0.0.1/reviews') && !llama_research_visitor_source_url($url.'?token=secret'),
-    'Visitor research only accepts public HTTPS page identities, not internal APIs or secrets.');
-$assert(llama_research_visitor_page_consulted($url,[$url]) && !llama_research_visitor_page_consulted($url,['https://www.recreation.gov/camping/campgrounds/1']),
-    'Visitor web evidence must be from the selected page.');
-$siteQuestion=llama_research_individual_site_fields()['amenity_picnic_table'];
-$ctx=['name'=>'Fixture campground','locality'=>'Colorado','source'=>'Site 17 has a picnic table. Site 18 has no picnic table.',
-    'visitor_source_url'=>$url,'visitor_place_fields'=>[],'visitor_site_fields'=>['amenity_picnic_table'=>$siteQuestion],
-    'visitor_targets'=>[17=>['site_id'=>17,'site_label'=>'Site 17','reference'=>'Site 17','ridb_site_id'=>'11','ridb_facility_id'=>'22','missing'=>['amenity_picnic_table']],
-        18=>['site_id'=>18,'site_label'=>'Site 18','reference'=>'Site 18','ridb_site_id'=>'12','ridb_facility_id'=>'22','missing'=>['amenity_picnic_table']]]];
-$fixture=['target_id'=>17,'reference'=>'Site 17','key'=>'amenity_picnic_table','value'=>'1','evidence'=>'Picnic table reported at Site 17.',
-    'anchor'=>'Site 17 has a picnic table','observation_date'=>''];
-$second=array_replace($fixture,['target_id'=>18,'reference'=>'Site 18','value'=>'0','evidence'=>'Site 18 reportedly lacks a picnic table.','anchor'=>'Site 18 has no picnic table']);
-$findings=llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$fixture,$second]],false,[]);
-$assert(count($findings['proposals'])===2 && $findings['proposals'][0]['site_id']===17 && $findings['proposals'][1]['value']==='0',
-    'Separate numbered Site observations from one comment page become distinct canonical proposals.');
-$assert(!isset($findings['proposals'][0]['anchor']) && count(llama_research_review_proposals($findings))===2
-    && !llama_research_auto_eligible($findings['proposals'][0],['22']),'No stored quote anchor; manual review only.');
-$bad=array_replace($fixture,['reference'=>'Site 18']);
-$assert(!llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$bad]],false,[])['proposals'],
-    'Do not redirect an observation to a different target.');
+$assert(llama_research_visitor_source_url($url),'Old visitor history stays readable.');
+$blog='https://camping-guide.org/colorado/fixture-campground';
+$assert(llama_research_broad_source_url($blog) && !llama_research_broad_source_url('https://www.recreation.gov/api/reviews')
+    && !llama_research_broad_source_url('https://127.0.0.1/reviews') && !llama_research_broad_source_url($url.'?token=secret')
+    && !llama_research_broad_source_url('https://www.campendium.com/campground'),
+    'General public web research accepts broader sources but excludes private URLs and known restricted platforms.');
+$siteFields=llama_research_individual_site_fields(true);
+$assert(isset($siteFields['environment_notes']) && !isset($siteFields['environment_shade']),
+    'Qualitative environmental notes are allowed; invented scores remain excluded.');
+$siteQuestion=$siteFields['amenity_picnic_table'];
+$model=['label'=>'Site 3','values'=>[],'ridb_site_id'=>'','place_type'=>'developed-campground','overrides'=>[],'baseline'=>[],'imported'=>[]];
+$identity=llama_research_broad_site_identity(17,$model);
+$ctx=['name'=>'Fixture campground','locality'=>'Colorado','place_fields'=>[],
+    'site_fields'=>['amenity_picnic_table'=>$siteQuestion,'environment_notes'=>$siteFields['environment_notes']],
+    'targets'=>[17=>['site_id'=>17,'site_label'=>'Site 3','reference'=>'Site 3','site_identity'=>$identity,'missing'=>['amenity_picnic_table','environment_notes']],
+        18=>['site_id'=>18,'site_label'=>'Site 4','reference'=>'Site 4','site_identity'=>str_repeat('b',64),'missing'=>['amenity_picnic_table']]]];
+$payload=llama_research_broad_payload($ctx);
+$assert($payload['tools']===[['type'=>'web_search']] && $payload['max_tool_calls']===3
+    && str_contains($payload['instructions'],'independent camping guides/blogs'),'One broad request without the official-domain allowlist.');
+$fixture=['target_id'=>17,'reference'=>'Site 3','key'=>'amenity_picnic_table','value'=>'1','evidence'=>'Picnic table reported at Site 3.','source_url'=>$blog];
+$shade=array_replace($fixture,['key'=>'environment_notes','value'=>'Camping guide reports substantial afternoon shade.','evidence'=>'Substantial afternoon shade reported for Site 3.']);
+$findings=llama_research_broad_validate($ctx,['proposals'=>[$fixture,$shade]],[$blog]);
+$assert(count($findings['proposals'])===2 && $findings['proposals'][0]['site_id']===17
+    && count(llama_research_review_proposals($findings))===2 && !llama_research_auto_eligible($findings['proposals'][0],[]),
+    'Useful Site facts and shade notes from a non-government source are reviewable; no automatic application.');
+$proposals=llama_research_review_proposals($findings);
+$states=array_fill_keys(array_keys($proposals),['decision'=>'approved']);
+$plan=llama_research_apply_site_plan([17=>$model],$proposals,$states);
+$assert($plan['write_count']===2,'Reviewed broad proposals can fill a local Site without RIDB identity.');
+$model['label']='Site 5';
+$assert(llama_research_apply_site_plan([17=>$model],$proposals,$states)['write_count']===0,'Renamed Site identity rejects stale findings.');
+$bad=array_replace($fixture,['reference'=>'Site 4']);
+$assert(!llama_research_broad_validate($ctx,['proposals'=>[$bad]],[$blog])['proposals'],'Wrong Site reference rejected.');
 $conflict=array_replace($fixture,['value'=>'0']);
-$assert(!llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$fixture,$conflict]],false,[])['proposals'],
-    'Conflicting claims cannot silently win.');
-$web=array_replace($fixture,['anchor'=>'']);
-$assert(!llama_research_visitor_validate($ctx,['coverage'=>'review_text_read','proposals'=>[$web]],true,[])['proposals'],
-    'No provider-confirmed exact page, no web findings.');
-$assert(!llama_research_visitor_validate($ctx,['coverage'=>'unavailable','proposals'=>[$web]],true,[$url])['proposals'],
-    'Unavailable comment bodies never become facts.');
-echo "PASS: Research results render grouped available answers, exact scoped selections, saved/rejected separation, and collapsed evidence; visitor source, target and review protections.\n";
+$assert(!llama_research_broad_validate($ctx,['proposals'=>[$fixture,$conflict]],[$blog])['proposals'],'Conflicting values rejected.');
+$assert(!llama_research_broad_validate($ctx,['proposals'=>[$fixture]],[])['proposals'],'Invented/unreturned source rejected.');
+echo "PASS: Research results render grouped available answers, exact scoped selections, saved/rejected separation, and collapsed evidence; broad public web source, target, notes and review protections.\n";

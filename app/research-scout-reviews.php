@@ -18,19 +18,24 @@ function llama_research_review_proposals(array $result): array
             if (!is_string($item[$key] ?? null)) throw new RuntimeException('Invalid saved proposal field.');
         }
         $visitor = ($item['visitor_observation'] ?? false) === true;
+        $broad = ($item['broad_research'] ?? false) === true;
+        if ($broad) require_once __DIR__ . '/research-scout-broad.php';
+        if ($broad && ($visitor || empty($item['external']) || !in_array($item['scope'],['place','site'],true)
+            || !llama_research_broad_source_url($item['source_url']))) throw new RuntimeException('Invalid broad research source.');
         if ($visitor) require_once __DIR__ . '/research-scout-visitor.php';
         if ($visitor && (!$item['external'] || $item['scope']==='all_sites'
             || !llama_research_visitor_source_url($item['source_url']))) throw new RuntimeException('Invalid visitor source.');
         if (!in_array($item['scope'],['place','all_sites','site'],true)
             || !is_bool($item['external'] ?? null)
-            || ($item['external'] && !$visitor && !llama_research_pilot_web_url($item['source_url']))
+            || ($item['external'] && !$visitor && !$broad && !llama_research_pilot_web_url($item['source_url']))
             || (!$item['external'] && $item['source_url'] !== '')) {
             throw new RuntimeException('Invalid saved proposal scope or source.');
         }
         if ($item['scope'] === 'site' && (!is_int($item['site_id'] ?? null) || $item['site_id'] < 1
             || !is_string($item['site_label'] ?? null)
-            || !is_string($item['ridb_site_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_site_id'])
-            || !is_string($item['ridb_facility_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_facility_id']))) {
+            || ($broad ? (!is_string($item['site_identity'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D',$item['site_identity']))
+                : (!is_string($item['ridb_site_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_site_id'])
+                || !is_string($item['ridb_facility_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_facility_id']))))) {
             throw new RuntimeException('Invalid individual Site identity.');
         }
         $snapshot = $item;
@@ -118,7 +123,7 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
                 reviewer_user_id=VALUES(reviewer_user_id),reviewed_at=UTC_TIMESTAMP()');
         $changed = [];
         foreach ($hashes as $hash) {
-            if ($automatic && !empty($proposals[$hash]['visitor_observation'])) throw new InvalidArgumentException('Visitor observations require explicit human review.');
+            if ($automatic && (!empty($proposals[$hash]['visitor_observation']) || !empty($proposals[$hash]['broad_research']))) throw new InvalidArgumentException('Public web observations require explicit human review.');
             if (($states[$hash]['decision'] ?? 'pending') === $decision) continue;
             if (!empty($states[$hash]['applied_at'])) {
                 throw new InvalidArgumentException('An applied proposal cannot be returned to pending or rejected. Edit the questionnaire directly to correct it.');

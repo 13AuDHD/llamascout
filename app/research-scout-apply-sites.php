@@ -10,6 +10,7 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
 {
     $allowed = llama_research_pilot_site_fields();
     $individual = llama_research_individual_site_fields();
+    $broadIndividual = llama_research_individual_site_fields(true);
     $editable = array_fill_keys(admin_place_campsite_field_keys(),true);
     $rows = []; $candidates = []; $writes = [];
     foreach ($proposals as $hash=>$item) {
@@ -24,7 +25,8 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
             $row['status'] = 'applied';
         } elseif (($state['decision'] ?? '') === 'approved') {
             $row['status'] = 'invalid_value';
-            $question = $targetId === null ? ($allowed['all_sites:'.$key] ?? null) : ($individual[$key] ?? null);
+            $question = $targetId === null ? ($allowed['all_sites:'.$key] ?? null)
+                : (!empty($item['broad_research']) ? ($broadIndividual[$key] ?? null) : ($individual[$key] ?? null));
             $field = llama_report_question($key);
             try {
                 if (!$question || !$field || !isset($editable[$key]) || !empty($field['derived'])
@@ -59,8 +61,14 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
                 $item = $proposals[$hash];
                 if ($item['scope'] === 'site') {
                     if ((int)$item['site_id'] !== (int)$siteId) continue;
-                    if (($model['ridb_site_id'] ?? '') !== $item['ridb_site_id']
-                        || !in_array($item['ridb_facility_id'],$model['ridb_facility_ids'] ?? [],true)) {
+                    if (!empty($item['broad_research'])) {
+                        require_once __DIR__ . '/research-scout-broad.php';
+                        $matchesIdentity = hash_equals(llama_research_broad_site_identity((int)$siteId,$model),(string)$item['site_identity']);
+                    } else {
+                        $matchesIdentity = ($model['ridb_site_id'] ?? '') === $item['ridb_site_id']
+                            && in_array($item['ridb_facility_id'],$model['ridb_facility_ids'] ?? [],true);
+                    }
+                    if (!$matchesIdentity) {
                         $rows[$hash]['status'] = 'target_changed';
                         continue;
                     }

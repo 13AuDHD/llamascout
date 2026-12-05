@@ -5,7 +5,7 @@ require_once __DIR__ . '/research-scout-budget.php';
 require_once __DIR__ . '/admin-place-report.php';
 
 /** Research candidates are reviewed facts, never firsthand observations. */
-function llama_research_pilot_fields(array $base, array $current): array
+function llama_research_pilot_fields(array $base, array $current, bool $broad = false): array
 {
     $input = llama_place_report_form_input_from_data($base);
     // Current canonical answers take precedence over legacy columns.
@@ -21,7 +21,7 @@ function llama_research_pilot_fields(array $base, array $current): array
         if (!empty($current[$key]['recorded'])
             || llama_place_report_answer_state($base, $key) !== 'unanswered'
             || !llama_research_question_may_apply($input,$field)) continue;
-        $question = llama_research_inventory_question($field, 'place');
+        $question = llama_research_inventory_question($field, 'place', $broad);
         if ($question !== null) $fields[$key] = $question;
     }
     return $fields;
@@ -31,10 +31,15 @@ function llama_research_pilot_fields(array $base, array $current): array
  * Identity, computed nearby services, pricing-managed answers and firsthand
  * observations require their own workflows; no AI-generated visit history.
  */
-function llama_research_inventory_question(array $field,string $scope): ?array
+function llama_research_inventory_question(array $field,string $scope,bool $broad=false): ?array
 {
     $key = (string)($field['key'] ?? '');
     $group = (string)($field['approved_question_group'] ?? '');
+    // Preserve concrete qualitative details as attributed notes instead of
+    // inventing a score or a firsthand community observation.
+    if ($broad && in_array($key,['environment_notes','parking_notes','site_amenities_notes','sensory_summary','experience_summary'],true)
+        && !empty($field['approved_question']) && !empty($field['storage']) && empty($field['derived'])
+        && in_array($scope,(array)($field['report_scopes'] ?? []),true)) return llama_research_pilot_question($field,$scope);
     if (empty($field['approved_question']) || empty($field['storage']) || !empty($field['derived'])
         || !empty($field['location_field']) || !empty($field['pricing_managed'])
         || in_array($group,['nearest_services','experience_public','notes_public','history_public'],true)
@@ -702,9 +707,12 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
     if ($rates) {
         require_once __DIR__ . '/research-scout-rates-ai.php';
     }
-    $visitor = !empty($context['visitor_mode']);
-    if ($visitor) require_once __DIR__ . '/research-scout-visitor.php';
-    $payload = json_encode($visitor ? llama_research_visitor_payload($context,$web)
+    $broad = !empty($context['broad_mode']);
+    if ($broad) {
+        require_once __DIR__ . '/research-scout-broad.php';
+        if (!$web) throw new InvalidArgumentException('Broad research requires web search.');
+    }
+    $payload = json_encode($broad ? llama_research_broad_payload($context)
         : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web)), JSON_THROW_ON_ERROR);
     if (strlen($payload) > 100000) throw new RuntimeException('Pilot input too large.');
     $curl = curl_init('https://api.openai.com/v1/responses');
@@ -766,7 +774,7 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
                 'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,
                 'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
         }
-        if ($visitor) {
+        if ($broad) {
             $urls=[];
             foreach ($reply['output'] ?? [] as $item) {
                 if (($item['type'] ?? '')==='web_search_call') {
@@ -776,7 +784,7 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
                     foreach ($part['annotations'] ?? [] as $a) if (($a['type'] ?? '')==='url_citation' && is_string($a['url'] ?? null)) $urls[]=$a['url'];
                 }
             }
-            return llama_research_visitor_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$web,$urls)
+            return llama_research_broad_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$urls)
                 + ['input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
         }
         $diagnostics = null;
