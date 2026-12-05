@@ -1353,3 +1353,7 @@ input[type="checkbox"] {
 .place-update-form.is-scout-card-view .contribution-grid { grid-template-columns: minmax(0, 1fr); }
 .place-update-form.is-scout-card-view .contribution-grid > * { grid-column: 1 / -1; }
 .place-update-form.is-scout-card-view [data-contribution-actions] { position: sticky; bottom: 0; z-index: 2; }
+
+/* The contribution target, not the route, determines guided update accents. */
+.place-update-form[data-scout-target-scope="site"] { --scout-card-accent: #f2a44e; }
+.place-update-form[data-scout-target-scope="area"] { --scout-card-accent: #9765cb; }

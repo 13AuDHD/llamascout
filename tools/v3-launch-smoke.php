@@ -3098,7 +3098,37 @@ $check('Safety and Hazards keeps only approved independent questions', static fu
     }
 });
 
-$check('Cliff Exposure and No Cell Service are derived into Site Quick Warnings', static function () use ($assert): void {
+$check('Community ratings distinguish observations, facts and derived values', static function () use ($assert): void {
+    $fields = llama_place_report_fields();
+    foreach (llama_report_community_rating_keys() as $key) {
+        $assert(($fields[$key]['type'] ?? '') === 'rating', 'Community rating must be a registered rating: ' . $key);
+    }
+    $assert(llama_report_rating_aggregation_policy('max_people') === 'current', 'Capacity is a fact');
+    $assert(llama_report_rating_aggregation_policy('connectivity_overall') === 'derived', 'Overall is derived');
+    $row = static fn(string $key, int $user, mixed $value, string $date = '2026-12-04'): array => [
+        'question_key'=>$key,'contributor_id'=>$user,'value_json'=>json_encode($value),
+        'answer_state'=>'answered','visit_date'=>$date,
+    ];
+    $rows = [
+        $row('connectivity_att',1,0), $row('connectivity_att',1,5,'2026-12-01'),
+        $row('connectivity_att',2,2), $row('connectivity_t_mobile',1,0),
+        $row('connectivity_verizon',3,1), $row('connectivity_satellite',4,5),
+        $row('connectivity_other_cell',5,5), $row('connectivity_overall',6,5),
+        $row('daytime_noise',1,5), $row('daytime_noise',2,2),
+        $row('max_people',1,5), $row('nighttime_noise',1,'unknown'),
+    ];
+    $ratings = llama_report_summarize_community_ratings($rows,0);
+    $assert($ratings['connectivity_att']['value'] == 1 && $ratings['connectivity_att']['user_count'] === 2,'Latest distinct users count once, including zero');
+    $assert(abs($ratings['connectivity_overall']['value'] - 2/3) < 0.000001
+        && $ratings['connectivity_overall']['user_count'] === 3
+        && $ratings['connectivity_overall']['carrier_count'] === 3,'Equal carrier weight, unique users, no satellite or other carriers');
+    $assert($ratings['daytime_noise']['value'] == 3.5 && !isset($ratings['max_people'],$ratings['nighttime_noise']),'Do not average facts or unknowns');
+    $assert(!isset(llama_report_summarize_community_ratings([$row('connectivity_satellite',1,5)],0)['connectivity_overall']),'Missing cellular data cannot generate a score');
+    $legacy = llama_report_summarize_community_ratings([$row('connectivity_att',1,1)],1);
+    $assert($legacy['connectivity_overall']['value'] == 1,'Legacy scale is not silently converted');
+});
+
+$check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warnings', static function () use ($assert): void {
     $fields = llama_place_report_fields();
 
     $assert(($fields['cliff_exposure']['report_scope_group'] ?? '') === 'site'
@@ -3121,10 +3151,14 @@ $check('Cliff Exposure and No Cell Service are derived into Site Quick Warnings'
         && $warnings['cliff_exposure']['icon'] === 'cliff-jumping',
         'An affirmative Cliff Exposure answer must create a cliff-jumping Quick Warning');
     $assert(isset($warnings['warning_no_cell_service'])
-        && $warnings['warning_no_cell_service']['icon'] === 'antenna-bars-off',
+        && $warnings['warning_no_cell_service']['icon'] === 'antenna-bars-off'
+        && $warnings['warning_no_cell_service']['label'] === 'Limited Cell Service',
         'Overall cell service 1/5 must create a No cell service Quick Warning even with satellite 5/5');
 
     $data['details']['cliff_exposure'] = '0';
+    $data['connectivity']['overall'] = 1.5;
+    $assert(!isset(llama_place_report_quick_warnings($data)['warning_no_cell_service']),
+        'Fractional average above 1 must not be truncated into a warning');
     $data['connectivity']['overall'] = 2;
     $warnings = llama_place_report_quick_warnings($data);
     $assert(!isset($warnings['cliff_exposure'])

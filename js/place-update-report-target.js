@@ -847,6 +847,7 @@
 
         activeTarget = targetKey;
         scope.value = t.scope;
+        if (form) form.dataset.scoutTargetScope = t.scope;
         source.value = t.source;
         id.value = String(t.id);
 
