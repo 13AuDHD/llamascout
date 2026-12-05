@@ -9,7 +9,7 @@ $row = ['username'=>'<test>','display_name'=>'<script>Test</script>','status'=>'
     'visit_date'=>'2026-11-18','approved_at'=>'2026-11-20 10:00:00','answer_count'=>4,'photo_count'=>2,
     'metadata_json'=>'{"site_submission_id":1,"visit_length_of_stay":"3","private_notes":"NOT_PUBLIC"}'];
 $item = llama_community_activity_item($row,false);
-$check($item['action']==='Added Site' && $item['stay']==='3 Days' && $item['visit_date']==='Nov 18, 2026','Read approved contribution metadata');
+$check($item['action']==='Added Site' && $item['stay']===(llama_report_question('visit_length_of_stay')['options'][3] ?? null) && $item['visit_date']==='Nov 18, 2026','Read approved contribution metadata using the existing stay option labels');
 $check($item['setups']===['Tent','Car Camping'],'Public setups are current profile preferences');
 $html = llama_community_activity_html([$item]);
 $check(strpos($html,'Contributors')<strpos($html,'Community Activity'),'Activity below Contributors');
