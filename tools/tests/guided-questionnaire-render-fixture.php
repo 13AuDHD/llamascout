@@ -20,7 +20,7 @@ if ($scope === 'place') {
     $placeReportExternalFieldKeys = ['visited_at'];
 } else {
     $placeReportContextKeys = ['type','amenity_wifi','amenity_toilets'];
-    $placeReportRequiredFields = ['visited_at'];
+    $placeReportRequiredFields = ['visited_at', 'visit_length_of_stay'];
     $placeReportSiteIdentityPartial = dirname(__DIR__, 2) . '/partials/place-report/site-identity-fields.php';
     $isNeedsChanges = false;
     $selectedParentPlace = ['id'=>17,'name'=>'Example campground','status'=>'published'];

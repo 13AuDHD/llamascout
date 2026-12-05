@@ -14,6 +14,9 @@
     });
     let firstInvalid = null;
     form.addEventListener('invalid', event => {
+        // Visit validation stays in card mode and is handled by the shared adapter.
+        if (form.classList.contains('is-scout-card-view')
+            && event.target.closest('[data-scout-card-group="Visit Details"]')) return;
         if (firstInvalid) return;
         firstInvalid = event.target;
         const field = firstInvalid;

@@ -2304,7 +2304,11 @@ window.LlamaPlaceReportForm
         // Move the original control and live status, not a proxy or clone.
         // Their existing click listener, form association and draft state survive.
         const saveStatus = form.querySelector('[data-draft-save-status]');
-        const movable = [save, saveStatus].filter(Boolean).map(node => {
+        // Keep the existing submit control accessible from any Add Site card.
+        // Its native required-field validation still applies.
+        const visitSubmit = form.id === 'add-site-main-form'
+            ? form.querySelector('button[name="submit_for_review"]') : null;
+        const movable = [save, saveStatus, visitSubmit].filter(Boolean).map(node => {
             const anchor = document.createComment('guided draft control original position');
             node.before(anchor);
             return {node, anchor};
@@ -2381,7 +2385,7 @@ window.LlamaPlaceReportForm
         // Place type remains in Basic, even though earlier questions may
         // become applicable after the Scout chooses it.
         const isPlace = form.id === 'add-place-main-form';
-        const priority = ['site_parent', 'site_name', 'visited_at', 'site_location'];
+        const priority = ['site_parent', 'site_name', 'site_location'];
         const typeControl = isPlace ? form.querySelector('select[name="type"]') : null;
         const needsType = card => Boolean(typeControl && card?.key === 'type' &&
             (!typeControl.value || typeControl.selectedOptions[0]?.disabled));
@@ -2582,7 +2586,7 @@ window.LlamaPlaceReportForm
                 if (keep) section.open = true;
             }
             heading.textContent = selected.label;
-            heading.classList.toggle('is-scout-heading-hidden', Boolean(selected.key) && selected.key !== 'site_location');
+            heading.classList.toggle('is-scout-heading-hidden', Boolean(selected.key) && !['site_location','visit_details'].includes(selected.key));
             const context = contextFor(onstage[0], selected);
             if (sectionContext.textContent !== context) sectionContext.textContent = context;
             // The shared hidden-attribute observer also watches this node.
@@ -2627,6 +2631,7 @@ window.LlamaPlaceReportForm
             if (active) {
                 openStates = new Map(sections.map(section => [section, section.open]));
                 if (save) next.before(save);
+                if (visitSubmit) next.before(visitSubmit);
                 if (saveStatus) controls.append(saveStatus);
                 render(focus);
             } else {
@@ -2796,6 +2801,16 @@ window.LlamaPlaceReportForm
         // Keep browser validation focusable even when another card is showing.
         form.addEventListener('invalid', event => {
             if (!active) return;
+            if (event.target.closest('[data-scout-card-group="Visit Details"]')) {
+                refreshInventory();
+                const visit = visible().find(card => card.key === 'visit_details');
+                if (visit) {
+                    event.preventDefault();
+                    selected = visit;
+                    render(true);
+                    return;
+                }
+            }
             phoneCards = false;
             setMode(false, false);
             for (let node = event.target.parentElement; node && node !== form; node = node.parentElement) {

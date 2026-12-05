@@ -286,7 +286,32 @@ function llama_site_submission_photos(array $data, int $submissionId): array
 }
 
 /** All fields except Site questions are identity/metadata, never parent answers. */
-function llama_site_submission_prepare(PDO $db, array $input, int $userId = 0, bool $lock = false): array
+/** Separate personal visit metadata from current physical Site facts. */
+function llama_site_submission_visit_keys(): array
+{
+    return ['visited_at','visit_length_of_stay','visit_setup_types'];
+}
+
+function llama_site_submission_facts(array $answers): array
+{
+    return array_diff_key($answers, array_fill_keys(llama_site_submission_visit_keys(), true));
+}
+
+function llama_site_submission_visit_length(array $answers, bool $allowLegacyMissing = false): ?string
+{
+    $length = $answers['visit_length_of_stay'] ?? null;
+    $options = llama_report_question('visit_length_of_stay')['options'];
+    if ($length === null || $length === '') {
+        if ($allowLegacyMissing) return null;
+        throw new InvalidArgumentException('Select the length of your Site visit.');
+    }
+    if (!is_scalar($length) || !array_key_exists((string)$length, $options)) {
+        throw new InvalidArgumentException('Select a valid length of stay.');
+    }
+    return (string)$length;
+}
+
+function llama_site_submission_prepare(PDO $db, array $input, int $userId = 0, bool $lock = false, bool $allowLegacyMissingVisitLength = false): array
 {
     $place = llama_site_parent_reference($db, (string) ($input['site_place_id'] ?? ''), $userId, $lock);
     $placeId = $place['place_id'];
@@ -314,8 +339,10 @@ function llama_site_submission_prepare(PDO $db, array $input, int $userId = 0, b
     if ($visitDate === '') {
         throw new InvalidArgumentException('Enter the date you visited this Site.');
     }
-    // The visit date is also a canonical Site observation, not a Place answer.
+    // Retain the original questionnaire answers in the submission snapshot.
+    // Publication stores visit metadata on its report event, never Site facts.
     $answers['visited_at'] = $visitDate;
+    $visitLength = llama_site_submission_visit_length($answers, $allowLegacyMissingVisitLength);
 
     $coordinates = llama_place_report_parse_first_site_coordinates(
         $input['site_coordinates'] ?? ''
@@ -326,6 +353,7 @@ function llama_site_submission_prepare(PDO $db, array $input, int $userId = 0, b
         'place_name' => (string) $place['name'],
         'site_name' => $name,
         'visit_date' => $visitDate,
+        'visit_length_of_stay' => $visitLength,
         'coordinates' => $coordinates,
         'answers' => $answers,
     ];
@@ -357,8 +385,7 @@ function llama_site_submission_submit(
         // Lock the parent submission before inserting the Site so approval
         // cannot race past a newly linked Site.
         $data = llama_site_submission_prepare($db, $input, $userId, true);
-        $observations = $data['answers'];
-        unset($observations['visited_at']);
+        $observations = llama_site_submission_facts($data['answers']);
         if (!$observations && !$submittedPhotos) {
             throw new InvalidArgumentException('Report at least one Site observation or photograph.');
         }
@@ -516,8 +543,7 @@ function llama_site_submission_resubmit(
         $input['site_place_id'] = $parentRef;
         $data = llama_site_submission_prepare($db, $input, $userId);
         $data['parent_submission_id'] = $originalPendingId ?: null;
-        $observations = $data['answers'];
-        unset($observations['visited_at']);
+        $observations = llama_site_submission_facts($data['answers']);
         if (!$observations && !$keptPhotos && !$submittedPhotos) {
             throw new InvalidArgumentException('Report an observation or photo.');
         }
@@ -653,7 +679,7 @@ function llama_site_submission_moderate(
                     ? '' : implode(', ', array_values($saved['coordinates'])),
                 'site_answers' => (array) ($saved['answers'] ?? []),
                 'visited_at' => (string) ($saved['visit_date'] ?? ''),
-            ]);
+            ], 0, false, true);
             if (array_diff_key((array) ($saved['answers'] ?? []), $data['answers'])) {
                 throw new InvalidArgumentException('Some Site answers are no longer applicable. Request changes before approval.');
             }
@@ -683,7 +709,8 @@ function llama_site_submission_moderate(
                 throw new RuntimeException('The Site could not be created.');
             }
 
-            foreach ($data['answers'] as $key => $answer) {
+            $facts = llama_site_submission_facts($data['answers']);
+            foreach ($facts as $key => $answer) {
                 llama_scoped_report_save(
                     $db, $placeId, 'site', $siteId, 'campsite_record', $key, $answer
                 );
@@ -730,9 +757,11 @@ function llama_site_submission_moderate(
                     'scope' => 'site', 'source' => 'campsite_record',
                     'id' => $siteId, 'label' => $data['site_name'],
                 ],
-                $data['answers'], $reviewerId, $reviewNotes,
+                $facts, $reviewerId, $reviewNotes,
                 $photos, $permanentPaths,
-                ['site_submission_id' => $submissionId]
+                ['site_submission_id' => $submissionId,
+                 'visit_length_of_stay' => $data['visit_length_of_stay'],
+                 'visit_setup_types' => $data['answers']['visit_setup_types'] ?? []]
             );
         }
 

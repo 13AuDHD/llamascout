@@ -241,6 +241,29 @@ async function boot(scope, mobile = true) {
     const s=await boot('site');
     try {
         const developed=await s.compareWalk('Site under developed campground');
+        assert.ok(developed.includes('visited_at') && developed.includes('visit_length_of_stay'));
+        s.toggle.click();
+        await s.settle();
+        const date = s.q('[name="visited_at"]');
+        const length = s.q('[name="visit_length_of_stay"]');
+        assert.equal(date.required,true);
+        assert.equal(length.required,true);
+        date.value='';
+        length.value='';
+        date.dispatchEvent(new s.w.Event('invalid',{cancelable:true}));
+        await s.settle();
+        assert.ok(s.form.classList.contains('is-scout-card-view'),'Missing visit date must not exit card mode');
+        assert.ok(s.visibleKeys(true).includes('visited_at') && s.visibleKeys(true).includes('visit_length_of_stay'),
+            'Both required visit questions must appear together');
+        assert.equal(s.q('[data-scout-card-heading]').textContent,'Visit Details');
+        date.value='2026-11-18';
+        length.dispatchEvent(new s.w.Event('invalid',{cancelable:true}));
+        await s.settle();
+        assert.ok(s.visibleKeys(true).includes('visited_at') && s.visibleKeys(true).includes('visit_length_of_stay'));
+        length.value='overnight';
+        assert.equal(date.checkValidity() && length.checkValidity(),true);
+        s.toggle.click();
+        await s.settle();
         s.form.dataset.reportContext=JSON.stringify({type:'retail-parking',amenity_wifi:'0'});
         s.form.dispatchEvent(new s.w.Event('change',{bubbles:true}));
         await s.settle();

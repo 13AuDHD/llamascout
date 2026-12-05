@@ -863,7 +863,6 @@ async function testGuidedSiteCards() {
                     <div class="add-place-radio-row"><div class="add-place-radio-options"><label><input type="radio" name="site_accessible" value="1">Yes</label></div>
                     <button type="button" data-place-report-clear="site_accessible">Clear</button></div>
                 </div>
-                <div data-report-field="visited_at"><span class="place-report-field-label">Date visited</span><input name="visited_at" value="2026-11-26"></div>
                 <div data-report-field="conditional" hidden><input name="conditional" value="retained"></div>
             </div></details>
             <details data-site-location-section><summary>Location</summary><div class="contribution-grid">
@@ -872,9 +871,13 @@ async function testGuidedSiteCards() {
                 <button type="button" data-site-coordinate-search>Search</button>
                 <div data-site-location-status>Tap Locate me.</div>
             </div></details>
+            <details data-report-subsection="history_public"><summary>Visit Details</summary>
+                <div data-report-field="visited_at" data-scout-card-group="Visit Details" data-scout-card-key="visit_details"><span class="place-report-field-label">Date visited</span><input type="date" name="visited_at" required value="2026-11-26"></div>
+                <div data-report-field="visit_length_of_stay" data-scout-card-group="Visit Details" data-scout-card-key="visit_details"><span class="place-report-field-label">Length of Stay</span><select name="visit_length_of_stay" required><option value="">Select</option><option value="overnight">Overnight</option></select></div>
+            </details>
         </div></details>
         <details data-contribution-place-photo-panel open><summary>Photos</summary><input name="photos_json" value="[]"></details>
-        <div data-scout-card-step="Review and submit"><button type="submit">Submit</button><button type="submit" name="save_for_later" value="1" formnovalidate>Continue Later</button></div>
+        <div data-scout-card-step="Review and submit"><button type="submit" name="submit_for_review">Submit</button><button type="submit" name="save_for_later" value="1" formnovalidate>Continue Later</button></div>
         <div data-scout-card-controls hidden><span data-scout-card-gesture-help>← Swipe →</span>
             <div class="scout-card-buttons"><button type="button" data-scout-card-back>Back</button><button type="button" data-scout-card-next>Next</button></div>
         </div>
@@ -932,8 +935,6 @@ async function testGuidedSiteCards() {
         assert.equal(heading.textContent,'Site name');
         assert.equal(q('[data-refresh-site-name]').closest('[data-scout-card-step]').classList.contains('is-scout-card-offstage'),false);
         next.click();
-        assert.equal(heading.textContent,'Date visited');
-        next.click();
         assert.equal(heading.textContent,'Location');
         assert.equal(context.textContent,'Site','Site Location retains parent section without repeating Location');
         assert.equal(heading.classList.contains('is-scout-heading-hidden'),false);
@@ -956,6 +957,11 @@ async function testGuidedSiteCards() {
             q('[data-report-field="site_accessible"]').dispatchEvent(event);
         };
         pointer('pointerdown',100,100); pointer('pointermove',25,100); pointer('pointerup',25,100);
+        assert.equal(heading.textContent,'Visit Details');
+        assert.equal(q('[name="submit_for_review"]').parentElement,next.parentElement);
+        q('[name="visit_length_of_stay"]').value='overnight';
+        q('[name="visit_length_of_stay"]').dispatchEvent(new w.Event('change',{bubbles:true}));
+        next.click();
         assert.equal(heading.textContent,'Photos');
         assert.equal(q('[data-contribution-place-photo-panel]').open,true);
         next.click();
