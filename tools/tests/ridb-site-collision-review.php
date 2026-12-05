@@ -40,7 +40,7 @@ function loop_site(string $id, string $name, string $loop, string $type = 'STAND
     return source_site($id, $name) + ['Loop'=>$loop,'CampsiteType'=>$type,'FacilityID'=>'232355'];
 }
 $houston = [
-    loop_site('100','027','ELK'),
+    loop_site('10055842','027','ELK'),
     loop_site('73593','027','MULE','EQUESTRIAN NONELECTRIC'),
     loop_site('73115','027','MANAGEMENT SITES 2','MANAGEMENT'),
     loop_site('73234','027','MANAGEMENT SITES 3','MANAGEMENT'),
@@ -49,16 +49,16 @@ $check = static fn(array $raw, array $existing = [], ?string $facility = '232355
     array_keys(llama_ridb_site_collision_review($raw,$existing,$facility));
 expect_same($check($houston), ['site:73115','site:73234'], 'Houston Mesa: distinct public loops, hold management');
 expect_same($check(array_reverse($houston)), $check($houston), 'loop result independent of source order');
-expect_same($check($houston, [], null), ['site:100','site:73115','site:73234','site:73593'], 'without migration keep public repeated labels held');
+expect_same($check($houston, [], null), ['site:10055842','site:73115','site:73234','site:73593'], 'without migration keep public repeated labels held');
 expect_same($check([loop_site('1','024','ELK'),loop_site('2','24','Elk Loop')]), ['site:1','site:2'], 'same loop aliases held');
 expect_same($check([loop_site('1','24','ELK'),loop_site('2','24','N/A')]), ['site:1','site:2'], 'placeholder loop does not establish distinct identity');
 expect_same($check([loop_site('1','24','ELK'),loop_site('2','24','MULE')], [], '999'), ['site:1','site:2'], 'wrong facility cannot establish distinct loops');
-$existingElk = ['source_provider'=>'ridb','source_external_id'=>'100','site_code'=>'027','site_name'=>'027 (ELK)',
+$existingElk = ['source_provider'=>'ridb','source_external_id'=>'10055842','site_code'=>'027','site_name'=>'027 (ELK)',
     'ridb_source_facility_id'=>'232355','ridb_source_loop'=>'ELK','ridb_source_site_label'=>'027'];
 expect_same($check($houston,[$existingElk]), ['site:73115','site:73234'], 'exact existing Elk corroborates separate Mule');
 expect_same($check([$houston[1]],[$existingElk]), ['site:73593'], 'missing old source from current batch stays ambiguous');
 $wrongLoop = $existingElk; $wrongLoop['ridb_source_loop'] = 'BEAR';
 expect_same($check($houston,[$wrongLoop]), ['site:73115','site:73234','site:73593'], 'changed loop blocks new matching number');
-expect_same($check($houston,[['source_provider'=>'manual','site_code'=>'27']]), ['site:100','site:73115','site:73234','site:73593'], 'manual matching label blocks both');
+expect_same($check($houston,[['source_provider'=>'manual','site_code'=>'27']]), ['site:10055842','site:73115','site:73234','site:73593'], 'manual matching label blocks both');
 expect_same(llama_ridb_site_qualified_name(llama_ridb_site_source_evidence($houston[0],'232355')), '027 (ELK)', 'qualified name retains site number');
 echo "RIDB Site collision review passed\n";
