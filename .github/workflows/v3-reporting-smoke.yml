@@ -231,6 +231,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/llama-season-ui-tests"
           npm install --prefix "$RUNNER_TEMP/llama-season-ui-tests" --no-save --no-package-lock jsdom@26
+      - name: Verify Site occupancy rendering
+        env:
+          NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules
+        run: node tools/tests/site-occupancy-ui.cjs
       - name: Verify Community Activity target switching
         env:
           NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules

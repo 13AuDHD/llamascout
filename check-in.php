@@ -98,6 +98,11 @@ if (empty($access['allowed'])) {
     exit;
 }
 
+if (array_key_exists('site', $_GET)) {
+    require __DIR__ . '/partials/place/site-occupancy-checkin.php';
+    exit;
+}
+
 $policy =
     llama_place_checkin_policy($db);
 

@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/standalone-site-integration.yml'
       - 'tools/tests/standalone-site-mariadb.php'
+      - 'app/site-occupancy.php'
+      - 'tools/migrations/20261205_site_occupancy.sql'
+      - 'partials/place/site-occupancy-checkin.php'
+      - 'app/place-checkins.php'
       - 'tools/migrations/20261118_standalone_site_submissions.sql'
       - 'app/site-submissions.php'
       - 'app/site-creation-guard.php'

@@ -36,6 +36,7 @@
 
     const placeSlug =
         page.dataset.placeSlug || '';
+    const targetLabel = page.dataset.checkinTarget === 'Site' ? 'Site' : 'Place';
     const csrf =
         locateButton.dataset.csrf || '';
 
@@ -141,7 +142,7 @@
             async (position) => {
                 try {
                     setStatus(
-                        'Comparing your location with this Place...',
+                        `Comparing your location with this ${targetLabel}...`,
                         'working'
                     );
 
@@ -153,7 +154,7 @@
                             result.proof_token || '';
 
                         setStatus(
-                            'Location confirmed. You are close enough to complete this Place check-in.',
+                            `Location confirmed. You are close enough to complete this ${targetLabel} check-in.`,
                             'success'
                         );
 
