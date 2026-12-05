@@ -192,3 +192,19 @@ has(browser,"$('manage-seasons').disabled = !state.place || !state.seasonVersion
 has(browser,'site_id: holidaySiteId','Holiday save supports Place scope without selected Site');
 has(browser,'openHolidayDialog(holiday.id)','Holiday card opens its edit row');
 console.log('PASS: combined chronological seasons and holidays, management controls and removed preview');
+
+
+// Place pricing compacts only the two requested field pairs.
+assert.doesNotMatch(controller,/id="cpr-copy-season"|Existing exact rates are retained when switching methods/);
+assert.doesNotMatch(browser,/\$\('copy-season'\)/);
+const profileSection = controller.slice(controller.indexOf('id="cpr-profile"'), controller.indexOf('id="cpr-report-facts"'));
+const pairs = Array.from(profileSection.matchAll(/<div class="cpr-profile-pair">([\s\S]*?)<\/div>/g), m=>m[1]);
+assert.equal(pairs.length,2);
+assert.match(pairs[0],/id="cpr-profile-fee"[\s\S]*id="cpr-profile-mode"/);
+assert.match(pairs[1],/id="cpr-profile-url"[\s\S]*id="cpr-profile-verified"/);
+assert.match(profileSection,/<label>Pricing notes<textarea id="cpr-profile-notes"/);
+assert.match(controller,/id="cpr-matching-count"/);
+const compactPricingCSS = read('css/admin/pages/campsite-pricing.css');
+assert.match(compactPricingCSS,/\.cpr-profile-pair\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+assert.match(compactPricingCSS,/@media \(max-width: 600px\)\s*\{\s*\.cpr-profile-pair\s*\{\s*grid-template-columns:minmax\(0,1fr\)/);
+console.log('PASS: compact Place pricing pairs and retired Copy season action');
