@@ -462,10 +462,10 @@ function llama_research_pilot_web_sources(array $reply): array
     }
     return $urls;
 }
-function llama_research_pilot_web_cost(int $input,int $output,int $calls): int
+function llama_research_pilot_web_cost(int $input,int $output,int $calls,bool $broad=false): int
 {
     if ($input < 0 || $input > 1050000 * (llama_research_pilot_web_limit()+1)
-        || $output < 0 || $output > 8192 || $calls < 0 || $calls > llama_research_pilot_web_limit()) {
+        || $output < 0 || $output > ($broad ? 16384 : 8192) || $calls < 0 || $calls > llama_research_pilot_web_limit()) {
         throw new RuntimeException('Unexpected web usage; reservation retained.');
     }
     // Upper long-context token rates plus all observed tool calls.
@@ -768,12 +768,16 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
             if (($item['type'] ?? '') === 'web_search_call') $calls++;
         }
         if (!$web && $calls !== 0) throw new RuntimeException('Unexpected tool usage.');
-        $cost = $web ? llama_research_pilot_web_cost($input,$output,$calls) : llama_research_pilot_cost($input,$output);
+        $cost = $web ? llama_research_pilot_web_cost($input,$output,$calls,$broad) : llama_research_pilot_cost($input,$output);
         llama_research_budget_finish($db,$id,$cost,$input,$output);
         $settled = true;
         $failureStage = 'provider output validation';
         if (($reply['status'] ?? '') !== 'completed') {
-            $failureStage = 'incomplete model response';
+            $failureStage = match ($reply['incomplete_details']['reason'] ?? '') {
+                'max_output_tokens'=>'incomplete model response (output token limit)',
+                'content_filter'=>'incomplete model response (content filter)',
+                default=>'incomplete model response (reason unavailable)',
+            };
             throw new RuntimeException('Model response incomplete.');
         }
         $text = [];
