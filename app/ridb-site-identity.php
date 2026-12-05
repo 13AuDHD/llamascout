@@ -50,7 +50,7 @@ function llama_ridb_site_record_kind(array $row): string
         if (preg_match('/^scan ?(?:and )?pay(?: \d+)?$/D', $label) === 1) return 'payment';
     }
     if ($type === 'management' || preg_match('/^management sites?(?: \d+)?$/D', $loop) === 1) return 'management';
-    if ($type === 'picnic' || $type === 'picnic site') return 'picnic';
+    if (preg_match('/\bpicnic\b/', $type) === 1) return 'picnic';
     return 'site';
 }
 
@@ -72,6 +72,15 @@ function llama_ridb_site_source_evidence(array $row, ?string $facilityId): array
     return ['name'=>$name, 'label'=>llama_ridb_site_candidate_label($name), 'loop'=>$loop,
         'loop_key'=>llama_ridb_site_loop_key($loop), 'scope'=>$scope,
         'management'=>llama_ridb_site_management_record($row), 'kind'=>llama_ridb_site_record_kind($row)];
+}
+
+/** Only a verified, truly unnamed picnic record may use the explicit single-source review. */
+function llama_ridb_site_unnamed_picnic(array $raw, string $facilityId, string $sourceId): bool
+{
+    $e = llama_ridb_site_source_evidence($raw,$facilityId);
+    return preg_match('/^[0-9]{1,20}$/D',$sourceId) === 1
+        && trim(llama_ridb_site_identity_value($raw,['CampsiteID','campsiteID','campsite_id'])) === $sourceId
+        && $e['kind'] === 'picnic' && $e['name'] === '' && $e['scope'] !== '';
 }
 
 function llama_ridb_site_distinct_loops(array $a, array $b): bool
@@ -263,6 +272,21 @@ function llama_ridb_site_link_matches(array $link, array $raw, string $facilityI
     if (!is_array($snapshot) || !is_array($snapshot['raw'] ?? null)) return false;
     $a = llama_ridb_site_source_evidence($snapshot['raw'], $facilityId);
     $b = llama_ridb_site_source_evidence($raw, $facilityId);
+    if (($snapshot['review_kind'] ?? '') === 'distinct_unnamed_picnic') {
+        $id = (string)$link['source_external_id'];
+        if ($id !== (string)$link['primary_id']
+            || !llama_ridb_site_unnamed_picnic($snapshot['raw'],$facilityId,$id)
+            || !llama_ridb_site_unnamed_picnic($raw,$facilityId,$id)
+            || $a['loop_key'] !== $b['loop_key']
+            || trim((string)($snapshot['corroboration'] ?? '')) === '') return false;
+        // Do not silently follow a renamed, retyped or relocated unnamed unit.
+        foreach ([['CampsiteType','CampsiteTypeDescription','campsiteType'],
+            ['CampsiteLatitude','Latitude','latitude'],['CampsiteLongitude','Longitude','longitude']] as $keys) {
+            if (trim(llama_ridb_site_identity_value($snapshot['raw'],$keys))
+                !== trim(llama_ridb_site_identity_value($raw,$keys))) return false;
+        }
+        return true;
+    }
     return !$b['management'] && $a['scope'] !== '' && $a['scope'] === $b['scope']
         && $a['label'] !== '' && $a['label'] === $b['label']
         && $a['loop_key'] !== '' && $a['loop_key'] === $b['loop_key'];

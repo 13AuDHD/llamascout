@@ -75,7 +75,12 @@ try {
                 )
             );
 
-        if ($action === 'confirm_site_sources' && $selectedCampsiteId !== '') {
+        if ($action === 'confirm_unnamed_picnic' && $selectedCampsiteId !== '') {
+            if (($_POST['confirm_physical_site'] ?? '') !== '1') throw new RuntimeException('Confirm distinct physical identity first.');
+            $site = llama_ridb_unnamed_picnic_confirm(db(),$ridbDb,$facilityId,$selectedCampsiteId,
+                (string)($_POST['source_fingerprint'] ?? ''),(string)($_POST['corroboration'] ?? ''),(int)($adminUser['id'] ?? 0));
+            $notice = 'Confirmed unnamed picnic source linked to canonical Site #' . $site . '.';
+        } elseif ($action === 'confirm_site_sources' && $selectedCampsiteId !== '') {
             if (($_POST['confirm_physical_site'] ?? '') !== '1') throw new RuntimeException('Confirm the physical Site first.');
             $site = llama_ridb_site_source_confirm(db(),$ridbDb,$facilityId,$selectedCampsiteId,
                 (string)($_POST['source_fingerprint'] ?? ''),(int)($adminUser['id'] ?? 0));
@@ -281,6 +286,17 @@ $rawCampsite =
         $campsiteDetail['raw_record']
         ?? []
     );
+
+$picnicReview = null;
+$picnicReviewError = '';
+if ($error === '' && $selectedCampsiteId !== '' && llama_ridb_site_unnamed_picnic($rawCampsite,$facilityId,$selectedCampsiteId)
+    && !empty($siteIdentityPreview['site:'.$selectedCampsiteId]['held'])) {
+    try {
+        $picnicReview = llama_ridb_unnamed_picnic_plan(db(),$ridbDb,$facilityId,$selectedCampsiteId);
+    } catch (Throwable $reviewError) {
+        $picnicReviewError = $reviewError->getMessage();
+    }
+}
 
 $embeddedAttributes =
     (array) (
@@ -1242,6 +1258,40 @@ require __DIR__ . '/_header.php';
             </button>
         </form>
     </header>
+
+    <?php if ($picnicReview !== null || $picnicReviewError !== ''): ?>
+        <div class="admin-panel">
+            <h3>Review unnamed picnic Site</h3>
+            <?php if ($picnicReviewError !== ''): ?>
+                <p><?= moderation_e($picnicReviewError) ?></p>
+            <?php else: ?>
+                <p>Confirm only if reliable source information or field observations establish that this record is a separate physical picnic unit, not another reservation for an existing Site.
+                    A different RIDB ID alone is not proof. A facility count can help corroborate the inventory, but is not an official Site number.</p>
+                <p>Local display label: <strong><?= moderation_e($picnicReview['local_name']) ?></strong>.
+                    Official Site number remains unset. Missing coordinates remain unset.</p>
+                <p><a href="https://www.recreation.gov/camping/campsites/<?= rawurlencode($selectedCampsiteId) ?>" target="_blank" rel="noopener">View source picnic record</a>
+                    | <a href="https://www.recreation.gov/camping/campgrounds/<?= rawurlencode($facilityId) ?>" target="_blank" rel="noopener">View facility source</a></p>
+                <details><summary>Compare <?= count($picnicReview['existing']) ?> existing Sites (including archived)</summary>
+                    <ul><?php foreach ($picnicReview['existing'] as $existingSite): ?>
+                        <li>Site #<?= (int)$existingSite['id'] ?>:
+                            <?= moderation_e((string)($existingSite['site_name'] ?? $existingSite['site_code'] ?? 'Unnamed')) ?>
+                            <?php if (($existingSite['source_provider'] ?? '') === 'ridb'): ?>
+                                (RIDB <?= moderation_e((string)$existingSite['source_external_id']) ?>)
+                            <?php endif; ?></li>
+                    <?php endforeach; ?></ul>
+                </details>
+                <form method="post" action="<?= moderation_e($inspectionReturn . '&campsite=' . rawurlencode($selectedCampsiteId)) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="action" value="confirm_unnamed_picnic">
+                    <input type="hidden" name="source_fingerprint" value="<?= moderation_e($picnicReview['fingerprint']) ?>">
+                    <label for="picnic-corroboration">Evidence of distinct physical identity (source URL or observation and explanation)</label>
+                    <textarea id="picnic-corroboration" name="corroboration" required minlength="12" maxlength="1500" rows="3"></textarea>
+                    <label><input type="checkbox" required name="confirm_physical_site" value="1"> I verified this is a distinct physical picnic Site and not an existing or archived Site.</label>
+                    <button class="admin-button" type="submit">Confirm and import picnic Site</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 
     <div class="admin-integration-summary">
         <div>

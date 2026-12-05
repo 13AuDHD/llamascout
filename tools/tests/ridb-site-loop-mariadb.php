@@ -244,3 +244,65 @@ check(llama_ridb_import_upsert_site($db,6,'90001',llama_ridb_import_site_payload
 $picnicSaved = $db->query("SELECT site_name,is_active FROM place_campsites WHERE id=".(int)$picnicId)->fetch(PDO::FETCH_ASSOC);
 check($picnicSaved['site_name']==='Curated picnic' && (int)$picnicSaved['is_active']===0,'Curated picnic and archive state preserved');
 echo "Picnic Site MariaDB regression passed\n";
+
+
+// Upper Tonto Creek: source IDs are real; named campsite labels are fixture values.
+// Explicit confirmation, not a provider ID or matching count alone, resolves each blank record.
+$db->exec("INSERT INTO places VALUES (7)");
+$db->exec("INSERT INTO place_external_sources VALUES (7,'ridb','10215934')");
+$tonto = [];
+foreach (['10240759','10240760','10240758','10240766','10240765','10240761'] as $i=>$id)
+    $tonto['site:'.$id] = ['CampsiteID'=>$id,'CampsiteName'=>(string)($i+1),'CampsiteType'=>'STANDARD NONELECTRIC','FacilityID'=>'10215934'];
+foreach (['10240757','10240762','10240763'] as $id)
+    $tonto['site:'.$id] = ['CampsiteID'=>$id,'CampsiteName'=>'','CampsiteType'=>'PICNIC','FacilityID'=>'10215934'];
+foreach (['10215935','10215936','10215937','10215938'] as $i=>$id)
+    $tonto['site:'.$id] = ['CampsiteID'=>$id,'CampsiteName'=>'Scanpay '.($i+1),'CampsiteType'=>'MANAGEMENT','Loop'=>'Scan and Pay','FacilityID'=>'10215934'];
+foreach ($tonto as $raw) $insert->execute([$raw['CampsiteID'],'10215934',json_encode($raw)]);
+$screen = llama_ridb_site_import_screen($db,7,$tonto,'10215934');
+check(count($screen['review'])===7,'Uncorroborated picnic and payment records held');
+foreach ($tonto as $key=>$raw) if (!isset($screen['review'][$key]))
+    llama_ridb_import_upsert_site($db,7,$raw['CampsiteID'],llama_ridb_import_site_payload($raw,[]),'10215934',$raw);
+check((int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=7')->fetchColumn()===6,'Six overnight Sites before explicit review');
+$plan = llama_ridb_unnamed_picnic_plan($db,$db,'10215934','10240757');
+$blocked = false;
+try { llama_ridb_unnamed_picnic_confirm($db,$db,'10215934','10240757',$plan['fingerprint'],'',1); }
+catch (InvalidArgumentException) {$blocked=true;}
+check($blocked,'No confirmation without supporting evidence');
+$blocked = false;
+try { llama_ridb_unnamed_picnic_confirm($db,$db,'10215934','10240757',str_repeat('0',64),'Fixture: distinct picnic unit corroborated by field observation.',1); }
+catch (RuntimeException) {$blocked=true;}
+check($blocked,'Stale confirmation rejected');
+$picnicIds = [];
+foreach (['10240757','10240762','10240763'] as $id) {
+    $plan = llama_ridb_unnamed_picnic_plan($db,$db,'10215934',$id);
+    $picnicIds[$id] = llama_ridb_unnamed_picnic_confirm($db,$db,'10215934',$id,$plan['fingerprint'],
+        'Fixture: distinct picnic unit corroborated by field observation.',1);
+}
+check(count(array_unique($picnicIds))===3,'Three independently confirmed picnic identities');
+check((int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=7')->fetchColumn()===9,'Exactly six overnight and three day-use Sites');
+check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=7 AND site_type='picnic_site' AND site_code IS NULL AND latitude IS NULL AND longitude IS NULL")->fetchColumn()===3,
+    'No fabricated official number or coordinates');
+$screen = llama_ridb_site_import_screen($db,7,$tonto,'10215934');
+check(count($screen['retained'])===3 && count($screen['review'])===4,'Repeat import retains three picnic Sites; payments still unresolved');
+$firstId = $picnicIds['10240757'];
+$db->exec("UPDATE place_campsites SET site_name='Owner picnic name',is_active=0 WHERE id=".$firstId);
+$screen = llama_ridb_site_import_screen($db,7,$tonto,'10215934');
+check($screen['retained']['site:10240757']===$firstId,'Archived confirmed Site remains linked without recreation');
+$stored = $db->query('SELECT site_name,is_active FROM place_campsites WHERE id='.$firstId)->fetch(PDO::FETCH_ASSOC);
+check($stored['site_name']==='Owner picnic name' && (int)$stored['is_active']===0,'Curated name and archive preserved');
+$links = llama_ridb_site_links($db,7);
+$snapshot = json_decode($links['site:10240757']['source_snapshot'],true);
+check($snapshot['review_kind']==='distinct_unnamed_picnic' && $snapshot['corroboration']!=='','Evidence retained in source snapshot');
+$changedPicnic = $tonto['site:10240762']; $changedPicnic['CampsiteType']='MANAGEMENT';
+$screen = llama_ridb_site_import_screen($db,7,['site:10240762'=>$changedPicnic],'10215934');
+check(isset($screen['review']['site:10240762']) && !$screen['retained'],'Changed identity held');
+$blocked = false;
+try { llama_ridb_unnamed_picnic_plan($db,$db,'10215934','10215935'); } catch (RuntimeException) {$blocked=true;}
+check($blocked,'Payment evidence cannot use picnic review');
+$blocked = false;
+try { llama_ridb_unnamed_picnic_plan($db,$db,'10215934','10240757'); } catch (RuntimeException) {$blocked=true;}
+check($blocked,'Confirmed source cannot be imported twice');
+$records = llama_research_individual_source_records($siteStmt,$attrStmt,
+    ['ridb_site_id'=>'10240762','ridb_source_group'=>['site:10240762'=>$links['site:10240762']]],['10215934']);
+check(count($records)===1 && isset($records['10240762']),'Research reads confirmed unnamed picnic exact source');
+echo "Unnamed picnic identity MariaDB regression passed\n";
