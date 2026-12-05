@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
 require_once __DIR__ . '/ridb-normalization.php';
+require_once __DIR__ . '/ridb-site-identity.php';
 
 function llama_ridb_import_text(mixed $value): ?string {
     $value = trim(
@@ -1205,6 +1206,7 @@ function llama_ridb_import_facility(
         // An incomplete or empty source list is not a Site closure.
         // Only explicit moderation may deactivate an existing Site.
 
+        $review = llama_ridb_site_collision_review($campsites, llama_ridb_site_existing_rows($mainDb, $placeId));
         $siteCount = 0;
         $attributeCount = 0;
 
@@ -1217,7 +1219,7 @@ function llama_ridb_import_facility(
                 )
             );
 
-            if ($siteId === '') {
+            if ($siteId === '' || isset($review['site:' . $siteId])) {
                 continue;
             }
 
@@ -1287,6 +1289,8 @@ function llama_ridb_import_facility(
             'slug' => (string) ($placeStmt->fetchColumn() ?: ''),
             'created' => $created,
             'campsites' => $siteCount,
+            'review_sites' => count($review),
+            'site_identity_review' => array_values($review),
             'attributes' => $attributeCount,
         ];
     } catch (Throwable $exception) {

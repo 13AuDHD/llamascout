@@ -399,7 +399,19 @@ require __DIR__ . '/_header.php';
         )
         : '' ?>
     <?php if (($result['sync_mode'] ?? '') === 'linked'): ?>
-        <small><?= (int)$result['existing_sites'] ?> existing retained; <?= (int)$result['review_sites'] ?> potential conflicts skipped.</small>
+        <small><?= (int)$result['existing_sites'] ?> existing retained.</small>
+    <?php endif; ?>
+    <?php if (!empty($result['review_sites'])): ?>
+        <small><?= (int)$result['review_sites'] ?> source records held for Site identity review; not imported as new Sites.</small>
+        <?php if (!empty($result['site_identity_review'])): ?>
+            <details>
+                <summary>View held Site records</summary>
+                <?php foreach ($result['site_identity_review'] as $held): ?>
+                    <small><?= moderation_e($held['name'] !== '' ? $held['name'] : '(unnamed)') ?>
+                        (RIDB <?= moderation_e($held['id']) ?>): <?= moderation_e($held['reason']) ?></small>
+                <?php endforeach; ?>
+            </details>
+        <?php endif; ?>
     <?php endif; ?>
 </td>
 

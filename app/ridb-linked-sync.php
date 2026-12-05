@@ -102,10 +102,7 @@ function llama_ridb_pair_finish_import(PDO $db,PDO $ridbDb,int $userId,array $pa
 /** Normalize Site labels only for conservative collision screening, not matching. */
 function llama_ridb_link_site_label(mixed $value): string
 {
-    $label = llama_ridb_duplicate_normalize($value);
-    $label = preg_replace('/^(?:campsite|site)\s+/u','',$label) ?? $label;
-    if (preg_match('/^\d+$/D',$label)) $label = ltrim($label,'0') ?: '0';
-    return $label;
+    return llama_ridb_site_candidate_label($value);
 }
 
 function llama_ridb_link_site_decision(array $existing,string $id,array $identity): string
@@ -156,6 +153,7 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
         FROM place_campsites WHERE place_id = ? FOR UPDATE');
     $stmt->execute([$placeId]);
     $existing = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $review = llama_ridb_site_collision_review(array_column($sites, 'raw'), $existing);
     $counts = ['campsites'=>0,'attributes'=>0,'existing_sites'=>0,'review_sites'=>0,
         'sites_enriched'=>0,'site_metadata_imported'=>0,'site_media_imported'=>0];
     foreach ($sites as $site) {
@@ -164,6 +162,7 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
             WHERE source_provider = ? AND source_external_id = ? AND place_id <> ? LIMIT 1 FOR UPDATE');
         $owner->execute(['ridb',$id,$placeId]);
         if ($owner->fetchColumn() !== false) throw new RuntimeException('An incoming Site already belongs to a different Place.');
+        if (isset($review['site:' . $id])) { $counts['review_sites']++; continue; }
         $decision = llama_ridb_link_site_decision($existing,$id,$payload['identity']);
         if ($decision === 'existing') { $counts['existing_sites']++; continue; }
         if ($decision === 'review') { $counts['review_sites']++; continue; }
@@ -177,6 +176,7 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
         $counts['attributes'] += $site['attributes'];
         $existing[] = $payload['identity'] + ['source_provider'=>'ridb','source_external_id'=>$id];
     }
+    $counts['site_identity_review'] = array_values($review);
     return $counts;
 }
 
