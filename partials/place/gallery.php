@@ -15,7 +15,7 @@ if ($canPreviewPlacePhotos && $galleryImages):
         <div class="place-photo-gallery-heading">
             <div>
                 <p class="place-detail-eyebrow">Photos</p>
-                <h2 id="place-photo-gallery-heading">Photo gallery</h2>
+                <h2 id="place-photo-gallery-heading">Place Gallery</h2>
             </div>
             <span><?= count($galleryImages) ?> <?= count($galleryImages) === 1 ? 'photo' : 'photos' ?></span>
         </div>
@@ -68,7 +68,7 @@ if ($canPreviewPlacePhotos && $galleryImages):
         <div class="place-photo-gallery-heading">
             <div>
                 <p class="place-detail-eyebrow">Photos</p>
-                <h2 id="place-photo-gallery-heading">Photo gallery</h2>
+                <h2 id="place-photo-gallery-heading">Place Gallery</h2>
             </div>
         </div>
         <div class="photo-fallback-card">

@@ -1,0 +1,34 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const read = file => fs.readFileSync(path.join(__dirname,'../..',file),'utf8');
+const map = read('js/place-map.js');
+const points = read('js/place-campsite-points.js');
+const api = read('api/place-campsite-points.php');
+const css = read('css/site/features/place-map-site-popup.css');
+const start = map.indexOf('    const siteNumberMinZoom = ');
+const end = map.indexOf('    window.LlamaScoutMap =',start);
+assert.ok(start>=0 && end>start);
+let zoom=16, visible, zoomEnd;
+const fakeMap={getZoom:()=>zoom,on:(event,fn)=>{assert.equal(event,'zoomend');zoomEnd=fn;}};
+const mapElement={classList:{toggle:(name,value)=>{assert.equal(name,'show-site-numbers');visible=value;}}};
+const bind = vm.runInNewContext(map.slice(start,end)+'; bindSiteNumber',{
+    map:fakeMap,mapElement,document:{createElement:()=>({textContent:''})},L:{point:(x,y)=>[x,y]}
+});
+assert.equal(visible,false);
+zoom=18;zoomEnd();assert.equal(visible,true);
+zoom=17;zoomEnd();assert.equal(visible,false);
+let label,options;
+const marker={options:{icon:{options:{iconSize:[32,32]}}},bindTooltip:(node,opts)=>{label=node.textContent;options=opts;}};
+bind(marker,'018');assert.equal(label,'018');assert.deepEqual(options.offset,[0,18]);assert.equal(options.permanent,true);assert.equal(options.direction,'bottom');assert.equal(options.interactive,false);
+label=undefined;bind(marker,'');assert.equal(label,undefined);
+assert.match(points,/handle\.bindSiteNumber\(point, site\.site_code\)/);
+assert.equal((api.match(/'site_code' => trim\(\(string\) \(\$row\['site_code'\]/g)||[]).length,2);
+assert.match(api,/return llama_place_campsite_type_label\(\$value\)/);
+assert.match(points,/markerStatus\.is_closed\s*\? 'place-map-site-popup-pill is-closed'/);
+assert.match(css,/\.place-map-site-popup-pill\.is-closed\s*\{[^}]*background: #b91c1c/);
+assert.match(css,/\.leaflet-container\.show-site-numbers \.leaflet-tooltip\.place-map-site-number/);
+assert.equal((read('partials/place/gallery.php').match(/>Place Gallery<\/h2>/g)||[]).length,2);
+console.log('PASS: close-zoom Site numbers, canonical Site labels, closure pill, and Place Gallery heading');

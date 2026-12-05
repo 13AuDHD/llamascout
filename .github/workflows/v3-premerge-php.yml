@@ -29,6 +29,9 @@ on:
       - 'css/map.css'
       - 'resource-contribution.php'
       - 'js/place-map.js'
+      - 'js/place-campsite-points.js'
+      - 'css/site/features/place-map-site-popup.css'
+      - 'tools/tests/place-map-site-labels.cjs'
   workflow_dispatch:
 
 permissions:
@@ -59,6 +62,11 @@ jobs:
           php tools/tests/picnic-site-type.php
           node --check js/place-campsites.js
           node --check js/place-map-editor/site-fields.js
+      - name: Verify public Place map label and popup refinements
+        run: |
+          node --check js/place-map.js
+          node --check js/place-campsite-points.js
+          node tools/tests/place-map-site-labels.cjs
       - name: Verify Research Scout results and linked Site evidence
         run: php tools/tests/research-results-contract.php
       - name: Verify consolidated maintenance and connection workload
