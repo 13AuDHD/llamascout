@@ -336,7 +336,8 @@ echo "PASS: selected Site partial bulk rate patch, explicit zero, preserved indi
 $pavilion=['id'=>79,'site_name'=>'Pavilion','raw_site_type'=>'GROUP PICNIC AREA','site_type'=>'group_site'];
 $overnight=['id'=>78,'site_name'=>'Group Camp','raw_site_type'=>'GROUP STANDARD ELECTRIC','site_type'=>'group_site'];
 check(llama_pricing_site_unit($pavilion)==='day' && llama_pricing_site_unit($overnight)==='night'
-    && llama_pricing_site_unit(['place_type'=>'day-use'])==='day','Use actual day-use classification, not group capacity');
+    && llama_pricing_site_unit(['place_type'=>'day-use'])==='day'
+    && llama_pricing_site_unit(['site_type'=>'picnic_site'])==='day','Use actual day-use classification, not group capacity');
 $daily=llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
     ['id'=>'camping','price'=>38],
 ]]);

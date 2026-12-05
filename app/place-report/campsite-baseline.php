@@ -175,6 +175,12 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         }
     }
 
+    // A canonical picnic unit establishes day-use, unless the source explicitly
+    // provides a Type of use. Curated report values still override this baseline.
+    if (!isset($values['site_type_of_use']) && ($site['site_type'] ?? '') === 'picnic_site') {
+        $values['site_type_of_use'] = 'DAY-USE';
+    }
+
     $simple = [
         'max_people' => 'max_people',
         'site_length_feet' => 'site_length_ft',

@@ -19,6 +19,9 @@
         equestrian_site:
             'Equestrian',
 
+        picnic_site:
+            'Picnic site',
+
         vehicle_site:
             'Vehicle campsite',
 
