@@ -174,3 +174,20 @@ check((int)json_decode($links['site:4001']['source_snapshot'],true)['previous_si
 $screen = llama_ridb_site_import_screen($db,5,[$m1,$m2],'125');
 check(count($screen['retained'])===2 && !$screen['review'],'Reimport cannot recreate the removed duplicate');
 echo "Existing RIDB duplicate merge regression passed\n";
+
+
+require_once __DIR__ . '/../../app/research-scout-individual-sites.php';
+$siteStmt = $db->prepare('SELECT ridb_campsite_id,ridb_facility_id,source_json FROM ridb_campsites WHERE ridb_campsite_id=? LIMIT 2');
+$attrStmt = $db->prepare('SELECT attribute_name,attribute_value FROM ridb_campsite_attributes WHERE ridb_campsite_id=? ORDER BY id LIMIT 1001');
+$model = ['ridb_site_id'=>'2001','ridb_source_group'=>llama_ridb_site_links($db,3)];
+$records = llama_research_individual_source_records($siteStmt,$attrStmt,$model,['123']);
+check(count($records)===2 && isset($records[2001],$records[2002]),'Only confirmed records read, not neighboring Site in another loop');
+$facts = llama_research_individual_group_extract($records);
+check(isset($facts['blocked']['max_people']) && $facts['facts']['max_vehicle_length_feet']['value']==='45'
+    && $facts['facts']['vehicle_capacity']['value']==='2','Embedded evidence from all confirmed aliases reconciled');
+$db->exec("UPDATE ridb_campsites SET source_json=JSON_SET(source_json,'$.Loop','OTHER') WHERE ridb_campsite_id='2002'");
+$blocked = false;
+try { llama_research_individual_source_records($siteStmt,$attrStmt,$model,['123']); }
+catch (InvalidArgumentException $e) { $blocked = str_contains($e->getMessage(),'identity changed'); }
+check($blocked,'Changed alias blocks research instead of silently using partial group');
+echo "Confirmed RIDB group research cache regression passed\n";
