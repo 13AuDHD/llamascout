@@ -400,7 +400,8 @@ function llama_place_checkin_issue_location_proof(
     int $placeId,
     float $distanceMeters,
     float $accuracyMeters,
-    int $radiusMeters
+    int $radiusMeters,
+    int $siteId = 0
 ): string {
     llama_place_checkin_prune_location_proofs();
 
@@ -412,6 +413,7 @@ function llama_place_checkin_issue_location_proof(
     $_SESSION['place_checkin_location_proofs'][$token] = [
         'user_id' => $userId,
         'place_id' => $placeId,
+        'site_id' => $siteId,
         'distance_meters' =>
             round($distanceMeters, 2),
         'accuracy_meters' =>
@@ -428,7 +430,8 @@ function llama_place_checkin_issue_location_proof(
 function llama_place_checkin_location_proof(
     string $token,
     int $userId,
-    int $placeId
+    int $placeId,
+    int $siteId = 0
 ): ?array {
     llama_place_checkin_prune_location_proofs();
 
@@ -452,6 +455,9 @@ function llama_place_checkin_location_proof(
         ||
         (int) ($proof['place_id'] ?? 0)
         !== $placeId
+        ||
+        (int) ($proof['site_id'] ?? 0)
+        !== $siteId
         ||
         (int) ($proof['issued_at'] ?? 0)
         < time() - 600

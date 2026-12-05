@@ -309,3 +309,14 @@
 .place-campsite-cell-signal.is-none {color:#d97878;}
 
 .place-campsite-cell-signal.is-none .cell-bar { background:linear-gradient(to top,currentColor var(--cell-fill,0%),transparent var(--cell-fill,0%)),color-mix(in srgb,currentColor 25%,transparent); }
+
+
+.place-campsite-occupancy {
+    display: grid; gap: 6px; padding: 12px;
+    border: 1px solid var(--border); border-radius: 10px;
+}
+.place-campsite-occupancy small { color: var(--text-muted); line-height: 1.45; }
+.place-campsite-occupancy a { justify-self: start; color: inherit; text-decoration: underline; }
+.place-campsite-status-badge.is-possibly-occupied {
+    color: #9a6700; border: 1px solid currentColor; background: transparent;
+}

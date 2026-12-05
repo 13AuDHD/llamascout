@@ -662,3 +662,30 @@ $check(llama_community_activity($db,1,$activitySiteId,0,true)===[],'Guest cannot
 $check(llama_community_activity($db,1,null,7)===[],'Parent Place activity cannot contain child Site reports.');
 $failure(static fn()=>llama_community_activity($db,2,$activitySiteId,7,true),'Reject unrelated Site target.');
 echo "PASS: Community Activity exact target, approved history and Complete Access.\n";
+
+
+// Exercise actual active stay storage, expiry, moves, privacy and owner checkout.
+require_once dirname(__DIR__,2).'/app/site-occupancy.php';
+$db->exec((string)file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_site_occupancy.sql'));
+$db->exec((string)file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_site_occupancy.sql'));
+llama_site_occupancy_store($db,7,1,55,3);
+$check(llama_site_occupancy_ids($db,1,[55,56])===[55=>true],'Anonymous occupied ID only, no identity or timestamp');
+$check(llama_site_occupancy_ids($db,1,[56])===[] && llama_site_occupancy_ids($db,2,[55])===[],'Exact authorized visible IDs only');
+$check(llama_site_occupancy_own($db,8,1,55)===null,'Other accounts cannot read private expiry');
+$rows=[['id'=>55,'latitude'=>37.25,'longitude'=>-107.87],['id'=>56,'latitude'=>37.26,'longitude'=>-107.88]];
+$catalog=llama_site_occupancy_catalog($db,1,$rows,true);
+$check($catalog[0]['occupancy_status']==='possibly_occupied' && $catalog[1]['occupancy_status']==='unknown'
+    && !isset($catalog[0]['user_id'],$catalog[0]['expires_at']), 'Boolean-style status only');
+$check(llama_site_occupancy_catalog($db,1,$rows,false)===$rows,'No public/member-only data bypass');
+llama_site_occupancy_checkout($db,8,1,55);
+$check(llama_site_occupancy_ids($db,1,[55])===[55=>true],'Cannot check out another account');
+llama_site_occupancy_store($db,7,1,56,1);
+$check(llama_site_occupancy_ids($db,1,[55,56])===[56=>true],'Moving replaces previous stay');
+llama_site_occupancy_store($db,7,1,56,5);
+$check((int)$db->query('SELECT TIMESTAMPDIFF(DAY,UTC_TIMESTAMP(),expires_at) FROM site_occupancy_stays WHERE user_id=7')->fetchColumn()>=4,'Update remaining nights');
+$db->exec('UPDATE site_occupancy_stays SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE user_id=7');
+$check(llama_site_occupancy_ids($db,1,[56])===[] && llama_site_occupancy_own($db,7,1,56)===null,'Expires without cron');
+llama_site_occupancy_store($db,7,1,56,2);
+llama_site_occupancy_checkout($db,7,1,56);
+$check(llama_site_occupancy_ids($db,1,[56])===[],'Early checkout');
+echo "PASS: anonymous Site occupancy MariaDB migration, storage, scope, expiry and checkout.\n";
