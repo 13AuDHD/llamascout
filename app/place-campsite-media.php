@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/place-campsites.php';
+require_once __DIR__ . '/site-creation-guard.php';
 require_once __DIR__ . '/place-report/scoped-answers.php';
 
 /**
@@ -850,6 +851,8 @@ function llama_campsite_create_from_submission(
         return null;
     }
 
+    llama_site_creation_lock($db,$placeId);
+
     $sourceProvider =
         'Llama Scout';
 
@@ -878,6 +881,8 @@ function llama_campsite_create_from_submission(
     if ($existingId > 0) {
         return $existingId;
     }
+    llama_site_creation_assert_unique($db,$placeId,$siteCode,
+        (string)($identity['site_name'] ?? ''),(string)($data['details']['site_loop'] ?? ''));
 
     $insert = $db->prepare(
         'INSERT INTO place_campsites
