@@ -48,7 +48,8 @@ $assert(llama_place_report_submission_answer($fields['amenity_wifi'],'1')['value
     'Rating cutover must never change Yes or No.');
 foreach ([null,0,1,2,5] as $rating) {
     $data = ['type'=>'developed-campground','connectivity'=>['overall'=>$rating,'satellite'=>5]];
-    $warnings = llama_place_report_quick_warnings($data);
+    $assert(!isset(llama_place_report_quick_warnings($data)['warning_no_cell_service']), 'Legacy overall is not warning evidence.');
+    $warnings = llama_place_report_quick_warnings($data, $rating === null ? null : (float) $rating);
     $warning = $warnings['warning_no_cell_service'] ?? null;
     $assert(($warning !== null) === in_array($rating,[0,1],true), 'Only confirmed zero or one triggers cellular warning.');
     if ($warning) {
@@ -56,7 +57,7 @@ foreach ([null,0,1,2,5] as $rating) {
             'Warning wording describes limited coverage without implying every carrier is unavailable.');
     }
 }
-$scoped=llama_scoped_report_quick_warnings(['type'=>'developed-campground','connectivity_overall'=>'0']);
+$scoped=llama_scoped_report_quick_warnings(['type'=>'developed-campground'], null, 0.0);
 $assert(isset($scoped['warning_no_cell_service']), 'Scoped zero triggers warning.');
 $manifest=llama_resource_experience_manifest();
 $question=$manifest['shower']['general']['questions']['facility_cleanliness'];
@@ -68,7 +69,7 @@ if ($new) {
     $assert($fields['daytime_noise']['low']==='Silent' && $fields['daytime_privacy']['low']==='None'
         && $fields['site_wifi_rating']['low']==='No signal' && $question['low']==='Extremely dirty',
         'Endpoint labels distinguish absence, silence and poor quality.');
-    $assert(llama_place_report_display_value(['connectivity'=>['overall'=>0]],'connectivity_overall')==='0/5',
+    $assert(llama_report_community_rating_display(['value'=>0])==='0.0/5',
         'Public rating displays zero instead of treating it as missing.');
 }
 // Retired Unknown values must never be recorded after cutover.
@@ -111,7 +112,7 @@ $assert(llama_place_report_is_answered_input(['description'=>'unknown'],'descrip
 $assert(!llama_place_report_is_answered_input(['amenity_wifi'=>'unknown'],'amenity_wifi')
     && !llama_place_report_is_answered_input(['amenity_wifi'=>llama_place_report_unknown_token()],'amenity_wifi'),
     'Unknown choices never earn credit.');
-$assert(llama_place_report_is_answered_input(['connectivity_overall'=>'0'],'connectivity_overall')
+$assert(llama_place_report_is_answered_input(['connectivity_att'=>'0'],'connectivity_att')
     && llama_place_report_is_answered_input(['amenity_wifi'=>false],'amenity_wifi'),
     'Explicit zero and No remain meaningful.');
 $research = llama_research_pilot_question($select,'place');

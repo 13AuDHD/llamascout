@@ -23,7 +23,7 @@ function llama_rating_scale_migration_inventory(): array
     $paths = [];
     $columns = [];
     foreach (llama_place_report_fields() as $key => $field) {
-        if (($field['type'] ?? '') !== 'rating' || !empty($field['derived'])) {
+        if (($field['type'] ?? '') !== 'rating' || (!empty($field['derived']) && empty($field['historical_rating']))) {
             continue;
         }
         $path = (string) $field['storage'];

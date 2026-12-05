@@ -287,6 +287,7 @@ try {
         (string) ($place['type'] ?? $publicPlace['type'] ?? ''),
         array_replace(llama_report_answer_sources($db, $currentAnswers), $seasonSpecificSources)
     );
+    $calculatedCellRating = null;
     try {
         $ratings = llama_report_community_ratings_for_verified_target(
             $db, $placeId, $currentModel['target'], llama_place_report_rating_scale_version()
@@ -296,7 +297,7 @@ try {
         // Use the same unrounded calculated score shown on the Site, not
         // the legacy manually entered overall rating, when evidence exists.
         if (($projection['report_answer_sources']['connectivity_overall']['kind'] ?? '') === 'community_average') {
-            $effectiveValues['connectivity_overall'] = $displayRatings['connectivity_overall']['value'];
+            $calculatedCellRating = (float) $displayRatings['connectivity_overall']['value'];
         }
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception, 'scout-report.site-community-ratings');
@@ -305,7 +306,7 @@ try {
 
     $site['report_warnings'] =
         llama_scoped_report_quick_warnings(
-            $effectiveValues, (string) ($place['type'] ?? $publicPlace['type'] ?? '')
+            $effectiveValues, (string) ($place['type'] ?? $publicPlace['type'] ?? ''), $calculatedCellRating
         );
 
     [$rateDoc, $rateDate] = llama_pricing_public_night(

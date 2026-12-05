@@ -460,21 +460,25 @@ function llama_public_scoped_report_projection(
     $input['type'] = $placeType;
     $eligible = [];
     $inapplicable = [];
-    foreach (llama_report_questions() as $key => $field) {
+    foreach (llama_report_display_questions() as $key => $field) {
         if (!in_array($scope, (array) ($field['report_scopes'] ?? []), true)
             || !empty($field['hide_public'])
             || ($scope === 'area' && !llama_report_question_applies_to_area_target($field, $target))
-            || !llama_place_report_question_applicable($input, $key)) {
+            || !llama_place_report_question_applicable($input, $key, true)) {
             $inapplicable[] = $key;
             continue;
         }
         $eligible[$key] = true;
     }
-    $local = array_intersect_key(llama_place_report_current_answer_values($answers, 'local'), $eligible);
-    $inherited = array_intersect_key(llama_place_report_current_answer_values($answers, 'inherited'), $eligible);
+    // A display-only calculation cannot be revived by an old stored answer.
+    $writable = llama_report_questions();
+    $effective = array_intersect_key($effective, $writable);
+    $sources = array_intersect_key($sources, $writable);
+    $local = array_intersect_key(llama_place_report_current_answer_values($answers, 'local'), $eligible, $writable);
+    $inherited = array_intersect_key(llama_place_report_current_answer_values($answers, 'inherited'), $eligible, $writable);
     $states = [];
     foreach ($eligible as $key => $_) {
-        $states[$key] = (string) ($answers[$key]['state'] ?? 'unanswered');
+        $states[$key] = isset($writable[$key]) ? (string) ($answers[$key]['state'] ?? 'unanswered') : 'unanswered';
     }
     // Grouped question completion for the selected child only. Photos are
     // separate evidence and are not loaded by this report-only endpoint.

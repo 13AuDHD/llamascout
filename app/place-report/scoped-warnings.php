@@ -83,7 +83,7 @@ function llama_scoped_report_data_from_values(array $values): array
 /**
  * Run the shared Quick-warning rules against effective Place/Area/Site values.
  */
-function llama_scoped_report_quick_warnings(array $values, ?string $verifiedPlaceType = null): array
+function llama_scoped_report_quick_warnings(array $values, ?string $verifiedPlaceType = null, ?float $calculatedCellRating = null): array
 {
     // Production callers have a verified parent type even if a legacy or
     // seasonal answer projection omits it or carries a stale type value.
@@ -91,6 +91,7 @@ function llama_scoped_report_quick_warnings(array $values, ?string $verifiedPlac
     return llama_place_report_quick_warnings(
         llama_scoped_report_data_from_values(
             $values
-        )
+        ),
+        $calculatedCellRating
     );
 }

@@ -151,10 +151,17 @@ function llama_report_group_selected_questions(array $selected): array
     return llama_place_report_group_eligible_questions($eligible);
 }
 
-/** Approved public-report group inventory from the same central catalog. */
+/** Display-only calculated results share registry identity but never enter the writable catalog. */
+function llama_report_display_questions(): array
+{
+    return array_filter(llama_place_report_fields(), static fn(array $field): bool =>
+        !empty($field['approved_question']) && (empty($field['derived']) || !empty($field['public_derived'])));
+}
+
+/** Approved public-report group inventory from the same central registry. */
 function llama_report_public_question_groups(): array
 {
-    return llama_place_report_effective_report_groups(llama_report_questions());
+    return llama_place_report_effective_report_groups(llama_report_display_questions());
 }
 
 /**

@@ -3110,6 +3110,16 @@ $check('Community ratings distinguish observations, facts and derived values', s
             'Official categorical classifications are not numeric community ratings: ' . $key);
     }
     $assert(llama_report_rating_aggregation_policy('connectivity_overall') === 'derived', 'Overall is derived');
+    $assert(!isset(llama_report_questions()['connectivity_overall'])
+        && !isset(llama_report_questions_for_scope('site')['connectivity_overall'])
+        && isset(llama_report_display_questions()['connectivity_overall'])
+        && in_array('connectivity_overall', llama_report_public_question_groups()['connectivity_public'][1], true),
+        'Overall must be public display only, never writable');
+    $assert(empty($fields['connectivity_overall']['counts_toward_completion'])
+        && empty($fields['connectivity_overall']['points_categories']), 'Derived result earns no completion or points');
+    $assert(!llama_place_report_question_applicable(['type'=>'developed-campground'],'connectivity_overall')
+        && llama_place_report_question_applicable(['type'=>'developed-campground'],'connectivity_overall',true),
+        'Derived applicability is explicit for presentation only');
     $row = static fn(string $key, int $user, mixed $value, string $date = '2026-12-04'): array => [
         'question_key'=>$key,'contributor_id'=>$user,'value_json'=>json_encode($value),
         'answer_state'=>'answered','visit_date'=>$date,
@@ -3164,7 +3174,8 @@ $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warn
         'details' => ['cliff_exposure' => '1'],
         'connectivity' => ['overall' => 1, 'satellite' => 5],
     ];
-    $warnings = llama_place_report_quick_warnings($data);
+    $assert(!isset(llama_place_report_quick_warnings($data)['warning_no_cell_service']), 'Old manual overall cannot trigger a warning');
+    $warnings = llama_place_report_quick_warnings($data, 1.0);
     $assert(isset($warnings['cliff_exposure'])
         && $warnings['cliff_exposure']['icon'] === 'cliff-jumping',
         'An affirmative Cliff Exposure answer must create a cliff-jumping Quick Warning');
@@ -3175,10 +3186,10 @@ $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warn
 
     $data['details']['cliff_exposure'] = '0';
     $data['connectivity']['overall'] = 1.5;
-    $assert(!isset(llama_place_report_quick_warnings($data)['warning_no_cell_service']),
+    $assert(!isset(llama_place_report_quick_warnings($data, 1.5)['warning_no_cell_service']),
         'Fractional average above 1 must not be truncated into a warning');
     $data['connectivity']['overall'] = 2;
-    $warnings = llama_place_report_quick_warnings($data);
+    $warnings = llama_place_report_quick_warnings($data, 2.0);
     $assert(!isset($warnings['cliff_exposure'])
         && !isset($warnings['warning_no_cell_service']),
         'Cliff Exposure No and cellular ratings above 1/5 should not trigger those warnings');
@@ -3201,7 +3212,7 @@ $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warn
         'type' => 'developed-campground',
         'cliff_exposure' => '1',
         'connectivity_overall' => '1',
-    ]);
+    ], null, 1.0);
     $assert(isset($scoped['cliff_exposure']) && isset($scoped['warning_no_cell_service']),
         'Scoped Site report warning generation must include both restored hazards');
 
@@ -3210,7 +3221,7 @@ $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warn
         'details' => ['cliff_exposure' => '1'],
         'connectivity' => ['overall' => 1],
     ];
-    $warnings = llama_place_report_quick_warnings($excluded);
+    $warnings = llama_place_report_quick_warnings($excluded, 1.0);
     $assert(!isset($warnings['cliff_exposure']) && !isset($warnings['warning_no_cell_service']),
         'Inapplicable historical values must not generate public-parking warnings');
     $scoped = llama_scoped_report_quick_warnings([
@@ -3339,8 +3350,8 @@ $check('Approved questions have shared layout metadata', static function () use 
     }
     $assert(!$missing, 'Approved questions missing layout: ' . implode(', ', $missing));
 });
-$check('Public questions use one approved catalog', static function () use ($assert): void {
-    $catalog = llama_report_questions();
+$check('Public questions and calculated results use one approved display catalog', static function () use ($assert): void {
+    $catalog = llama_report_display_questions();
     foreach (llama_report_public_question_groups() as $definition) {
         foreach ($definition[1] as $key) {
             $assert(isset($catalog[$key]), "Public question absent from approved catalog: $key");
@@ -4887,7 +4898,7 @@ $check('Owner matrix Setting, Connectivity and Sensory rows 126–137 and 176–
             'sensory_summary',
         ],
     ];
-    $catalog = llama_report_questions();
+    $catalog = llama_report_display_questions();
     $approved = llama_place_report_approved_question_groups();
     foreach ($expectedGroups as $group => $keys) {
         $assert(($approved[$group][1] ?? []) === $keys, 'Approved group differs from matrix: ' . $group);
@@ -4903,7 +4914,7 @@ $check('Owner matrix Setting, Connectivity and Sensory rows 126–137 and 176–
             $assertNoAnswerDependencies($catalog[$key], 'Observation gained an answer dependency: ' . $key);
             foreach ($types as $type) {
                 $expected = !($key === 'connectivity_overall' && $type === 'public-parking');
-                $assert(llama_place_report_question_applicable(['type' => $type], $key) === $expected,
+                $assert(llama_place_report_question_applicable(['type' => $type], $key, true) === $expected,
                     $key . ' does not match workbook for ' . $type);
             }
         }
