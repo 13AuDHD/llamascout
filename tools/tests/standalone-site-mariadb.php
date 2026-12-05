@@ -609,3 +609,39 @@ $check(!llama_site_creation_candidates($db,2,'24','Site 24','MULE'),
 $check(count(llama_site_creation_candidates($db,2,'24','Site 24'))===1,
     'Unknown loop does not bypass protection');
 echo "PASS: normalized manual Site duplicate protection.\n";
+
+
+// Exercise the real profile save transaction on the disposable database.
+require_once dirname(__DIR__,2).'/app/community-profiles.php';
+$db->exec('CREATE TABLE community_profiles (
+    user_id BIGINT UNSIGNED PRIMARY KEY, is_public TINYINT DEFAULT 0,
+    bio TEXT, location TEXT, squad TEXT, website_url TEXT, instagram_url TEXT,
+    facebook_url TEXT, bluesky_url TEXT, youtube_url TEXT, tiktok_url TEXT,
+    other_social_url TEXT, camping_style TEXT, favorite_places TEXT,
+    favorite_camping_music TEXT, primary_image_id BIGINT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB');
+$db->exec('ALTER TABLE users ADD COLUMN timezone VARCHAR(100) NULL');
+$db->exec((string)file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_profile_camping_setups.sql'));
+$db->exec((string)file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_profile_camping_setups.sql'));
+$profileInput=['timezone'=>'America/Denver','camping_style'=>'Overlanding','is_public'=>'1',
+    'camping_setups_present'=>'1','camping_setups'=>['tent','car_camping']];
+llama_profile_save($db,7,$profileInput);
+$profile=llama_community_profile($db,7);
+$check(llama_public_camping_setup_labels($profile)===['Tent','Car Camping']
+    && $profile['camping_style']==='Overlanding','Multiple setups and existing style save independently.');
+$legacyInput=$profileInput;
+unset($legacyInput['camping_setups_present'],$legacyInput['camping_setups']);
+llama_profile_save($db,7,$legacyInput);
+$check(llama_camping_setup_decode(llama_community_profile($db,7)['camping_setups'])===['tent','car_camping'],
+    'Old profile form cannot clear new preferences.');
+$failure(static fn()=>llama_profile_save($db,7,array_replace($profileInput,['camping_setups'=>['bogus']])),
+    'Invalid setup rejected before update.');
+llama_profile_save($db,7,array_replace($profileInput,['is_public'=>'0']));
+$private=llama_community_profile($db,7);
+$check(llama_public_camping_setup_labels($private)===[] && llama_camping_setup_decode($private['camping_setups'])===['tent','car_camping'],
+    'Private profile retains selections without sharing.');
+unset($profileInput['camping_setups']);
+llama_profile_save($db,7,$profileInput);
+$check(llama_community_profile($db,7)['camping_setups']===null,'All choices can be cleared.');
+echo "PASS: Profile setup migration, persistence, privacy and clear behavior.\n";
