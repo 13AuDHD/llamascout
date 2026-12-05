@@ -295,7 +295,8 @@
         $('bulk-status').dataset.error = error ? '1' : '0';
     };
     const bulkEligible = id => Object.prototype.hasOwnProperty.call(state.bulk?.statuses || {}, String(id));
-    const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving;
+    let pickerSort = 'site', pickerDirection = 1, listingBusy = false;
+    const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || listingBusy;
     const syncBulk = () => {
         const visible = Boolean(state.place && isMultiple());
         $('site-picker').hidden = !state.place;
@@ -316,8 +317,10 @@
         for (const button of $('bulk-sites').querySelectorAll('button[data-site-id]')) {
             const id = button.dataset.siteId;
             button.setAttribute('aria-pressed', String(isMultiple() ? state.bulkIds.has(id) : $('site').value === id));
-            button.disabled = busy || (isMultiple() && !bulkEligible(id));
+            button.disabled = busy || !state.sites.find(site => String(site.id) === id)?.listed
+                || (isMultiple() && !bulkEligible(id));
         }
+        for (const toggle of $('bulk-sites').querySelectorAll('[data-listing-id]')) toggle.disabled = busy;
         const editable = Boolean(state.bulk?.rates_editable && detailed());
         $('bulk-rates').hidden = !editable;
         $('bulk-rate-help').hidden = editable || !state.bulk;
@@ -352,31 +355,115 @@
             || name.startsWith(number + ' ('))) return name;
         return number ? 'Site ' + number + (name ? ' · ' + name : '') : site.label;
     };
+    const pickerPrice = (site, season) => {
+        const rates = site.picker_rates?.[String(season)] || {};
+        const amounts = ['weekday','weekend','holiday'].map(key => rates[key])
+            .filter(value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)))
+            .map(Number);
+        if (!amounts.length) return {label:'', min:null};
+        const min = Math.min(...amounts), max = Math.max(...amounts);
+        return {label:money(min) + (max !== min ? '–' + money(max) : '') + '/' + site.rate_unit,min};
+    };
+    const pickerStatus = site => bulkLabels[(state.bulk?.picker_statuses || state.bulk?.statuses || {})[String(site.id)]]
+        || (state.seasons.length && !state.bulk ? 'Not loaded' : 'Not reported');
+    const pickerValue = (site,key) => ({
+        listed:Number(site.listed),site:sitePickerLabel(site),type:siteTypeLabel(site.type),
+        utilities:siteUtilityLabel(site),capacity:site.capacity || '',
+        availability:pickerStatus(site),price:pickerPrice(site,$('bulk-season').value).min
+    })[key];
+    const comparePicker = (a,b) => {
+        const left = pickerValue(a,pickerSort), right = pickerValue(b,pickerSort);
+        if (left === null || left === '') return right === null || right === '' ? Number(a.id)-Number(b.id) : 1;
+        if (right === null || right === '') return -1;
+        const order = typeof left === 'number' && typeof right === 'number' ? left-right
+            : String(left).localeCompare(String(right),undefined,{numeric:true,sensitivity:'base'});
+        return order * pickerDirection || Number(a.id)-Number(b.id);
+    };
+    const saveListing = async site => {
+        if (pickerBusy() || !state.place) return;
+        if (changesForSave().length || bulkDirty() || profileDirty() || reportDirty()) {
+            bulkMessage('Save or discard unsaved changes before changing a listing.',true);
+            return;
+        }
+        const placeBefore = {...state.place};
+        const seasonBefore = $('bulk-season').value;
+        const choiceBefore = $('site').value;
+        const idsBefore = [...state.bulkIds];
+        const next = !site.listed;
+        listingBusy = true;
+        syncBulk();
+        try {
+            const response = await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json',Accept:'application/json'},
+                body:JSON.stringify({action:'save-listing',csrf_token:$('csrf').value,
+                    place_id:placeBefore.id,site_id:site.id,listed:next,expected_listed:site.listed})});
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.message || 'Listing was not saved.');
+            site.listed = data.listed;
+            await loadPlace(placeBefore);
+            if (!state.place) throw new Error('Listing saved, but reload failed. Refresh before editing.');
+            if (Array.from($('bulk-season').options).some(o=>o.value===seasonBefore)) {
+                $('bulk-season').value = seasonBefore;
+                state.seasonId = Number(seasonBefore);
+            }
+            if (choiceBefore === 'multiple' || choiceBefore === 'matching'
+                || state.sites.some(s=>s.listed && String(s.id)===choiceBefore)) {
+                $('site').value = choiceBefore;
+                await loadSelectedSite();
+            }
+            await loadBulk();
+            if (isMultiple()) state.bulkIds = new Set(idsBefore.filter(bulkEligible));
+            renderBulkSites();
+            bulkMessage(next ? 'Site listed.' : 'Site unlisted.');
+        } catch(error) { bulkMessage(error.message,true); }
+        finally { listingBusy = false; syncBulk(); }
+    };
+    root.querySelectorAll('[data-picker-sort]').forEach(button => button.addEventListener('click', () => {
+        const key = button.dataset.pickerSort;
+        if (pickerSort === key) pickerDirection *= -1;
+        else { pickerSort = key; pickerDirection = 1; }
+        renderBulkSites();
+    }));
     const renderBulkSites = () => {
         const list = $('bulk-sites');
         const scroll = list.scrollTop;
         list.replaceChildren();
+        root.querySelectorAll('[data-picker-sort]').forEach(button => {
+            const active = pickerSort === button.dataset.pickerSort;
+            button.dataset.direction = active ? (pickerDirection === 1 ? 'asc' : 'desc') : '';
+            button.setAttribute('aria-label',button.textContent + (active ? (pickerDirection === 1 ? ', ascending' : ', descending') : ', sort'));
+        });
         if (!state.place || !state.sites.length) {
             const message = document.createElement('p');
             message.className = 'cpr-muted';
             message.textContent = 'No Sites attached to this Place.';
             list.append(message);
         } else {
-            for (const site of state.sites) {
+            for (const site of [...state.sites].sort(comparePicker)) {
                 const id = String(site.id);
+                const row = document.createElement('div');
+                row.className = 'cpr-picker-row';
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.className = 'cpr-listing-toggle';
+                toggle.dataset.listingId = id;
+                toggle.setAttribute('role','switch');
+                toggle.setAttribute('aria-checked',String(site.listed));
+                toggle.setAttribute('aria-label','Listed: ' + sitePickerLabel(site));
+                toggle.addEventListener('click', () => saveListing(site));
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.dataset.siteId = id;
                 button.setAttribute('aria-pressed','false');
                 const values = [
                     sitePickerLabel(site), siteTypeLabel(site.type), siteUtilityLabel(site),
-                    bulkLabels[(state.bulk?.picker_statuses || state.bulk?.statuses || {})[id]]
-                        || (state.seasons.length && !state.bulk ? 'Not loaded' : 'Not reported')
+                    site.capacity ? titleCase(site.capacity) : '', pickerStatus(site),
+                    pickerPrice(site,$('bulk-season').value).label
                 ];
-                if (isMultiple() && site.rate_unit === 'day') values[3] += ' · Edit individually';
+                if (isMultiple() && site.rate_unit === 'day') values[4] += ' · Edit individually';
                 values.forEach((value,index) => {
                     const cell = document.createElement(index === 0 ? 'strong' : 'span');
-                    cell.dataset.column = ['Site','Type','Utilities','Availability'][index];
+                    cell.dataset.column = ['Site','Type','Utilities','Capacity','Availability','Price'][index];
                     cell.textContent = value;
                     button.append(cell);
                 });
@@ -389,7 +476,8 @@
                     else { bulkMessage('Select no more than 250 Sites per batch.',true); return; }
                     syncBulk();
                 });
-                list.append(button);
+                row.append(toggle,button);
+                list.append(row);
             }
         }
         list.scrollTop = scroll;
@@ -448,6 +536,8 @@
     };
     const choosePickerSite = async (choice, carry = []) => {
         if (!state.place || pickerBusy() || choice === $('site').value) return false;
+        if (choice && choice !== 'multiple' && choice !== 'matching'
+            && !state.sites.some(site=>site.listed && String(site.id)===choice)) return false;
         if ((changesForSave().length || bulkDirty())
             && !window.confirm('Switching Sites will discard unsaved pricing changes. Continue?')) return false;
         clearBulkEdits();
@@ -827,7 +917,7 @@
                 multiple.textContent = 'Select Multiple Sites';
                 select.append(multiple);
             }
-            for (const site of state.sites) {
+            for (const site of state.sites.filter(s=>s.listed)) {
                 const row = document.createElement('option');
                 row.value = String(site.id);
                 row.textContent = site.label;
@@ -1942,6 +2032,7 @@
                 throw new Error(data.message || 'Pricing save was not confirmed.');
             }
             await loadSelectedSite();
+            if (state.site && state.sitePayload) state.site.picker_rates = state.sitePayload.rates_by_season || {};
             await loadBulk();
             if (!state.sitePayload?.version) {
                 throw new Error('The save completed, but the updated pricing could not be reloaded. Refresh before changing it again.');

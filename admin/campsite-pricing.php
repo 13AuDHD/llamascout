@@ -32,7 +32,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-review', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -41,7 +41,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-bulk-availability') {
+        if ($input['action'] === 'save-listing') {
+            if (!is_bool($input['listed'] ?? null) || !is_bool($input['expected_listed'] ?? null)) {
+                throw new InvalidArgumentException('Invalid listing state.');
+            }
+            $result = admin_cpr_save_listing($db,(int)($input['place_id'] ?? 0),
+                (int)($input['site_id'] ?? 0),$actorId,$input['listed'],$input['expected_listed']);
+        } elseif ($input['action'] === 'save-bulk-availability') {
             $result = admin_cpr_save_bulk_availability($db, (int) ($input['place_id'] ?? 0),
                 (int) ($input['season_id'] ?? 0), $actorId, $input['site_ids'] ?? null,
                 (string) ($input['availability'] ?? ''), (string) ($input['availability_version'] ?? ''),
@@ -181,11 +187,20 @@ if (isset($_GET['ajax'])) {
         }
 
         if ($action === 'place') {
-            $rawSites = llama_place_campsites($db, $placeId);
+            $pickerSites = llama_place_campsites($db, $placeId, null, true);
+            $rawSites = array_values(array_filter($pickerSites, static fn(array $site): bool => (int)$site['is_active'] === 1));
+            $seasons = llama_seasons_for_place($db, $placeId);
+            $document = llama_pricing_document($db, ['id'=>$placeId]);
+            $contexts = llama_pricing_effective_site_contexts($db,$placeId,$pickerSites,$document);
             $sites = [];
-            foreach ($rawSites as $site) {
+            foreach ($pickerSites as $site) {
                 $siteId = (int) ($site['id'] ?? 0);
                 if ($siteId < 1) continue;
+                $context = llama_pricing_site_context($contexts[$siteId] ?? $site);
+                $context['place_type'] = $place['type'] ?? '';
+                $unit = llama_pricing_site_unit($context);
+                [$rates,$conflict] = admin_cpr_resolve_season_rates($document,$context,$unit,$seasons);
+                if (!empty($document['invalid']) || $conflict || ($document['profile']['mode'] ?? 'detailed') !== 'detailed') $rates = [];
                 $number = trim((string) ($site['site_code'] ?? ''));
                 $name = trim((string) ($site['site_name'] ?? ''));
                 $label = $name !== '' ? $name : ($number !== '' ? 'Site ' . $number : 'Site #' . $siteId);
@@ -201,12 +216,14 @@ if (isset($_GET['ajax'])) {
                     'electric_hookup' => $site['electric_hookup'] ?? null,
                     'water_hookup' => $site['water_hookup'] ?? null,
                     'sewer_hookup' => $site['sewer_hookup'] ?? null,
-                    'rate_unit' => llama_pricing_site_unit($site),
+                    'rate_unit' => $unit,
+                    'listed' => (int)$site['is_active'] === 1,
+                    'capacity' => (string)($context['pricing_category'] ?? ''),
+                    'picker_rates' => (object)$rates,
                     'max_people' => $site['max_people'] ?? null,
                     'max_vehicles' => $site['max_vehicles'] ?? null,
                 ];
             }
-            $seasons = llama_seasons_for_place($db, $placeId);
             $allSeasons = llama_seasons_for_place($db, $placeId, true);
             $seasonVersion = admin_cpr_season_version($db, $placeId);
             // Place-wide recurring closure comes from the existing
@@ -370,7 +387,11 @@ require __DIR__ . '/_header.php';
                 <span id="cpr-bulk-count" aria-live="polite"></span>
                 <span id="cpr-matching-count" class="cpr-matching-count" aria-live="polite"></span>
             </div>
-            <div class="cpr-picker-head" aria-hidden="true"><span>Site</span><span>Type</span><span>Utilities</span><span>Availability</span></div>
+            <div class="cpr-picker-head" role="group" aria-label="Sort Sites">
+                <?php foreach (['listed'=>'Listed','site'=>'Site','type'=>'Type','utilities'=>'Utilities','capacity'=>'Capacity','availability'=>'Availability','price'=>'Price'] as $key=>$label): ?>
+                    <button type="button" data-picker-sort="<?= $key ?>"><?= $label ?></button>
+                <?php endforeach; ?>
+            </div>
             <div id="cpr-bulk-sites" class="cpr-bulk-sites" role="group" aria-label="Select specific Sites"></div>
         </fieldset>
         <div id="cpr-bulk-panel" hidden>
