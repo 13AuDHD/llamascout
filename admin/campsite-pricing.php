@@ -198,6 +198,10 @@ if (isset($_GET['ajax'])) {
                     'layout' => (string) ($site['parking_style'] ?? ''),
                     'hookups' => (string) ($site['hookup_status'] ?? ''),
                     'electric' => (string) ($site['electric_service'] ?? ''),
+                    'electric_hookup' => $site['electric_hookup'] ?? null,
+                    'water_hookup' => $site['water_hookup'] ?? null,
+                    'sewer_hookup' => $site['sewer_hookup'] ?? null,
+                    'rate_unit' => llama_pricing_site_unit($site),
                     'max_people' => $site['max_people'] ?? null,
                     'max_vehicles' => $site['max_vehicles'] ?? null,
                 ];
@@ -335,7 +339,7 @@ require __DIR__ . '/_header.php';
 <div class="cpr" id="cpr" data-cpr-endpoint="/campsite-pricing.php">
     <input type="hidden" id="cpr-csrf"
            value="<?= htmlspecialchars(moderation_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
-    <p class="cpr-intro">Search for a Place to manage its pricing information. Select a Site only when editing individual or matching Site rates and seasonal availability.</p>
+    <p class="cpr-intro">Search for a Place to manage its pricing information. Select a Site or multiple Sites to edit rates and seasonal availability.</p>
 
     <div class="cpr-card cpr-search-panel">
         <div class="cpr-search-row">
@@ -350,27 +354,27 @@ require __DIR__ . '/_header.php';
             </div>
             <span class="cpr-search-hint">Choose a Place first</span>
         </div>
-        <div class="cpr-search-row cpr-site-row">
-            <label for="cpr-site">Select site</label>
-            <div class="cpr-site-select">
-                <span aria-hidden="true"><?= llama_icon('tent') ?></span>
-                <select id="cpr-site" disabled><option value="">Select a Place first</option></select>
-            </div>
-            <span id="cpr-matching-count" class="cpr-matching-count" aria-live="polite"></span>
-        </div>
+        <!-- Internal selection adapter for the existing editors and deep links.
+             The visible picker is the Site control. -->
+        <select id="cpr-site" hidden tabindex="-1" aria-hidden="true" disabled><option value=""></option></select>
     </div>
 
-    <section class="cpr-card cpr-profile" id="cpr-bulk-panel" hidden>
-        <h2><?= llama_icon('calendar') ?> Select Multiple Sites</h2>
-        <p>Choose specific Sites regardless of their size, hookups or location. Update prices, seasonal availability, or both.</p>
-        <fieldset id="cpr-bulk-fields" disabled>
+    <section class="cpr-card cpr-profile" id="cpr-site-picker" hidden>
+        <h2><?= llama_icon('calendar') ?> Select Sites</h2>
+        <fieldset id="cpr-picker-fields" disabled>
             <label>Operating season<select id="cpr-bulk-season"></select></label>
             <div class="cpr-bulk-actions">
                 <button type="button" class="cpr-ghost" id="cpr-bulk-all">Select all</button>
-                <button type="button" class="cpr-ghost" id="cpr-bulk-none">Clear selection</button>
+                <button type="button" class="cpr-ghost" id="cpr-bulk-multiple" aria-pressed="false">Select Multiple</button>
+                <button type="button" class="cpr-ghost" id="cpr-bulk-none">Clear</button>
                 <span id="cpr-bulk-count" aria-live="polite"></span>
+                <span id="cpr-matching-count" class="cpr-matching-count" aria-live="polite"></span>
             </div>
+            <div class="cpr-picker-head" aria-hidden="true"><span>Site</span><span>Type</span><span>Utilities</span><span>Availability</span></div>
             <div id="cpr-bulk-sites" class="cpr-bulk-sites" role="group" aria-label="Select specific Sites"></div>
+        </fieldset>
+        <div id="cpr-bulk-panel" hidden>
+        <fieldset id="cpr-bulk-fields" disabled>
             <label>Availability for selected Sites
                 <select id="cpr-bulk-method">
                     <option value="">Leave unchanged</option>
@@ -393,6 +397,7 @@ require __DIR__ . '/_header.php';
             <p id="cpr-bulk-rate-help" hidden>Save Detailed as the Place pricing method to edit exact rates.</p>
             <button type="button" class="cpr-save" id="cpr-bulk-save" disabled>Save selected Sites</button>
         </fieldset>
+        </div>
         <p id="cpr-bulk-status" role="status"></p>
     </section>
 

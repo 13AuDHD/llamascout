@@ -1493,13 +1493,18 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
 {
     llama_season_verified_place($db, $placeId, $seasonId);
     $ids = [];
+    $overnight = [];
     foreach (llama_place_campsites($db, $placeId) as $site) {
-        if (llama_pricing_site_unit($site) === 'day') continue;
-        $ids[] = (int) $site['id'];
+        $id = (int) $site['id'];
+        $ids[] = $id;
+        if (llama_pricing_site_unit($site) !== 'day') $overnight[$id] = true;
     }
-    $snapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
+    // Display all Site statuses, but retain overnight-only batch write eligibility.
+    $pickerSnapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
+    $snapshot = array_intersect_key($pickerSnapshot, $overnight);
     $doc = llama_pricing_document($db, ['id' => $placeId]);
     return ['statuses' => (object) array_map(static fn ($row) => $row['status'], $snapshot),
+        'picker_statuses' => (object) array_map(static fn ($row) => $row['status'], $pickerSnapshot),
         'version' => hash('sha256', json_encode([$placeId, $seasonId,
             admin_cpr_season_version($db, $placeId), $snapshot], JSON_THROW_ON_ERROR)),
         'rate_version' => hash('sha256', json_encode($doc, JSON_THROW_ON_ERROR)),
