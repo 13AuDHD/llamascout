@@ -101,8 +101,17 @@ function llama_report_community_ratings(PDO $db, int $placeId, array $target): a
     $scope = (string) ($target['scope'] ?? '');
     $source = (string) ($target['source'] ?? '');
     $id = (int) ($target['id'] ?? 0);
-    llama_report_verified_target($db, $placeId, $scope, $source, $id);
-    $version = llama_place_report_rating_scale_version();
+    $verified = llama_report_verified_target($db, $placeId, $scope, $source, $id);
+    return llama_report_community_ratings_for_verified_target($db, $placeId, $verified, llama_place_report_rating_scale_version());
+}
+
+/** Internal read for a target already verified in this request. */
+function llama_report_community_ratings_for_verified_target(PDO $db, int $placeId, array $verified, int $version): array
+{
+    if (!in_array($version, [1, 2], true)) throw new InvalidArgumentException('Invalid rating scale version.');
+    $scope = (string) ($verified['scope'] ?? '');
+    $source = (string) ($verified['source'] ?? '');
+    $id = (int) ($verified['id'] ?? 0);
     $keys = llama_report_community_rating_keys();
     $placeholders = implode(',', array_fill(0, count($keys), '?'));
     $sql = "SELECT question_key, contributor_id, answer_state, value_json, visit_date, submitted_at
@@ -122,4 +131,51 @@ function llama_report_community_ratings(PDO $db, int $placeId, array $target): a
     $stmt = $db->prepare($sql);
     $stmt->execute([$placeId, $scope, $source, $id, (string) $version, ...$keys]);
     return llama_report_summarize_community_ratings($stmt->fetchAll(PDO::FETCH_ASSOC), $version === 2 ? 0 : 1);
+}
+
+
+/** Display-only attribution, without exposing contributor identities. */
+function llama_report_community_rating_source(array $rating): array
+{
+    $count = (int) ($rating['user_count'] ?? 0);
+    $date = (string) ($rating['latest_date'] ?? '');
+    $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+    return [
+        'kind' => 'community_average',
+        'label' => $count . ($count === 1 ? ' user' : ' users'),
+        'dateLabel' => $day instanceof DateTimeImmutable && $day->format('Y-m-d') === $date ? $day->format('M j, Y') : '',
+        'userCount' => $count,
+        ...(isset($rating['carrier_count']) ? ['carrierCount' => (int) $rating['carrier_count']] : []),
+    ];
+}
+
+function llama_report_community_rating_display(array $rating): string
+{
+    return number_format((float) $rating['value'], 1, '.', '') . '/5';
+}
+
+/** Seasonal overrides are not votes. Preserve their existing precedence.
+ * Do not imply an all-season overall score describes overridden carriers. */
+function llama_report_community_ratings_for_display(array $ratings, array $seasonSources): array
+{
+    foreach ($seasonSources as $key => $_) unset($ratings[$key]);
+    foreach (['connectivity_overall','connectivity_att','connectivity_t_mobile','connectivity_verizon'] as $key) {
+        if (array_key_exists($key, $seasonSources)) unset($ratings['connectivity_overall']);
+    }
+    return $ratings;
+}
+
+/** Overlay only the authorized, applicable public projection, never mutable
+ * current-answer envelopes or form values. No-history values remain intact. */
+function llama_report_apply_community_rating_projection(array $projection, array $ratings, array $seasonSources = []): array
+{
+    $ratings = llama_report_community_ratings_for_display($ratings, $seasonSources);
+    foreach ($ratings as $key => $rating) {
+        if (!array_key_exists($key, $projection['report_answer_states'] ?? [])) continue;
+        $display = llama_report_community_rating_display($rating);
+        $projection['report_effective_values'][$key] = $display;
+        $projection['report_answer_states'][$key] = 'answered';
+        $projection['report_answer_sources'][$key] = llama_report_community_rating_source($rating);
+    }
+    return $projection;
 }

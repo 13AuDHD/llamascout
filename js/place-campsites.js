@@ -1376,7 +1376,7 @@
                         const ratingMatch =
                             String(value)
                                 .match(
-                                    /^([1-5])(?:\/5)?$/
+                                    /^([0-5](?:\.\d+)?)(?:\/5)?$/
                                 );
 
                         const rating =
@@ -1395,11 +1395,10 @@
                                     dot,
                                     index
                                 ) => {
-                                    dot.classList.toggle(
-                                        'is-filled',
-                                        rating > 0
-                                        && index < rating
-                                    );
+                                    const fill = Math.min(1, Math.max(0, rating - index));
+                                    dot.classList.toggle('is-filled', fill === 1);
+                                    if (fill > 0 && fill < 1) dot.style.setProperty('--scout-rating-fill', (fill * 100) + '%');
+                                    else dot.style.removeProperty('--scout-rating-fill');
                                 }
                             );
 
@@ -1411,7 +1410,7 @@
                         if (dots) {
                             dots.setAttribute(
                                 'aria-label',
-                                rating > 0
+                                ratingMatch
                                     ? `${rating} out of 5`
                                     : displayValue
                             );

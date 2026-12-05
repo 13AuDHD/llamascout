@@ -3129,6 +3129,19 @@ $check('Community ratings distinguish observations, facts and derived values', s
         && $ratings['connectivity_overall']['carrier_count'] === 3,'Equal carrier weight, unique users, no satellite or other carriers');
     $assert($ratings['daytime_noise']['value'] == 3.5 && !isset($ratings['max_people']) && !isset($ratings['nighttime_noise']),'Do not average facts or unknowns');
     $assert(!isset(llama_report_summarize_community_ratings([$row('connectivity_satellite',1,5)],0)['connectivity_overall']),'Missing cellular data cannot generate a score');
+    $projection = ['report_answer_states'=>['connectivity_overall'=>'unanswered','connectivity_att'=>'answered','max_people'=>'answered'],
+        'report_effective_values'=>['connectivity_att'=>'5/5','max_people'=>'8'],
+        'report_answer_sources'=>['connectivity_att'=>['kind'=>'member','label'=>'Original']]];
+    $published = llama_report_apply_community_rating_projection($projection,$ratings);
+    $assert($published['report_effective_values']['connectivity_overall']==='0.7/5'
+        && $published['report_effective_values']['connectivity_att']==='1.0/5'
+        && $published['report_answer_sources']['connectivity_att']['label']==='2 users'
+        && $published['report_answer_states']['connectivity_overall']==='answered','Decimal projection and contributor count');
+    $assert(!isset($published['report_effective_values']['connectivity_satellite'])
+        && $published['report_effective_values']['max_people']==='8'
+        && $projection['report_effective_values']['connectivity_att']==='5/5','Respect eligible keys and preserve current data');
+    $seasonal = llama_report_apply_community_rating_projection($projection,$ratings,['connectivity_att'=>['kind'=>'season']]);
+    $assert($seasonal===$projection,'Seasonal carrier override keeps its existing value and avoids a misleading overall aggregate');
     $legacy = llama_report_summarize_community_ratings([$row('connectivity_att',1,1)],1);
     $assert($legacy['connectivity_overall']['value'] == 1,'Legacy scale is not silently converted');
 });
