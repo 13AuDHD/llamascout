@@ -223,8 +223,13 @@ $payload = [
         'amenity_picnic_table' => '1',
         'accessible_picnic_table' => '1',
         'visited_at' => '2026-11-17',
+        'visit_length_of_stay' => 'overnight',
+        'visit_setup_types' => ['tent'],
     ],
 ];
+$missingVisit = $payload;
+unset($missingVisit['site_answers']['visit_length_of_stay']);
+$failure(static fn()=>llama_site_submission_submit($db,7,$missingVisit),'Missing visit length must block new submissions.');
 $siteSubmission = llama_site_submission_submit($db, 7, $payload);
 $check($siteSubmission > 0, 'Site pending submission must be created.');
 $check(count(llama_site_submission_queue($db)) === 1, 'Site queue should contain a pending submission.');
@@ -274,6 +279,9 @@ $check(round((float) $site['latitude'], 7) === 37.25222
     'Approved child coordinates must stay independent.');
 
 $scoped = llama_scoped_report_load($db, 1, 'site', $siteId, 'campsite_record');
+foreach (llama_site_submission_visit_keys() as $visitKey) {
+    $check(!array_key_exists($visitKey,$scoped),'Personal visit data must not become Site facts: '.$visitKey);
+}
 $check(($scoped['site_number'] ?? '') === '12',
     'The approved Site number was not published in current answers.');
 $check((string) ($scoped['site_wifi_rating'] ?? '') === '4'
@@ -367,7 +375,7 @@ $check($stmt->fetchColumn() === 'pending', 'Failed approval must leave submissio
 
 $rejected = llama_site_submission_submit($db, 7, array_replace($payload, [
     'site_name' => 'Not published',
-    'site_answers' => ['site_number' => '99'],
+    'site_answers' => ['site_number' => '99','visit_length_of_stay'=>'overnight'],
 ]));
 llama_site_submission_moderate($db, $rejected, 9, 'rejected', 'Wrong Site.');
 $check((int) $db->query('SELECT COUNT(*) FROM place_campsites')->fetchColumn() === 2,
@@ -421,7 +429,7 @@ $failure(static fn()=>llama_place_draft_save($db,7,$draftId,
     'A Place save must not overwrite a Site draft.');
 $check(llama_place_draft_delete($db,7,$draftId),'Site draft can be removed after submission.');
 $pendingPayload = array_replace($payload, ['site_place_id'=>'pending:1','site_name'=>'Waiting Site',
-    'site_answers'=>['site_number'=>'21']]);
+    'site_answers'=>['site_number'=>'21','visit_length_of_stay'=>'overnight']]);
 $waiting = llama_site_submission_submit($db, 7, $pendingPayload);
 $row = llama_site_submission_for_user($db, 7, $waiting);
 $check($row['place_id'] === null && (int) $row['parent_submission_id'] === 1,
