@@ -157,7 +157,7 @@ $assert(isset($group['blocked']['max_people'],$group['blocked']['site_accessible
 $identity = ['ridb_site_id'=>'101','ridb_site_ids'=>['101','102'],'ridb_facility_id'=>'55'];
 $fields = array_fill_keys(['max_people','site_accessible','max_vehicle_length_feet','environment_notes'],[]);
 $evidence = llama_research_site_ai_group_evidence($records,$fields,$identity);
-$assert(!isset($evidence['fields']['max_people'],$evidence['fields']['site_accessible'],$evidence['fields']['max_vehicle_length_feet'])
+$assert(!array_intersect_key($evidence['fields'],array_fill_keys(['max_people','site_accessible','max_vehicle_length_feet'],true))
     && count($evidence['sources'])===2,'One AI context uses both sources and excludes known or disputed structured facts.');
 $assert(llama_research_site_web_url('https://www.recreation.gov/camping/campsites/102',$identity)
     && !llama_research_site_web_url('https://www.recreation.gov/camping/campsites/103',$identity),'Only confirmed exact Site pages accepted.');

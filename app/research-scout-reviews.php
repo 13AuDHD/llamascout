@@ -38,6 +38,10 @@ function llama_research_review_proposals(array $result): array
                 || !is_string($item['ridb_facility_id'] ?? null) || !preg_match('/^[0-9]{1,20}$/D',$item['ridb_facility_id']))))) {
             throw new RuntimeException('Invalid individual Site identity.');
         }
+        if (isset($item['ridb_group_identity']) && ($item['scope']!=='site' || $broad
+            || !is_string($item['ridb_group_identity']) || !preg_match('/^[a-f0-9]{64}$/D',$item['ridb_group_identity']))) {
+            throw new RuntimeException('Invalid confirmed source group identity.');
+        }
         $snapshot = $item;
         ksort($snapshot);
         $hash = hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
