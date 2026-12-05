@@ -3370,16 +3370,19 @@ $check('Fees and Reservations renders on Site with reviewed ownership preserved'
     $assert(($fields['fee']['report_scope_group'] ?? '') === 'place',
         'Base Camping Fee should remain Place-only');
     foreach ([
-        'extra_vehicle_fee',
         'membership_required',
         'membership_fee',
         'membership_url',
         'parking_entrance_required',
         'parking_entrance_fee',
-        'discounts_available',
     ] as $key) {
         $assert(($fields[$key]['report_scope_group'] ?? '') === 'place_area',
             'Shared fee policy lost Place/Area ownership: ' . $key);
+    }
+    foreach (['extra_vehicle_fee', 'discounts_available'] as $key) {
+        $assert(($fields[$key]['report_scopes'] ?? []) === ['site']
+            && ($fields[$key]['scope_inheritance'] ?? '') === 'none',
+            'Site-specific fees and discounts must not inherit a Place/Area answer: ' . $key);
     }
     foreach ([
         'reservation_required',
@@ -4094,35 +4097,24 @@ $check('Dedicated Campsite Pricing controls seasonal Site availability', static 
         'Retired seasonal editor must not be loaded from Campsite Pricing');
 });
 
-$check('Rates & Closures shares approved Place discounts and reservation answers', static function () use ($assert): void {
+$check('Rates & Closures keeps Site discounts out of the Place writer', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/admin-campsite-pricing.php';
     $fields = admin_cpr_report_fields();
-    $discount = $fields['discounts_available'] ?? null;
+    $discount = llama_report_question('discounts_available');
     $assert(is_array($discount) && $discount['type'] === 'multiselect'
         && !empty($discount['options']), 'Use the approved discounts catalog');
-    $assert($discount === llama_report_question('discounts_available'), 'Discount options must be identical in both editors');
+    $assert(!isset($fields['discounts_available'],$fields['extra_vehicle_fee'])
+        && !isset($fields['discounts_available']) && !isset($fields['extra_vehicle_fee']),
+        'Site-only fees must not be editable through Place pricing facts');
     foreach (['reservation_required','reservation_url','reservation_fee','membership_required'] as $key) {
         $assert(isset($fields[$key]), 'Expected approved Place fact missing: ' . $key);
     }
-    $choice = (string) array_key_first($discount['options']);
-    $input = admin_cpr_report_input([
-        'discounts_available' => ['state'=>'answered','value'=>[$choice]],
-        'reservation_required' => ['state'=>'answered','value'=>false],
-    ]);
-    $assert($input['discounts_available'] === [$choice] && $input['reservation_required'] === false,
-        'Preserve approved discount choices and explicit No');
+    $input = admin_cpr_report_input(['reservation_required' => ['state'=>'answered','value'=>false]]);
+    $assert($input['reservation_required'] === false, 'Preserve explicit No');
     $assert(!isset($input['membership_fee']), 'Omitted answers must remain untouched');
-    $empty = admin_cpr_report_input(['discounts_available'=>['state'=>'answered','value'=>[]]]);
-    $assert($empty['discounts_available'] === [] && isset($empty['_report_touched']['discounts_available']),
-        'Explicit empty list must not become unanswered');
-    $clear = admin_cpr_report_input(['discounts_available'=>['state'=>'unanswered','value'=>null]]);
-    $assert($clear['discounts_available'] === llama_place_report_unanswered_token(), 'Preserve clear state');
-    if (!empty($discount['allow_unknown'])) {
-        $unknown = admin_cpr_report_input(['discounts_available'=>['state'=>'unknown','value'=>null]]);
-        $assert($unknown['discounts_available'] === llama_place_report_unknown_token(), 'Preserve Unknown');
-    }
     foreach ([
-        ['discounts_available'=>['state'=>'answered','value'=>['__invalid_discount__']]],
+        ['discounts_available'=>['state'=>'answered','value'=>['senior']]],
+        ['extra_vehicle_fee'=>['state'=>'answered','value'=>8]],
         ['name'=>['state'=>'answered','value'=>'Not authorized']],
         ['reservation_url'=>['state'=>'answered','value'=>'javascript:alert(1)']],
     ] as $invalid) {

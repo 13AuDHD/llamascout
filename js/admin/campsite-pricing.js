@@ -121,7 +121,6 @@
         syncReportFacts();
     };
     const renderReportFacts = () => {
-        $('report-discounts').replaceChildren();
         $('report-reservations').replaceChildren();
         if (!state.reportFacts) { syncReportFacts(); return; }
         const element = (tag, text, className) => {
@@ -211,7 +210,7 @@
                 syncValue();
             });
             syncValue();
-            $(key === 'discounts_available' ? 'report-discounts' : 'report-reservations').append(card);
+            $('report-reservations').append(card);
         }
         syncReportFacts();
     };
