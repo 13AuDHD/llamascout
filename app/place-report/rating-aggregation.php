@@ -18,15 +18,15 @@ function llama_report_community_rating_keys(): array
         'felt_safe_daytime_rating', 'felt_safe_nighttime_rating',
         'sensory_dust_from_traffic', 'road_exposure', 'sensory_generator_noise',
         'sensory_aircraft_noise', 'sensory_train_noise', 'sensory_dog_barking',
-        'sensory_road_noise', 'sensory_human_activity', 'sensory_wildlife_noise',
+        'sensory_wildlife_noise',
         'sensory_wind_noise', 'sensory_smoke_risk', 'sensory_strong_odors',
         'sensory_visual_exposure', 'sensory_predictability',
         'environment_wind_exposure', 'environment_wildlife_activity', 'critter_activity',
         'environment_bug_nuisance', 'environment_open_sky', 'environment_sun_exposure',
         'environment_shade', 'experience_sunrise_view', 'experience_sunset_view',
-        'experience_overall_scenery', 'experience_night_sky', 'experience_stargazing',
-        'experience_quiet_evening', 'experience_overnight_comfort',
-        'experience_extended_stay_comfort', 'experience_sensory_retreat', 'experience_remote_work',
+        'experience_overall_scenery', 'experience_stargazing',
+        'experience_quiet_evening', 'experience_sensory_retreat',
+        'site_rating', 'condition_rating', 'location_rating',
     ];
 }
 
