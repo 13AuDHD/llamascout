@@ -104,7 +104,7 @@ has(service, "llama_place_report_submission_answer($fields[$key], $raw)", 'Valid
 has(browser, "action: 'save-report-facts'", 'Browser saves the shared answers');
 has(browser, "report_version:state.reportFacts.version", 'Browser supplies stale-write token');
 assert.ok(!controller.includes('id="cpr-report-discounts"'), 'Do not present Site-only discounts in the Place writer');
-has(controller, 'Edit Site discounts and extra vehicle fee observations in the Site Scout Report', 'Direct editors to the existing Site controls');
+has(controller, 'Edit Site discounts and extra vehicle fee observations, membership and entrance/parking fees in the Site Scout Report', 'Direct editors to the existing Site controls');
 has(browser, "String(state.reportPlaceId) === String(placeId) && reportDirty()", 'Same Place reload preserves unsaved report edits');
 console.log('PASS: canonical Place discounts and reservation facts, shared writer, and revision protection');
 
