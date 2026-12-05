@@ -3122,7 +3122,7 @@ $check('Community ratings distinguish observations, facts and derived values', s
     $assert(abs($ratings['connectivity_overall']['value'] - 2/3) < 0.000001
         && $ratings['connectivity_overall']['user_count'] === 3
         && $ratings['connectivity_overall']['carrier_count'] === 3,'Equal carrier weight, unique users, no satellite or other carriers');
-    $assert($ratings['daytime_noise']['value'] == 3.5 && !isset($ratings['max_people'],$ratings['nighttime_noise']),'Do not average facts or unknowns');
+    $assert($ratings['daytime_noise']['value'] == 3.5 && !isset($ratings['max_people']) && !isset($ratings['nighttime_noise']),'Do not average facts or unknowns');
     $assert(!isset(llama_report_summarize_community_ratings([$row('connectivity_satellite',1,5)],0)['connectivity_overall']),'Missing cellular data cannot generate a score');
     $legacy = llama_report_summarize_community_ratings([$row('connectivity_att',1,1)],1);
     $assert($legacy['connectivity_overall']['value'] == 1,'Legacy scale is not silently converted');
