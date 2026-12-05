@@ -76,6 +76,11 @@ jobs:
         run: php tools/tests/profile-camping-setups.php
       - name: Verify approved Community Activity projection
         run: php tools/tests/community-activity.php
+      - name: Verify anonymous Site check-in proof
+        run: |
+          php tools/tests/site-occupancy.php
+          node --check js/check-in.js
+          node --check js/place-campsites.js
       - name: Verify scoped Update draft types
         run: php tools/tests/scoped-update-draft-parity.php
       - name: Audit canonical Update question coverage

@@ -14,8 +14,10 @@ require_once dirname(__DIR__) . '/app/place-report/report-targets.php';
 require_once dirname(__DIR__) . '/app/place-report/scoped-warnings.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
 require_once dirname(__DIR__) . '/app/place-report/site-booking.php';
+require_once dirname(__DIR__) . '/app/site-occupancy.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
 
 function llama_place_campsites_api_json(array $payload, int $status = 200): never
 {
@@ -156,6 +158,13 @@ try {
     // The Site picker never needs every Site's full Scout Report.
     // Preserve the existing full-response contract for older consumers.
     if (($_GET['mode'] ?? '') === 'catalog') {
+        // Anonymous occupancy is available only to existing Complete Access viewers.
+        // Do not broaden the public Site catalog or expose a hidden Site.
+        try {
+            $sites=llama_site_occupancy_catalog($db,$placeId,$sites,$canRead);
+        } catch (Throwable $exception) {
+            llama_log_caught_exception($exception,'site.occupancy.catalog');
+        }
         $state = llama_place_campsite_browser_state($place, $sites);
         $catalog = [];
         $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id'),(string)($place['type'] ?? $publicPlace['type'] ?? '')) : [];
@@ -468,6 +477,8 @@ try {
                 'reservation_method' => $site['reservation_method'] ?? null,
                 'accessible_pill' => (bool) ($site['accessible_pill'] ?? false),
                 'cell_rating' => $cellRatings[(int) ($site['id'] ?? 0)] ?? null,
+                'occupancy_status' => $site['occupancy_status'] ?? null,
+                'occupancy_checkin' => !empty($site['occupancy_checkin']),
                 'closure_reason' => $site['closure_reason'] ?? null,
                 'expected_reopening' => $site['expected_reopening'] ?? null,
                 'closure_verified_at' => $site['closure_verified_at'] ?? null,
