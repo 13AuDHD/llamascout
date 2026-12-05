@@ -208,3 +208,16 @@ const compactPricingCSS = read('css/admin/pages/campsite-pricing.css');
 assert.match(compactPricingCSS,/\.cpr-profile-pair\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 assert.match(compactPricingCSS,/@media \(max-width: 600px\)\s*\{\s*\.cpr-profile-pair\s*\{\s*grid-template-columns:minmax\(0,1fr\)/);
 console.log('PASS: compact Place pricing pairs and retired Copy season action');
+
+
+// Persistent picker retains existing guarded single and explicit-ID bulk saves.
+assert.match(controller,/<select id="cpr-site" hidden tabindex="-1" aria-hidden="true"/);
+assert.doesNotMatch(controller,/<label for="cpr-site">Select site/);
+assert.match(controller,/id="cpr-site-picker"[\s\S]*id="cpr-bulk-all"[\s\S]*id="cpr-bulk-multiple"[\s\S]*id="cpr-bulk-none"[\s\S]*id="cpr-bulk-sites"/);
+assert.match(browser,/\$\('site-picker'\)\.hidden = !state\.place/);
+assert.match(browser,/if \(!isMultiple\(\)\) \{ choosePickerSite\(id\); return; \}/);
+assert.match(browser,/state\.bulkIds = new Set\(ids\)/);
+assert.match(browser,/state\.bulk\?\.picker_statuses/);
+assert.match(service,/\$snapshot = array_intersect_key\(\$pickerSnapshot, \$overnight\)/);
+assert.match(compactPricingCSS,/\.cpr-bulk-sites \{[^}]*grid-template-columns:minmax\(0,1fr\)/);
+console.log('PASS: persistent Site picker, single and explicit multiple selection, overnight-only bulk guard');
