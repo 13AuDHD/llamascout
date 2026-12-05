@@ -2,6 +2,48 @@
 declare(strict_types=1);
 require_once __DIR__ . '/research-scout-apply-sites.php';
 
+/** Read all confirmed aliases, never a partial group or a name match. */
+function llama_research_individual_source_records(PDOStatement $siteStmt,PDOStatement $attrStmt,array $model,array $linked): array
+{
+    $primary = (string)($model['ridb_site_id'] ?? '');
+    if (!preg_match('/^[0-9]{1,20}$/D',$primary)) throw new InvalidArgumentException('No RIDB Site source');
+    $group = $model['ridb_source_group'] ?? [];
+    if ($group && (!isset($group['site:'.$primary]) || count($group)>50))
+        throw new InvalidArgumentException('Confirmed source group is incomplete');
+    $ids = $group ? array_map(static fn($key)=>substr($key,5),array_keys($group)) : [$primary];
+    $records = []; $total = 0;
+    foreach ($ids as $id) {
+        if (!preg_match('/^[0-9]{1,20}$/D',$id)) throw new InvalidArgumentException('Invalid RIDB source ID');
+        $siteStmt->execute([$id]);
+        $found = $siteStmt->fetchAll(PDO::FETCH_ASSOC);
+        $record = count($found)===1 ? $found[0] : null;
+        if (!$record || !in_array((string)$record['ridb_facility_id'],$linked,true))
+            throw new InvalidArgumentException('Cache missing, ambiguous, or not linked to this Place');
+        $facility = (string)$record['ridb_facility_id'];
+        $raw = json_decode((string)$record['source_json'],true);
+        if (!is_array($raw) || (string)llama_ridb_record_value($raw,['CampsiteID','campsiteID'],'') !== $id
+            || llama_ridb_site_management_record($raw))
+            throw new InvalidArgumentException('Cached Site identity mismatch');
+        if ($group && !llama_ridb_site_link_matches($group['site:'.$id],$raw,$facility))
+            throw new InvalidArgumentException('Confirmed source identity changed; review the Site group');
+        $attrStmt->execute([$id]);
+        $attrs = $attrStmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($group) {
+            $embedded = $raw['ATTRIBUTES'] ?? $raw['Attributes'] ?? $raw['attributes'] ?? [];
+            if (is_array($embedded)) foreach ($embedded as $attribute) {
+                if (!is_array($attribute)) continue;
+                $attrs[] = ['attribute_name'=>llama_ridb_record_value($attribute,['AttributeName','AttributeKey','attributeName'],''),
+                    'attribute_value'=>llama_ridb_record_value($attribute,['AttributeValue','AttributeText','attributeValue'],'')];
+            }
+        }
+        $total += count($attrs);
+        if (count($attrs)>1000 || $total>5000) throw new InvalidArgumentException('Cached attribute limit exceeded');
+        $records[$id] = ['raw'=>$raw,'attrs'=>$attrs,'facility'=>$facility,
+            'label'=>'Cached RIDB facility #'.$facility.' / Site #'.$id];
+    }
+    return $records;
+}
+
 /** Match production and cache only by verified source identity, never Site name. */
 function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $selected=0,?array $models=null): array
 {
@@ -15,22 +57,12 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
     foreach ($models as $id=>$model) {
         if ($selected && $selected !== (int)$id) continue;
         $sourceId = $model['ridb_site_id'];
-        if (!preg_match('/^[0-9]{1,20}$/D',$sourceId)) { $statuses[$id] = 'No RIDB Site source'; continue; }
-        $siteStmt->execute([$sourceId]);
-        $found = $siteStmt->fetchAll(PDO::FETCH_ASSOC);
-        $record = count($found) === 1 ? $found[0] : null;
-        if (!$record || !in_array((string)$record['ridb_facility_id'],$linked,true)) {
-            $statuses[$id] = 'Cache missing, ambiguous, or not linked to this Place'; continue;
-        }
-        $raw = json_decode((string)$record['source_json'],true);
-        if (!is_array($raw) || (string)llama_ridb_record_value($raw,['CampsiteID','campsiteID'],'') !== $sourceId) {
-            $statuses[$id] = 'Cached Site identity mismatch'; continue;
-        }
-        $facility = (string)$record['ridb_facility_id'];
-        $attrStmt->execute([$sourceId]);
-        $attrs = $attrStmt->fetchAll(PDO::FETCH_ASSOC);
-        if (count($attrs)>1000) { $statuses[$id] = 'Attribute limit exceeded'; continue; }
-        $facts = llama_research_individual_extract($attrs,$raw);
+        try {
+            $records = llama_research_individual_source_records($siteStmt,$attrStmt,$model,$linked);
+        } catch (InvalidArgumentException $e) { $statuses[$id] = $e->getMessage(); continue; }
+        $facility = $records[$sourceId]['facility'];
+        $extracted = llama_research_individual_group_extract($records);
+        $facts = $extracted['facts'];
         $form = admin_place_site_applicability_input($model['values']);
         $form['type'] = (string)$model['place_type'];
         $candidates = [];
@@ -45,9 +77,10 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
                 if ($parsed['state'] !== 'answered') continue;
                 $candidates[$key] = ['key'=>$key,'scope'=>'site','label'=>$question['label'],'value'=>$fact['value'],
                     'answer_label'=>(string)($question['options'][$fact['value']] ?? $parsed['value']),
-                    'evidence'=>$fact['evidence'],'source_label'=>'Cached RIDB facility #'.$facility.' / Site #'.$sourceId,
+                    'evidence'=>$fact['evidence'],'source_label'=>$fact['source_label'],
                     'source_url'=>'','external'=>false,'site_id'=>(int)$id,'site_label'=>$model['label'],
                     'ridb_site_id'=>$sourceId,'ridb_facility_id'=>$facility];
+                if (isset($model['ridb_group_identity'])) $candidates[$key]['ridb_group_identity'] = $model['ridb_group_identity'];
             } catch (InvalidArgumentException $e) { continue; }
         }
         do {
@@ -59,7 +92,8 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
                 }
             }
         } while ($removed);
-        $statuses[$id] = count($candidates).' missing supported answers';
+        $statuses[$id] = count($candidates).' missing supported answers'
+            . (count($records)>1 ? ' from '.count($records).' linked records; '.count($extracted['blocked']).' conflicting or unresolved fields withheld' : '');
         foreach ($candidates as $key=>$item) {
             $proposals[] = $item;
             $diagnostics['site:'.$id.':'.$key] = ['label'=>$model['label'].': '.$item['label'],'scope'=>'site','status'=>'accepted'];

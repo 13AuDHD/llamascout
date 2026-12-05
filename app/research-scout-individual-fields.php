@@ -75,9 +75,20 @@ function llama_research_individual_value(string $kind,string $raw): ?string
  * duplicate attributes are omitted, not resolved by first-row precedence. */
 function llama_research_individual_extract(array $attrs,array $record): array
 {
+    $facts = llama_research_individual_group_extract([['raw'=>$record,'attrs'=>$attrs]])['facts'];
+    foreach ($facts as &$fact) unset($fact['source_label']);
+    unset($fact);
+    return $facts;
+}
+
+/** Unparseable explicit values and disagreements are not missing answers. */
+function llama_research_individual_group_extract(array $records): array
+{
     $map = llama_research_individual_attribute_map();
     $values = [];
-    foreach ($attrs as $attr) {
+    foreach ($records as $record) {
+    $source = (string)($record['label'] ?? '');
+    foreach ($record['attrs'] as $attr) {
         $name = trim((string)($attr['attribute_name'] ?? ''));
         $raw = trim((string)($attr['attribute_value'] ?? ''));
         if ($name === '' || $raw === '') continue;
@@ -86,21 +97,23 @@ function llama_research_individual_extract(array $attrs,array $record): array
         if (!$entry) continue;
         [$key,$kind] = $entry;
         $value = llama_research_individual_value($kind,$raw);
-        $values[$key][] = ['value'=>$value,'evidence'=>$name.': '.$raw];
+        $values[$key][] = ['value'=>$value,'evidence'=>$name.': '.$raw,'source_label'=>$source];
     }
-    $accessible = $record['CampsiteAccessible'] ?? $record['campsiteAccessible'] ?? null;
+    $accessible = $record['raw']['CampsiteAccessible'] ?? $record['raw']['campsiteAccessible'] ?? null;
     if (is_bool($accessible) || is_string($accessible) || is_int($accessible)) {
         $raw = is_bool($accessible) ? ($accessible ? 'true' : 'false') : (string)$accessible;
-        $values['site_accessible'][] = ['value'=>llama_research_individual_value('bool',$raw),'evidence'=>'CampsiteAccessible: '.$raw];
+        $values['site_accessible'][] = ['value'=>llama_research_individual_value('bool',$raw),'evidence'=>'CampsiteAccessible: '.$raw,'source_label'=>$source];
+    }
     }
     $result = [];
+    $blocked = [];
     foreach ($values as $key=>$rows) {
         $first = $rows[0];
-        if ($first['value'] === null) continue;
+        if ($first['value'] === null) { $blocked[$key] = true; continue; }
         foreach ($rows as $row) {
-            if ($row['value'] !== $first['value']) continue 2;
+            if ($row['value'] !== $first['value']) { $blocked[$key] = true; continue 2; }
         }
         $result[$key] = $first;
     }
-    return $result;
+    return ['facts'=>$result,'blocked'=>$blocked];
 }

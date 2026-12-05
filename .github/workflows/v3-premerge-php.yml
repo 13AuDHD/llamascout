@@ -53,6 +53,8 @@ jobs:
           done
       - name: Verify RIDB Site collision review
         run: php tools/tests/ridb-site-collision-review.php
+      - name: Verify Research Scout results and linked Site evidence
+        run: php tools/tests/research-results-contract.php
       - name: Verify consolidated maintenance and connection workload
         run: php tools/tests/connection-workload.php
       - name: Verify reporting contract
