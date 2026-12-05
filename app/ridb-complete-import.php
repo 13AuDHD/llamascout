@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
+require_once __DIR__ . '/ridb-site-identity.php';
 
 /**
  * Import campsite-specific RIDB data that is embedded in the already-mirrored
@@ -734,6 +735,7 @@ function llama_ridb_complete_campsite_import(
             $placeId
         );
 
+    $links = llama_ridb_site_links($mainDb,$placeId);
     $siteCount = 0;
     $featureCount = 0;
     $mediaCount = 0;
@@ -749,7 +751,8 @@ function llama_ridb_complete_campsite_import(
                 $rawSites[$siteId]
                 ?? null;
 
-            if (!is_array($site)) {
+            if (!is_array($site) || isset($links['site:' . $siteId])
+                || llama_ridb_site_management_record($site)) {
                 continue;
             }
 
