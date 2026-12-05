@@ -4,10 +4,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/research-scout-reviews.php';
 
 /** Plan against the live canonical and compatibility answers, never against POST values. */
-function llama_research_apply_place_plan(array $base,array $current,array $proposals,array $states): array
+function llama_research_apply_place_plan(array $base,array $current,array $proposals,array $states,array $official=[]): array
 {
-    $eligible = llama_research_pilot_fields($base,$current);
-    $broadEligible = llama_research_pilot_fields($base,$current,true);
+    $eligible = llama_research_pilot_fields($base,$current,false,$official);
+    $broadEligible = llama_research_pilot_fields($base,$current,true,$official);
+    $knownOfficial = llama_research_official_known_fields($official);
     $rows = [];
     $input = [];
     $byKey = [];
@@ -27,7 +28,8 @@ function llama_research_apply_place_plan(array $base,array $current,array $propo
         if (!empty($state['applied_at'])) {
             $row['status'] = 'applied';
         } elseif (($state['decision'] ?? 'pending') === 'approved') {
-            if (!empty($current[$key]['recorded']) || llama_place_report_answer_state($base,$key) !== 'unanswered') {
+            if (!empty($current[$key]['recorded']) || isset($knownOfficial[$key])
+                || llama_place_report_answer_state($base,$key) !== 'unanswered') {
                 $row['status'] = 'already_recorded';
             } elseif (!isset((!empty($item['broad_research']) ? $broadEligible : $eligible)[$key])) {
                 $row['status'] = 'not_eligible';
@@ -87,7 +89,7 @@ function llama_research_apply_place_preview(PDO $db,int $placeId,string $runId,?
         throw new RuntimeException('Canonical current-answer storage is unavailable.');
     }
     return llama_research_apply_place_plan(admin_place_shared_report_data($db,$placeId),
-        llama_place_report_current_place_answers($db,$placeId),$proposals,$states);
+        llama_place_report_current_place_answers($db,$placeId),$proposals,$states,llama_place_facility_public_data($db,$placeId));
 }
 
 /** Apply only approved, still-unanswered Place facts in one audited transaction. */

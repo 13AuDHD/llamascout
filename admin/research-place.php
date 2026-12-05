@@ -258,7 +258,7 @@ require __DIR__ . '/_header.php';
             require __DIR__ . '/partials/research-answer-results.php';
         ?>
         <?php if ($selectedRun !== null && empty($result['campground_batch']) && empty($result['site_target'])
-            && $selectedRun['model_id'] !== 'ridb-structured'
+            && $selectedRun['model_id'] !== 'ridb-structured' && empty($result['broad_research'])
             && ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context)))): ?>
             <p class="research-secondary">Place data has changed since this research. Current answers and targets are rechecked when saving.</p>
         <?php endif; ?>
