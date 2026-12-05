@@ -275,7 +275,7 @@ if (isset($_GET['ajax'])) {
             if (!in_array($category, ['', 'single', 'double', 'group'], true)
                 || !in_array($hookups, ['', 'none', 'electric', 'full'], true)
                 || !in_array($layout, ['', 'pull_through', 'back_in', 'pull_in', 'parallel'], true)
-                || !in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site'], true)) {
+                || !in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site', 'equestrian_site'], true)) {
                 $respond(['ok' => false, 'error' => 'Choose valid Site matching attributes.'], 400);
             }
             $matches = admin_cpr_matching_sites(
@@ -502,6 +502,7 @@ require __DIR__ . '/_header.php';
                             <button type="button" data-equipment="tent_site" aria-pressed="false">Tent only</button>
                             <button type="button" data-equipment="rv_site" aria-pressed="false">RV</button>
                             <button type="button" data-equipment="mixed_site" aria-pressed="false">Tent / RV</button>
+                            <button type="button" data-equipment="equestrian_site" aria-pressed="false">Equestrian</button>
                         </div>
                         <div class="cpr-segments" role="group" aria-label="Site capacity">
                             <button type="button" data-capacity="single" aria-pressed="false">Single</button>

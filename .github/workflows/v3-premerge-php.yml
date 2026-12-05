@@ -53,6 +53,11 @@ jobs:
           done
       - name: Verify RIDB Site collision review
         run: php tools/tests/ridb-site-collision-review.php
+      - name: Verify Equestrian Site type
+        run: |
+          php tools/tests/equestrian-site-type.php
+          node --check js/place-campsites.js
+          node --check js/place-map-editor/site-fields.js
       - name: Verify Research Scout results and linked Site evidence
         run: php tools/tests/research-results-contract.php
       - name: Verify consolidated maintenance and connection workload

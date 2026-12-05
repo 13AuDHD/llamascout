@@ -91,6 +91,9 @@ function llama_place_campsite_type_label(?string $value): string
         'mixed_site' =>
             'Tent / RV',
 
+        'equestrian_site' =>
+            'Equestrian',
+
         'vehicle_site' =>
             'Vehicle site',
 

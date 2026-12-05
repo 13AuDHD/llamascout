@@ -525,6 +525,7 @@
             rv_site: 'RV site',
             tent_site: 'Tent site',
             mixed_site: 'Tent / RV',
+            equestrian_site: 'Equestrian',
             vehicle_site: 'Vehicle site',
             group_site: 'Group site',
             other: 'Other'

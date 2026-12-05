@@ -1275,7 +1275,7 @@ function admin_cpr_save_rate_group(
     if (!in_array($category, ['', 'single', 'double', 'group'], true)
         || !in_array($hookups, ['', 'none', 'electric', 'full'], true)
         || !in_array($layout, ['', 'pull_through', 'back_in', 'pull_in', 'parallel'], true)
-        || !in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site'], true)) {
+        || !in_array($siteType, ['', 'tent_site', 'rv_site', 'mixed_site', 'equestrian_site'], true)) {
         throw new InvalidArgumentException('Select a valid Site size, utility type, and parking style.');
     }
     $seasonId = (int) ($request['season_id'] ?? 0);
@@ -1343,7 +1343,7 @@ function admin_cpr_save_rate_group(
             'area_ids' => [], 'site_selection' => false,
         ];
         if ($siteType !== '') $match['site_type'] = $siteType;
-        $typeLabel = match($siteType) {'tent_site'=>'Tent only','rv_site'=>'RV','mixed_site'=>'Tent / RV',default=>''};
+        $typeLabel = match($siteType) {'tent_site'=>'Tent only','rv_site'=>'RV','mixed_site'=>'Tent / RV','equestrian_site'=>'Equestrian',default=>''};
         $groupName = trim(($typeLabel !== '' ? $typeLabel.' · ' : '').ucfirst($category ?: 'All Sites'));
         $hasNightRate = $rates['weekday'] !== null
             || $rates['weekend'] !== null || $rates['holiday'] !== null;
