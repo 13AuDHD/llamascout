@@ -6,6 +6,7 @@ require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/compare-reports.php';
 require_once __DIR__ . '/app/place-history-timeline.php';
 require_once __DIR__ . '/app/place-campsites.php';
+require_once __DIR__ . '/app/community-activity.php';
 
 function place_h(mixed $value): string
 {
@@ -709,6 +710,7 @@ $pageStyles = [
     'site/features/place-linked-facilities.css',
     'resource-detail.css',
     'site/features/place-explorer-tabs.css',
+    'contributor-attribution.css',
 ];
 
 $pageSocialImage =
@@ -793,6 +795,16 @@ require
         __DIR__
         . '/partials/place/history.php';
     ?>
+
+    <div data-community-activity-mount aria-live="polite">
+        <?php
+        try {
+            echo llama_community_activity_html(llama_community_activity($db,(int)$place['id'],null,$userId));
+        } catch (Throwable $exception) {
+            llama_log_caught_exception($exception,'place.community-activity');
+        }
+        ?>
+    </div>
 
     <?php
     require

@@ -1128,9 +1128,34 @@
         return values;
     };
 
+    const activityMount = document.querySelector('[data-community-activity-mount]');
+    const originalPlaceActivity = activityMount?.innerHTML ?? '';
+    const updateCommunityActivity = (site) => {
+        if (!activityMount) return;
+        if (!site) {
+            activityMount.innerHTML = originalPlaceActivity;
+            activityMount.hidden = false;
+            return;
+        }
+        // Server-rendered, escaped HTML from the authorized Site endpoint only.
+        // Loading, locked and Resource views never retain the previous target.
+        activityMount.replaceChildren();
+        activityMount.hidden = site.report_target_scope === 'area' || !hasCompleteAccess;
+        if (activityMount.hidden) return;
+        if (site.report_pending) {
+            const status = document.createElement('p');
+            status.textContent = 'Loading Community Activity…';
+            activityMount.append(status);
+        } else if (typeof site.community_activity_html === 'string') {
+            activityMount.innerHTML = site.community_activity_html;
+        } else {
+            activityMount.hidden = true;
+        }
+    };
     const updateScoutReport = (
         site
     ) => {
+        updateCommunityActivity(site);
         // Areas have no campsite baseline. Their displayed answers must
         // come exclusively from the verified canonical Area target model.
         const values = site.report_target_scope === 'area'
@@ -1519,6 +1544,7 @@
             if (saved.content) saved.content.innerHTML = saved.markup;
         }
         restorePlaceScope();
+        updateCommunityActivity(null);
         updateTargetContributionPrompts();
     };
     let areaReportRequest = 0;
@@ -1823,6 +1849,10 @@
                             if (status) {
                                 status.textContent = 'This Site report could not be loaded. Select the Site again to retry.';
                                 status.hidden = false;
+                            }
+                            if (activityMount) {
+                                activityMount.replaceChildren();
+                                activityMount.hidden = true;
                             }
                         }
                     });

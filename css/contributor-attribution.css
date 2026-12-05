@@ -183,3 +183,15 @@
         height: 44px;
     }
 }
+
+
+[data-community-activity-mount][hidden] { display: none !important; }
+.place-community-activity { display: grid; gap: 12px; }
+.place-community-activity h2, .place-community-activity p { margin: 0; }
+.place-activity-muted { color: var(--text-muted); font-size: .875rem; line-height: 1.5; }
+.place-activity-contributors { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.place-activity-contributors > * { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.place-activity-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.place-activity-entry { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
+.place-activity-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; justify-content: space-between; }
+.place-activity-heading a, .place-activity-contributors a { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
