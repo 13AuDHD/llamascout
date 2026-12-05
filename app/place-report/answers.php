@@ -17,6 +17,22 @@ function llama_place_report_site_use_value(string $value): string
     };
 }
 
+/** Normalize only unambiguous capacity spellings from official or legacy records.
+ * Capacity is not equipment type, maximum occupants or number of vehicles.
+ * Leave unrecognized values intact so new submissions still reject them.
+ */
+function llama_place_report_site_capacity_value(string $value): string
+{
+    $token = strtolower(trim(preg_replace('/[\s_-]+/', ' ', $value) ?? $value));
+    return match ($token) {
+        'single', 'single site', 'single campsite' => 'Single',
+        'double', 'double site', 'double campsite' => 'Double',
+        'triple', 'triple site', 'triple campsite' => 'Triple',
+        'group', 'group site', 'group campsite' => 'Group',
+        default => $value,
+    };
+}
+
 /** These selectors represent real clock times, not closed enumerations. */
 function llama_place_report_is_clock_field(array $field): bool
 {
@@ -169,6 +185,8 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
     } else {
         if ($key === 'site_type_of_use') {
             $text = llama_place_report_site_use_value($text);
+        } elseif ($key === 'capacity_size_rating') {
+            $text = llama_place_report_site_capacity_value($text);
         }
         if ($type === 'select' && $key === 'type' && str_starts_with($text, 'Other: ')) {
             $text = 'other';
@@ -443,6 +461,9 @@ function llama_place_report_values_equal(mixed $left, mixed $right, ?array $fiel
     if (($field['key'] ?? '') === 'site_type_of_use') {
         return llama_place_report_site_use_value((string) $left) === llama_place_report_site_use_value((string) $right);
     }
+    if (($field['key'] ?? '') === 'capacity_size_rating') {
+        return llama_place_report_site_capacity_value((string) $left) === llama_place_report_site_capacity_value((string) $right);
+    }
     if ($field !== null && llama_place_report_is_clock_field($field)) {
         $leftClock = llama_place_report_clock_value($field, (string) $left);
         $rightClock = llama_place_report_clock_value($field, (string) $right);
@@ -466,6 +487,9 @@ function llama_place_report_answer_form_value(array $field, mixed $value, bool $
     }
     if (($field['key'] ?? '') === 'site_type_of_use') {
         return llama_place_report_site_use_value((string) $value);
+    }
+    if (($field['key'] ?? '') === 'capacity_size_rating' && is_scalar($value)) {
+        return llama_place_report_site_capacity_value((string) $value);
     }
     if (is_string($value) && llama_place_report_is_clock_field($field)) {
         return llama_place_report_clock_value($field, $value) ?? $value;
