@@ -855,9 +855,15 @@ function llama_ridb_import_upsert_site(
     PDO $db,
     int $placeId,
     string $siteId,
-    array $payload
+    array $payload,
+    ?string $facilityId = null,
+    array $rawSite = []
 ): int {
     $identity = $payload['identity'] ?? [];
+    $loopEvidence = llama_ridb_site_source_evidence($rawSite,
+        $facilityId !== null && llama_ridb_site_loop_storage_ready($db) ? $facilityId : null);
+    $qualifiedName = llama_ridb_site_qualified_name($loopEvidence);
+    if ($qualifiedName !== null) $identity['site_name'] = $qualifiedName;
     [$latitude, $longitude] = llama_ridb_import_coordinate_pair(
         $identity['latitude'] ?? null, $identity['longitude'] ?? null
     );
@@ -945,6 +951,7 @@ function llama_ridb_import_upsert_site(
             WHERE id = ? AND place_id = ? AND latitude IS NULL AND longitude IS NULL');
         $point->execute([$latitude,$longitude,$campsiteId,$placeId]);
     }
+    llama_ridb_site_remember_loop($db, $placeId, $campsiteId, $siteId, $loopEvidence);
     return $campsiteId;
 }
 
@@ -1206,7 +1213,8 @@ function llama_ridb_import_facility(
         // An incomplete or empty source list is not a Site closure.
         // Only explicit moderation may deactivate an existing Site.
 
-        $review = llama_ridb_site_collision_review($campsites, llama_ridb_site_existing_rows($mainDb, $placeId));
+        $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
+        $review = llama_ridb_site_collision_review($campsites, llama_ridb_site_existing_rows($mainDb, $placeId), $loopFacility);
         $siteCount = 0;
         $attributeCount = 0;
 
@@ -1241,7 +1249,9 @@ function llama_ridb_import_facility(
                 $mainDb,
                 $placeId,
                 $siteId,
-                $payload
+                $payload,
+                $loopFacility,
+                $site
             );
 
             llama_ridb_import_upsert_site_facts(

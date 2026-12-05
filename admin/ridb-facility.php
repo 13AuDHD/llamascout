@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/ridb.php';
 require_once dirname(__DIR__) . '/app/ridb-schema.php';
 require_once dirname(__DIR__) . '/app/ridb-facility-inspector.php';
+require_once dirname(__DIR__) . '/app/ridb-import.php';
 
 $adminUser =
     moderation_require_admin();
@@ -182,6 +183,43 @@ $campsites =
         ?? []
     );
 
+// Read-only cached preview. Actual import re-evaluates the current source batch.
+$siteIdentityPreview = [];
+$siteIdentityPreviewError = '';
+$siteIdentityLoopReady = false;
+if ($campsites) {
+    try {
+        $mainDb = db();
+        $siteIdentityLoopReady = llama_ridb_site_loop_storage_ready($mainDb);
+        $placeId = llama_ridb_import_find_place($mainDb, $facilityId);
+        $existingSites = $placeId !== null ? llama_ridb_site_existing_rows($mainDb, $placeId) : [];
+        $knownSiteIds = [];
+        foreach ($existingSites as $existingSite) {
+            if (($existingSite['source_provider'] ?? '') === 'ridb') {
+                $knownSiteIds['site:' . (string)$existingSite['source_external_id']] = true;
+            }
+        }
+        $cachedRows = [];
+        foreach ($campsites as $siteRow) {
+            $id = trim((string)($siteRow['ridb_campsite_id'] ?? ''));
+            if ($id === '') continue;
+            $raw = llama_ridb_inspector_decode_json($siteRow['source_json'] ?? '');
+            if (!$raw) continue;
+            $cachedRows['site:' . $id] = $raw;
+        }
+        $held = llama_ridb_site_collision_review($cachedRows, $existingSites,
+            $siteIdentityLoopReady ? $facilityId : null);
+        foreach ($cachedRows as $key => $raw) {
+            $siteIdentityPreview[$key] = [
+                'loop'=>llama_ridb_site_source_loop($raw),
+                'status'=>$held[$key]['reason'] ?? (isset($knownSiteIds[$key]) ? 'Existing Site' : 'Eligible to import'),
+                'held'=>isset($held[$key]),
+            ];
+        }
+    } catch (Throwable $previewError) {
+        $siteIdentityPreviewError = 'Site identity preview unavailable. Import will still evaluate Site identities.';
+    }
+}
 $campsiteDetail = [];
 
 if (
@@ -929,6 +967,16 @@ require __DIR__ . '/_header.php';
         <div>
             <p>Cached RIDB campsites</p>
             <h2>Individual campsites</h2>
+            <?php if ($siteIdentityPreview): ?>
+                <small><?= number_format(count($siteIdentityPreview)) ?> cached source records;
+                    <?= number_format(count(array_filter($siteIdentityPreview, static fn(array $row): bool => $row['held']))) ?>
+                    held for review. Actual import checks current records.</small>
+                <?php if (!$siteIdentityLoopReady): ?>
+                    <small>Loop identity migration not installed. Repeated numbers remain held.</small>
+                <?php endif; ?>
+            <?php elseif ($siteIdentityPreviewError !== ''): ?>
+                <small><?= moderation_e($siteIdentityPreviewError) ?></small>
+            <?php endif; ?>
         </div>
 
         <span>
@@ -950,9 +998,11 @@ require __DIR__ . '/_header.php';
                 <thead>
                 <tr>
                     <th>Site</th>
+                    <th>Loop</th>
                     <th>Type</th>
                     <th>Accessible</th>
                     <th>RIDB ID</th>
+                    <th>Import review</th>
                     <th></th>
                 </tr>
                 </thead>
@@ -985,6 +1035,7 @@ require __DIR__ . '/_header.php';
                             </strong>
                         </td>
 
+                        <td><?= moderation_e(($siteIdentityPreview['site:' . $siteId]['loop'] ?? '') ?: 'Not supplied') ?></td>
                         <td>
                             <?= moderation_e(
                                 (string) (
@@ -1021,6 +1072,7 @@ require __DIR__ . '/_header.php';
                             ) ?>
                         </td>
 
+                        <td><?= moderation_e($siteIdentityPreview['site:' . $siteId]['status'] ?? 'Not evaluated') ?></td>
                         <td>
                             <?php if ($siteId !== ''): ?>
                                 <a
