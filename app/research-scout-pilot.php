@@ -697,6 +697,16 @@ function llama_research_pilot_run_workflow(PDO &$db, array $context, ?callable $
     return $result;
 }
 
+/** Fixed stage labels only: never expose provider bodies, keys or prompts. */
+final class LlamaResearchRequestException extends RuntimeException
+{
+    public function __construct(string $stage,bool $reserved,bool $settled)
+    {
+        parent::__construct('Research stopped at '.$stage.'. '.(!$reserved ? 'No provider request was sent.'
+            : ($settled ? 'Estimated usage was recorded.' : 'Budget reservation retained; do not retry blindly.')));
+    }
+}
+
 /** Paid pilot. A committed reservation must precede the only network request. */
 function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): array
 {
@@ -714,12 +724,13 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
     }
     $payload = json_encode($broad ? llama_research_broad_payload($context)
         : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web)), JSON_THROW_ON_ERROR);
-    if (strlen($payload) > 100000) throw new RuntimeException('Pilot input too large.');
+    if (strlen($payload) > ($broad ? 400000 : 100000)) throw new InvalidArgumentException('Research input exceeds its safe size limit. No provider request was sent.');
     $curl = curl_init('https://api.openai.com/v1/responses');
     if ($curl === false) throw new RuntimeException('OpenAI connection unavailable.');
     $body = '';
     $id = null;
     $settled = false;
+    $failureStage = 'request setup';
     try {
         if (!curl_setopt_array($curl, [
             CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$payload,
@@ -732,7 +743,9 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
                 $body.=$chunk; return strlen($chunk);
             },
         ])) throw new RuntimeException('OpenAI connection could not be configured.');
+        $failureStage = 'budget reservation';
         $id = llama_research_budget_reserve($db,'gpt-6-luna',llama_research_pilot_reservation($web));
+        $failureStage = 'provider connection';
         // Cached official facts are already materialized. Free idle secondary
         // handles rather than retain them throughout the 45/90-second wait.
         if (function_exists('llama_database_release_idle_secondaries')) llama_database_release_idle_secondaries();
@@ -742,8 +755,10 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
             return [curl_exec($curl),(int)curl_getinfo($curl,CURLINFO_HTTP_CODE)];
         });
         if ($http[0] === false || $http[1] !== 200) {
+            $failureStage = $http[0] === false ? 'provider transport or timeout' : 'provider HTTP '.(int)$http[1];
             throw new RuntimeException('Provider request failed; reservation retained.');
         }
+        $failureStage = 'provider usage response';
         $reply = json_decode($body,true,512,JSON_THROW_ON_ERROR);
         $usage = $reply['usage'] ?? [];
         $input = $usage['input_tokens'] ?? null; $output = $usage['output_tokens'] ?? null;
@@ -756,7 +771,11 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
         $cost = $web ? llama_research_pilot_web_cost($input,$output,$calls) : llama_research_pilot_cost($input,$output);
         llama_research_budget_finish($db,$id,$cost,$input,$output);
         $settled = true;
-        if (($reply['status'] ?? '') !== 'completed') throw new RuntimeException('Model response incomplete.');
+        $failureStage = 'provider output validation';
+        if (($reply['status'] ?? '') !== 'completed') {
+            $failureStage = 'incomplete model response';
+            throw new RuntimeException('Model response incomplete.');
+        }
         $text = [];
         foreach ($reply['output'] ?? [] as $item) {
             if (($item['type'] ?? '') !== 'message') continue;
@@ -796,9 +815,6 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
             try { llama_research_budget_finish($db,$id,null); } catch (Throwable $ignored) { /* reserved row remains */ }
         }
         // No provider body, key, prompt or exception details reach logs or UI.
-        throw new RuntimeException($id === null
-            ? 'Research could not start. Check selected model, remaining budget and configuration.'
-            : ($settled ? 'Research result could not be read; estimated usage recorded.'
-                : 'Research request did not complete reliably. Its budget reservation remains held. Do not retry blindly.'));
+        throw new LlamaResearchRequestException($failureStage,$id !== null,$settled);
     } finally { curl_close($curl); }
 }
