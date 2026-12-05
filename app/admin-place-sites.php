@@ -38,7 +38,7 @@ function admin_place_site_shared_question_keys(): array
             || !empty($field['derived'])
             || !empty($field['pricing_managed'])
             || !empty($field['location_field'])
-            || in_array($key, ['site_number', 'visited_at'], true)) {
+            || in_array($key, ['site_number', 'visited_at', 'visit_length_of_stay', 'visit_setup_types'], true)) {
             continue;
         }
         $keys[] = $key;
@@ -89,7 +89,7 @@ function admin_place_campsite_field_keys(): array
             !empty($field['derived'])
             || !empty($field['pricing_managed'])
             || $key === 'site_number'
-            || $key === 'visited_at'
+            || in_array($key, ['visited_at', 'visit_length_of_stay', 'visit_setup_types'], true)
             || !empty($field['location_field'])
         ) {
             continue;
@@ -135,7 +135,7 @@ function admin_place_site_inventory_gap(): array
     foreach (llama_report_questions_for_scope('site', true) as $key => $field) {
         if (!empty($field['derived']) || !empty($field['pricing_managed'])
             || !empty($field['location_field'])
-            || in_array($key, ['site_number', 'visited_at'], true)) {
+            || in_array($key, ['site_number', 'visited_at', 'visit_length_of_stay', 'visit_setup_types'], true)) {
             continue;
         }
         if (!isset($editable[$key])) {

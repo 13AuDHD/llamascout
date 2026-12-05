@@ -181,6 +181,15 @@ $placeReportFields = array_filter(
     static fn (array $field): bool => empty($field['pricing_managed'])
 );
 
+// Editing canonical Place/Site facts is not a physical visit. Keep visit
+// details on contributor submissions rather than allowing admin or bulk
+// edits to overwrite a visitor's history.
+if ($placeReportMode === 'moderator' && isset($placeReportSiteOptions)) {
+    foreach (['visited_at', 'visit_length_of_stay', 'visit_setup_types'] as $visitKey) {
+        unset($placeReportFields[$visitKey]);
+    }
+}
+
 // Standalone target forms render exactly the same canonical field definitions
 // as Add, Update and Admin, filtered by legal ownership rather than by UI tab.
 $placeReportOnlyScope = trim((string) ($placeReportOnlyScope ?? ''));

@@ -29,8 +29,9 @@ foreach ($siteShared as $key) {
     $assert(($scopedSite[$key]['layout_section'] ?? '') !== 'site',
         'A Site-section question was incorrectly duplicated in the shared policy panel.');
 }
-$assert(!isset($adminSite['site_number']) && !isset($adminSite['visited_at']),
-    'Site identity and visit provenance remain on their separate managed paths.');
+foreach (['site_number','visited_at','visit_length_of_stay','visit_setup_types'] as $key) {
+    $assert(!isset($adminSite[$key]), 'Identity or personal visit metadata must not be written as a Site fact: '.$key);
+}
 
 $valid = admin_place_validate_site_answer_keys([
     'pets_allowed' => '0', 'generator_prohibited' => llama_place_report_unknown_token()
@@ -52,6 +53,8 @@ $rejects = static function (array $answers) use ($assert): void {
 $rejects(['not_registered_at_all' => '1']);
 $rejects(['site_number' => '12']);
 $rejects(['pets_allowed' => '1', 'visited_at' => '2026-11-18']);
+$rejects(['visit_length_of_stay'=>'overnight']);
+$rejects(['visit_setup_types'=>['tent']]);
 
 echo 'Admin Site canonical=' . count($scopedSite)
     . ', editable=' . count($adminSite)
@@ -118,6 +121,15 @@ foreach (llama_report_questions() as $key=>$field) {
         'label'=>$field['label'], 'owner'=>$field['report_scope_group'] ?? '', 'type'=>$field['type']
     ];
 }
+$expectedVisitKeys = ['visited_at','visit_length_of_stay','visit_setup_types'];
+$actualNonwritable = array_keys($nonwritable);
+sort($expectedVisitKeys);
+sort($actualNonwritable);
+$assert($actualNonwritable === $expectedVisitKeys,
+    'Only the three personal visit fields should be excluded from Site-layout editing: '.json_encode($nonwritable));
+$history = llama_place_report_approved_question_groups()['history_public'];
+$assert($history[0] === 'Visit Details' && $history[1] === ['visited_at','visit_length_of_stay','visit_setup_types'],
+    'Keep contributor visit questions intact during admin separation');
 echo "ADMIN SITE REVERSE AUDIT ".json_encode([
     'writable'=>count($adminSite),'site_layout_candidates'=>count($visibleCandidates),
     'nonwritable_layout_candidates'=>$nonwritable,
