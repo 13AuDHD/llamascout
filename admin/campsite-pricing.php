@@ -456,16 +456,18 @@ require __DIR__ . '/_header.php';
 
     <div class="cpr-editor-layout" id="cpr-editor-layout">
         <aside class="cpr-card cpr-seasons">
-            <h2><?= llama_icon('calendar') ?> Seasons</h2>
-            <p>Define seasons for this Place and set availability and rates for the selected Site.</p>
-            <button type="button" id="cpr-add-season" class="cpr-ghost cpr-add-season" disabled>
-                <?= llama_icon('plus') ?> Add Season
-            </button>
-            <button type="button" id="cpr-manage-seasons" class="cpr-ghost cpr-add-season" disabled>
-                <?= llama_icon('settings') ?> Manage Seasons
-            </button>
-            <div id="cpr-seasons-list" class="cpr-seasons-list" aria-label="Seasons">
-                <p class="cpr-muted">Select a Place to load its seasons.</p>
+            <h2><?= llama_icon('calendar') ?> Seasons &amp; Holidays</h2>
+            <p>Define seasons and holiday dates for this Place.</p>
+            <div class="cpr-calendar-actions">
+                <button type="button" id="cpr-manage-seasons" class="cpr-ghost" disabled>
+                    <?= llama_icon('settings') ?> Manage Seasons
+                </button>
+                <button type="button" id="cpr-manage-holidays" class="cpr-ghost" disabled>
+                    <?= llama_icon('calendar') ?> Manage Holidays
+                </button>
+            </div>
+            <div id="cpr-seasons-list" class="cpr-seasons-list" aria-label="Seasons and holidays">
+                <p class="cpr-muted">Select a Place to load its seasons and holidays.</p>
             </div>
         </aside>
         <div class="cpr-main-column">
@@ -540,25 +542,7 @@ require __DIR__ . '/_header.php';
                 </div>
             </section>
 
-            <div class="cpr-holiday-calendar-action">
-                <span>Holiday dates are shared by this Place; holiday rates are set per Site.</span>
-                <button type="button" id="cpr-manage-holidays" class="cpr-ghost" disabled>
-                    <?= llama_icon('calendar') ?> Manage holiday dates
-                </button>
-            </div>
 
-            <div class="cpr-preview" aria-live="polite">
-                <?= llama_icon('eye') ?>
-                <div><strong>Public Pricing Preview</strong>
-                    <span>How this Site will appear to campers for the selected season.</span>
-                    <b id="cpr-preview">Select a Place, Site and season to preview rates.</b>
-                </div>
-            </div>
-            <div class="cpr-closure-note"><?= llama_icon('info-circle') ?>
-                Place-wide seasonal closures and their dates are managed by the
-                existing <strong>Seasonal Closure</strong> question under Getting There
-                in the Place Scout Report. Place closures override individual Site availability.
-            </div>
         </div>
     </div>
     <section class="cpr-card cpr-review-section" aria-labelledby="cpr-review-title">
@@ -682,7 +666,7 @@ require __DIR__ . '/_header.php';
 <dialog class="cpr-holiday-dialog" id="cpr-holiday-dialog" aria-labelledby="cpr-holiday-title">
     <div class="cpr-holiday-modal">
         <header>
-            <h2 id="cpr-holiday-title">Place holiday calendar</h2>
+            <h2 id="cpr-holiday-title">Manage Holidays</h2>
             <p>Define the dates that use each Site's holiday rate. This calendar is shared by the entire Place.</p>
         </header>
         <div id="cpr-holiday-rows" class="cpr-holiday-rows"></div>

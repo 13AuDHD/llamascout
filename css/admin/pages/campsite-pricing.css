@@ -210,15 +210,19 @@
 }
 .cpr-editor-layout {
     display: grid;
-    grid-template-columns: minmax(230px, 28%) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
     gap: 16px;
 }
-.cpr-seasons { min-height: 520px; padding: 22px 17px; }
+.cpr-seasons { padding: 22px 17px; }
 .cpr-seasons h2 { display: flex; align-items: center; gap: 12px; }
 .cpr-seasons p { color: var(--cpr-muted); font-size: .84rem; line-height: 1.5; margin: 10px 0 15px; }
-.cpr-add-season { width: 100%; }
-.cpr-seasons-list { display: grid; align-content: start; gap: 10px; margin-top: 13px; }
+.cpr-calendar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cpr-calendar-actions .cpr-ghost { width: 100%; min-width: 0; }
+.cpr-seasons-list { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); align-content: start; gap: 10px; margin-top: 13px; }
+.cpr-seasons-list > p { grid-column: 1 / -1; }
+.cpr-holiday-choice { border-style: dashed; }
+.cpr-calendar-kind { font-weight: 700; }
 .cpr-season-choice {
     width: 100%;
     display: flex;
@@ -232,7 +236,8 @@
     border-radius: 11px;
 }
 .cpr-season-choice svg { width: 20px; height: 20px; }
-.cpr-season-choice > span { display: flex; flex: 1; flex-direction: column; gap: 5px; }
+.cpr-season-choice > span:first-child { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 5px; overflow-wrap: anywhere; }
+.cpr-season-choice > .cpr-calendar-arrow { flex: 0 0 auto; }
 .cpr-season-choice strong { font-size: .95rem; }
 .cpr-season-choice small { font-size: .8rem; color: var(--cpr-muted); }
 .cpr-season-choice.is-selected {
@@ -341,33 +346,6 @@
 .cpr-money input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-weight: 790; text-align: right; }
 .cpr-money:focus-within { border-color: var(--cpr-green-edge); }
 .cpr-money input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.cpr-preview {
-    display: flex;
-    gap: 15px;
-    border-radius: 11px;
-    border: 1px solid #4c9060;
-    padding: 16px 19px;
-    background: linear-gradient(110deg, #182f20, #1c3e27);
-    min-height: 92px;
-}
-.cpr-preview > svg { margin-top: 4px; width: 23px; height: 23px; }
-.cpr-preview > div { display: flex; flex-direction: column; gap: 5px; }
-.cpr-preview strong { font-size: .92rem; }
-.cpr-preview span { color: #c5d4c8; font-size: .81rem; }
-.cpr-preview b { margin-top: 6px; font-size: .89rem; font-weight: 790; }
-.cpr-closure-note {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-    border: 1px solid #4b4d4d;
-    background: #2a2c2c;
-    border-radius: 9px;
-    padding: 13px 17px;
-    color: #ccd2ce;
-    font-size: .81rem;
-}
-.cpr-closure-note a { color: #a7dfb4; text-underline-offset: 3px; }
 .cpr-footer {
     display: flex;
     gap: 18px;
@@ -401,7 +379,10 @@
     .cpr-site-row { flex-wrap: wrap; }
     .cpr-editor-layout { grid-template-columns: minmax(0,1fr); }
     .cpr-seasons { min-height: 0; }
-    .cpr-seasons-list { grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); }
+}
+/* Include 1024px-wide iPad portrait viewports. */
+@media (max-width: 1100px) {
+    .cpr-seasons-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media (max-width: 600px) {
     .cpr { gap: 12px; }
@@ -416,6 +397,8 @@
     .cpr-site-icon { width: 55px; height: 55px; flex-basis: 55px; }
     .cpr-view-tabs button { flex-direction: column; font-size: .72rem; gap: 4px; padding: 8px 3px; }
     .cpr-seasons { padding: 16px; }
+    .cpr-seasons-list { grid-template-columns: minmax(0,1fr); }
+    .cpr-calendar-actions .cpr-ghost { font-size: .8rem; padding: 9px 6px; gap: 5px; }
     .cpr-season-editor { padding: 16px 11px; }
     .cpr-rate-panel { padding: 13px 8px; }
     .cpr-season-top { gap: 9px; }
@@ -432,17 +415,6 @@
 
 /* Holiday date editor is intentionally part of Campsite Pricing, not a
    second Place rate editor. */
-.cpr-holiday-calendar-action {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 4px 3px;
-    color: var(--cpr-muted);
-    font-size: .81rem;
-}
-.cpr-holiday-calendar-action .cpr-ghost { padding: 9px 13px; }
 .cpr-holiday-dialog {
     color: #f4f6f5;
     width: min(780px, calc(100vw - 28px));
@@ -518,7 +490,6 @@
     gap: 12px;
 }
 .cpr-season-heading .cpr-ghost { padding: 8px 12px; min-height: 38px; }
-.cpr-seasons .cpr-add-season + .cpr-add-season { margin-top: 9px; }
 .cpr-season-dialog-label {
     display: grid;
     gap: 8px;

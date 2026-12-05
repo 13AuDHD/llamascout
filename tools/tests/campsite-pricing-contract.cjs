@@ -162,3 +162,33 @@ has(browser, ".filter(([,value]) => value !== '')", 'Blank amounts omitted; stri
 has(browser, 'rates,rate_version:state.bulk.rate_version', 'Send sparse rate changes with pricing revision');
 has(browser, 'editable && Object.keys(bulkRatePatch()).length', 'Allow pricing without a reservation method');
 has(service, 'admin_cpr_bulk_nightly_rates(', 'Preserve separate per-Site baselines');
+
+
+// Combined chronological calendar: execute the actual pure browser ordering helper.
+const vm = require('node:vm');
+const calendarStart = browser.indexOf('    const calendarEntries = ');
+const calendarEnd = browser.indexOf('    const calendarToday = ', calendarStart);
+assert.ok(calendarStart >= 0 && calendarEnd > calendarStart);
+const orderCalendar = vm.runInNewContext(browser.slice(calendarStart,calendarEnd) + '; calendarEntries');
+const seasons = [
+    {id:3,name:'Late',recurring:false,starts_on:'2027-11-03',ends_on:'2027-12-31'},
+    {id:1,name:'Peak',recurring:false,starts_on:'2026-01-01',ends_on:'2026-12-31'},
+    {id:2,name:'Spring',recurring:false,starts_on:'2027-01-01',ends_on:'2027-04-30'},
+];
+const holidays = [
+    {id:'x',name:'Christmas',recurring:true,start:'12-25',end:'12-25'},
+    {id:'y',name:'New Year',recurring:false,start:'2027-01-01',end:'2027-01-01'},
+    {id:'z',name:'Winter period',recurring:true,start:'11-30',end:'01-02'},
+];
+assert.equal(Array.from(orderCalendar(seasons,holidays,'2026-12-05'), e => e.item.id).join(','),'1,z,x,2,y,3',
+    'Dates, cross-year recurrence, and same-day season-first order');
+assert.equal(Array.from(orderCalendar([], [{id:'a',name:'Passed',recurring:true,start:'01-01',end:'01-01'},
+    {id:'b',name:'Upcoming',recurring:true,start:'12-25',end:'12-25'}],'2026-12-05'),e=>e.item.id).join(','),'b,a');
+assert.doesNotMatch(controller,/id="cpr-add-season"|id="cpr-preview"|class="cpr-closure-note"|class="cpr-holiday-calendar-action"/);
+assert.doesNotMatch(browser,/\$\('add-season'\)|\$\('preview'\)|renderPreview\(/);
+assert.ok(controller.indexOf('id="cpr-manage-seasons"') < controller.indexOf('id="cpr-manage-holidays"'));
+assert.ok(controller.indexOf('id="cpr-manage-holidays"') < controller.indexOf('id="cpr-seasons-list"'));
+has(browser,"$('manage-seasons').disabled = !state.place || !state.seasonVersion", 'Manage seasons works with empty calendar');
+has(browser,'site_id: holidaySiteId','Holiday save supports Place scope without selected Site');
+has(browser,'openHolidayDialog(holiday.id)','Holiday card opens its edit row');
+console.log('PASS: combined chronological seasons and holidays, management controls and removed preview');
