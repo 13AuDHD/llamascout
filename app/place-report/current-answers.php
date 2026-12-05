@@ -242,6 +242,30 @@ function llama_place_report_current_answer_envelope(
     ];
 }
 
+/** Read one existing Site answer without allowing a rejected stored value
+ * to abort the report. Preserve the underlying row and the selected winner:
+ * do not replace an invalid local answer with an inherited observation.
+ * New submissions continue to use the strict parser.
+ */
+function llama_place_report_current_site_answer_envelope(
+    array $field, bool $recorded, mixed $rawValue, array $target, ?array $provenance = null
+): array {
+    try {
+        return llama_place_report_current_answer_envelope($field,$recorded,$rawValue,$target,$provenance);
+    } catch (InvalidArgumentException $exception) {
+        // Revalidate the target/field while constructing the unanswered state;
+        // an invalid identity is still an error, never a successful read.
+        $answer = llama_place_report_current_answer_envelope($field,false,null,$target);
+        if (function_exists('llama_log_caught_exception')) {
+            llama_log_caught_exception($exception,'scout-report.invalid-stored-site-answer',[
+                'target_scope'=>$target['scope'], 'target_source'=>$target['source'],
+                'campsite_id'=>$target['id'], 'field_key'=>$field['key'],
+            ]);
+        }
+        return $answer;
+    }
+}
+
 /**
  * Return true when a field can contribute an effective answer to the target.
  *
@@ -569,8 +593,11 @@ function llama_place_report_current_target_answers(
                 (array) ($model['values'] ?? [])
             );
 
+        $readEnvelope = $verified['scope'] === 'site'
+            ? 'llama_place_report_current_site_answer_envelope'
+            : 'llama_place_report_current_answer_envelope';
         $answers[$fieldKey] =
-            llama_place_report_current_answer_envelope(
+            $readEnvelope(
                 $field,
                 $recorded,
                 $recorded
@@ -986,6 +1013,48 @@ function llama_place_report_current_answer_contract_issues(): array
             } catch (InvalidArgumentException) {
                 // Expected: capacity is a bounded positive whole number.
             }
+        }
+    }
+
+    // Newhalem Creek regression: the Site size/capacity choice is distinct
+    // from maximum people. Official source casing must not break a Site read.
+    $sizeField = llama_place_report_fields()['capacity_size_rating'] ?? null;
+    if (!is_array($sizeField)) {
+        $issues[] = 'Site size/capacity field missing.';
+    } else {
+        foreach (['group'=>'Group','GROUP'=>'Group','Group Campsite'=>'Group',
+            'group_site'=>'Group','single'=>'Single','DOUBLE'=>'Double','triple'=>'Triple'] as $raw=>$expected) {
+            $site = ['site_code'=>'A','site_type'=>'group_site','features'=>[
+                ['feature_key'=>'capacity_size_rating','feature_value'=>$raw],
+            ]];
+            $baseline = llama_place_report_campsite_imported_form_values($site);
+            $answer = llama_place_report_current_site_answer_envelope($sizeField,true,
+                $baseline['capacity_size_rating'] ?? null,$siteTarget,
+                ['scope'=>'site','source'=>'campsite_record','id'=>2,'origin_type'=>'campsite_baseline','imported'=>true]);
+            $parsed = llama_place_report_parse_answer($sizeField,$raw);
+            if ($answer['value'] !== $expected || !$answer['recorded'] || !$answer['imported']
+                || $parsed['value'] !== $expected
+                || !llama_place_report_values_equal($raw,$expected,$sizeField)) {
+                $issues[] = 'Site size normalization failed: '.$raw;
+            }
+        }
+        foreach (['large','group or double','60 people'] as $invalid) {
+            // The public read fallback is tested without logging synthetic
+            // failures: strict parser still rejects arbitrary choices.
+            try {
+                llama_place_report_parse_answer($sizeField,$invalid);
+                $issues[] = 'Invalid Site size accepted: '.$invalid;
+            } catch (InvalidArgumentException $exception) {
+                // Expected.
+            }
+        }
+        $invalidField = ['key'=>'capacity_size_rating','label'=>'Site size / capacity type','type'=>'select',
+            'options'=>['Group'=>'Group'],'allow_unknown'=>true];
+        $failed = llama_place_report_current_site_answer_envelope($invalidField,true,'unrecognized capacity',$siteTarget);
+        $remaining = llama_place_report_current_site_answer_envelope($sizeField,true,'Group',$siteTarget);
+        if ($failed['recorded'] || $failed['state'] !== 'unanswered' || $failed['value'] !== null
+            || $remaining['value'] !== 'Group' || !$remaining['recorded']) {
+            $issues[] = 'Invalid stored Site answer prevents independent valid answers.';
         }
     }
 
