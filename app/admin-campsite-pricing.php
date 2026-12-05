@@ -180,6 +180,107 @@ function admin_cpr_insert_research_document(PDO $db,int $placeId,array $candidat
     if (llama_pricing_document($db,['id'=>$placeId])!==$candidate) throw new RuntimeException('Canonical rate readback failed.');
 }
 
+/** Shared effective exact rates for both the editor and the picker. */
+function admin_cpr_resolve_season_rates(array $document, array $context, string $unit, array $seasons): array
+{
+    // Select the effective weekday/weekend/holiday row separately for each
+    // Place season. A Site-only row for Peak must not hide an inherited
+    // general rate in Off-Season.
+    $rateConflict = false;
+    $ratesBySeason = [];
+    foreach ($seasons as $season) {
+        $seasonId = (int) $season['id'];
+        $topScore = -1;
+        $bestRates = [];
+        foreach ($document['rows'] as $row) {
+            if (($row['unit'] ?? 'night') !== $unit) continue;
+            $score = llama_pricing_match($row['match'] ?? [], $context);
+            if ($score === null || $score < 0) continue;
+
+            $base = [
+                'weekday' => $row['price'] ?? null,
+                'weekend' => $row['weekend_price'] ?? null,
+                'holiday' => $row['holiday_price'] ?? null,
+            ];
+            $period = null;
+            foreach ((array) ($row['seasons'] ?? []) as $candidate) {
+                if ((int) ($candidate['season_id'] ?? 0) === $seasonId) {
+                    $period = $candidate;
+                    break;
+                }
+            }
+            if ($period !== null) {
+                if (($period['price'] ?? null) !== null) {
+                    // Follow the public price resolver: an explicit seasonal
+                    // weekday amount replaces the old base fallback.
+                    $base = ['weekday' => $period['price'], 'weekend' => null, 'holiday' => null];
+                }
+                foreach (['price' => 'weekday', 'weekend_price' => 'weekend',
+                    'holiday_price' => 'holiday'] as $source => $key) {
+                    if (($period[$source] ?? null) !== null) {
+                        $base[$key] = $period[$source];
+                    }
+                }
+            }
+            if (array_filter($base, static fn ($value): bool => $value !== null) === []) {
+                continue;
+            }
+            $rank = $score * 10 + ($period !== null ? 1 : 0);
+            if ($rank > $topScore) {
+                $topScore = $rank;
+                $bestRates = [$base];
+            } elseif ($rank === $topScore) {
+                $bestRates[] = $base;
+            }
+            if (!empty($row['needs_review']) && $rank >= $topScore) {
+                $rateConflict = true;
+            }
+        }
+        if (count($bestRates) > 1) {
+            $rateConflict = true;
+        }
+        $ratesBySeason[(string) $seasonId] = count($bestRates) === 1
+            ? $bestRates[0] : ['weekday' => null, 'weekend' => null, 'holiday' => null];
+    }
+    return [$ratesBySeason, $rateConflict];
+}
+
+/** Listing is a reversible inventory change, not a seasonal closure.
+ * Keep every related record and use the same active flag as public readers.
+ */
+function admin_cpr_save_listing(PDO $db, int $placeId, int $siteId, int $actorId, bool $listed, bool $expected): array
+{
+    if ($placeId < 1 || $siteId < 1 || $actorId < 1 || $db->inTransaction()) {
+        throw new InvalidArgumentException('Invalid Site listing change.');
+    }
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $q = $db->prepare('SELECT id, is_active, map_feature_id FROM place_campsites WHERE place_id = ? AND id = ? FOR UPDATE');
+        $q->execute([$placeId,$siteId]);
+        $site = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$site) throw new InvalidArgumentException('Site not found at this Place.');
+        if ((bool)$site['is_active'] !== $expected) throw new RuntimeException('Listing changed. Reload before changing it again.',409);
+        if ($listed && !$expected && (int)($site['map_feature_id'] ?? 0)>0) {
+            $q = $db->prepare('SELECT id FROM place_campsites WHERE place_id=? AND map_feature_id=? AND is_active=1 AND id<>? LIMIT 1');
+            $q->execute([$placeId,(int)$site['map_feature_id'],$siteId]);
+            if ($q->fetchColumn()) throw new InvalidArgumentException('Another listed Site already uses this map feature.');
+        }
+        if ($listed !== $expected) {
+            $db->prepare('UPDATE place_campsites SET is_active = ? WHERE place_id = ? AND id = ?')->execute([(int)$listed,$placeId,$siteId]);
+            admin_users_audit($db,$actorId,null,'place.site_listing_updated',
+                'Changed Site listing visibility.', ['place_id'=>$placeId,'site_id'=>$siteId,'listed'=>$listed]);
+        }
+        $db->commit();
+        return ['success'=>true,'site_id'=>$siteId,'listed'=>$listed];
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+}
+
 function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
 {
     $stmt = $db->prepare('SELECT id,type FROM places WHERE id = ? LIMIT 1');
@@ -262,65 +363,7 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
             $matched[] = $row;
         }
     }
-    // Select the effective weekday/weekend/holiday row separately for each
-    // Place season. A Site-only row for Peak must not hide an inherited
-    // general rate in Off-Season.
-    $rateConflict = false;
-    $ratesBySeason = [];
-    foreach ($seasons as $season) {
-        $seasonId = (int) $season['id'];
-        $topScore = -1;
-        $bestRates = [];
-        foreach ($document['rows'] as $row) {
-            if (($row['unit'] ?? 'night') !== $unit) continue;
-            $score = llama_pricing_match($row['match'] ?? [], $context);
-            if ($score === null || $score < 0) continue;
-
-            $base = [
-                'weekday' => $row['price'] ?? null,
-                'weekend' => $row['weekend_price'] ?? null,
-                'holiday' => $row['holiday_price'] ?? null,
-            ];
-            $period = null;
-            foreach ((array) ($row['seasons'] ?? []) as $candidate) {
-                if ((int) ($candidate['season_id'] ?? 0) === $seasonId) {
-                    $period = $candidate;
-                    break;
-                }
-            }
-            if ($period !== null) {
-                if (($period['price'] ?? null) !== null) {
-                    // Follow the public price resolver: an explicit seasonal
-                    // weekday amount replaces the old base fallback.
-                    $base = ['weekday' => $period['price'], 'weekend' => null, 'holiday' => null];
-                }
-                foreach (['price' => 'weekday', 'weekend_price' => 'weekend',
-                    'holiday_price' => 'holiday'] as $source => $key) {
-                    if (($period[$source] ?? null) !== null) {
-                        $base[$key] = $period[$source];
-                    }
-                }
-            }
-            if (array_filter($base, static fn ($value): bool => $value !== null) === []) {
-                continue;
-            }
-            $rank = $score * 10 + ($period !== null ? 1 : 0);
-            if ($rank > $topScore) {
-                $topScore = $rank;
-                $bestRates = [$base];
-            } elseif ($rank === $topScore) {
-                $bestRates[] = $base;
-            }
-            if (!empty($row['needs_review']) && $rank >= $topScore) {
-                $rateConflict = true;
-            }
-        }
-        if (count($bestRates) > 1) {
-            $rateConflict = true;
-        }
-        $ratesBySeason[(string) $seasonId] = count($bestRates) === 1
-            ? $bestRates[0] : ['weekday' => null, 'weekend' => null, 'holiday' => null];
-    }
+    [$ratesBySeason, $rateConflict] = admin_cpr_resolve_season_rates($document, $context, $unit, $seasons);
     $rate = count($matched) === 1 ? $matched[0] : null;
 
     $version = hash('sha256', json_encode([
@@ -1494,10 +1537,10 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
     llama_season_verified_place($db, $placeId, $seasonId);
     $ids = [];
     $overnight = [];
-    foreach (llama_place_campsites($db, $placeId) as $site) {
+    foreach (llama_place_campsites($db, $placeId, null, true) as $site) {
         $id = (int) $site['id'];
         $ids[] = $id;
-        if (llama_pricing_site_unit($site) !== 'day') $overnight[$id] = true;
+        if ((int)$site['is_active'] === 1 && llama_pricing_site_unit($site) !== 'day') $overnight[$id] = true;
     }
     // Display all Site statuses, but retain overnight-only batch write eligibility.
     $pickerSnapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);

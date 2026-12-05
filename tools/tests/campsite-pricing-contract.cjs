@@ -221,3 +221,22 @@ assert.match(browser,/state\.bulk\?\.picker_statuses/);
 assert.match(service,/\$snapshot = array_intersect_key\(\$pickerSnapshot, \$overnight\)/);
 assert.match(compactPricingCSS,/\.cpr-bulk-sites \{[^}]*grid-template-columns:minmax\(0,1fr\)/);
 console.log('PASS: persistent Site picker, single and explicit multiple selection, overnight-only bulk guard');
+
+
+// Listed is the existing inventory flag, not a seasonal status or deletion.
+assert.match(controller,/data-picker-sort="<\?= \$key \?>"/);
+assert.match(controller,/'listed'=>'Listed','site'=>'Site','type'=>'Type','utilities'=>'Utilities','capacity'=>'Capacity','availability'=>'Availability','price'=>'Price'/);
+assert.match(browser,/setAttribute\('role','switch'\)/);
+assert.match(browser,/action:'save-listing'/);
+assert.match(browser,/\[\.\.\.state\.sites\]\.sort\(comparePicker\)/);
+assert.match(service,/UPDATE place_campsites SET is_active = \? WHERE place_id = \? AND id = \?/);
+assert.match(controller,/llama_place_campsites\(\$db, \$placeId, null, true\)/);
+assert.match(read('app/place-campsites.php'),/\$includeInactive \? '' : ' AND cs.is_active = 1'/);
+const pickerPriceStart = browser.indexOf('    const pickerPrice = ');
+const pickerPriceEnd = browser.indexOf('    const pickerStatus = ',pickerPriceStart);
+const pickerPriceFn = vm.runInNewContext(browser.slice(pickerPriceStart,pickerPriceEnd)+'; pickerPrice',
+    {money:value=>'$'+value.toFixed(2)});
+assert.equal(pickerPriceFn({rate_unit:'night',picker_rates:{1:{weekday:null,weekend:'',holiday:null}}},1).label,'');
+assert.equal(pickerPriceFn({rate_unit:'night',picker_rates:{1:{weekday:0}}},1).label,'$0.00/night');
+assert.equal(pickerPriceFn({rate_unit:'day',picker_rates:{1:{weekday:5,weekend:10}}},1).label,'$5.00–$10.00/day');
+console.log('PASS: Listed switches, sortable Site columns, and exact prices including explicit zero');

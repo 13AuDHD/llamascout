@@ -142,6 +142,7 @@ function llama_site_restricted_visibility_ids(PDO $db, int $placeId): array
  */
 function llama_site_is_public(array $place, array $site, array $restrictedSiteIds): bool
 {
+    if (array_key_exists('is_active', $site) && (int) $site['is_active'] !== 1) return false;
     $placeType = strtolower(trim((string) ($place['type'] ?? '')));
     if (!in_array($placeType, ['developed-campground', 'rv-park-resort'], true)) {
         return false;
@@ -178,6 +179,7 @@ function llama_site_can_read(
     bool $hasCompletePlaceAccess,
     array $restrictedSiteIds
 ): bool {
+    if (array_key_exists('is_active', $site) && (int) $site['is_active'] !== 1) return false;
     if ($hasCompletePlaceAccess) {
         return true;
     }

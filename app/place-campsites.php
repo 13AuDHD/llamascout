@@ -250,7 +250,8 @@ function llama_place_facility_features(
 function llama_place_campsites(
     PDO $db,
     int $placeId,
-    ?int $onlyCampsiteId = null
+    ?int $onlyCampsiteId = null,
+    bool $includeInactive = false
 ): array {
     if ($placeId < 1 || ($onlyCampsiteId !== null && $onlyCampsiteId < 1)) {
         return [];
@@ -261,6 +262,7 @@ function llama_place_campsites(
             'SELECT
                 cs.id,
                 cs.id AS feature_id,
+                cs.is_active,
                 cs.map_feature_id,
                 cs.site_code,
                 cs.site_name,
@@ -320,8 +322,8 @@ function llama_place_campsites(
              FROM place_campsites cs
              LEFT JOIN place_campsite_facts cf
                 ON cf.campsite_id = cs.id
-             WHERE cs.place_id = ?
-               AND cs.is_active = 1'
+             WHERE cs.place_id = ?'
+             . ($includeInactive ? '' : ' AND cs.is_active = 1')
              . ($onlyCampsiteId === null ? '' : ' AND cs.id = ?')
              . '
              ORDER BY
