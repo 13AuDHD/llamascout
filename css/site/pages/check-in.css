@@ -296,3 +296,13 @@
 .place-checkin-level strong {
     color: var(--text);
 }
+
+
+.place-checkin-site-picker { display:grid; gap:10px; min-width:0; }
+.place-checkin-site-picker label { font-weight:700; }
+.place-checkin-site-picker select {
+    min-height:46px; width:100%; min-width:0; box-sizing:border-box;
+    padding:10px 12px; border:1px solid var(--border);
+    border-radius:10px; color:var(--text); background:var(--background);
+}
+.place-checkin-section-heading { margin:28px 0 0; font-size:1.35rem; }

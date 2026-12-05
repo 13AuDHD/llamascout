@@ -143,7 +143,7 @@
     gap: 8px;
 }
 
-.place-detail-action-button {
+.place-detail-actions .place-detail-action-button {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
@@ -155,19 +155,23 @@
     background: rgba(0,0,0,.4);
     color: #fff;
     font: inherit;
-    font-weight: 850;
+    font-weight: 700;
     text-decoration: none;
     cursor: pointer;
     backdrop-filter: blur(10px);
 }
 
-.place-detail-action-button.is-saved {
+.place-detail-actions .place-detail-action-button [data-share-label] {
+    font: inherit;
+}
+
+.place-detail-actions .place-detail-action-button.is-saved {
     background: rgba(255,255,255,.94);
     color: #111;
 }
 
 .place-detail-hero.no-image .place-detail-back,
-.place-detail-hero.no-image .place-detail-action-button {
+.place-detail-hero.no-image .place-detail-actions .place-detail-action-button {
     border-color: var(--border);
     background: var(--surface);
     color: var(--text);

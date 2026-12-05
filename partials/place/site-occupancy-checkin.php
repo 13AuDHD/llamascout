@@ -62,6 +62,7 @@ require dirname(__DIR__,2).'/partials/header.php';
 <main class="place-checkin-page" id="main-content" data-checkin-page
       data-place-slug="<?= checkin_h($slug) ?>" data-checkin-target="Site">
     <header class="place-checkin-heading">
+        <a href="/check-in.php?place=<?= rawurlencode($slug) ?>">Back to Check Ins</a>
         <a href="<?= checkin_h($placeUrl) ?>">Back to Site</a>
         <p class="place-checkin-eyebrow">Anonymous Site check-in</p>
         <h1><?= checkin_h($place['name']) ?> · <?= checkin_h($site['display_name'] ?? 'Site') ?></h1>
