@@ -30,7 +30,6 @@ function llama_place_report_add_experience_fields(
                 'derived' => true,
                 'public_derived' => true,
                 'counts_toward_completion' => false,
-                'allow_unknown' => false,
                 'historical_rating' => true,
             ] : []),
         ]);
