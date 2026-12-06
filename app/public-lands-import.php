@@ -89,8 +89,13 @@ function llama_public_lands_usfs_plan(PDO $cache,PDO $db,string $id): array
     $record=llama_public_lands_usfs_record($feature);
     if ($record['id']!==$id || !hash_equals($row['source_hash'],$record['hash'])) throw new RuntimeException('Source snapshot is inconsistent.');
     $a=$feature['attributes'];$name=$record['name'];$url=llama_public_lands_usfs_url($a);
-    $lat=llama_nps_fill_coordinates($feature['geometry']['y']??$a['latitude']??null,true);
-    $lon=llama_nps_fill_coordinates($feature['geometry']['x']??$a['longitude']??null,false);
+    $geometry=$feature['geometry']??[];
+    $lat=llama_nps_fill_coordinates($geometry['y']??null,true);
+    $lon=llama_nps_fill_coordinates($geometry['x']??null,false);
+    if ($lat===null || $lon===null || ($lat===0.0 && $lon===0.0)) {
+        $lat=llama_nps_fill_coordinates($a['latitude']??null,true);
+        $lon=llama_nps_fill_coordinates($a['longitude']??null,false);
+    }
     if ($lat===0.0 && $lon===0.0) $lat=$lon=null;
     $state=llama_place_report_state_value(trim((string)($a['states_spanned']??'')));
     if (!in_array($state,llama_place_report_states(),true)) $state=null;
