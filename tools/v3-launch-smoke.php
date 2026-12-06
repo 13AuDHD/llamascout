@@ -665,6 +665,16 @@ $check('Resource-first reconciliation uses original source identity and explicit
         'A brand alone does not establish the actual location identity');
     $assert(llama_resource_reconcile_name($r,$base,['addr:street'=>'Main Street','addr:housenumber'=>'123','addr:city'=>'Example'])===
         'RV dump station - 123 Main Street, Example','Exact address is a useful generic-name qualifier');
+    $assert(llama_resource_reconcile_name(array_replace($r,['street_address'=>'County Road 250','city'=>'Durango','state_region'=>'Colorado']),$base,[])===
+        'RV dump station - County Road 250, Durango, Colorado','Cached road and locality can qualify a generic name without a house number');
+    $assert(llama_resource_reconcile_name($r,$base,['addr:city'=>'Example'])==='RV dump station - Example',
+        'Exact locality is usable even without a street address');
+    $assert(llama_resource_cleanup_relevance($r,['access'=>'private'])==='Restricted access'
+        && llama_resource_cleanup_relevance($r,['tourism'=>'zoo'])==='Potentially unsuitable venue'
+        && llama_resource_cleanup_relevance($r,['highway'=>'path'])==='Possible pedestrian-only access'
+        && llama_resource_cleanup_relevance($r,[])==='','Explicit evidence flags review without treating missing data as restricted');
+    $assert(llama_resource_cleanup_token($r)!==llama_resource_cleanup_token(array_replace($r,['name'=>'Edited'])),
+        'Changed Resource snapshots cannot be archived using stale preview tokens');
     $services=llama_resource_reconcile_services(['drinking_water'=>'yes','toilets'=>'yes','shower'=>'no','sanitary_dump_station'=>'yes','fuel:propane'=>'yes'],
         ['dump_station'=>true,'toilet'=>true]);
     $assert($services===['potable_water'=>'drinking_water','propane'=>'fuel:propane'],
