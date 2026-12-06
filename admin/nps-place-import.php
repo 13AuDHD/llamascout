@@ -38,8 +38,9 @@ try {
                 $comparison=llama_nps_bulk_with_budget($cache,$db,static fn()=>llama_nps_combine_plan($cache,$db,$selection,$actor));
             } else {
                 $result=llama_nps_combine_create($cache,$db,$selection,$actor,(string)($_POST['signature']??''),
-                    (string)($_POST['combined_name']??''),(int)($_POST['primary']??-1),array_values((array)($_POST['scope']??[])),($_POST['same_property']??'')==='1');
-                $notice='Combined Place imported. '.(int)$result['answers_added'].' answers, '.(int)$result['rates_added'].' rates, '.(int)$result['resources_added'].' Resources.';
+                    (string)($_POST['combined_name']??''),(int)($_POST['primary']??-1),array_values((array)($_POST['scope']??[])),($_POST['same_property']??'')==='1',
+                    (int)($_POST['target_place_id']??0),($_POST['replace_count']??'')==='1');
+                $notice=($result['created']?'Combined Place imported. ':'Existing Place sources combined. ').(int)$result['answers_added'].' answers, '.(int)$result['rates_added'].' rates, '.(int)$result['resources_added'].' Resources.'.($result['count_updated']?' Site total updated.':'');
             }
         } elseif ($action==='attach') {
             $result=llama_nps_import_attach($cache,$db,$park,$id,(int)($_POST['place_id']??0),$actor,(string)($_POST['signature']??''),($_POST['same_place']??'')==='1');
@@ -118,7 +119,17 @@ require __DIR__.'/_header.php';
         <input type="hidden" name="signature" value="<?= moderation_e($comparison['signature']) ?>">
         <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
         <?php foreach ($selection as $selected): ?><input type="hidden" name="selection[]" value="<?= moderation_e($selected) ?>"><?php endforeach; ?>
-        <label>Place name <input name="combined_name" maxlength="160" required value="<?= moderation_e($comparison['plans'][0]['name']) ?>"></label>
+        <?php if ($comparison['targets']): $target=reset($comparison['targets']); ?>
+            <input type="hidden" name="target_place_id" value="<?= (int)$target['id'] ?>">
+            <h3>Existing Place: <a href="/place.php?id=<?= (int)$target['id'] ?>"><?= moderation_e($target['name']) ?></a></h3>
+            <p>Current Site total: <?= moderation_e($target['site_total']===null?'Not provided':(string)$target['site_total']) ?></p>
+            <?php if ($target['site_total_recorded']): ?>
+                <label><input type="checkbox" name="replace_count" value="1"> Replace existing Site total with reconciled total</label>
+            <?php endif; ?>
+            <?php if ($target['existing_rates']): ?><p>Existing rates retained. <a href="/campsite-pricing.php?place_id=<?= (int)$target['id'] ?>">Review Rates &amp; Closures</a></p><?php endif; ?>
+        <?php else: ?>
+            <label>Place name <input name="combined_name" maxlength="160" required value="<?= moderation_e($comparison['plans'][0]['name']) ?>"></label>
+        <?php endif; ?>
         <div class="admin-table-wrap"><table class="admin-table">
             <thead><tr><th>Primary</th><th>Source</th><th>Sites</th><th>Scope</th></tr></thead>
             <tbody><?php foreach ($comparison['plans'] as $i=>$item): $raw=$item['source']['raw']; ?>
@@ -134,7 +145,7 @@ require __DIR__.'/_header.php';
             <?php foreach ($comparison['matches'] as $candidate): ?><p><a href="/place.php?id=<?= (int)$candidate['id'] ?>"><?= moderation_e($candidate['name']) ?></a></p><?php endforeach; ?>
         <?php else: ?>
             <label><input type="checkbox" name="same_property" value="1" required> Same property; section inventories do not overlap.</label>
-            <button type="submit" class="admin-button">Combine &amp; Import Place</button>
+            <button type="submit" class="admin-button"><?= $comparison['targets']?'Combine into Existing Place':'Combine &amp; Import Place' ?></button>
         <?php endif; ?>
     </form>
 </section>
