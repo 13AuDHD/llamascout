@@ -145,7 +145,6 @@ function llama_place_report_campsite_permits_tent(array $site): bool
 
 function llama_place_report_campsite_imported_form_values(array $site): array
 {
-    $unknown = llama_place_report_unknown_token();
     $values = [];
 
     $accessible = strtolower(trim((string) ($site['accessible_status'] ?? '')));
@@ -154,9 +153,9 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $values['site_accessible'] = '1';
     } elseif ($accessible === 'no') {
         $values['site_accessible'] = '0';
-    } elseif ($accessible !== '') {
-        $values['site_accessible'] = $unknown;
     }
+    // Mapping/import placeholders (including the database default 'unknown')
+    // are not an official accessibility designation. Leave the question unanswered.
 
     // RIDB facility-specific details are Site facts, not independent cards.
     // Do not add these as persisted duplicate answers; direct Scout/Admin

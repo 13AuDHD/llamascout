@@ -1133,7 +1133,7 @@
             Object.entries(answers).forEach(([key, value]) => {
                 const hasImported = Object.prototype.hasOwnProperty.call(imported, key)
                     && imported[key] !== null && imported[key] !== ''
-                    && imported[key] !== campsiteUnanswered;
+                    && imported[key] !== campsiteUnanswered && imported[key] !== campsiteUnknown;
                 if (!overwrite
                     && (Object.prototype.hasOwnProperty.call(overrides, key)
                         || hasImported)) {
