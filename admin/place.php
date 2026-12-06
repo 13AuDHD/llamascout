@@ -360,6 +360,13 @@ $placeReportPhotoHelp = 'Add photos to the selected Place, Resource, or Site.';
 
 <p><a class="admin-button is-muted" href="/research-place.php?id=<?= (int) $placeId ?>" target="_blank" rel="noopener">Research missing answers</a></p>
 
+<?php
+$inventory=$actionState['inventory']??null;
+if (in_array($place['status'],['active','featured'],true)):
+    require __DIR__.'/partials/place-site-inventory.php';
+endif;
+?>
+
 <div class="admin-place-shared-page">
     <?php
     require __DIR__ . '/partials/place-summary-report.php';
