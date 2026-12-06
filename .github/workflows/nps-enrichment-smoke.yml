@@ -21,6 +21,9 @@ on:
       - 'app/places.php'
       - 'partials/place/gallery.php'
       - 'app/nps-place-import.php'
+      - 'app/nps-place-bulk.php'
+      - 'admin/nps-place-bulk-step.php'
+      - 'js/admin-nps-place-bulk.js'
       - 'admin/nps-place-import.php'
       - 'tools/tests/nps-place-import-mariadb.php'
       - 'app/nps-publication-readiness.php'
@@ -49,6 +52,9 @@ on:
       - 'app/places.php'
       - 'partials/place/gallery.php'
       - 'app/nps-place-import.php'
+      - 'app/nps-place-bulk.php'
+      - 'admin/nps-place-bulk-step.php'
+      - 'js/admin-nps-place-bulk.js'
       - 'admin/nps-place-import.php'
       - 'tools/tests/nps-place-import-mariadb.php'
       - 'app/nps-publication-readiness.php'
@@ -114,4 +120,7 @@ jobs:
           fi
           php -l app/nps-place-import.php
           php -l admin/nps-place-import.php
+          php -l app/nps-place-bulk.php
+          php -l admin/nps-place-bulk-step.php
+          node --check js/admin-nps-place-bulk.js
           php tools/tests/nps-place-import-mariadb.php

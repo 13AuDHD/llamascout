@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
 require_once dirname(__DIR__).'/app/nps.php';
-require_once dirname(__DIR__).'/app/nps-place-import.php';
+require_once dirname(__DIR__).'/app/nps-place-bulk.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Importer: NPS Campgrounds';
@@ -13,13 +13,28 @@ $park=trim((string)($_GET['park'] ?? $_POST['park'] ?? ''));
 $id=trim((string)($_GET['id'] ?? $_POST['id'] ?? ''));
 $page=max(1,min(10000,(int)($_GET['page'] ?? 1)));
 $error=''; $notice=''; $plan=null; $rows=[]; $more=false; $result=null;
+$actor=(int)$adminUser['id'];
+$job=$_SESSION['nps_place_bulk_job'] ?? null;
+if (!is_array($job) || ($job['actor']??null)!==$actor) $job=null;
 try {
     $cache=nps_db(); $db=db();
     if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
         $action=(string)($_POST['action'] ?? '');
-        if (!in_array($action,['import','import_photos','enrich'],true) || !moderation_verify_csrf((string)($_POST['csrf_token'] ?? '')))
+        if (!in_array($action,['import','import_photos','enrich','attach','bulk_start','bulk_clear'],true) || !moderation_verify_csrf((string)($_POST['csrf_token'] ?? '')))
             throw new InvalidArgumentException('Session expired. Reload before importing.');
-        if ($action==='import_photos' || $action==='enrich') {
+        if ($action==='bulk_start' || $action==='bulk_clear') {
+            if ($action==='bulk_start') {
+                if ($job && $job['next']<count($job['items'])) throw new RuntimeException('Resume or clear the saved selection first.');
+                if (($_POST['bulk_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm the selected bulk import.');
+                $_SESSION['nps_place_bulk_job']=llama_nps_bulk_new((array)($_POST['selection']??[]),$actor);
+            } else unset($_SESSION['nps_place_bulk_job']);
+            header('Location: /nps-place-import.php?'.http_build_query(['q'=>$query,'page'=>$page]),true,303);
+            exit;
+        }
+        if ($action==='attach') {
+            $result=llama_nps_import_attach($cache,$db,$park,$id,(int)($_POST['place_id']??0),$actor,(string)($_POST['signature']??''),($_POST['same_place']??'')==='1');
+            $notice='NPS source attached to existing Place. Existing details preserved; fill missing facts below.';
+        } elseif ($action==='import_photos' || $action==='enrich') {
             $result=llama_nps_import_linked_photos($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),(string)($_POST['signature'] ?? ''),$action==='enrich');
             $notice='Added '.(int)$result['photos_added'].' credited NPS photos and '.(int)$result['answers_added'].' Scout Report answers, '.(int)$result['rates_added'].' rates and '.(int)$result['seasons_added'].' operating seasons, '.(int)$result['resources_added'].' Resources. '.(int)$result['resources_held'].' Resource candidates held for review. Existing data preserved.';
         } else {
@@ -30,7 +45,7 @@ try {
     }
     if ($id!=='') $plan=llama_nps_import_plan($cache,$db,$park,$id);
     $offset=($page-1)*30;
-    $q=$cache->prepare("SELECT record_id,park_code,record_name FROM nps_raw_records
+    $q=$cache->prepare("SELECT record_id,park_code,record_name,source_hash FROM nps_raw_records
         WHERE resource_type='campgrounds' AND (record_name LIKE ? OR park_code=? OR record_id=?)
         ORDER BY record_name,record_id,park_code LIMIT 31 OFFSET ".$offset);
     $q->execute(['%'.$query.'%',strtolower($query),$query]);
@@ -57,6 +72,33 @@ require __DIR__.'/_header.php';
         <button class="admin-button" type="submit">Search</button>
     </form>
 </section>
+<?php if ($job): ?>
+<section class="admin-panel" data-nps-place-bulk data-endpoint="/nps-place-bulk-step.php" data-job="<?= moderation_e(json_encode($job,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
+    <h2>Saved bulk import</h2>
+    <p>One campground per request; three seconds between requests. Only unambiguous new Places are created. Closing this page stops further work. Resume during this login session.</p>
+    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+    <p role="status" data-bulk-message><?= (int)$job['next'] ?> / <?= count($job['items']) ?> processed</p>
+    <progress data-bulk-progress max="<?= count($job['items']) ?>" value="<?= (int)$job['next'] ?>"></progress>
+    <div class="admin-user-form-actions">
+        <button type="button" class="admin-button" data-bulk-run <?= $job['next']>=count($job['items'])?'disabled':'' ?>>Run / resume</button>
+        <button type="button" class="admin-button is-secondary" data-bulk-pause disabled>Pause</button>
+        <form method="post" action="/nps-place-import.php" data-bulk-clear>
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="action" value="bulk_clear">
+            <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
+            <button type="submit" class="admin-button is-secondary">Clear selection</button>
+        </form>
+    </div>
+    <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Campground</th><th>Status</th><th>Result</th><th></th></tr></thead><tbody>
+        <?php foreach ($job['items'] as $i=>$item): ?>
+        <tr data-bulk-row="<?= $i ?>"><td><?= moderation_e($item['name']) ?></td><td data-bulk-status><?= moderation_e($item['status']) ?></td><td data-bulk-result><?= moderation_e($item['message']) ?></td>
+            <td><a href="/nps-place-import.php?<?= moderation_e(http_build_query(['park'=>$item['park'],'id'=>$item['id'],'q'=>$query])) ?>">Inspect</a>
+                <a data-bulk-place <?= $item['place_id']?'href="/place.php?id='.(int)$item['place_id'].'"':'hidden' ?>>Manage Place</a></td></tr>
+        <?php endforeach; ?>
+    </tbody></table></div>
+</section>
+<script defer src="https://llamascout.com/js/admin-nps-place-bulk.js"></script>
+<?php endif; ?>
 <?php if ($plan): ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><h2><?= moderation_e($plan['name'] ?? 'Unnamed campground') ?></h2></header>
@@ -132,6 +174,25 @@ require __DIR__.'/_header.php';
                 (<?= moderation_e($candidate['status']) ?>; <?= moderation_e(trim((string)$candidate['city'].' '.(string)$candidate['state'])) ?>)</li>
             <?php endforeach; ?></ul>
         <?php endif; ?>
+        <?php if (!$plan['blockers'] && $plan['candidates']): ?>
+            <form method="post" action="/nps-place-import.php" class="admin-form">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="action" value="attach">
+                <input type="hidden" name="park" value="<?= moderation_e($park) ?>">
+                <input type="hidden" name="id" value="<?= moderation_e($id) ?>">
+                <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
+                <input type="hidden" name="signature" value="<?= moderation_e($plan['signature']) ?>">
+                <label>Match existing Place
+                    <select name="place_id" required><option value="">Choose existing Place</option>
+                        <?php foreach ($plan['candidates'] as $candidate): if (!in_array($candidate['status'],['active','featured'],true) || !in_array($candidate['type'],['developed-campground','rv-park-resort','dispersed-camping'],true)) continue; ?>
+                            <option value="<?= (int)$candidate['id'] ?>"><?= moderation_e($candidate['name'].' (#'.$candidate['id'].')') ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label><input type="checkbox" name="same_place" value="1" required> I verified this is the same physical campground.</label>
+                <button class="admin-button" type="submit">Attach NPS source to existing Place</button>
+            </form>
+        <?php endif; ?>
         <?php if ($plan['blockers']): ?>
             <ul><?php foreach ($plan['blockers'] as $blocker): ?><li><?= moderation_e($blocker) ?></li><?php endforeach; ?></ul>
         <?php else: ?>
@@ -152,13 +213,21 @@ require __DIR__.'/_header.php';
 <section class="admin-panel">
     <h2>Cached campgrounds</h2>
     <?php if (!$rows): ?><p>No matching cached campgrounds.</p><?php else: ?>
+    <form method="post" action="/nps-place-import.php" class="admin-form">
+    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+    <input type="hidden" name="action" value="bulk_start">
+    <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
+    <input type="hidden" name="page" value="<?= $page ?>">
     <div class="admin-table-wrap"><table class="admin-table">
-        <thead><tr><th>Campground</th><th>Park</th><th>Source ID</th><th></th></tr></thead>
+        <thead><tr><th>Select</th><th>Campground</th><th>Park</th><th>Source ID</th><th></th></tr></thead>
         <tbody><?php foreach ($rows as $row): ?>
-            <tr><td><?= moderation_e($row['record_name']) ?></td><td><?= moderation_e($row['park_code']) ?></td>
+            <tr><td><input type="checkbox" name="selection[]" aria-label="<?= moderation_e('Select '.$row['record_name']) ?>" value="<?= moderation_e(json_encode([$row['park_code'],$row['record_id'],$row['source_hash'],$row['record_name']],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE)) ?>"></td><td><?= moderation_e($row['record_name']) ?></td><td><?= moderation_e($row['park_code']) ?></td>
             <td><?= moderation_e($row['record_id']) ?></td><td><a class="admin-button is-secondary" href="/nps-place-import.php?<?= moderation_e(http_build_query(['q'=>$query,'page'=>$page,'park'=>$row['park_code'],'id'=>$row['record_id']])) ?>">Inspect</a></td></tr>
         <?php endforeach; ?></tbody>
     </table></div>
+    <label><input type="checkbox" name="bulk_confirm" value="1" required> Import selected new campgrounds; hold potential duplicates for review.</label>
+    <button type="submit" class="admin-button" <?= $job && $job['next']<count($job['items'])?'disabled':'' ?>>Prepare selected bulk import</button>
+    </form>
     <div class="admin-user-form-actions">
         <?php if ($page>1): ?><a class="admin-button is-secondary" href="?<?= moderation_e(http_build_query(['q'=>$query,'page'=>$page-1])) ?>">Previous</a><?php endif; ?>
         <span>Page <?= $page ?></span>

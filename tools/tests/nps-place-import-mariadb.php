@@ -159,4 +159,41 @@ $j=$encode($other);$insert->execute(['lake','reviewed',$other['name'],$j,hash('s
 $db->exec("INSERT INTO nps_ridb_review_events (nps_record_id,nps_park_code,decision,ridb_facility_id,nps_source_hash) VALUES ('reviewed','yose','confirmed_match','12345','old-hash')");
 verify((bool)llama_nps_import_plan($db,$db,'lake','reviewed')['blockers'],'Reviewed match in another park context blocks import');
 verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===1,'No duplicate created');
-echo "PASS: standalone NPS creation, exact link, repeat import and cross-source safeguards\n";
+require_once dirname(__DIR__,2).'/app/nps-place-bulk.php';
+$make=static function(string $id,string $name,float $lat,float $lon) use($insert,$encode):array {
+    $record=['id'=>$id,'name'=>$name,'latitude'=>(string)$lat,'longitude'=>(string)$lon,'description'=>'Official campground'];
+    $json=$encode($record);$hash=hash('sha256',$json);
+    $insert->execute(['lake',$id,$name,$json,$hash,'https://www.nps.gov/fixture']);
+    return ['lake',$id,$hash,$name];
+};
+$new=$make('batch-new','Remote NPS campground',43,-111);
+$near=$make('batch-near','Potential duplicate',35.8701,-114.6601);
+$attach=$make('attach-existing','Manual campground',40,-105);
+$db->exec("INSERT INTO places (slug,name,type,status,description,latitude,longitude) VALUES ('manual','Manual campground','developed-campground','active','Curated description',40,-105)");
+$manual=(int)$db->lastInsertId();
+$job=llama_nps_bulk_new([$encode($new),$encode($near),$encode($attach),$encode($new)],1);
+verify(count($job['items'])===3,'Selection bounded and source contexts deduplicated');
+$token=$job['token'];
+$beforeBudget=$db->query('SELECT @@SESSION.max_statement_time')->fetchColumn();
+llama_nps_bulk_step($db,$db,$job,1,$token,0);
+verify($job['next']===1 && $job['items'][0]['status']==='created' && $job['items'][1]['status']==='pending','One campground per step');
+verify($db->query('SELECT @@SESSION.max_statement_time')->fetchColumn()===$beforeBudget,'Statement budget restored');
+$blocked=false;try { llama_nps_bulk_step($db,$db,$job,1,$token,0); } catch(InvalidArgumentException) { $blocked=true; }
+verify($blocked,'Stale cursor cannot run again');
+$job['last_step']=0;llama_nps_bulk_step($db,$db,$job,1,$token,1);
+verify($job['items'][1]['status']==='review','Archived nearby Place held, not duplicated');
+$job['last_step']=0;llama_nps_bulk_step($db,$db,$job,1,$token,2);
+verify($job['items'][2]['status']==='review','Active existing Place held');
+$plan=llama_nps_import_plan($db,$db,'lake','attach-existing');
+$r=llama_nps_import_attach($db,$db,'lake','attach-existing',$manual,1,$plan['signature'],true);
+verify($r['attached'] && $r['place_id']===$manual,'Explicit existing Place attachment');
+verify($db->query("SELECT description FROM places WHERE id=".$manual)->fetchColumn()==='Curated description','Existing Place data retained');
+verify((int)llama_nps_import_existing_link($db,'nps','attach-existing')['id']===$manual,'Canonical exact NPS link');
+verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===3,'No duplicate Places created');
+$stale=$make('stale-batch','Stale record',45,-112);$stale[2]=str_repeat('0',64);
+$j=llama_nps_bulk_new([$encode($stale)],1);
+llama_nps_bulk_step($db,$db,$j,1,$j['token'],0);
+verify($j['items'][0]['status']==='review','Changed cached source held');
+$blocked=false;try { llama_nps_bulk_new(array_fill(0,31,$encode($new)),1); } catch(InvalidArgumentException) { $blocked=true; }
+verify($blocked,'Hard cap of 30 selected campgrounds');
+echo "PASS: standalone NPS creation, exact link, repeat import, cross-source safeguards and bounded bulk processing\n";
