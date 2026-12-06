@@ -9,13 +9,23 @@ function llama_nps_combine_plan(PDO $cache,PDO $db,array $selection,int $actor):
     $job=llama_nps_bulk_new($selection,$actor);
     if (count($job['items'])<2 || count($job['items'])>3 || count($selection)>3)
         throw new InvalidArgumentException('Select two or three distinct source records.');
-    $plans=[];$blockers=[];$matches=[];
+    $plans=[];$blockers=[];$matches=[];$owners=[];$common=null;
     foreach ($job['items'] as $item) {
         $p=llama_nps_import_plan($cache,$db,$item['park'],$item['id'],false);
         if (!hash_equals($item['hash'],$p['source']['source_hash'])) throw new RuntimeException('Source changed. Select the records again.');
-        if ($p['linked']) $blockers[]=$p['name'].' is already linked.';
+        if ($p['linked']) $owners[(int)$p['linked']['id']]=$p['linked'];
         foreach ($p['blockers'] as $blocker) $blockers[]=$p['name'].': '.$blocker;
-        foreach ($p['candidates'] as $candidate) $matches[$candidate['id']]=$candidate;
+        $eligible=[];
+        foreach ($p['candidates'] as $candidate) {
+            $matches[$candidate['id']]=$candidate;
+            if (in_array($candidate['status'],['active','featured'],true) && in_array($candidate['type'],['developed-campground','rv-park-resort','dispersed-camping'],true))
+                $eligible[(int)$candidate['id']]=$candidate;
+        }
+        if ($p['linked']) {
+            // A linked source can only stay with its current owner.
+            $eligible=array_intersect_key($eligible,[(int)$p['linked']['id']=>true]);
+        }
+        $common=$common===null?$eligible:array_intersect_key($common,$eligible);
         $plans[]=$p;
     }
     // Broad geographic plausibility guard, not an automatic identity match.
@@ -26,9 +36,32 @@ function llama_nps_combine_plan(PDO $cache,PDO $db,array $selection,int $actor):
             || abs($first['latitude']-$v['latitude'])>.025 || abs($first['longitude']-$v['longitude'])>.035)
             $blockers[]='Source locations are too far apart for this combined import.';
     }
-    if ($matches) $blockers[]='Possible existing Place found. Review before creating a combined Place.';
-    return ['plans'=>$plans,'blockers'=>array_values(array_unique($blockers)),'matches'=>$matches,
-        'signature'=>hash('sha256',json_encode(array_column($plans,'signature'),JSON_THROW_ON_ERROR))];
+    if (count($owners)>1) $blockers[]='These records belong to different Places. No Places will be merged or moved.';
+    $selectedIds=array_map(static fn($p)=>(string)$p['source']['record_id'],$plans);
+    $targets=[];
+    // Only an active, explicitly reviewed candidate shared by every record
+    // is eligible. No N+1 report reads: require a unique destination before
+    // loading the current inventory and rates.
+    if (count($common??[])>1) $blockers[]='More than one existing Place matches. Reconcile the Place identities first.';
+    if (count($common??[])===1 && count($owners)<=1) {
+        $target=reset($common);$targetId=(int)$target['id'];
+        $q=$db->prepare("SELECT source_external_id FROM place_external_sources WHERE place_id=? AND source_provider='nps' ORDER BY source_external_id LIMIT 4");
+        $q->execute([$targetId]);$ids=array_map('strval',$q->fetchAll(PDO::FETCH_COLUMN));
+        if (array_diff($ids,$selectedIds)) $blockers[]='Include all existing NPS source records for this Place in the selection.';
+        else {
+            $current=llama_place_report_current_place_answers($db,$targetId);
+            $count=$current['campsite_count']??[];
+            $target['source_ids']=$ids;
+            $target['site_total_recorded']=!empty($count['recorded']);
+            $target['site_total']=$target['site_total_recorded']?($count['value']??null):null;
+            $target['site_total_state']=$count['state']??null;
+            $target['existing_rates']=llama_pricing_document($db,['id'=>$targetId])!==llama_pricing_empty();
+            $targets[$targetId]=$target;
+        }
+    }
+    if (($matches || $owners) && !$targets && !$blockers) $blockers[]='Possible existing Place found. Review the identities before combining.';
+    return ['plans'=>$plans,'blockers'=>array_values(array_unique($blockers)),'matches'=>$matches,'targets'=>$targets,
+        'signature'=>hash('sha256',json_encode([array_column($plans,'signature'),$targets],JSON_THROW_ON_ERROR))];
 }
 
 /** scope: duplicate = overlapping inventory, tent/rv = explicitly distinct
@@ -101,16 +134,30 @@ function llama_nps_combine_reconcile(array $plans,array $scopes): array
 
 /** One atomic property publication using the existing writers. No synthetic
  * external source ID, no fabricated Site rows, no partial-source refresh. */
-function llama_nps_combine_create(PDO $cache,PDO $db,array $selection,int $actor,string $signature,string $name,int $primary,array $scopes,bool $confirmed): array
+function llama_nps_combine_create(PDO $cache,PDO $db,array $selection,int $actor,string $signature,string $name,int $primary,array $scopes,bool $confirmed,int $targetId=0,bool $replaceCount=false): array
 {
-    if (!$confirmed || $actor<1 || $db->inTransaction() || trim($name)==='' || mb_strlen(trim($name))>160)
+    if (!$confirmed || $actor<1 || $db->inTransaction() || $targetId<0 || (!$targetId && (trim($name)==='' || mb_strlen(trim($name))>160)))
         throw new InvalidArgumentException('Confirm the same property and enter its name.');
-    return llama_nps_bulk_with_budget($cache,$db,static function() use($cache,$db,$selection,$actor,$signature,$name,$primary,$scopes):array {
+    return llama_nps_bulk_with_budget($cache,$db,static function() use($cache,$db,$selection,$actor,$signature,$name,$primary,$scopes,$targetId,$replaceCount):array {
         $lock=llama_nps_publication_lock($db,0);
         try {
             $db->beginTransaction();
             $group=llama_nps_combine_plan($cache,$db,$selection,$actor);
             if (!hash_equals($group['signature'],$signature) || $group['blockers']) throw new RuntimeException('Sources or Place matches changed. Compare again.');
+            if ($targetId) {
+                $target=$group['targets'][$targetId]??null;
+                if (!$target) throw new InvalidArgumentException('Select the reviewed existing Place.');
+                $q=$db->prepare('SELECT id FROM places WHERE id=? AND status IN ("active","featured") FOR UPDATE');
+                $q->execute([$targetId]);
+                if (!$q->fetchColumn()) throw new RuntimeException('Existing Place changed. Compare again.');
+                // Re-read the entire reviewed identity and count after locking.
+                $group=llama_nps_combine_plan($cache,$db,$selection,$actor);
+                if (!hash_equals($group['signature'],$signature) || $group['blockers'] || !isset($group['targets'][$targetId]))
+                    throw new RuntimeException('Existing Place changed. Compare again.');
+                $target=$group['targets'][$targetId];
+            } elseif ($group['matches'] || $group['targets']) {
+                throw new InvalidArgumentException('Choose the existing Place; a second Place cannot be created.');
+            }
             $plans=$group['plans'];
             if (!isset($plans[$primary])) throw new InvalidArgumentException('Choose a primary source.');
             $reconciled=llama_nps_combine_reconcile($plans,$scopes);
@@ -119,26 +166,45 @@ function llama_nps_combine_create(PDO $cache,PDO $db,array $selection,int $actor
             // property. Use it only for overlapping records or exact agreement.
             $descs=array_unique(array_map(static fn($x)=>(string)$x['fields']['places']['description'],$plans));
             if ($scopes[$primary]!=='duplicate' && count($descs)>1) $p['fields']['places']['description']=null;
-            $placeId=llama_nps_insert_place($db,$p,$actor);
+            $placeId=$targetId?:llama_nps_insert_place($db,$p,$actor);
             $link=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
                 VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
             $photos=0;$evidence=[];
             foreach ($plans as $i=>$plan) {
                 $source=$plan['source'];$url=(string)$source['source_url'];
                 if (!preg_match('~^https://[^\s]+$~i',$url)) $url=null;
-                if ($i!==$primary) $link->execute([$placeId,'nps','campground',$source['record_id'],$url]);
+                if ($targetId) {
+                    if ($plan['linked'] && (int)$plan['linked']['id']!==$placeId) throw new RuntimeException('Source belongs to another Place.');
+                    if (!$plan['linked']) $link->execute([$placeId,'nps','campground',$source['record_id'],$url]);
+                } elseif ($i!==$primary) $link->execute([$placeId,'nps','campground',$source['record_id'],$url]);
                 $photos+=llama_nps_photo_append($db,$placeId,llama_nps_fill_images($source['raw']),$actor,$url);
                 $evidence[]=['record_id'=>$source['record_id'],'park_code'=>$source['park_code'],'source_hash'=>$source['source_hash'],
                     'source_url'=>$url,'scope'=>$scopes[$i],'primary'=>$i===$primary];
+            }
+            $countUpdated=false;
+            // No automatic overwrite even if an old count came from NPS.
+            // The user may explicitly approve the newly reconciled count.
+            if ($targetId && $replaceCount) {
+                $count=$reconciled['answers']['campsite_count']??null;
+                if (!$count) throw new InvalidArgumentException('The selected records do not establish a combined Site total.');
+                $field=llama_report_question('campsite_count');
+                $data=[];
+                llama_place_report_set_path($data,(string)$field['storage'],$count['value']);
+                llama_place_report_publish_data($db,$placeId,$data,['campsite_count']);
+                $after=llama_place_report_current_place_answers($db,$placeId);
+                if (empty($after['campsite_count']['recorded']) || !llama_place_report_values_equal($after['campsite_count']['value'],$count['value'],$field))
+                    throw new RuntimeException('Combined Site total could not be saved.');
+                $countUpdated=true;
             }
             $report=llama_nps_report_apply($db,$placeId,$actor,$p['source'],$reconciled['answers']);
             $rates=llama_nps_rates_apply($db,$placeId,$actor,$p['source'],$reconciled['rates']);
             $seasons=$reconciled['season']?llama_nps_season_apply($db,$placeId,$actor,$p['source']):0;
             $resources=llama_nps_resource_apply($db,$placeId,$actor,$p['source'],$reconciled['resources']);
             admin_users_audit($db,$actor,null,'nps.place_sources_combined','Combined explicitly reviewed NPS source records.',
-                ['place_id'=>$placeId,'sources'=>$evidence,'answers'=>$reconciled['answers'],'held'=>$reconciled['held'],'rates'=>$reconciled['rates'],'resources'=>$resources]);
+                ['place_id'=>$placeId,'sources'=>$evidence,'answers'=>$reconciled['answers'],'held'=>$reconciled['held'],'rates'=>$reconciled['rates'],'resources'=>$resources,
+                    'existing_place'=>$targetId>0,'count_update_approved'=>$countUpdated,'previous_site_total'=>$targetId?$target['site_total']:null]);
             $db->commit();
-            return ['place_id'=>$placeId,'created'=>true,'answers_added'=>$report['applied'],'photos_added'=>$photos,'rates_added'=>$rates,
+            return ['place_id'=>$placeId,'created'=>!$targetId,'count_updated'=>$countUpdated,'answers_added'=>$report['applied'],'photos_added'=>$photos,'rates_added'=>$rates,
                 'seasons_added'=>$seasons,'resources_added'=>$resources['added'],'resources_held'=>$resources['held']];
         } catch (Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();

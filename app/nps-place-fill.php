@@ -238,6 +238,11 @@ function llama_nps_fill_apply(PDO $npsDb, PDO $db, string $park, string $npsId, 
         if ($lock->fetchColumn() === false) {
             throw new RuntimeException('The destination Place disappeared.');
         }
+        $linked=$db->prepare("SELECT source_external_id FROM place_external_sources WHERE place_id=? AND source_provider='nps' LIMIT 2");
+        $linked->execute([$pair['place_id']]);
+        $ids=$linked->fetchAll(PDO::FETCH_COLUMN);
+        if (count($ids)>1 || ($ids && !in_array($npsId,$ids,true)))
+            throw new RuntimeException('Combined or differently linked Place: use Compare & Combine, not individual NPS enrichment.');
         $preview = llama_nps_fill_preview($db, $pair);
         foreach ($preview['fill'] as $path => $value) {
             [$table, $column] = explode('.', $path, 2);

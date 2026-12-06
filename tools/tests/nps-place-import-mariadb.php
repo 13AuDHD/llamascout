@@ -226,4 +226,37 @@ $linked=llama_nps_import_plan($db,$db,'lake','group-rv');
 $blocked=false;try { llama_nps_import_linked_photos($db,$db,'lake','group-rv',1,$linked['signature'],true); } catch(RuntimeException) { $blocked=true; }
 verify($blocked,'Partial source cannot fill combined report');
 verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===4,'One combined Place created');
-echo "PASS: bounded NPS import, source combination, scoped rates and safe refresh\n";
+// Existing Place with one imported section and a second independent section.
+$existingRaw=$groupRaw;
+$existingRaw[0]['id']='existing-tent';$existingRaw[0]['name']='Existing Campground';$existingRaw[0]['latitude']='46';$existingRaw[0]['longitude']='-115';
+$existingRaw[1]['id']='existing-rv';$existingRaw[1]['name']='Existing RV Park';$existingRaw[1]['latitude']='46.0001';$existingRaw[1]['longitude']='-115.0001';
+$selected=[];
+foreach ($existingRaw as $row) {
+    $j=$encode($row);$hash=hash('sha256',$j);$insert->execute(['lake',$row['id'],$row['name'],$j,$hash,'https://www.nps.gov/fixture']);
+    $selected[]=$encode(['lake',$row['id'],$hash,$row['name']]);
+}
+$first=llama_nps_import_plan($db,$db,'lake','existing-tent');
+$r=llama_nps_import_create($db,$db,'lake','existing-tent',1,$first['signature'],true);
+$existingId=$r['place_id'];
+$db->exec("UPDATE places SET name='Curated campground',description='Curated description' WHERE id=".$existingId);
+$oldRates=llama_pricing_document($db,['id'=>$existingId]);
+$plan=llama_nps_combine_plan($db,$db,$selected,1);
+verify(!$plan['blockers'] && isset($plan['targets'][$existingId]),'Existing source owner recognized as destination');
+verify((int)$plan['targets'][$existingId]['site_total']===9,'Current count exposed in preview');
+$r=llama_nps_combine_create($db,$db,$selected,1,$plan['signature'],'',0,['tent_site','rv_site'],true,$existingId);
+verify(!$r['created'] && $r['place_id']===$existingId && !$r['count_updated'],'Existing Place retained');
+verify((int)llama_place_report_current_place_answers($db,$existingId)['campsite_count']['value']===9,'Existing Site total protected by default');
+verify(llama_pricing_document($db,['id'=>$existingId])===$oldRates,'Existing rates protected');
+verify($db->query("SELECT description FROM places WHERE id=".$existingId)->fetchColumn()==='Curated description','Curated details preserved');
+verify(llama_nps_place_source_count($db,$existingId)===2,'Second exact source attached');
+$plan=llama_nps_combine_plan($db,$db,$selected,1);
+$r=llama_nps_combine_create($db,$db,$selected,1,$plan['signature'],'',0,['tent_site','rv_site'],true,$existingId,true);
+verify($r['count_updated'] && (int)llama_place_report_current_place_answers($db,$existingId)['campsite_count']['value']===37,'Explicit combined count update');
+verify(llama_nps_place_source_count($db,$existingId)===2,'Repeat combine idempotent source links');
+$third=$make('existing-third','Third record',46,-115);
+$partial=llama_nps_combine_plan($db,$db,[$selected[0],$encode($third)],1);
+verify((bool)$partial['blockers'],'Partial selection cannot expand combined Place');
+$cross=llama_nps_combine_plan($db,$db,[$selected[0],$selection[0]],1);
+verify((bool)$cross['blockers'],'Separate existing Places cannot be merged');
+verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===5,'No extra Place created by attachment');
+echo "PASS: bounded NPS import, source combination, existing Place reconciliation and safe refresh\n";

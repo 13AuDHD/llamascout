@@ -192,7 +192,7 @@ function llama_nps_import_attach(PDO $cache,PDO $db,string $park,string $id,int 
         if ($q->fetch(PDO::FETCH_ASSOC)!==$selected) throw new RuntimeException('Existing Place changed. Inspect again.');
         $q=$db->prepare("SELECT source_external_id FROM place_external_sources WHERE place_id=? AND source_provider='nps' FOR UPDATE");
         $q->execute([$placeId]);
-        if ($q->fetchColumn()!==false) throw new RuntimeException('This Place already has a different NPS identity. Reconcile manually.');
+        if ($q->fetchColumn()!==false) throw new RuntimeException('This Place already has an NPS source. Select both records and use Compare & Combine.');
         $url=trim((string)$plan['source']['source_url']);
         if (!preg_match('~^https://[^\s]+$~i',$url)) $url=null;
         $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
