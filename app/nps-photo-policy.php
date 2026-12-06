@@ -39,10 +39,11 @@ function llama_nps_photo_eligible(array $image): bool
     // designation needs individual review, even with an NPS credit.
     if ($rights!=='' && !in_array(strtolower($rights),['public domain','public-domain','us government work'],true)) return false;
     $credit=trim(preg_replace('/\s+/u',' ',$credit) ?? $credit);
+    $namedCredit=preg_replace('~^(?:NPS|National Park Service)(?: photo(?:graph)?)?\s*(?:[/:-]|\bby\b)\s*~iu','',$credit) ?? $credit;
+    if ($namedCredit!==$credit && preg_match('/\b(?:inc|llc|company|association|foundation|conservancy|corporation|studio|photography|harbor|resort|park service)\b/iu',$namedCredit)) return false;
     return preg_match('~^(?:NPS|National Park Service)(?: photo(?:graph)?)?$~iuD',$credit)===1
         || preg_match('~^(?:NPS|National Park Service) photo(?:graph)?\s*(?:[/:-]|\bby\b)\s*[\p{L}][\p{L}\p{M} .\x{2019}\x{0027}-]{1,160}$~iuD',$credit)===1
-        || preg_match('~^(?:NPS|National Park Service)\s*/\s*[\p{L}][\p{L}\p{M}.\x{2019}\x{0027}-]*\s+[\p{L}][\p{L}\p{M} .\x{2019}\x{0027}-]*$~iuD',$credit)===1
-        && !preg_match('/\b(?:inc|llc|company|association|foundation|conservancy|corporation|studio|photography|harbor|resort|park service)\b/iu',preg_replace('~^(?:NPS|National Park Service)\s*/\s*~iu','',$credit) ?? $credit);
+        || preg_match('~^(?:NPS|National Park Service)\s*/\s*[\p{L}][\p{L}\p{M}.\x{2019}\x{0027}-]*\s+[\p{L}][\p{L}\p{M} .\x{2019}\x{0027}-]*$~iuD',$credit)===1;
 }
 
 /** Caller holds the Place lock in a transaction. Preserve the existing hero,
