@@ -121,6 +121,12 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
 /** Shared canonical Place creation; caller owns the transaction. */
 function llama_nps_insert_place(PDO $db,array $plan,int $actor): int
 {
+    return llama_official_campground_insert_place($db,$plan,$actor,'nps','National Park Service');
+}
+
+/** Shared reviewed campground publication; explicit provider identity. */
+function llama_official_campground_insert_place(PDO $db,array $plan,int $actor,string $provider,string $providerLabel): int
+{
     if (!$db->inTransaction()) throw new LogicException('Place transaction required.');
     $id=$plan['source']['record_id'];
     $p=$plan['fields']['places']; $facts=$plan['fields']['place_facility_facts'];
@@ -137,8 +143,8 @@ function llama_nps_insert_place(PDO $db,array $plan,int $actor): int
     // the Place and all its facts.
     $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
-    $q->execute([$placeId,'nps','campground',$id,$url]);
-    $facts['source_provider']='National Park Service';
+    $q->execute([$placeId,$provider,'campground',$id,$url]);
+    $facts['source_provider']=$providerLabel;
     $facts['source_external_id']=$id;
     $columns=array_keys($facts); // fixed keys from the canonical NPS fill mapper
     $q=$db->prepare('INSERT INTO place_facility_facts (place_id,'.implode(',',$columns).')
@@ -146,7 +152,7 @@ function llama_nps_insert_place(PDO $db,array $plan,int $actor): int
     $q->execute(array_merge([$placeId],array_values($facts)));
     $q=$db->prepare('INSERT INTO place_status_history (place_id,old_status,new_status,reason,changed_by)
         VALUES (?,NULL,?,?,?)');
-    $q->execute([$placeId,'active','Imported from NPS campground '.$id.'.',$actor]);
+    $q->execute([$placeId,'active','Imported from '.$providerLabel.' campground '.$id.'.',$actor]);
     return $placeId;
 }
 
