@@ -664,11 +664,28 @@ $check('Resource-first reconciliation uses original source identity and explicit
     $assert(llama_resource_reconcile_name($r,$base,['brand'=>'Speedway'])===null,
         'A brand alone does not establish the actual location identity');
     $assert(llama_resource_reconcile_name($r,$base,['addr:street'=>'Main Street','addr:housenumber'=>'123','addr:city'=>'Example'])===
-        'RV dump station - 123 Main Street, Example','Exact address is a useful generic-name qualifier');
-    $assert(llama_resource_reconcile_name(array_replace($r,['street_address'=>'County Road 250','city'=>'Durango','state_region'=>'Colorado']),$base,[])===
-        'RV dump station - County Road 250, Durango, Colorado','Cached road and locality can qualify a generic name without a house number');
-    $assert(llama_resource_reconcile_name($r,$base,['addr:city'=>'Example'])==='RV dump station - Example',
-        'Exact locality is usable even without a street address');
+        'RV dump station - Main Street','Road only, not full address');
+    $assert(llama_resource_reconcile_name(array_replace($r,['street_address'=>'123 County Road 250','city'=>'Durango','state_region'=>'Colorado']),$base,[])===
+        'RV dump station - County Road 250','House numbers removed, numbered roads retained');
+    $assert(llama_resource_reconcile_name(array_replace($r,['street_address'=>'25 Road']),$base,[])==='RV dump station - 25 Road',
+        'Numbered road itself must not be stripped');
+    $assert(llama_resource_reconcile_name($r,$base,['addr:city'=>'Example'])===null,
+        'No invented street or city-only title');
+    $legacy=array_replace($r,['name'=>'RV dump station - 123 Main Street, Example, Colorado','street_address'=>'123 Main Street','city'=>'Example','state_region'=>'Colorado']);
+    $assert(llama_resource_reconcile_name($legacy,$base,[])==='RV dump station - Main Street',
+        'Prior automatically generated full-address title can be shortened');
+    $assert(llama_resource_reconcile_name(array_replace($legacy,['name'=>'RV dump station - Georges Park']),$base,[])===null,
+        'Manually assigned Place context remains untouched');
+    foreach (['Drinking water','Public Toilet','Public Shower'] as $label) {
+        $b=array_replace($base,['name'=>$label]);
+        $row=array_replace($r,['name'=>$label.' (Arizona node 12410159151)']);
+        $tags=['addr:street'=>'Malibu Road'];
+        $name=llama_resource_reconcile_name($row,$b,$tags);
+        $assert($name===$label.' - Malibu Road','Generic water, toilet and shower labels are covered');
+        $candidates=llama_resource_reconcile_road_candidates($name,$b,$row,$tags);
+        $assert(array_slice($candidates,0,3)===[$label.' - Malibu Road',$label.' A - Malibu Road',$label.' B - Malibu Road'],
+            'Readable collision suffixes retain the source service label');
+    }
     $assert(llama_resource_cleanup_relevance($r,['access'=>'private'])==='Restricted access'
         && llama_resource_cleanup_relevance($r,['tourism'=>'zoo'])==='Potentially unsuitable venue'
         && llama_resource_cleanup_relevance($r,['highway'=>'path'])==='Possible pedestrian-only access'
