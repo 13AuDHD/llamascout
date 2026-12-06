@@ -282,3 +282,36 @@ catch (RuntimeException $e) { $blocked=str_contains($e->getMessage(),'No usable 
 verify($blocked && (int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===5,'Coordinates-only combined import rolls back');
 verify(llama_nps_import_existing_link($db,'nps','empty-tent')===null,'Empty import leaves no source link');
 echo "PASS: bounded NPS import, source combination, existing Place reconciliation and safe refresh\n";
+
+
+// Camp Host imports share the canonical Resource writer and exact RIDB identity.
+require_once dirname(__DIR__,2).'/app/ridb-camp-hosts.php';
+$db->exec("ALTER TABLE place_campsites ADD source_provider VARCHAR(64), ADD source_external_id VARCHAR(128)");
+$db->exec("CREATE TABLE ridb_campsites (ridb_campsite_id VARCHAR(64) PRIMARY KEY,ridb_facility_id VARCHAR(64),source_json LONGTEXT) ENGINE=InnoDB");
+$db->exec("INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id) VALUES (".$combined.",'ridb','facility','10101'),(".$existingId.",'ridb','facility','10102')");
+$hostRows=[
+    ['CampsiteID'=>'10001','FacilityID'=>'10101','CampsiteName'=>'HOST','CampsiteType'=>'MANAGEMENT','CampsiteLatitude'=>47.001,'CampsiteLongitude'=>-113.001],
+    ['CampsiteID'=>'10002','FacilityID'=>'10101','CampsiteName'=>'01','CampsiteType'=>'STANDARD'],
+    ['CampsiteID'=>'10003','FacilityID'=>'10101','CampsiteName'=>'Host 2','CampsiteType'=>'MANAGEMENT','CampsiteLatitude'=>47.002,'CampsiteLongitude'=>-113.002],
+    ['CampsiteID'=>'10004','FacilityID'=>'10102','CampsiteName'=>'Campground Host','CampsiteType'=>'MANAGEMENT'],
+    ['CampsiteID'=>'10005','FacilityID'=>'10101','CampsiteName'=>'Host 3','CampsiteType'=>'MANAGEMENT','CampsiteLatitude'=>47.003,'CampsiteLongitude'=>-113.003],
+    ['CampsiteID'=>'10006','FacilityID'=>'10101','CampsiteName'=>'Scan and Pay','CampsiteType'=>'MANAGEMENT'],
+    ['CampsiteID'=>'10007','FacilityID'=>'10101','CampsiteName'=>'HOST VIEW','CampsiteType'=>'STANDARD'],
+];
+$q=$db->prepare('INSERT INTO ridb_campsites VALUES (?,?,?)');
+foreach ($hostRows as $row) $q->execute([$row['CampsiteID'],$row['FacilityID'],$encode($row)]);
+$db->exec("INSERT INTO place_campsites (id,place_id,is_active,site_code,site_name,source_provider,source_external_id) VALUES (9901,".$combined.",1,'HOST 3','Curated Site','ridb','10005')");
+verify(llama_ridb_site_management_record($hostRows[0]),'Host is excluded from guest Site creation');
+verify(llama_ridb_site_record_kind($hostRows[5])==='payment' && llama_ridb_site_record_kind($hostRows[6])==='site','Payment and ordinary Site labels not misclassified');
+verify(isset(llama_resource_types()['camp_host'],llama_resource_service_types()['camp_host']),'Camp Host is a canonical Resource type and service');
+$result=llama_ridb_camp_hosts_import($db,$db,$combined,1,'10101');
+verify($result===['added'=>2,'existing'=>0,'held'=>1],'Two explicit mapped Hosts imported, existing Site identity held');
+$result=llama_ridb_camp_hosts_import($db,$db,$existingId,1,'10102');
+verify($result['added']===1,'Explicit Host without coordinates imported unmapped');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE resource_type='camp_host' AND latitude IS NULL AND longitude IS NULL")->fetchColumn()===1,'No invented Host coordinates');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE resource_type='camp_host' AND ABS(latitude-47.001)<0.00001 AND ABS(longitude+113.001)<0.00001")->fetchColumn()===1,'Exact published Host point retained');
+verify((int)$db->query("SELECT COUNT(*) FROM resources r JOIN resource_services s ON s.resource_id=r.id WHERE r.resource_type='camp_host' AND s.service_type='camp_host'")->fetchColumn()===3,'Canonical Host services saved');
+verify((int)$db->query("SELECT COUNT(*) FROM resources r JOIN resource_services s ON s.resource_id=r.id WHERE r.resource_type='camp_host' AND s.service_type='firewood'")->fetchColumn()===0,'Firewood not inferred');
+verify(llama_ridb_camp_hosts_import($db,$db,$combined,1,'10101')===['added'=>0,'existing'=>2,'held'=>1],'Repeated Host import does not duplicate Resources');
+verify($db->query("SELECT site_name FROM place_campsites WHERE id=9901")->fetchColumn()==='Curated Site','Existing Site preserved for review');
+echo "PASS: canonical RIDB Camp Host Resources, coordinates and idempotence\n";
