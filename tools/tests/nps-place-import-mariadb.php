@@ -33,12 +33,16 @@ if (!in_array('rate_cards_json',array_column($db->query('SHOW COLUMNS FROM place
 $db->exec("CREATE TABLE place_seasons (id INT AUTO_INCREMENT PRIMARY KEY,place_id INT,name VARCHAR(100),start_mmdd VARCHAR(5),end_mmdd VARCHAR(5),is_default TINYINT,is_active TINYINT,sort_order INT,notes TEXT,source_url VARCHAR(2048),updated_by INT,created_by INT,is_recurring TINYINT,starts_on DATE,ends_on DATE)");
 $db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_campsites (id INT PRIMARY KEY,place_id INT,is_active TINYINT,map_feature_id INT,site_code VARCHAR(64),site_name VARCHAR(100))");
-$db->exec("CREATE TABLE place_map_features (id INT PRIMARY KEY,place_id INT,is_active TINYINT,feature_type VARCHAR(50),label VARCHAR(100),metadata_json TEXT)");
+$db->exec("CREATE TABLE place_map_features (id INT PRIMARY KEY,place_id INT,is_active TINYINT,feature_type VARCHAR(50),label VARCHAR(100),metadata_json TEXT,geometry_type VARCHAR(30),geometry GEOMETRY NULL)");
 $db->exec("CREATE TABLE place_campsite_area_links (place_id INT,campsite_id INT,area_feature_id INT)");
 $db->exec("CREATE TABLE place_map_camping_sites (feature_id INT,camping_area_feature_id INT,site_code VARCHAR(64))");
 $db->exec("CREATE TABLE admin_audit_log (actor_user_id INT,target_user_id INT,action VARCHAR(100),summary TEXT,metadata JSON,ip_address VARCHAR(64))");
 $db->exec("CREATE TABLE place_images (id INT AUTO_INCREMENT PRIMARY KEY,place_id INT,src VARCHAR(2048),alt_text VARCHAR(255),is_featured TINYINT,sort_order INT,uploaded_by INT) ENGINE=InnoDB");
 $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_nps_photo_attribution.sql'));
+foreach (['20261101_v3_003_resources.sql','20261101_v3_004_resource_pages.sql','20261101_v3_005_resource_marker_service.sql','20261101_v3_006_resource_hours.sql','20261115_facility_parent_place.sql','20261115_facility_names_per_place.sql','20261128_resource_unmapped_pins.sql','20261128_resource_access_policy.sql'] as $migration)
+    $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/'.$migration));
+$db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,source_provider,source_external_id) VALUES ('dump_station','Nearby dump station','nearby-dump',35.8701,-114.6601,'OpenStreetMap','node/123')");
+$db->exec("INSERT INTO resource_services (resource_id,service_type) VALUES (1,'dump_station')");
 $raw=['id'=>'nps-willow-fixture','name'=>'Willow Beach fixture','description'=>'Example official campground','latitude'=>'35.87','longitude'=>'-114.66','reservationUrl'=>'https://example.org/reserve','addresses'=>[['type'=>'Physical','city'=>'Willow Beach','stateCode'=>'AZ','postalCode'=>'86445','line1'=>'Example road']],'campsites'=>['totalSites'=>'37']];
 $raw['url']='https://www.nps.gov/fixture';
 $raw['fees']=[
@@ -70,6 +74,14 @@ verify($blocked,'Stale preview rejected');
 $result=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],true);
 verify($result['created'],'Place created');
 $id=$result['place_id'];
+verify($result['resources_added']===4 && $result['resources_held']===1,'Four linked Resources; nearby dump station held');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE parent_place_id=".$id." AND latitude IS NULL AND longitude IS NULL")->fetchColumn()===4,'No invented GPS pins');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE source_provider='National Park Service' AND access_policy='unknown' AND hours_mode='unknown' AND verified_at IS NULL")->fetchColumn()===4,'No invented access hours or verification');
+verify((int)$db->query("SELECT COUNT(*) FROM resource_services s JOIN resources r ON r.id=s.resource_id WHERE r.parent_place_id=".$id." AND s.fee_status='unknown'")->fetchColumn()===4,'Unknown fees retained');
+verify($db->query("SELECT status FROM resources WHERE parent_place_id=".$id." AND marker_service_type='potable_water'")->fetchColumn()==='seasonal','Seasonal water Resource');
+verify($db->query("SELECT parent_place_id FROM resources WHERE id=1")->fetchColumn()===null,'Nearby OSM Resource not automatically attached');
+$db->exec("UPDATE resources SET is_active=0 WHERE parent_place_id=".$id." AND marker_service_type='toilet'");
+
 verify($result['rates_added']===3,'Explicit RV and tent duration rates imported');
 $rates=llama_pricing_document($db,['id'=>$id]);
 verify(count($rates['rows'])===3 && $rates['rows'][0]['match']['site_type']==='rv_site','Canonical category rate row');
@@ -103,6 +115,9 @@ $db->commit();
 $plan2=llama_nps_import_plan($db,$db,'lake',$raw['id']);
 $enriched=llama_nps_import_linked_photos($db,$db,'lake',$raw['id'],1,$plan2['signature'],true);
 verify($enriched['answers_added']===0,'Repeat enrichment does not rewrite recorded answers');
+verify($enriched['resources_added']===0 && $enriched['resources_held']===1,'Repeat import and archived Resource do not duplicate');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE parent_place_id=".$id." AND marker_service_type='toilet' AND is_active=0")->fetchColumn()===1,'Archived restroom preserved');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE parent_place_id=".$id." AND marker_service_type='laundry'")->fetchColumn()===0,'Curated Yes cannot create a Resource when NPS says No');
 verify($enriched['rates_added']===0 && $enriched['seasons_added']===0,'Repeat import preserves existing pricing and season');
 verify(llama_pricing_document($db,['id'=>$id])===$rates,'Rate document preserved exactly');
 verify((bool)llama_place_report_current_place_answers($db,$id)['amenity_laundry']['value'],'Curated canonical answer preserved');
