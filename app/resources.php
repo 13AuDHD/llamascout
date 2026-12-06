@@ -194,6 +194,7 @@ function llama_resource_hours_summary(
 function llama_resource_types(): array
 {
     return [
+        'camp_host' => 'Camp Host',
         'convenience_store' => 'Convenience store',
         'water_station' => 'Water station',
         'dump_station' => 'Dump station',
@@ -221,6 +222,7 @@ function llama_resource_service_types(): array
         'recycling' => 'Recycling',
         'ev_charging' => 'EV charging',
         'propane' => 'Propane',
+        'camp_host' => 'Camp Host / Information',
         'firewood' => 'Firewood',
         'laundry' => 'Laundry',
         'pool' => 'Swimming pool',

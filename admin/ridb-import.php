@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/app/ridb-safe-sync.php';
 require_once dirname(__DIR__) . '/app/ridb-status.php';
 require_once dirname(__DIR__) . '/app/ridb-useful-fields.php';
 require_once dirname(__DIR__) . '/app/admin-place-nearest.php';
+require_once dirname(__DIR__) . '/app/ridb-camp-hosts.php';
 
 $adminUser =
     moderation_require_admin();
@@ -234,6 +235,7 @@ if (
                     $result['nearest_services'] = null;
                 }
 
+                $result['camp_hosts'] = llama_ridb_camp_hosts_after_import($mainDb,$ridbDb,(int)($result['place_id']??0),$userId,$facilityId);
                 $results[] =
                     array_merge(
                         [
@@ -247,6 +249,7 @@ if (
                 if ($pair !== null) {
                     try {
                         $linked = llama_ridb_pair_finish_import($mainDb,$ridbDb,$userId,$pair,(int)$result['place_id']);
+                        $linked['camp_hosts']=llama_ridb_camp_hosts_after_import($mainDb,$ridbDb,(int)$result['place_id'],$userId,$pair['secondary_id']);
                         $results[] = ['facility_id'=>$pair['secondary_id'],'ok'=>true] + $linked;
                     } catch (Throwable $linkError) {
                         llama_log_caught_exception($linkError,'ridb.pair.link.after.import');
@@ -404,6 +407,11 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
     <?php if (!empty($result['linked_source_records'])): ?>
         <small><?= (int)$result['linked_source_records'] ?> confirmed source records retained without creating or overwriting Sites.</small>
+    <?php endif; ?>
+    <?php if (!empty($result['camp_hosts']['unavailable'])): ?>
+        <small>Camp Host Resource import unavailable; check Admin Error Log. Place import retained.</small>
+    <?php elseif (array_sum($result['camp_hosts']??[])>0): ?>
+        <small>Camp Host Resources: <?= (int)$result['camp_hosts']['added'] ?> imported, <?= (int)$result['camp_hosts']['existing'] ?> already linked, <?= (int)$result['camp_hosts']['held'] ?> held for review.</small>
     <?php endif; ?>
     <?php if (!empty($result['review_sites'])): ?>
         <small><?= (int)$result['review_sites'] ?> source records held for Site identity review; not imported as new Sites.</small>
