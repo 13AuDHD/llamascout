@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__,2).'/app/nps-place-import.php';
+$dsn=(string)getenv('LLAMA_NPS_IMPORT_TEST_DSN');
+if (!str_contains($dsn,'dbname=llama_nps_import_test')) throw new RuntimeException('Dedicated test database required.');
+$db=new PDO($dsn,'root',(string)getenv('LLAMA_NPS_IMPORT_TEST_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+function verify(bool $ok,string $message): void { if (!$ok) throw new RuntimeException($message); }
+$db->exec("CREATE TABLE places (id INT AUTO_INCREMENT PRIMARY KEY,slug VARCHAR(255) UNIQUE,name VARCHAR(255),type VARCHAR(60),status VARCHAR(30),status_changed_at DATETIME,status_changed_by INT,source_type VARCHAR(30),created_by INT,description TEXT,public_latitude DOUBLE,public_longitude DOUBLE,latitude DOUBLE,longitude DOUBLE,city VARCHAR(100),state VARCHAR(20),published_at DATETIME) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_external_sources (place_id INT,source_provider VARCHAR(20),source_type VARCHAR(30),source_external_id VARCHAR(128),source_url VARCHAR(1024),synced_at DATETIME,UNIQUE(source_provider,source_external_id)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_status_history (place_id INT,old_status VARCHAR(30),new_status VARCHAR(30),reason TEXT,changed_by INT) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_facility_facts (place_id INT PRIMARY KEY,official_address_1 VARCHAR(255),official_address_2 VARCHAR(255),official_city VARCHAR(100),official_state VARCHAR(20),official_postal_code VARCHAR(20),official_phone VARCHAR(100),official_email VARCHAR(255),reservation_url VARCHAR(1024),source_provider VARCHAR(100),source_external_id VARCHAR(128)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE nps_raw_records (resource_type VARCHAR(30),park_code VARCHAR(4),record_id VARCHAR(128),record_name VARCHAR(255),source_json LONGTEXT,source_hash VARCHAR(64),source_url VARCHAR(1024),PRIMARY KEY(resource_type,park_code,record_id)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE nps_ridb_review_events (id INT AUTO_INCREMENT PRIMARY KEY,nps_record_id VARCHAR(128),nps_park_code VARCHAR(4),decision VARCHAR(30),ridb_facility_id VARCHAR(30),nps_source_hash VARCHAR(64)) ENGINE=InnoDB");
+$raw=['id'=>'nps-willow-fixture','name'=>'Willow Beach fixture','description'=>'Example official campground','latitude'=>'35.87','longitude'=>'-114.66','reservationUrl'=>'https://example.org/reserve','addresses'=>[['type'=>'Physical','city'=>'Willow Beach','stateCode'=>'AZ','postalCode'=>'86445','line1'=>'Example road']],'campsites'=>['totalSites'=>'37']];
+$insert=$db->prepare("INSERT INTO nps_raw_records VALUES ('campgrounds',?,?,?,?,?)");
+$encode=static fn(array $r):string=>json_encode($r,JSON_THROW_ON_ERROR);
+$json=$encode($raw); $insert->execute(['lake',$raw['id'],$raw['name'],$json,hash('sha256',$json),'https://www.nps.gov/fixture']);
+$plan=llama_nps_import_plan($db,$db,'lake',$raw['id']);
+verify(!$plan['blockers'] && !$plan['linked'],'Independent NPS candidate');
+$blocked=false;
+try { llama_nps_import_create($db,$db,'lake',$raw['id'],1,str_repeat('0',64),true); } catch(RuntimeException) { $blocked=true; }
+verify($blocked,'Stale preview rejected');
+$result=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],true);
+verify($result['created'],'Place created');
+$id=$result['place_id'];
+verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===1,'One canonical Place');
+verify($db->query("SELECT source_external_id FROM place_external_sources")->fetchColumn()===$raw['id'],'Exact NPS link');
+verify($db->query("SELECT official_city FROM place_facility_facts")->fetchColumn()==='Willow Beach','Mapped physical address');
+verify($db->query("SELECT new_status FROM place_status_history")->fetchColumn()==='active','Publication history');
+$db->exec("UPDATE places SET name='Curated',status='archived' WHERE id=".$id);
+$again=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],true);
+verify(!$again['created'] && $again['place_id']===$id,'Repeat import retains identity');
+verify($db->query("SELECT CONCAT(name,':',status) FROM places")->fetchColumn()==='Curated:archived','No overwrite or reactivation');
+$insert->execute(['yose',$raw['id'],$raw['name'],$json,hash('sha256',$json),'https://www.nps.gov/fixture']);
+verify(llama_nps_import_plan($db,$db,'yose',$raw['id'])['linked']['id']===$id || (int)llama_nps_import_plan($db,$db,'yose',$raw['id'])['linked']['id']===$id,'Same record across park contexts');
+$other=$raw; $other['id']='other'; $other['name']='Different campground';
+$other['reservationUrl']='https://www.recreation.gov/camping/campgrounds/12345';
+$j=$encode($other);$insert->execute(['lake','other',$other['name'],$j,hash('sha256',$j),'https://www.nps.gov/fixture']);
+$plan=llama_nps_import_plan($db,$db,'lake','other');
+verify(count($plan['candidates'])===1 && (int)$plan['candidates'][0]['id']===$id,'Nearby archived Place shown');
+verify((bool)$plan['blockers'],'Direct RIDB reservation reference blocks standalone creation');
+$other['id']='reviewed';$other['reservationUrl']='https://example.org';
+$j=$encode($other);$insert->execute(['lake','reviewed',$other['name'],$j,hash('sha256',$j),'https://www.nps.gov/fixture']);
+$db->exec("INSERT INTO nps_ridb_review_events (nps_record_id,nps_park_code,decision,ridb_facility_id,nps_source_hash) VALUES ('reviewed','yose','confirmed_match','12345','old-hash')");
+verify((bool)llama_nps_import_plan($db,$db,'lake','reviewed')['blockers'],'Reviewed match in another park context blocks import');
+verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===1,'No duplicate created');
+echo "PASS: standalone NPS creation, exact link, repeat import and cross-source safeguards\n";

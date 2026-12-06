@@ -160,6 +160,7 @@ require __DIR__ . '/_header.php';
             <button class="admin-button" type="submit">Find confirmed campgrounds</button>
         </form>
         <div class="admin-user-form-actions">
+            <a class="admin-button" href="/nps-place-import.php">Import NPS campgrounds</a>
             <a class="admin-button is-secondary" href="/nps-ridb-matches.php">Review campground matches</a>
             <a class="admin-button is-secondary" href="/nps-field-reconciliation.php">Review NPS / RIDB facts</a>
         </div>
