@@ -24,6 +24,8 @@ try {
             $notice=$count.' official USFS records cached.'.($response['more']?' Narrow your search for additional matches.':'');
             $id='';
         } elseif ($action==='publish') {
+            if (!is_string($_POST['target_id']??null) || !preg_match('/^(0|[1-9][0-9]{0,18})$/D',$_POST['target_id']))
+                throw new InvalidArgumentException('Choose the import destination.');
             $result=llama_public_lands_usfs_publish($cache,$db,$id,$actor,(string)($_POST['signature']??''),
                 ($_POST['confirmed']??'')==='1',(int)($_POST['target_id']??0));
             $notice=$result['created']?'Place imported.':'Source linked or already imported. Existing Place preserved.';
