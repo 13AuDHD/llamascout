@@ -119,6 +119,53 @@ function llama_resource_reconcile_source_valid(array $r,array $baseline,array $t
         && ($tags['opening_hours']??'')!=='closed';
 }
 
+/** Give the operator the actual reason instead of a blanket review label. */
+function llama_resource_reconcile_source_reason(?array $r,array $baseline,array $tags,string $sourceReason=''): string
+{
+    if (!$r || empty($r['is_active'])) return 'Resource is inactive or missing';
+    if (!empty($r['parent_place_id'])) return 'Already linked to a Place';
+    if (!empty($r['verified_at'])) return 'Verified Resource; automatic changes protected';
+    if (($r['source_provider']??'')!=='OpenStreetMap' || !isset($baseline['osm_type'],$baseline['osm_id'])
+        || ($r['source_external_id']??'')!==$baseline['osm_type'].'/'.$baseline['osm_id']) return 'Original OSM identity does not match';
+    if (!isset($baseline['latitude'],$baseline['longitude']) || !llama_resource_coordinates_valid($r['latitude'],$r['longitude']))
+        return 'Missing or invalid original coordinates';
+    if (abs((float)$r['latitude']-(float)$baseline['latitude'])>0.000001
+        || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001) return 'Coordinates changed since import';
+    if (in_array($sourceReason,['Resource identity or status changed','Resource coordinates edited since import','OSM node moved; confirm location','Source indicates changed access or closure'],true)) return $sourceReason;
+    return llama_resource_reconcile_source_valid($r,$baseline,$tags)?'':'Source indicates restricted access or closure';
+}
+
+/** Reuse the exact-location address cache, without another provider request.
+ * Existing address fields win; a rejected or stale result never supplies a road. */
+function llama_resource_reconcile_cached_address(array $r,?array $lookup): array
+{
+    if (!$lookup || trim((string)($r['street_address']??''))!=='' || ($lookup['status']??'')==='pending'
+        || !isset($lookup['latitude'],$lookup['longitude'],$r['latitude'],$r['longitude'])
+        || abs((float)$lookup['latitude']-(float)$r['latitude'])>0.0000001
+        || abs((float)$lookup['longitude']-(float)$r['longitude'])>0.0000001) return $r;
+    $candidate=json_decode((string)($lookup['candidate']??''),true,32);
+    if (!is_array($candidate) || ($candidate['reason']??'')==='Country or state mismatch') return $r;
+    $street=trim((string)($candidate['automatic']['street_address']??''));
+    if ($street==='' && ($candidate['reason']??'')==='Close building match') $street=trim((string)($candidate['fields']['street_address']??''));
+    if ($street!=='' && mb_strlen($street)<=255) $r['street_address']=$street;
+    return $r;
+}
+
+function llama_resource_reconcile_name_reason(array $r,array $baseline,array $tags): string
+{
+    $original=trim((string)($baseline['name']??''));
+    $current=trim((string)($r['name']??''));
+    $identity=(string)($r['source_external_id']??'');
+    if ($original==='' || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$identity,$m)) return 'Original source name or identity missing';
+    $stripped=preg_replace('/ \([^()]+ '.preg_quote($m[1],'/').' '.preg_quote($m[2],'/').'\)$/i','',$current);
+    $generic=llama_resource_reconcile_generic_label($baseline,$identity);
+    if ($stripped!==$original && !($generic && in_array($current,llama_resource_reconcile_legacy_names($r,$baseline,$tags),true)))
+        return 'Existing custom or previously cleaned name preserved';
+    if (!$generic) return 'Original name is not a recognized generic service label: '.$original;
+    if (llama_resource_reconcile_road($r,$tags)===null) return 'No road name in saved address or OSM tags';
+    return 'Name already suitable or exceeds name length limit';
+}
+
 /** Geometry narrows the candidate list; the existing matching policy still
  * requires a confirmed shared Place Service, strict interior, and no overlap. */
 function llama_resource_reconcile_parent(PDO $db,array $r,array $services,array $tags): array
@@ -212,7 +259,7 @@ function llama_resource_cleanup_token(array $r): string
     return hash('sha256',json_encode($r,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
-function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply): array
+function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply,string $serviceFilter=''): array
 {
     if ($actor<1 || $after<0 || !llama_resource_reconcile_ready($db)) throw new InvalidArgumentException('Resource reconciliation unavailable.');
     $sql='SELECT r.*,p.region,p.source_snapshot,f.tags,f.review_reason AS source_review_reason FROM osm_resource_publications p
@@ -221,9 +268,21 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
         WHERE p.disposition="published" AND r.is_active=1 AND r.parent_place_id IS NULL AND r.id>?';
     $params=[$after];
     if ($region!=='') { $sql.=' AND p.region=?'; $params[]=$region; }
+    if ($serviceFilter!=='') {
+        if (!isset(llama_resource_service_types()[$serviceFilter])) throw new InvalidArgumentException('Invalid Service filter.');
+        $sql.=' AND EXISTS (SELECT 1 FROM resource_services rs WHERE rs.resource_id=r.id AND rs.is_active=1 AND rs.service_type=?)';
+        $params[]=$serviceFilter;
+    }
     $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT 25');
     $stmt->execute($params);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
+    $addressLookup=null;
+    try {
+        $db->query('SELECT resource_id,latitude,longitude,status,candidate FROM resource_address_enrichment LIMIT 0');
+        $addressLookup=$db->prepare('SELECT latitude,longitude,status,candidate FROM resource_address_enrichment WHERE resource_id=? LIMIT 1');
+    } catch (PDOException $e) {
+        if ($e->getCode()!=='42S02') throw $e;
+    }
     $results=[];$reservedSlugs=[];
     foreach ($rows as $snapshot) {
         $id=(int)$snapshot['id'];
@@ -238,14 +297,20 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             $result=['id'=>$id,'name'=>$r['name']??$snapshot['name'],'changes'=>[],'reason'=>'','category'=>'Needs review','archive_token'=>null,
                 'latitude'=>$r['latitude']??$snapshot['latitude'],'longitude'=>$r['longitude']??$snapshot['longitude'],'source_external_id'=>$r['source_external_id']??$snapshot['source_external_id']];
             $relevance=$r?llama_resource_cleanup_relevance($r,$tags):'';
+            $sourceReason=llama_resource_reconcile_source_reason($r?:null,$baseline,$tags,(string)($snapshot['source_review_reason']??''));
+            $nameRow=$r;
+            if ($r && $addressLookup && trim((string)($r['street_address']??''))==='') {
+                $addressLookup->execute([$id]);
+                $nameRow=llama_resource_reconcile_cached_address($r,$addressLookup->fetch(PDO::FETCH_ASSOC)?:null);
+            }
+            $result['road']=$nameRow?llama_resource_reconcile_road($nameRow,$tags):null;
             if ($r && !empty($r['is_active']) && empty($r['parent_place_id']) && empty($r['verified_at'])
                 && ($r['source_provider']??'')==='OpenStreetMap') $result['archive_token']=llama_resource_cleanup_token($r);
             if ($relevance!=='') {
                 $result['category']='Archive review';
                 $result['reason']=$relevance;
-            } elseif (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
-                || in_array($snapshot['source_review_reason']??'',['Resource identity or status changed','Resource coordinates edited since import','OSM node moved; confirm location','Source indicates changed access or closure'],true)) {
-                $result['reason']='Changed, verified, restricted or inactive source record';
+            } elseif ($sourceReason!=='') {
+                $result['reason']=$sourceReason;
             } else {
                 $serviceStmt=$db->prepare('SELECT service_type,is_active,sort_order FROM resource_services WHERE resource_id=? FOR UPDATE');
                 $serviceStmt->execute([$id]); $existing=[]; $active=[]; $order=0;
@@ -267,11 +332,12 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                 } else {
                     $result['reason']=$parent['reason']??'';
                     if ($result['reason']==='') $result['reason']='No verified Place match';
-                    $name=llama_resource_reconcile_name($r,$baseline,$tags);
+                    $name=llama_resource_reconcile_name($nameRow,$baseline,$tags);
+                    if ($name===null && !isset($parent['reason'])) $result['reason']=llama_resource_reconcile_name_reason($nameRow,$baseline,$tags);
                     if ($name!==null) {
                         $dup=$db->prepare('SELECT id FROM resources WHERE id<>? AND (slug=? OR (parent_place_id IS NULL AND name=?)) LIMIT 1');
                         $available=null;
-                        foreach (llama_resource_reconcile_road_candidates($name,$baseline,$r,$tags) as $candidateName) {
+                        foreach (llama_resource_reconcile_road_candidates($name,$baseline,$nameRow,$tags) as $candidateName) {
                             $slug=llama_resource_slug($candidateName);
                             if ($slug==='' || isset($reservedSlugs[$slug])) continue;
                             $dup->execute([$id,$slug,$candidateName]);
@@ -283,6 +349,7 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                             if ($apply) $db->prepare('UPDATE resources SET name=?,slug=?,updated_by=? WHERE id=?')->execute([$name,$slug,$actor,$id]);
                             $reservedSlugs[$slug]=true;
                             $result['changes'][]='Rename to '.$name;
+                            if (!isset($parent['reason'])) $result['reason']='';
                         }
                     }
                 }
