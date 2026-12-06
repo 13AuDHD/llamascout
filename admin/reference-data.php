@@ -99,6 +99,13 @@ require __DIR__ . '/_header.php';
 </section>
 
 <section class="admin-panel">
+<header class="admin-panel-header"><div><p>Public lands</p><h2>USFS / BLM</h2></div></header>
+<div class="admin-user-action-box"><div class="admin-user-form-actions">
+    <a class="admin-button" href="/public-lands-import.php">Open Public Lands Importer</a>
+</div></div>
+</section>
+
+<section class="admin-panel">
 <header class="admin-panel-header">
     <div>
         <p>Public lands</p>
