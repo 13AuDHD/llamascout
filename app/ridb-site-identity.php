@@ -49,6 +49,10 @@ function llama_ridb_site_record_kind(array $row): string
     foreach ([$name, $loop] as $label) {
         if (preg_match('/^scan ?(?:and )?pay(?: \d+)?$/D', $label) === 1) return 'payment';
     }
+    foreach ([$name, $type] as $label) {
+        if (preg_match('/^(?:(?:camp(?:ground)? )?host(?: site)?|site host)(?: [a-z]?[0-9]+)?$/D', $label) === 1)
+            return 'camp_host';
+    }
     if ($type === 'management' || preg_match('/^management sites?(?: \d+)?$/D', $loop) === 1) return 'management';
     if (preg_match('/\bpicnic\b/', $type) === 1) return 'picnic';
     return 'site';
@@ -59,7 +63,7 @@ function llama_ridb_site_record_kind(array $row): string
  */
 function llama_ridb_site_management_record(array $row): bool
 {
-    return in_array(llama_ridb_site_record_kind($row), ['management','payment'], true);
+    return in_array(llama_ridb_site_record_kind($row), ['management','payment','camp_host'], true);
 }
 
 function llama_ridb_site_source_evidence(array $row, ?string $facilityId): array
@@ -157,7 +161,7 @@ function llama_ridb_site_collision_review(array $incoming, array $existing, ?str
         if (count($variants) === 1 && $evidence['management']) {
             $reason = $evidence['kind'] === 'payment'
                 ? 'Scan & Pay evidence; physical Site or payment location not established'
-                : 'Management record; not imported as a public Site';
+                : ($evidence['kind'] === 'camp_host' ? 'Camp Host record; Resource rather than guest Site' : 'Management record; not imported as a public Site');
         } elseif (isset($known[$key])) {
             continue;
         } elseif (count($variants) !== 1 || $evidence['label'] === '') {
