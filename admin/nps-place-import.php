@@ -40,7 +40,7 @@ try {
                 $result=llama_nps_combine_create($cache,$db,$selection,$actor,(string)($_POST['signature']??''),
                     (string)($_POST['combined_name']??''),(int)($_POST['primary']??-1),array_values((array)($_POST['scope']??[])),($_POST['same_property']??'')==='1',
                     (int)($_POST['target_place_id']??0),($_POST['replace_count']??'')==='1');
-                $notice=($result['created']?'Combined Place imported. ':'Existing Place sources combined. ').(int)$result['answers_added'].' answers, '.(int)$result['rates_added'].' rates, '.(int)$result['resources_added'].' Resources.'.($result['count_updated']?' Site total updated.':'');
+                $notice=($result['created']?'Combined Place imported. ':'Existing Place sources combined. ').(int)$result['core_fields_added'].' basic details, '.(int)$result['answers_added'].' answers, '.(int)$result['rates_added'].' rates, '.(int)$result['resources_added'].' Resources.'.($result['count_updated']?' Site total updated.':'');
             }
         } elseif ($action==='attach') {
             $result=llama_nps_import_attach($cache,$db,$park,$id,(int)($_POST['place_id']??0),$actor,(string)($_POST['signature']??''),($_POST['same_place']??'')==='1');
@@ -131,20 +131,22 @@ require __DIR__.'/_header.php';
             <label>Place name <input name="combined_name" maxlength="160" required value="<?= moderation_e($comparison['plans'][0]['name']) ?>"></label>
         <?php endif; ?>
         <div class="admin-table-wrap"><table class="admin-table">
-            <thead><tr><th>Primary</th><th>Source</th><th>Sites</th><th>Scope</th></tr></thead>
+            <thead><tr><th>Primary</th><th>Source</th><th>Reported Site total</th><th>Available data</th><th>Scope</th></tr></thead>
             <tbody><?php foreach ($comparison['plans'] as $i=>$item): $raw=$item['source']['raw']; ?>
                 <tr><td><input type="radio" name="primary" value="<?= $i ?>" <?= $i===0?'checked':'' ?> required></td>
                     <td><strong><?= moderation_e($item['name']) ?></strong>
                         <small><?= moderation_e((string)$item['fields']['places']['latitude'].', '.(string)$item['fields']['places']['longitude']) ?></small>
                         <a href="/nps-place-import.php?<?= moderation_e(http_build_query(['park'=>$item['source']['park_code'],'id'=>$item['source']['record_id']])) ?>" target="_blank" rel="noopener">Inspect</a></td>
                     <td><?= moderation_e((string)($raw['campsites']['totalSites']??'Not provided')) ?></td>
+                    <td><?= !empty($item['fields']['places']['description'])?'Description; ':'' ?><?= count(llama_nps_report_candidates($raw)) ?> mapped answers; <?= count(llama_nps_fill_images($raw)) ?> eligible photos; <?= count(llama_nps_rate_plan($raw)['rows']) ?> mapped rates</td>
                     <td><select name="scope[]" required><option value="">Choose</option><option value="duplicate">Overlapping record</option><option value="tent_site">Separate tent section</option><option value="rv_site">Separate RV section</option></select></td></tr>
             <?php endforeach; ?></tbody></table></div>
+        <p>Source totals are not individual Site records. This import does not create numbered Sites. Conflicting or incomplete totals, rates and rules may be held for review.</p>
         <?php if ($comparison['blockers']): ?>
             <?php foreach ($comparison['blockers'] as $blocker): ?><p role="alert"><?= moderation_e($blocker) ?></p><?php endforeach; ?>
             <?php foreach ($comparison['matches'] as $candidate): ?><p><a href="/place.php?id=<?= (int)$candidate['id'] ?>"><?= moderation_e($candidate['name']) ?></a></p><?php endforeach; ?>
         <?php else: ?>
-            <label><input type="checkbox" name="same_property" value="1" required> Same property; section inventories do not overlap.</label>
+            <label><input type="checkbox" name="same_property" value="1" required> Same property; I have reviewed the selected inventory scopes.</label>
             <button type="submit" class="admin-button"><?= $comparison['targets']?'Combine into Existing Place':'Combine &amp; Import Place' ?></button>
         <?php endif; ?>
     </form>
