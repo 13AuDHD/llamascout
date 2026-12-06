@@ -143,10 +143,10 @@ function llama_nps_report_missing_plan(array $candidates,array $current,array $b
 /** Caller is inside the Place transaction and owns its lock. Use the canonical
  * publisher (including legacy mirrors), not a parallel Scout Report store.
  * Audit links exact per-field source paths and snapshot to the official cache. */
-function llama_nps_report_apply(PDO $db,int $placeId,int $actor,array $source): array
+function llama_nps_report_apply(PDO $db,int $placeId,int $actor,array $source,?array $mapped=null): array
 {
     if (!$db->inTransaction() || $actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place transaction required.');
-    $candidates=llama_nps_report_candidates($source['raw']);
+    $candidates=$mapped ?? llama_nps_report_candidates($source['raw']);
     if (!$candidates) return ['applied'=>0,'skipped'=>0];
     if (!llama_report_current_store_available($db)) return ['applied'=>0,'skipped'=>count($candidates)];
     $current=llama_place_report_current_place_answers($db,$placeId);

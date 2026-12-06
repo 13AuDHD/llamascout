@@ -32,10 +32,10 @@ function llama_nps_resource_storage_ready(PDO $db): bool
 /** Caller owns the Place lock and transaction. Only positive official facts
  * that match current canonical answers may create unmapped Resources. Do
  * not automatically attach nearby mapped records on aggregate evidence. */
-function llama_nps_resource_apply(PDO $db,int $placeId,int $actor,array $source): array
+function llama_nps_resource_apply(PDO $db,int $placeId,int $actor,array $source,?array $mapped=null): array
 {
     if (!$db->inTransaction() || $actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place transaction required.');
-    $candidates=llama_nps_resource_candidates($source['raw']);
+    $candidates=$mapped ?? llama_nps_resource_candidates($source['raw']);
     $out=['added'=>0,'held'=>0,'existing'=>0,'outcomes'=>[]];
     if (!$candidates) return $out;
     $url=trim((string)($source['source_url'] ?? ''));
@@ -67,11 +67,13 @@ function llama_nps_resource_apply(PDO $db,int $placeId,int $actor,array $source)
         $evidence=is_array($candidate['evidence']) ? implode('; ',array_map('strval',$candidate['evidence'])) : (string)$candidate['evidence'];
         $notes='NPS reports this shared amenity at the campground. Exact location, quantity, hours, fees and access policy have not been established. Source: '.$candidate['path'].' = '.$evidence;
         $service=$candidate['service'];
+        $candidateUrl=$candidate['source_url'] ?? $url;
+        if (!filter_var($candidateUrl,FILTER_VALIDATE_URL) || strtolower((string)parse_url($candidateUrl,PHP_URL_SCHEME))!=='https') $candidateUrl=$url;
         $rid=admin_resource_save($db,$actor,0,[
             'parent_place_id'=>$placeId,'name'=>$name,'resource_type'=>$candidate['type'],'coordinates'=>'',
             'marker_service_type'=>$service,'status'=>$candidate['status'],'hours_mode'=>'unknown','access_policy'=>'unknown',
             'services'=>[$service=>['enabled'=>'1','status'=>$candidate['status'],'fee_status'=>'unknown']],
-            'source_provider'=>'National Park Service','source_external_id'=>$id,'source_url'=>$url,'notes'=>$notes,
+            'source_provider'=>'National Park Service','source_external_id'=>$id,'source_url'=>$candidateUrl,'notes'=>$notes,
         ],true);
         $created[$key]=['resource_id'=>$rid,'path'=>$candidate['path'],'evidence'=>$candidate['evidence']];
         $rows[]=['id'=>$rid,'name'=>$name,'resource_type'=>$candidate['type'],'service_type'=>$service];

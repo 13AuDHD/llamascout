@@ -101,30 +101,8 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         if (!hash_equals($plan['signature'],$signature)) throw new RuntimeException('Source or possible duplicates changed. Inspect again.');
         if ($plan['blockers']) throw new RuntimeException(implode(' ',$plan['blockers']));
         if ($bulk && $plan['candidates']) throw new RuntimeException('Possible existing Place; inspect before importing.');
-        $p=$plan['fields']['places']; $facts=$plan['fields']['place_facility_facts'];
-        $slug=moderation_unique_slug($db,$plan['name']);
-        $q=$db->prepare('INSERT INTO places (slug,name,type,status,status_changed_at,status_changed_by,
-            source_type,created_by,description,public_latitude,public_longitude,latitude,longitude,city,state,published_at)
-            VALUES (?,?,?, ?,CURRENT_TIMESTAMP,?, ?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
-        $q->execute([$slug,$plan['name'],'developed-campground','active',$actor,'external',$actor,
-            $p['description'],$p['public_latitude'],$p['public_longitude'],$p['latitude'],$p['longitude'],$p['city'],$p['state']]);
-        $placeId=(int)$db->lastInsertId();
-        $url=trim((string)$plan['source']['source_url']);
-        if (!preg_match('~^https://[^\s]+$~i',$url)) $url=null;
-        // Plain insert, not a reassignment: a unique-link conflict rolls back
-        // the Place and all its facts.
-        $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
-            VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
-        $q->execute([$placeId,'nps','campground',$id,$url]);
-        $facts['source_provider']='National Park Service';
-        $facts['source_external_id']=$id;
-        $columns=array_keys($facts); // fixed keys from the canonical NPS fill mapper
-        $q=$db->prepare('INSERT INTO place_facility_facts (place_id,'.implode(',',$columns).')
-            VALUES ('.implode(',',array_fill(0,count($columns)+1,'?')).')');
-        $q->execute(array_merge([$placeId],array_values($facts)));
-        $q=$db->prepare('INSERT INTO place_status_history (place_id,old_status,new_status,reason,changed_by)
-            VALUES (?,NULL,?,?,?)');
-        $q->execute([$placeId,'active','Imported from NPS campground '.$id.'.',$actor]);
+        $placeId=llama_nps_insert_place($db,$plan,$actor);
+        $url=(string)$plan['source']['source_url'];
         $photosAdded=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,$url);
         $report=llama_nps_report_apply($db,$placeId,$actor,$plan['source']);
         $rates=llama_nps_rates_apply($db,$placeId,$actor,$plan['source']);
@@ -138,6 +116,46 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
     } finally {
         $release=$db->prepare('SELECT RELEASE_LOCK(?)'); $release->execute([$lockName]);
     }
+}
+
+/** Shared canonical Place creation; caller owns the transaction. */
+function llama_nps_insert_place(PDO $db,array $plan,int $actor): int
+{
+    if (!$db->inTransaction()) throw new LogicException('Place transaction required.');
+    $id=$plan['source']['record_id'];
+    $p=$plan['fields']['places']; $facts=$plan['fields']['place_facility_facts'];
+    $slug=moderation_unique_slug($db,$plan['name']);
+    $q=$db->prepare('INSERT INTO places (slug,name,type,status,status_changed_at,status_changed_by,
+        source_type,created_by,description,public_latitude,public_longitude,latitude,longitude,city,state,published_at)
+        VALUES (?,?,?, ?,CURRENT_TIMESTAMP,?, ?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
+    $q->execute([$slug,$plan['name'],'developed-campground','active',$actor,'external',$actor,
+        $p['description'],$p['public_latitude'],$p['public_longitude'],$p['latitude'],$p['longitude'],$p['city'],$p['state']]);
+    $placeId=(int)$db->lastInsertId();
+    $url=trim((string)$plan['source']['source_url']);
+    if (!preg_match('~^https://[^\s]+$~i',$url)) $url=null;
+    // Plain insert, not a reassignment: a unique-link conflict rolls back
+    // the Place and all its facts.
+    $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
+        VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
+    $q->execute([$placeId,'nps','campground',$id,$url]);
+    $facts['source_provider']='National Park Service';
+    $facts['source_external_id']=$id;
+    $columns=array_keys($facts); // fixed keys from the canonical NPS fill mapper
+    $q=$db->prepare('INSERT INTO place_facility_facts (place_id,'.implode(',',$columns).')
+        VALUES ('.implode(',',array_fill(0,count($columns)+1,'?')).')');
+    $q->execute(array_merge([$placeId],array_values($facts)));
+    $q=$db->prepare('INSERT INTO place_status_history (place_id,old_status,new_status,reason,changed_by)
+        VALUES (?,NULL,?,?,?)');
+    $q->execute([$placeId,'active','Imported from NPS campground '.$id.'.',$actor]);
+    return $placeId;
+}
+
+/** Multiple official records can describe one Place; a partial source must
+ * not be treated as an authoritative whole-property report on refresh. */
+function llama_nps_place_source_count(PDO $db,int $placeId): int
+{
+    $q=$db->prepare("SELECT COUNT(*) FROM place_external_sources WHERE place_id=? AND source_provider='nps'");
+    $q->execute([$placeId]);return (int)$q->fetchColumn();
 }
 
 /** Same named lock for independent creation and explicit attachment. */
@@ -220,6 +238,8 @@ function llama_nps_import_linked_photos(PDO $cache,PDO $db,string $park,string $
             throw new RuntimeException('Archived or inactive Places are not modified.');
         $link=llama_nps_import_existing_link($db,'nps',$id);
         if ((int)($link['id'] ?? 0)!==$placeId) throw new RuntimeException('Source link changed. Inspect again.');
+        if ($includeReport && llama_nps_place_source_count($db,$placeId)>1)
+            throw new RuntimeException('Combined Place: individual source facts cannot be applied to the whole property.');
         $added=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,(string)$plan['source']['source_url']);
         $report=$includeReport ? llama_nps_report_apply($db,$placeId,$actor,$plan['source']) : ['applied'=>0,'skipped'=>0];
         $rates=$includeReport ? llama_nps_rates_apply($db,$placeId,$actor,$plan['source']) : 0;

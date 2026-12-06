@@ -74,10 +74,10 @@ function llama_nps_rate_plan(array $raw): array
 
 /** Preserve existing pricing including explicit profile, holiday and seasonal
  * rows, malformed documents, and legacy fees. Only fill an empty document. */
-function llama_nps_rates_apply(PDO $db,int $placeId,int $actor,array $source): int
+function llama_nps_rates_apply(PDO $db,int $placeId,int $actor,array $source,?array $mapped=null): int
 {
     if (!$db->inTransaction() || $actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place transaction required.');
-    $plan=llama_nps_rate_plan($source['raw']);
+    $plan=$mapped ?? llama_nps_rate_plan($source['raw']);
     if (!$plan['rows']) return 0;
     $doc=llama_pricing_document($db,['id'=>$placeId]);
     if ($doc!==llama_pricing_empty()) return 0;
@@ -92,7 +92,7 @@ function llama_nps_rates_apply(PDO $db,int $placeId,int $actor,array $source): i
     foreach ($plan['rows'] as $row) {
         $identity=$row['identity'];unset($row['identity']);
         $row['id']='nps-'.substr(hash('sha256',$source['record_id'].':'.$identity),0,32);
-        $row['source_url']=$url;
+        $row['source_url']=$row['source_url'] ?? $url;
         // Cache ingestion is not independent current price verification.
         $row['verified_on']='';
         $doc['rows'][]=$row;
