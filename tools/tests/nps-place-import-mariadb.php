@@ -11,7 +11,17 @@ $db->exec("CREATE TABLE place_status_history (place_id INT,old_status VARCHAR(30
 $db->exec("CREATE TABLE place_facility_facts (place_id INT PRIMARY KEY,official_address_1 VARCHAR(255),official_address_2 VARCHAR(255),official_city VARCHAR(100),official_state VARCHAR(20),official_postal_code VARCHAR(20),official_phone VARCHAR(100),official_email VARCHAR(255),reservation_url VARCHAR(1024),source_provider VARCHAR(100),source_external_id VARCHAR(128)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE nps_raw_records (resource_type VARCHAR(30),park_code VARCHAR(4),record_id VARCHAR(128),record_name VARCHAR(255),source_json LONGTEXT,source_hash VARCHAR(64),source_url VARCHAR(1024),PRIMARY KEY(resource_type,park_code,record_id)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE nps_ridb_review_events (id INT AUTO_INCREMENT PRIMARY KEY,nps_record_id VARCHAR(128),nps_park_code VARCHAR(4),decision VARCHAR(30),ridb_facility_id VARCHAR(30),nps_source_hash VARCHAR(64)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_images (id INT AUTO_INCREMENT PRIMARY KEY,place_id INT,src VARCHAR(2048),alt_text VARCHAR(255),is_featured TINYINT,sort_order INT,uploaded_by INT) ENGINE=InnoDB");
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_nps_photo_attribution.sql'));
 $raw=['id'=>'nps-willow-fixture','name'=>'Willow Beach fixture','description'=>'Example official campground','latitude'=>'35.87','longitude'=>'-114.66','reservationUrl'=>'https://example.org/reserve','addresses'=>[['type'=>'Physical','city'=>'Willow Beach','stateCode'=>'AZ','postalCode'=>'86445','line1'=>'Example road']],'campsites'=>['totalSites'=>'37']];
+$raw['images']=[
+    ['url'=>'https://www.nps.gov/common/uploads/fixture-a.jpg','credit'=>'NPS','caption'=>'Campground','altText'=>'Tents'],
+    ['url'=>'https://www.nps.gov/common/uploads/fixture-b.jpg','credit'=>'NPS / Jane Doe','caption'=>'Road'],
+    ['url'=>'https://www.nps.gov/common/uploads/private.jpg','credit'=>'Willow Beach concessionaire'],
+    ['url'=>'https://www.nps.gov/common/uploads/unclear.jpg','credit'=>''],
+    ['url'=>'https://www.nps.gov/common/uploads/copyright.jpg','credit'=>'NPS','caption'=>'© private photographer'],
+    ['url'=>'https://external.example/photo.jpg','credit'=>'NPS'],
+];
 $insert=$db->prepare("INSERT INTO nps_raw_records VALUES ('campgrounds',?,?,?,?,?,?)");
 $encode=static fn(array $r):string=>json_encode($r,JSON_THROW_ON_ERROR);
 $json=$encode($raw); $insert->execute(['lake',$raw['id'],$raw['name'],$json,hash('sha256',$json),'https://www.nps.gov/fixture']);
@@ -23,6 +33,22 @@ verify($blocked,'Stale preview rejected');
 $result=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],true);
 verify($result['created'],'Place created');
 $id=$result['place_id'];
+verify($result['photos_added']===2,'Only credited eligible NPS images imported');
+verify((int)$db->query('SELECT COUNT(*) FROM place_images')->fetchColumn()===2,'Two images stored');
+verify($db->query('SELECT photo_credit FROM place_images WHERE is_featured=1')->fetchColumn()==='NPS','Initial hero credited');
+verify($db->query('SELECT photo_caption FROM place_images WHERE is_featured=1')->fetchColumn()==='Campground','Caption preserved');
+verify($db->query('SELECT photo_source_url FROM place_images WHERE is_featured=1')->fetchColumn()==='https://www.nps.gov/fixture','Source URL preserved');
+$linkedPlan=llama_nps_import_plan($db,$db,'lake',$raw['id']);
+verify(llama_nps_import_linked_photos($db,$db,'lake',$raw['id'],1,$linkedPlan['signature'])['photos_added']===0,'No duplicate photo URLs');
+$raw['images'][]=['url'=>'https://www.nps.gov/common/uploads/fixture-c.jpg','credit'=>'NPS Photo / John Doe'];
+$updated=$encode($raw);
+$db->prepare('UPDATE nps_raw_records SET source_json=?,source_hash=? WHERE record_id=?')->execute([$updated,hash('sha256',$updated),$raw['id']]);
+$linkedPlan=llama_nps_import_plan($db,$db,'lake',$raw['id']);
+verify(llama_nps_import_linked_photos($db,$db,'lake',$raw['id'],1,$linkedPlan['signature'])['photos_added']===1,'Linked Place can append photo');
+verify((int)$db->query('SELECT COUNT(*) FROM place_images WHERE is_featured=1')->fetchColumn()===1,'Existing hero preserved');
+verify(!llama_nps_photo_eligible(['url'=>'https://www.nps.gov/a.jpg','credit'=>'NPS / Private Foundation']),'Ambiguous third party withheld');
+verify(!llama_nps_photo_eligible(['url'=>'https://nps.gov.attacker.example/a.jpg','credit'=>'NPS']),'Host boundary enforced');
+
 verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===1,'One canonical Place');
 verify($db->query("SELECT source_external_id FROM place_external_sources")->fetchColumn()===$raw['id'],'Exact NPS link');
 verify($db->query("SELECT official_city FROM place_facility_facts")->fetchColumn()==='Willow Beach','Mapped physical address');

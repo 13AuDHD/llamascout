@@ -16,11 +16,17 @@ $error=''; $notice=''; $plan=null; $rows=[]; $more=false; $result=null;
 try {
     $cache=nps_db(); $db=db();
     if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
-        if (($_POST['action'] ?? '')!=='import' || !moderation_verify_csrf((string)($_POST['csrf_token'] ?? '')))
+        $action=(string)($_POST['action'] ?? '');
+        if (!in_array($action,['import','import_photos'],true) || !moderation_verify_csrf((string)($_POST['csrf_token'] ?? '')))
             throw new InvalidArgumentException('Session expired. Reload before importing.');
-        $result=llama_nps_import_create($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),
-            (string)($_POST['signature'] ?? ''),($_POST['distinct'] ?? '')==='1');
-        $notice=$result['created'] ? 'Place imported from the existing NPS cache.' : 'Source is already linked; existing Place preserved.';
+        if ($action==='import_photos') {
+            $result=llama_nps_import_linked_photos($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),(string)($_POST['signature'] ?? ''));
+            $notice='Added '.(int)$result['photos_added'].' credited NPS photos. Existing photos preserved.';
+        } else {
+            $result=llama_nps_import_create($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),
+                (string)($_POST['signature'] ?? ''),($_POST['distinct'] ?? '')==='1');
+            $notice=$result['created'] ? 'Place imported from the existing NPS cache. '.(int)($result['photos_added'] ?? 0).' credited photos added.' : 'Source is already linked; existing Place preserved.';
+        }
     }
     if ($id!=='') $plan=llama_nps_import_plan($cache,$db,$park,$id);
     $offset=($page-1)*30;
@@ -61,8 +67,25 @@ require __DIR__.'/_header.php';
     <dl><?php foreach ($plan['fields'] as $table=>$fields): foreach ($fields as $key=>$value): if ($value===null || $value==='' || str_starts_with($key,'public_')) continue; ?>
         <dt><?= moderation_e(ucfirst(str_replace('_',' ',$key))) ?></dt><dd><?= moderation_e((string)$value) ?></dd>
     <?php endforeach; endforeach; ?></dl>
+    <h3>Place photos</h3>
+    <p><?= count($plan['photos']) ?> eligible NPS photos of <?= (int)$plan['photos_source_count'] ?> source images. Unclear or third-party credits are not imported.</p>
+    <?php if (!$plan['photo_storage_ready']): ?><p>Photo attribution migration required. Place import can continue without photos.</p><?php endif; ?>
+    <?php if ($plan['photos']): ?><ul><?php foreach ($plan['photos'] as $photo): ?>
+        <li><a href="<?= moderation_e($photo['url']) ?>" target="_blank" rel="noopener"><?= moderation_e($photo['caption'] ?: ($photo['alt'] ?: 'NPS photo')) ?></a> · <?= moderation_e($photo['credit']) ?></li>
+    <?php endforeach; ?></ul><?php endif; ?>
     <?php if ($plan['linked']): ?>
         <p>Already linked: <a href="/place.php?id=<?= (int)$plan['linked']['id'] ?>"><?= moderation_e($plan['linked']['name']) ?></a> (<?= moderation_e($plan['linked']['status']) ?>).</p>
+        <?php if ($plan['photo_storage_ready'] && $plan['photos'] && in_array($plan['linked']['status'],['active','featured'],true)): ?>
+            <form method="post" action="/nps-place-import.php">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="action" value="import_photos">
+                <input type="hidden" name="park" value="<?= moderation_e($park) ?>">
+                <input type="hidden" name="id" value="<?= moderation_e($id) ?>">
+                <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
+                <input type="hidden" name="signature" value="<?= moderation_e($plan['signature']) ?>">
+                <button class="admin-button" type="submit">Import eligible NPS photos</button>
+            </form>
+        <?php endif; ?>
     <?php else: ?>
         <h3>Possible existing Places</h3>
         <?php if (!$plan['candidates']): ?><p>No exact-name or nearby candidates found in the Place database.</p><?php else: ?>

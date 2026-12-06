@@ -72,7 +72,9 @@ function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id): arra
     // Bind confirmation to the exact cached source and visible candidate set.
     $signature=hash('sha256',json_encode([$park,$id,$source['source_hash'],$linked,$reviews,$candidates,$blockers],JSON_THROW_ON_ERROR));
     return ['source'=>$source,'name'=>$name,'fields'=>$fields,'linked'=>$linked,
-        'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature];
+        'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature,
+        'photos'=>llama_nps_fill_images($raw),'photo_storage_ready'=>llama_place_photo_attribution_ready($db),
+        'photos_source_count'=>count((array)($raw['images'] ?? []))];
 }
 
 function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int $actor,string $signature,bool $distinct): array
@@ -118,8 +120,9 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         $q=$db->prepare('INSERT INTO place_status_history (place_id,old_status,new_status,reason,changed_by)
             VALUES (?,NULL,?,?,?)');
         $q->execute([$placeId,'active','Imported from NPS campground '.$id.'.',$actor]);
+        $photosAdded=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,$url);
         $db->commit();
-        return ['place_id'=>$placeId,'created'=>true];
+        return ['place_id'=>$placeId,'created'=>true,'photos_added'=>$photosAdded];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;

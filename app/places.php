@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/site-visibility.php';
 require_once __DIR__ . '/geography.php';
+require_once __DIR__ . '/nps-photo-policy.php';
 
 
 /* =========================================================
@@ -937,13 +938,17 @@ function place_member_by_slug(
 function place_gallery_images(
     int $placeId
 ): array {
-    $stmt = db()->prepare(
+    $db = db();
+    $attribution = llama_place_photo_attribution_ready($db)
+        ? ', photo_credit, photo_caption' : '';
+    $stmt = $db->prepare(
         "
         SELECT
             src,
             alt_text,
             is_featured,
             sort_order
+            $attribution
 
         FROM place_images
 
