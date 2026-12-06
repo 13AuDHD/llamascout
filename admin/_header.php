@@ -689,6 +689,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>NPS Importer</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('public-lands-importer', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/public-lands-import.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('database') ?></i>
+            <span>Public Lands Importer</span>
+        </a>
+
         <a class="<?= admin_shell_nav_class('research-scout', $adminActiveNav) ?>"
            href="<?= moderation_e($adminUrl . '/research-scout.php') ?>">
             <i aria-hidden="true"><?= llama_icon('database') ?></i>
