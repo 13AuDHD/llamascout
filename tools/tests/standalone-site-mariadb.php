@@ -689,3 +689,28 @@ llama_site_occupancy_store($db,7,1,56,2);
 llama_site_occupancy_checkout($db,7,1,56);
 $check(llama_site_occupancy_ids($db,1,[56])===[],'Early checkout');
 echo "PASS: anonymous Site occupancy MariaDB migration, storage, scope, expiry and checkout.\n";
+
+
+// Official map inventory: canonical Sites, no GPS, no duplicates, no invented ranges.
+require_once dirname(__DIR__,2).'/app/site-inventory-import.php';
+$db->exec("INSERT INTO places (id,name,status,type) VALUES (901,'Inventory fixture','active','developed-campground')");
+$db->exec("INSERT INTO place_campsites (place_id,site_code,site_name,is_active) VALUES (901,'A1','Curated archived',0)");
+$url='https://example.org/official-map.pdf';
+$rv='A01,A02,B03';$tent='E01,F01';
+$plan=llama_site_inventory_plan($db,901,$rv,$tent,$url);
+$check(count($plan['rows'])===5 && count($plan['rows'][0]['matches'])===1,'Archived A1 collides with A01.');
+$failure(static fn()=>llama_site_inventory_import($db,901,9,$rv,$tent,$url,$plan['signature'],false),'Unconfirmed inventory rejected.');
+$failure(static fn()=>llama_site_inventory_parse('A01-A07','',$url),'Ranges cannot generate Sites.');
+$failure(static fn()=>llama_site_inventory_parse('A01','A1',$url),'Duplicate identifiers rejected.');
+$failure(static fn()=>llama_site_inventory_parse('A02','','http://example.org/map'),'Insecure source URL rejected.');
+$result=llama_site_inventory_import($db,901,9,$rv,$tent,$url,$plan['signature'],true);
+$check($result===['added'=>4,'held'=>1],'Four exact identifiers created, archived match held.');
+$check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=901 AND latitude IS NULL AND longitude IS NULL AND map_feature_id IS NULL AND is_active=1")->fetchColumn()===4,'Unmapped canonical Sites.');
+$check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=901 AND site_type='rv_site'")->fetchColumn()===2,'RV Site type saved.');
+$check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=901 AND site_type='tent_site'")->fetchColumn()===2,'Tent Site type saved.');
+$check((int)$db->query("SELECT COUNT(*) FROM place_campsite_facts f JOIN place_campsites s ON s.id=f.campsite_id WHERE s.place_id=901 AND f.source_url='https://example.org/official-map.pdf'")->fetchColumn()===4,'Source map provenance on every Site.');
+$failure(static fn()=>llama_site_inventory_import($db,901,9,$rv,$tent,$url,$plan['signature'],true),'Stale review rejected.');
+$again=llama_site_inventory_plan($db,901,$rv,$tent,$url);
+$check(llama_site_inventory_import($db,901,9,$rv,$tent,$url,$again['signature'],true)===['added'=>0,'held'=>5],'Repeated review creates no duplicates.');
+$check($db->query("SELECT site_name FROM place_campsites WHERE place_id=901 AND site_code='A1'")->fetchColumn()==='Curated archived','Archived curated record unchanged.');
+echo "PASS: reviewed official Site inventory import and duplicate protection.\n";
