@@ -36,7 +36,7 @@ function llama_nps_import_existing_link(PDO $db,string $provider,string $id): ?a
     return $rows[0] ?? null;
 }
 
-function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id): array
+function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id,bool $details=true): array
 {
     $source=llama_nps_import_cached_record($cache,$park,$id);
     $raw=$source['raw'];
@@ -65,8 +65,8 @@ function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id): arra
     if ($name && $p['latitude']!==null && $p['longitude']!==null) {
         // Candidates are not automatic matches. Include archived and manually
         // entered Places. Keep the selected-record query bounded.
-        $q=$db->prepare('SELECT id,name,status,city,state,latitude,longitude FROM places
-            WHERE LOWER(name)=LOWER(?) OR (latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?)
+        $q=$db->prepare('SELECT id,name,type,status,city,state,latitude,longitude FROM places
+            WHERE name=? OR (latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?)
             ORDER BY id LIMIT 51');
         $q->execute([$name,$p['latitude']-.025,$p['latitude']+.025,$p['longitude']-.035,$p['longitude']+.035]);
         $candidates=$q->fetchAll(PDO::FETCH_ASSOC);
@@ -74,24 +74,22 @@ function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id): arra
     }
     // Bind confirmation to the exact cached source and visible candidate set.
     $signature=hash('sha256',json_encode([$park,$id,$source['source_hash'],$linked,$reviews,$candidates,$blockers],JSON_THROW_ON_ERROR));
-    return ['source'=>$source,'name'=>$name,'fields'=>$fields,'linked'=>$linked,
-        'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature,
-        'photos'=>llama_nps_fill_images($raw),'photo_storage_ready'=>llama_place_photo_attribution_ready($db),
+    $identity=['source'=>$source,'name'=>$name,'fields'=>$fields,'linked'=>$linked,
+        'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature];
+    if (!$details) return $identity;
+    return $identity+['photos'=>llama_nps_fill_images($raw),'photo_storage_ready'=>llama_place_photo_attribution_ready($db),
         'photos_source_count'=>count((array)($raw['images'] ?? [])),
         'report_candidates'=>llama_nps_report_candidates($raw),
         'rate_plan'=>llama_nps_rate_plan($raw),'season_candidate'=>llama_nps_season_candidate($raw),
         'resource_preview'=>llama_nps_resource_preview($db,$linked,$raw)];
 }
 
-function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int $actor,string $signature,bool $distinct): array
+function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int $actor,string $signature,bool $distinct,bool $bulk=false): array
 {
     if ($actor<1 || !$distinct || $db->inTransaction()) throw new InvalidArgumentException('Confirm this is a distinct Place before importing.');
     // A bounded database-wide NPS publication lock serializes duplicate checks
     // and slug creation across simultaneous imports, including different park contexts.
-    $lockName='nps_place_import_'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
-    $lock=$db->prepare('SELECT GET_LOCK(?, 5)');
-    $lock->execute([$lockName]);
-    if ((int)$lock->fetchColumn()!==1) throw new RuntimeException('Another NPS publication is running. Retry.');
+    $lockName=llama_nps_publication_lock($db,$bulk?0:5);
     try {
         $db->beginTransaction();
         $plan=llama_nps_import_plan($cache,$db,$park,$id);
@@ -102,6 +100,7 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         }
         if (!hash_equals($plan['signature'],$signature)) throw new RuntimeException('Source or possible duplicates changed. Inspect again.');
         if ($plan['blockers']) throw new RuntimeException(implode(' ',$plan['blockers']));
+        if ($bulk && $plan['candidates']) throw new RuntimeException('Possible existing Place; inspect before importing.');
         $p=$plan['fields']['places']; $facts=$plan['fields']['place_facility_facts'];
         $slug=moderation_unique_slug($db,$plan['name']);
         $q=$db->prepare('INSERT INTO places (slug,name,type,status,status_changed_at,status_changed_by,
@@ -138,6 +137,69 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         throw $e;
     } finally {
         $release=$db->prepare('SELECT RELEASE_LOCK(?)'); $release->execute([$lockName]);
+    }
+}
+
+/** Same named lock for independent creation and explicit attachment. */
+function llama_nps_publication_lock(PDO $db,int $wait=0): string
+{
+    $name='nps_place_import_'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
+    $q=$db->prepare('SELECT GET_LOCK(?,?)');
+    $q->execute([$name,max(0,min(5,$wait))]);
+    if ((int)$q->fetchColumn()!==1) throw new RuntimeException('Another NPS publication is running. Retry.');
+    return $name;
+}
+
+/** Deliberate attachment to a reviewed candidate, not fuzzy auto-matching.
+ * Preserve existing Place values and other providers' official fact rows.
+ * The ordinary linked enrichment action is available after attachment. */
+function llama_nps_import_attach(PDO $cache,PDO $db,string $park,string $id,int $placeId,int $actor,string $signature,bool $confirmed): array
+{
+    if ($placeId<1 || $actor<1 || !$confirmed || $db->inTransaction()) throw new InvalidArgumentException('Confirm the existing Place identity.');
+    $lockName=llama_nps_publication_lock($db,0);
+    try {
+        $db->beginTransaction();
+        $plan=llama_nps_import_plan($cache,$db,$park,$id,false);
+        if ($plan['linked']) {
+            if ((int)$plan['linked']['id']!==$placeId) throw new RuntimeException('Source is linked to another Place.');
+            $db->commit();return ['place_id'=>$placeId,'created'=>false,'attached'=>false];
+        }
+        if (!hash_equals($plan['signature'],$signature) || $plan['blockers']) throw new RuntimeException('Source or candidate changed, or RIDB reconciliation is required. Inspect again.');
+        $selected=null;
+        foreach ($plan['candidates'] as $row) if ((int)$row['id']===$placeId) $selected=$row;
+        if (!$selected || !in_array($selected['type'],['developed-campground','rv-park-resort','dispersed-camping'],true)
+            || !in_array($selected['status'],['active','featured'],true)) throw new InvalidArgumentException('Choose an active camping Place from the reviewed candidates.');
+        $q=$db->prepare('SELECT id,name,type,status,city,state,latitude,longitude FROM places WHERE id=? FOR UPDATE');
+        $q->execute([$placeId]);
+        if ($q->fetch(PDO::FETCH_ASSOC)!==$selected) throw new RuntimeException('Existing Place changed. Inspect again.');
+        $q=$db->prepare("SELECT source_external_id FROM place_external_sources WHERE place_id=? AND source_provider='nps' FOR UPDATE");
+        $q->execute([$placeId]);
+        if ($q->fetchColumn()!==false) throw new RuntimeException('This Place already has a different NPS identity. Reconcile manually.');
+        $url=trim((string)$plan['source']['source_url']);
+        if (!preg_match('~^https://[^\s]+$~i',$url)) $url=null;
+        $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
+            VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
+        $q->execute([$placeId,'nps','campground',$id,$url]);
+        // A Place can already have a RIDB or manually curated official record.
+        // Do not relabel that record or mix providers in its provenance.
+        $q=$db->prepare('SELECT place_id FROM place_facility_facts WHERE place_id=? FOR UPDATE');
+        $q->execute([$placeId]);
+        if ($q->fetchColumn()===false) {
+            $facts=$plan['fields']['place_facility_facts'];
+            $facts['source_provider']='National Park Service';$facts['source_external_id']=$id;
+            $q=$db->prepare('INSERT INTO place_facility_facts (place_id,'.implode(',',array_keys($facts)).')
+                VALUES ('.implode(',',array_fill(0,count($facts)+1,'?')).')');
+            $q->execute(array_merge([$placeId],array_values($facts)));
+        }
+        admin_users_audit($db,$actor,null,'nps.place_source_attached','Admin confirmed an existing Place matches the official NPS campground.',
+            ['place_id'=>$placeId,'source_id'=>$id,'source_hash'=>$plan['source']['source_hash'],'park_code'=>$park,'source_url'=>$url]);
+        $db->commit();
+        return ['place_id'=>$placeId,'created'=>false,'attached'=>true];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    } finally {
+        $q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lockName]);
     }
 }
 
