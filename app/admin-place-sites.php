@@ -640,7 +640,8 @@ function admin_place_plan_bulk_site_answers(
         if (!$overwrite && (array_key_exists($key, $existing)
             || (array_key_exists($key, $imported)
                 && $imported[$key] !== '' && $imported[$key] !== null
-                && $imported[$key] !== llama_place_report_unanswered_token()))) {
+                && $imported[$key] !== llama_place_report_unanswered_token()
+                && $imported[$key] !== llama_place_report_unknown_token()))) {
             continue;
         }
         if (array_key_exists($key, $existing)
