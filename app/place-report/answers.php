@@ -187,6 +187,8 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
             $text = llama_place_report_site_use_value($text);
         } elseif ($key === 'capacity_size_rating') {
             $text = llama_place_report_site_capacity_value($text);
+        } elseif ($key === 'state') {
+            $text = llama_place_report_state_value($text);
         }
         if ($type === 'select' && $key === 'type' && str_starts_with($text, 'Other: ')) {
             $text = 'other';
@@ -464,6 +466,9 @@ function llama_place_report_values_equal(mixed $left, mixed $right, ?array $fiel
     if (($field['key'] ?? '') === 'capacity_size_rating') {
         return llama_place_report_site_capacity_value((string) $left) === llama_place_report_site_capacity_value((string) $right);
     }
+    if (($field['key'] ?? '') === 'state') {
+        return llama_place_report_state_value((string) $left) === llama_place_report_state_value((string) $right);
+    }
     if ($field !== null && llama_place_report_is_clock_field($field)) {
         $leftClock = llama_place_report_clock_value($field, (string) $left);
         $rightClock = llama_place_report_clock_value($field, (string) $right);
@@ -487,6 +492,9 @@ function llama_place_report_answer_form_value(array $field, mixed $value, bool $
     }
     if (($field['key'] ?? '') === 'site_type_of_use') {
         return llama_place_report_site_use_value((string) $value);
+    }
+    if (($field['key'] ?? '') === 'state' && is_scalar($value)) {
+        return llama_place_report_state_value((string) $value);
     }
     if (($field['key'] ?? '') === 'capacity_size_rating' && is_scalar($value)) {
         return llama_place_report_site_capacity_value((string) $value);

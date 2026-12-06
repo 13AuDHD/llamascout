@@ -63,7 +63,12 @@ $result=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],t
 verify($result['created'],'Place created');
 $id=$result['place_id'];
 verify($result['answers_added']>=7,'Structured facts published through canonical writer');
+verify($db->query("SELECT state FROM places WHERE id=".$id)->fetchColumn()==='Arizona','NPS state code normalized on import');
+verify($db->query("SELECT official_state FROM place_facility_facts WHERE place_id=".$id)->fetchColumn()==='AZ','Original official state code retained');
+$db->exec("UPDATE places SET state='AZ' WHERE id=".$id);
 $current=llama_place_report_current_place_answers($db,$id);
+verify($current['state']['value']==='Arizona','Previously imported abbreviation does not break report reads');
+verify(llama_place_report_values_equal('AZ','Arizona',llama_report_question('state')),'State comparisons normalize codes');
 verify((string)$current['campsite_count']['value']==='37','Reported Site count published');
 verify($current['amenity_toilets']['value']==='flush','Official toilet type');
 verify((string)$current['amenity_potable_water']['value']==='2','Seasonal potable water preserved');
