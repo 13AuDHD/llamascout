@@ -142,19 +142,18 @@ function llama_nps_combine_create(PDO $cache,PDO $db,array $selection,int $actor
         $lock=llama_nps_publication_lock($db,0);
         try {
             $db->beginTransaction();
+            // Lock the destination before opening a consistent read snapshot
+            // so concurrent edits committed while waiting are visible.
+            if ($targetId) {
+                $q=$db->prepare('SELECT id FROM places WHERE id=? AND status IN ("active","featured") FOR UPDATE');
+                $q->execute([$targetId]);
+                if (!$q->fetchColumn()) throw new RuntimeException('Existing Place changed. Compare again.');
+            }
             $group=llama_nps_combine_plan($cache,$db,$selection,$actor);
             if (!hash_equals($group['signature'],$signature) || $group['blockers']) throw new RuntimeException('Sources or Place matches changed. Compare again.');
             if ($targetId) {
                 $target=$group['targets'][$targetId]??null;
                 if (!$target) throw new InvalidArgumentException('Select the reviewed existing Place.');
-                $q=$db->prepare('SELECT id FROM places WHERE id=? AND status IN ("active","featured") FOR UPDATE');
-                $q->execute([$targetId]);
-                if (!$q->fetchColumn()) throw new RuntimeException('Existing Place changed. Compare again.');
-                // Re-read the entire reviewed identity and count after locking.
-                $group=llama_nps_combine_plan($cache,$db,$selection,$actor);
-                if (!hash_equals($group['signature'],$signature) || $group['blockers'] || !isset($group['targets'][$targetId]))
-                    throw new RuntimeException('Existing Place changed. Compare again.');
-                $target=$group['targets'][$targetId];
             } elseif ($group['matches'] || $group['targets']) {
                 throw new InvalidArgumentException('Choose the existing Place; a second Place cannot be created.');
             }
