@@ -51,6 +51,27 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         return ['notice' => $notice, 'error' => $error, 'action' => $action];
     }
 
+    if (in_array($action,['preview-site-inventory','import-site-inventory'],true)) {
+        require_once __DIR__.'/site-inventory-import.php';
+        $rv=(string)($_POST['inventory_rv']??'');
+        $tent=(string)($_POST['inventory_tent']??'');
+        $url=(string)($_POST['inventory_url']??'');
+        $inventory=['rv'=>$rv,'tent'=>$tent,'url'=>$url,'plan'=>null];
+        try {
+            if ($action==='preview-site-inventory') {
+                $inventory['plan']=llama_site_inventory_plan($db,$placeId,$rv,$tent,$url);
+            } else {
+                $result=llama_site_inventory_import($db,$placeId,$actorUserId,$rv,$tent,$url,
+                    (string)($_POST['inventory_signature']??''),($_POST['inventory_confirm']??'')==='1');
+                $notice=$result['added'].' Sites imported; '.$result['held'].' possible existing Sites left unchanged.';
+                $inventory=null;
+            }
+        } catch (Throwable $e) {
+            $error=$e instanceof PDOException?'Site inventory could not be saved. No partial import was committed.':$e->getMessage();
+        }
+        return ['notice'=>$notice,'error'=>$error,'action'=>$action,'inventory'=>$inventory];
+    }
+
     // These actions accept questionnaire ratings from the browser. Do not
     // re-render a stale POST with fresh metadata or let an old 1 be resaved.
     if (in_array($action, ['save-report', 'save-linked-facility'], true)
