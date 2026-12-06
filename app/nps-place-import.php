@@ -134,7 +134,9 @@ function llama_official_campground_insert_place(PDO $db,array $plan,int $actor,s
     $q=$db->prepare('INSERT INTO places (slug,name,type,status,status_changed_at,status_changed_by,
         source_type,created_by,description,public_latitude,public_longitude,latitude,longitude,city,state,published_at)
         VALUES (?,?,?, ?,CURRENT_TIMESTAMP,?, ?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
-    $q->execute([$slug,$plan['name'],'developed-campground','active',$actor,'external',$actor,
+    $placeType=$plan['placeType']??'developed-campground';
+    if (!in_array($placeType,['developed-campground','dispersed-camping'],true)) throw new InvalidArgumentException('Unsupported official camping Place type.');
+    $q->execute([$slug,$plan['name'],$placeType,'active',$actor,'external',$actor,
         $p['description'],$p['public_latitude'],$p['public_longitude'],$p['latitude'],$p['longitude'],$p['city'],$p['state']]);
     $placeId=(int)$db->lastInsertId();
     $url=trim((string)$plan['source']['source_url']);
