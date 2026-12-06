@@ -51,11 +51,16 @@ function llama_public_lands_usfs_record(array $feature): array
 /** Source identities stay separate from the primary published Place database. */
 function llama_public_lands_cache_usfs(PDO $cache,array $features): int
 {
+    return llama_public_lands_cache_records($cache,$features,'llama_public_lands_usfs_record');
+}
+
+function llama_public_lands_cache_records(PDO $cache,array $features,callable $normalize): int
+{
     if (count($features)>25 || $cache->inTransaction()) throw new InvalidArgumentException('Bounded source batch required.');
     $records=[];
     foreach ($features as $feature) {
         if (!is_array($feature)) continue;
-        try {$row=llama_public_lands_usfs_record($feature);} catch (InvalidArgumentException $e) {continue;}
+        try {$row=$normalize($feature);} catch (InvalidArgumentException $e) {continue;}
         if (isset($records[$row['id']]) && $records[$row['id']]['hash']!==$row['hash'])
             throw new RuntimeException('USFS returned conflicting snapshots for one identity. No records cached.');
         $records[$row['id']]=$row;
@@ -128,12 +133,19 @@ function llama_public_lands_usfs_plan(PDO $cache,PDO $db,string $id): array
 /** One explicitly reviewed campground, with no paid calls, network requests or Site fabrication. */
 function llama_public_lands_usfs_publish(PDO $cache,PDO $db,string $id,int $actor,string $signature,bool $confirmed,int $targetId=0): array
 {
+    return llama_public_lands_publish($cache,$db,$id,$actor,$signature,$confirmed,$targetId,'usfs');
+}
+
+function llama_public_lands_publish(PDO $cache,PDO $db,string $id,int $actor,string $signature,bool $confirmed,int $targetId,string $provider,bool $importBoundary=false): array
+{
+    if (!in_array($provider,['usfs','blm'],true)) throw new InvalidArgumentException('Choose a supported provider.');
+    $providerLabel=$provider==='blm'?'Bureau of Land Management':'U.S. Forest Service';
     if (!$confirmed || $actor<1 || $db->inTransaction()) throw new InvalidArgumentException('Confirm the reviewed campground.');
-    return llama_nps_bulk_with_budget($cache,$db,static function() use($cache,$db,$id,$actor,$signature,$targetId):array {
+    return llama_nps_bulk_with_budget($cache,$db,static function() use($cache,$db,$id,$actor,$signature,$targetId,$provider,$providerLabel,$importBoundary):array {
         $lock=llama_nps_publication_lock($db,0);
         try {
             $db->beginTransaction();
-            $plan=llama_public_lands_usfs_plan($cache,$db,$id);
+            $plan=$provider==='blm'?llama_public_lands_blm_plan($cache,$db,$id):llama_public_lands_usfs_plan($cache,$db,$id);
             if ($plan['linked']) {
                 if ($targetId && (int)$plan['linked']['id']!==$targetId) throw new RuntimeException('Already linked to another Place.');
                 $db->commit();return ['place_id'=>(int)$plan['linked']['id'],'created'=>false];
@@ -148,19 +160,19 @@ function llama_public_lands_usfs_publish(PDO $cache,PDO $db,string $id,int $acto
                 $q=$db->prepare('SELECT id,name,type,status,city,state,latitude,longitude FROM places WHERE id=? FOR UPDATE');
                 $q->execute([$targetId]);
                 if ($q->fetch(PDO::FETCH_ASSOC)!==$selected) throw new RuntimeException('Place changed. Inspect again.');
-                $q=$db->prepare("SELECT source_external_id FROM place_external_sources WHERE place_id=? AND source_provider='usfs' FOR UPDATE");
-                $q->execute([$targetId]);
-                if ($q->fetchColumn()!==false) throw new RuntimeException('This Place already has a different USFS source. Review separately.');
+                $q=$db->prepare("SELECT source_external_id FROM place_external_sources WHERE place_id=? AND source_provider=? FOR UPDATE");
+                $q->execute([$targetId,$provider]);
+                if ($q->fetchColumn()!==false) throw new RuntimeException('This Place already has a different source from this provider. Review separately.');
                 $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())');
-                $q->execute([$targetId,'usfs','campground',$id,$plan['source']['source_url']]);
+                $q->execute([$targetId,$provider,'campground',$id,$plan['source']['source_url']]);
                 $placeId=$targetId;
             } else {
                 if ($plan['ridb']) throw new RuntimeException('The Recreation.gov source is already linked. Attach to that existing Place.');
-                $placeId=llama_official_campground_insert_place($db,$plan,$actor,'usfs','U.S. Forest Service');
+                $placeId=llama_official_campground_insert_place($db,$plan,$actor,$provider,$providerLabel);
                 // Only publish explicitly supported canonical facts, never interpret fee/season prose as rules.
                 $data=[];$keys=[];
-                foreach (['land_manager'=>'U.S. Forest Service','contact_website_url'=>$plan['source']['source_url']] as $key=>$value) {
-                    if ($key==='contact_website_url' && $value===LLAMA_USFS_RECREATION_LAYER) continue;
+                foreach (['land_manager'=>$providerLabel,'contact_website_url'=>$plan['source']['source_url']] as $key=>$value) {
+                    if ($key==='contact_website_url' && in_array($value,[LLAMA_USFS_RECREATION_LAYER,'https://gis.blm.gov/natl/rest/services/recreation/BLM_Natl_Recs_poly/MapServer/0'],true)) continue;
                     $field=llama_report_question($key);
                     if (!$field || !in_array('place',(array)$field['report_scopes'],true)) continue;
                     $answer=llama_place_report_parse_answer($field,$value);
@@ -169,9 +181,17 @@ function llama_public_lands_usfs_publish(PDO $cache,PDO $db,string $id,int $acto
                 }
                 if ($keys) llama_place_report_publish_data($db,$placeId,$data,$keys);
             }
-            admin_users_audit($db,$actor,null,'usfs.campground_source_linked','Reviewed official USFS campground source.',
-                ['place_id'=>$placeId,'source_id'=>$id,'source_hash'=>$plan['source']['source_hash'],'created'=>!$targetId]);
-            $db->commit();return ['place_id'=>$placeId,'created'=>!$targetId];
+            $boundaryId=null;
+            if ($importBoundary) {
+                if ($provider!=='blm' || !$plan['geometry']['polygon']) throw new RuntimeException('This boundary requires manual geometry review.');
+                $q=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1 FOR UPDATE");
+                $q->execute([$placeId]);
+                if ($q->fetchColumn()!==false) throw new RuntimeException('An existing Place boundary is protected. Uncheck boundary import to attach the source only.');
+                $boundaryId=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',$plan['name'],$plan['geometry']['polygon']);
+            }
+            admin_users_audit($db,$actor,null,$provider.'.campground_source_linked','Reviewed official '.$providerLabel.' campground source.',
+                ['place_id'=>$placeId,'source_id'=>$id,'source_hash'=>$plan['source']['source_hash'],'created'=>!$targetId,'boundary_id'=>$boundaryId,'source_url'=>$plan['source']['source_url']]);
+            $db->commit();return ['place_id'=>$placeId,'created'=>!$targetId,'boundary_id'=>$boundaryId];
         } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
         finally {$q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);}
     });
