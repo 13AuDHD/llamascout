@@ -13,11 +13,11 @@ function llama_research_resource_generic_name(string $name,string $service,strin
     $name=preg_replace('/ \([^()]+ '.preg_quote($id[1],'/').' '.preg_quote($id[2],'/').'\)$/i','',trim($name));
     $name=strtolower(trim((string)$name));
     $aliases=[
-        'toilet'=>['toilet','toilets','restroom','restrooms','public restroom','public restrooms','bathroom','bathrooms'],
+        'toilet'=>['toilet','toilets','public toilet','public toilets','restroom','restrooms','public restroom','public restrooms','bathroom','bathrooms'],
         'potable_water'=>['drinking water','potable water','water station','drinking water station','water spigot'],
         'water_fill'=>['water fill','water filling station','water station','drinking water'],
         'dump_station'=>['rv dump station','dump station','sanitary dump station','sanitary dump'],
-        'shower'=>['shower','showers','shower facility'],
+        'shower'=>['shower','showers','shower facility','public shower','public showers'],
         'laundry'=>['laundry','laundromat'],
         'trash'=>['trash','trash disposal','waste disposal','waste basket','dumpster','trash bin'],
         'recycling'=>['recycling','recycling bin','recycling station'],
