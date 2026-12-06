@@ -196,4 +196,34 @@ llama_nps_bulk_step($db,$db,$j,1,$j['token'],0);
 verify($j['items'][0]['status']==='review','Changed cached source held');
 $blocked=false;try { llama_nps_bulk_new(array_fill(0,31,$encode($new)),1); } catch(InvalidArgumentException) { $blocked=true; }
 verify($blocked,'Hard cap of 30 selected campgrounds');
-echo "PASS: standalone NPS creation, exact link, repeat import, cross-source safeguards and bounded bulk processing\n";
+require_once dirname(__DIR__,2).'/app/nps-place-combine.php';
+$groupRaw=[
+    ['id'=>'group-tent','name'=>'Example Campground','latitude'=>'47','longitude'=>'-113','campsites'=>['totalSites'=>'9'],'fees'=>[['title'=>'Camping fee','cost'=>'35','description'=>'$35 per night.']],'amenities'=>['toilets'=>['Flush Toilets - year round'],'laundry'=>'No']],
+    ['id'=>'group-rv','name'=>'Example RV Park','latitude'=>'47.0001','longitude'=>'-113.0001','campsites'=>['totalSites'=>'28'],'fees'=>[['title'=>'Camping fee','cost'=>'70','description'=>'$70 per night.']],'amenities'=>['toilets'=>['Flush Toilets - year round'],'laundry'=>'Yes - year round']],
+];
+$selection=[];
+foreach ($groupRaw as $r) {
+    $j=$encode($r);$hash=hash('sha256',$j);
+    $insert->execute(['lake',$r['id'],$r['name'],$j,$hash,'https://www.nps.gov/fixture']);
+    $selection[]=$encode(['lake',$r['id'],$hash,$r['name']]);
+}
+$plan=llama_nps_combine_plan($db,$db,$selection,1);
+verify(!$plan['blockers'],'Distinct sections eligible for comparison');
+$merged=llama_nps_combine_reconcile($plan['plans'],['tent_site','rv_site']);
+verify((int)$merged['answers']['campsite_count']['value']===37,'Nonoverlapping totals summed');
+verify(!isset($merged['answers']['amenity_laundry']),'Conflicting shared fact withheld');
+$dup=llama_nps_combine_reconcile($plan['plans'],['duplicate','duplicate']);
+verify(!isset($dup['answers']['campsite_count']),'Conflicting overlapping counts not summed');
+$r=llama_nps_combine_create($db,$db,$selection,1,$plan['signature'],'Example Campground & RV Park',0,['tent_site','rv_site'],true);
+$combined=$r['place_id'];
+verify(llama_nps_place_source_count($db,$combined)===2,'Both official NPS records linked to one Place');
+verify((int)llama_nps_import_existing_link($db,'nps','group-rv')['id']===$combined,'Secondary exact identity preserved');
+verify((int)llama_place_report_current_place_answers($db,$combined)['campsite_count']['value']===37,'Combined total stored in canonical report');
+$doc=llama_pricing_document($db,['id'=>$combined]);
+verify(count($doc['rows'])===2 && $doc['rows'][0]['match']['site_type']==='tent_site' && $doc['rows'][1]['match']['site_type']==='rv_site','Section rates kept separate');
+verify((int)$db->query("SELECT COUNT(*) FROM resources WHERE parent_place_id=".$combined)->fetchColumn()===1,'Shared restroom not duplicated');
+$linked=llama_nps_import_plan($db,$db,'lake','group-rv');
+$blocked=false;try { llama_nps_import_linked_photos($db,$db,'lake','group-rv',1,$linked['signature'],true); } catch(RuntimeException) { $blocked=true; }
+verify($blocked,'Partial source cannot fill combined report');
+verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===4,'One combined Place created');
+echo "PASS: bounded NPS import, source combination, scoped rates and safe refresh\n";
