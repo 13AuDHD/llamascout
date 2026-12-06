@@ -77,7 +77,7 @@ verify(empty($current['amenity_wifi']['recorded']),'Internet Yes not assumed to 
 verify((int)$db->query('SELECT COUNT(*) FROM place_campsites')->fetchColumn()===0,'Aggregate count does not create individual Sites');
 verify((int)$db->query("SELECT COUNT(*) FROM admin_audit_log WHERE action='nps.place_answers_applied'")->fetchColumn()===1,'Per-field source audit recorded');
 $db->beginTransaction();
-llama_place_report_current_store_save($db,$id,'place','place',$id,'amenity_laundry','1');
+llama_report_current_store_save($db,$id,'place','place',$id,'amenity_laundry','1');
 $db->commit();
 $plan2=llama_nps_import_plan($db,$db,'lake',$raw['id']);
 $enriched=llama_nps_import_linked_photos($db,$db,'lake',$raw['id'],1,$plan2['signature'],true);
