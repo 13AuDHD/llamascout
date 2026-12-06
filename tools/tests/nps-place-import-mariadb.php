@@ -377,3 +377,29 @@ try {llama_public_lands_publish($db,$db,'22222222-2222-3333-4444-555555555555',1
 catch (RuntimeException $e) {$held=str_contains($e->getMessage(),'geometry review');}
 verify($held && llama_nps_import_existing_link($db,'blm','22222222-2222-3333-4444-555555555555')===null,'Unsupported boundary request rolls back entire publication');
 echo "PASS: BLM camping catalog, canonical boundary, complex geometry protection\n";
+
+
+// LTVA gateway fallback uses cached recreation areas, not facility IDs.
+$db->exec("CREATE TABLE ridb_raw_records (feed VARCHAR(64),source_record_id VARCHAR(64),source_json LONGTEXT,PRIMARY KEY(feed,source_record_id)) ENGINE=InnoDB");
+$gateway=['RecAreaID'=>'596','RecAreaName'=>'La Posa Long Term Visitor Area',
+    'RecAreaDescription'=>'Fixture: camping managed by the Bureau of Land Management.',
+    'RecAreaLatitude'=>33.6,'RecAreaLongitude'=>-114.2];
+$q=$db->prepare('INSERT INTO ridb_raw_records VALUES (?,?,?)');
+$q->execute(['recreation_areas','596',$encode($gateway)]);
+$q->execute(['facilities','596',$encode($gateway)]);
+$q->execute(['recreation_areas','597',$encode(array_replace($gateway,['RecAreaID'=>'597','RecAreaName'=>'La Posa Trailhead']))]);
+$r=llama_public_lands_blm_cached_recarea_search($db,'La Posa');
+verify($r['returned']===2 && count($r['features'])===1,'Cached search distinguishes matching non-LTVA areas and never reads facility feed');
+verify(llama_public_lands_cache_blm($db,$r['features'])===1,'LTVA gateway cached with distinct source identity');
+$gatewayPlan=llama_public_lands_blm_plan($db,$db,'ridb-recarea:596');
+verify($gatewayPlan['record']['type']==='LTVA' && $gatewayPlan['geometry']['polygon']===null
+    && $gatewayPlan['source']['source_url']==='https://www.recreation.gov/gateways/596','Gateway source has no invented boundary');
+verify($gatewayPlan['fields']['places']['latitude']===33.6 && $gatewayPlan['fields']['places']['longitude']===-114.2,'Exact gateway coordinates retained');
+$gatewayResult=llama_public_lands_publish($db,$db,'ridb-recarea:596',1,$gatewayPlan['signature'],true,0,'blm');
+verify($gatewayResult['created'] && $db->query('SELECT type FROM places WHERE id='.(int)$gatewayResult['place_id'])->fetchColumn()==='dispersed-camping','Gateway publishes designated camping Place');
+verify(!llama_public_lands_publish($db,$db,'ridb-recarea:596',1,$gatewayPlan['signature'],true,0,'blm')['created'],'Gateway reimport idempotent');
+$rejected=false;
+try {llama_public_lands_blm_recarea_feature(array_replace($gateway,['RecAreaDescription'=>'Unverified ownership.']));}
+catch (InvalidArgumentException $e) {$rejected=true;}
+verify($rejected,'Unverified management does not enter BLM catalog');
+echo "PASS: cached RIDB recreation-area fallback and independent source identity\n";

@@ -23,7 +23,18 @@ try {
         if ($action==='search') {
             $response=$provider==='blm'?llama_public_lands_blm_search($query):llama_public_lands_usfs_search($query);
             $count=llama_nps_bulk_with_budget($cache,$db,static fn()=>($provider==='blm'?llama_public_lands_cache_blm($cache,$response['features']):llama_public_lands_cache_usfs($cache,$response['features'])));
-            $notice=$count.' official '.$providerLabel.' records cached.'.($response['more']?' Narrow your search for additional matches.':'');
+            $returned=count($response['features']);
+            $notice=$returned.' '.$providerLabel.' source records returned; '.$count.' camping records cached.'
+                .($returned>$count?' '.($returned-$count).' records were not eligible for camping import.':'')
+                .(!$returned && $provider==='blm'?' No matching polygons; try Search cached recreation areas.':'')
+                .($response['more']?' Narrow your search for additional matches.':'');
+            $id='';
+        } elseif ($action==='search_recarea' && $provider==='blm') {
+            $ridb=ridb_db();
+            $response=llama_nps_bulk_with_budget($ridb,$db,static fn()=>llama_public_lands_blm_cached_recarea_search($ridb,$query));
+            $count=llama_nps_bulk_with_budget($cache,$db,static fn()=>llama_public_lands_cache_blm($cache,$response['features']));
+            $notice=$response['returned'].' cached RIDB recreation areas matched; '.$count.' eligible BLM LTVAs cached.'
+                .($response['more']?' Narrow your search for additional matches.':'');
             $id='';
         } elseif ($action==='publish') {
             if (!is_string($_POST['target_id']??null) || !preg_match('/^(0|[1-9][0-9]{0,18})$/D',$_POST['target_id']))
@@ -60,6 +71,7 @@ require __DIR__.'/_header.php';
         <input type="hidden" name="provider" value="<?= moderation_e($provider) ?>">
         <label>Camping area name <input name="q" value="<?= moderation_e($query) ?>" minlength="3" maxlength="100" required></label>
         <button class="admin-button" type="submit" name="action" value="search">Search <?= moderation_e($providerLabel) ?></button>
+        <?php if ($provider==='blm'): ?><button class="admin-button is-secondary" type="submit" name="action" value="search_recarea">Search cached recreation areas</button><?php endif; ?>
     </form>
     <p>Search caches at most <?= $provider==='blm'?10:25 ?> official records. Inspect and import one Place at a time.</p>
     <?php endif; ?>
@@ -68,12 +80,12 @@ require __DIR__.'/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header"><h2><?= moderation_e($plan['name']) ?></h2></header>
     <p><?= moderation_e($plan['record']['type']) ?> · <?= moderation_e((string)($a['states_spanned']??$a['ADMIN_ST']??'')) ?> · <?= moderation_e($providerLabel) ?> <?= moderation_e($id) ?></p>
-    <p><?= $provider==='blm'?'Derived map reference point (not an entrance or campsite)':'Coordinates' ?>: <?= moderation_e((string)$plan['fields']['places']['latitude']) ?>, <?= moderation_e((string)$plan['fields']['places']['longitude']) ?></p>
+    <p><?= $provider==='blm'?'Map reference point (not an entrance or campsite)':'Coordinates' ?>: <?= moderation_e((string)$plan['fields']['places']['latitude']) ?>, <?= moderation_e((string)$plan['fields']['places']['longitude']) ?></p>
     <p><a href="<?= moderation_e($plan['source']['source_url']) ?>" target="_blank" rel="noopener">Official source</a></p>
     <?php if ($plan['fields']['places']['description']): ?><p><?= moderation_e($plan['fields']['places']['description']) ?></p><?php endif; ?>
     <?php if ($provider==='blm'): ?>
-        <p>Official boundary: <?= (int)$plan['geometry']['rings'] ?> rings, <?= (int)$plan['geometry']['vertices'] ?> vertices. <?= moderation_e((string)($a['GIS_ACRES']??'')) ?> acres reported.</p>
-        <?php if (!$plan['geometry']['polygon']): ?><p>Boundary retained in the source cache; this geometry is not supported by the current map editor.</p><?php endif; ?>
+        <?php if (str_starts_with($id,'ridb-recarea:')): ?><p>Source: RIDB recreation area. No official polygon supplied by this record.</p><?php else: ?><p>Official boundary: <?= (int)$plan['geometry']['rings'] ?> rings, <?= (int)$plan['geometry']['vertices'] ?> vertices. <?= moderation_e((string)($a['GIS_ACRES']??'')) ?> acres reported.</p><?php endif; ?>
+        <?php if (!$plan['geometry']['polygon'] && !str_starts_with($id,'ridb-recarea:')): ?><p>Boundary retained in the source cache; this geometry is not supported by the current map editor.</p><?php endif; ?>
         <p>Administrative state is source context, not a verified physical address. Camping designation does not establish access to every point.</p>
     <?php endif; ?>
     <dl>
