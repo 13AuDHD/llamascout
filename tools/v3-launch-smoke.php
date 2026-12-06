@@ -686,6 +686,23 @@ $check('Resource-first reconciliation uses original source identity and explicit
         $assert(array_slice($candidates,0,3)===[$label.' - Malibu Road',$label.' A - Malibu Road',$label.' B - Malibu Road'],
             'Readable collision suffixes retain the source service label');
     }
+    $toiletBase=array_replace($base,['name'=>'Public Toilet']);
+    $toilet=array_replace($r,['name'=>'Public Toilet (Arizona node 12410159151)']);
+    $assert(llama_resource_reconcile_name_reason($toilet,$toiletBase,[])==='No road name in saved address or OSM tags',
+        'A generic public toilet without a road has an actionable blocker');
+    $lookup=['latitude'=>$toilet['latitude'],'longitude'=>$toilet['longitude'],'status'=>'partial',
+        'candidate'=>json_encode(['automatic'=>['street_address'=>'123 Malibu Road'],'reason'=>'Street address is unconfirmed or unavailable'])];
+    $recovered=llama_resource_reconcile_cached_address($toilet,$lookup);
+    $assert(llama_resource_reconcile_name($recovered,$toiletBase,[])==='Public Toilet - Malibu Road',
+        'Previously retrieved road context is reused without a new provider request');
+    $assert(llama_resource_reconcile_cached_address($toilet,array_replace($lookup,['latitude'=>'35']))===$toilet,
+        'Stale coordinate lookup cannot rename a Resource');
+    $assert(llama_resource_reconcile_cached_address($toilet,array_replace($lookup,['candidate'=>json_encode(['automatic'=>['street_address'=>'Wrong Road'],'reason'=>'Country or state mismatch'])]))===$toilet,
+        'Rejected geographic lookup cannot rename a Resource');
+    $assert(llama_resource_reconcile_source_reason(array_replace($toilet,['verified_at'=>'2026-12-06']),$toiletBase,[])==='Verified Resource; automatic changes protected',
+        'Verified records explain their protection');
+    $assert(llama_resource_reconcile_source_reason(array_replace($toilet,['latitude'=>'35']),$toiletBase,[])==='Coordinates changed since import',
+        'Edited coordinates explain the blocker');
     $assert(llama_resource_cleanup_relevance($r,['access'=>'private'])==='Restricted access'
         && llama_resource_cleanup_relevance($r,['tourism'=>'zoo'])==='Potentially unsuitable venue'
         && llama_resource_cleanup_relevance($r,['highway'=>'path'])==='Possible pedestrian-only access'
