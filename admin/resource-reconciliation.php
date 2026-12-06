@@ -8,6 +8,8 @@ $db=db();
 header('Cache-Control: private, no-store');
 $region=(string)($_GET['region']??'');
 if ($region!=='' && !isset(llama_osm_resource_states()[$region])) $region='';
+$service=(string)($_GET['service']??'');
+if (!isset(llama_resource_service_types()[$service])) $service='';
 $after=max(0,(int)($_GET['after']??0));
 $ready=llama_resource_reconcile_ready($db);
 $error=''; $out=null; $notice='';
@@ -21,11 +23,11 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if ($apply && ($_POST['confirm']??'')!=='1') throw new InvalidArgumentException('Confirm automatic changes first.');
         if ($archive && ($_POST['archive_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm the selected Resources.');
         if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-        $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,$apply);
+        $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,$apply,$service);
         if ($archive) {
             $count=llama_resource_cleanup_archive($db,(int)$admin['id'],(array)($_POST['selected']??[]),$out);
             $notice=$count.' Resources archived.';
-            $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,false);
+            $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,false,$service);
         }
     } catch (Throwable $e) {
         llama_log_caught_exception($e,'admin.resource_reconciliation');
@@ -37,7 +39,7 @@ $adminPageEyebrow='Research Scout';
 $adminActiveNav='resource-map-data';
 $e=static fn($v)=>moderation_e((string)$v);
 $next=$out['after']??$after;
-$url='/resource-reconciliation.php?region='.rawurlencode($region).'&after='.$next;
+$url='/resource-reconciliation.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$next;
 require __DIR__.'/_header.php';
 ?>
 <section class="admin-panel">
@@ -49,6 +51,8 @@ require __DIR__.'/_header.php';
 <?php else: ?>
 <form method="get"><label>State <select name="region"><option value="">All imported states</option>
 <?php foreach (llama_osm_resource_states() as $code=>$name): ?><option value="<?= $e($code) ?>" <?= $code===$region?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?>
+</select></label> <label>Service <select name="service"><option value="">All Services</option>
+<?php foreach (llama_resource_service_types() as $key=>$label): ?><option value="<?= $e($key) ?>" <?= $service===$key?'selected':'' ?>><?= $e($label) ?></option><?php endforeach; ?>
 </select></label><button class="admin-button is-muted">Select / start over</button></form>
 <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php endif; ?>
 <?php if ($out!==null): ?>
@@ -62,7 +66,7 @@ foreach ($out['results'] as $row) $groups[$row['category']][]=$row;
 <?php foreach ($groups as $category=>$items): ?><span><?= $e($category) ?>: <?= count($items) ?></span><?php endforeach; ?>
 </div>
 <?php if (!$apply): ?>
-<form method="post" action="<?= $e('/resource-reconciliation.php?region='.rawurlencode($region).'&after='.$after) ?>" id="cleanup-archive-form">
+<form method="post" action="<?= $e('/resource-reconciliation.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after) ?>" id="cleanup-archive-form">
 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
 <?php endif; ?>
 
@@ -70,7 +74,7 @@ foreach ($out['results'] as $row) $groups[$row['category']][]=$row;
 <?php foreach (['Archive review','Place match','Supported cleanup','Place review','Needs location research','Needs review'] as $category):
     foreach ($groups[$category]??[] as $row): ?>
 <tr><?php if (!$apply): ?><td><?php if ($row['archive_token']): ?><input type="checkbox" name="selected[]" value="<?= $e($row['id'].':'.$row['archive_token']) ?>" data-archive-review="<?= $category==='Archive review'?'1':'0' ?>" aria-label="<?= $e('Archive '.$row['name']) ?>"><?php endif; ?></td><?php endif; ?>
-<td><?= $e($row['name']) ?><br><a href="/resources.php?id=<?= (int)$row['id'] ?>" target="_blank" rel="noopener">Manage</a>
+<td><?= $e($row['name']) ?><?php if ($row['road']): ?><br><small>Road: <?= $e($row['road']) ?></small><?php endif; ?><br><a href="/resources.php?id=<?= (int)$row['id'] ?>" target="_blank" rel="noopener">Manage</a>
 <?php if (preg_match('~^(node|way|relation)/[1-9][0-9]{0,19}$~D',(string)$row['source_external_id'])): ?>
  · <a href="https://www.openstreetmap.org/<?= $e($row['source_external_id']) ?>" target="_blank" rel="noopener">OSM</a><?php endif; ?>
 <?php if (is_numeric($row['latitude']) && is_numeric($row['longitude'])): ?>
@@ -104,7 +108,7 @@ document.getElementById('clear-archive-review')?.addEventListener('click',functi
 <script>window.setTimeout(function(){var f=document.getElementById('reconciliation-next');if(f&&f.elements.continue.checked&&f.elements.confirm.checked)f.requestSubmit(f.querySelector('[value="apply"]'));},1200);</script>
 <?php endif; ?>
 <?php endif; ?>
-<?php if ($out!==null && !$apply): ?><p><a href="<?= $e('/resource-reconciliation.php?region='.rawurlencode($region).'&after='.$after) ?>">Return to the beginning of this preview batch to apply it.</a></p><?php endif; ?>
+<?php if ($out!==null && !$apply): ?><p><a href="<?= $e('/resource-reconciliation.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after) ?>">Return to the beginning of this preview batch to apply it.</a></p><?php endif; ?>
 <p>Keep this tab open for continuous processing. The pause/resume link includes the current record cursor; bookmark it if needed. To revisit unresolved records, start over or use the existing Resource editor. A missing exact source name is not guessed from a nearby business.</p>
 <?php endif; ?>
 </div></section>
