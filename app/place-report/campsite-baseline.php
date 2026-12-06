@@ -145,7 +145,6 @@ function llama_place_report_campsite_permits_tent(array $site): bool
 
 function llama_place_report_campsite_imported_form_values(array $site): array
 {
-    $unknown = llama_place_report_unknown_token();
     $values = [];
 
     $accessible = strtolower(trim((string) ($site['accessible_status'] ?? '')));
