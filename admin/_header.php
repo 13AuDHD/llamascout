@@ -683,6 +683,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>RIDB / Recreation.gov</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('nps-importer', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/nps-place-import.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('database') ?></i>
+            <span>NPS Importer</span>
+        </a>
+
         <a class="<?= admin_shell_nav_class('research-scout', $adminActiveNav) ?>"
            href="<?= moderation_e($adminUrl . '/research-scout.php') ?>">
             <i aria-hidden="true"><?= llama_icon('database') ?></i>

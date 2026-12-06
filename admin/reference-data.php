@@ -86,6 +86,21 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel">
 <header class="admin-panel-header">
     <div>
+        <p>Federal recreation</p>
+        <h2>National Park Service / NPS</h2>
+    </div>
+</header>
+<div class="admin-user-action-box">
+<div class="admin-user-form-actions">
+    <a class="admin-button" href="/nps-place-import.php">Open NPS Importer</a>
+    <a class="admin-button is-secondary" href="/nps.php">NPS Source Explorer</a>
+</div>
+</div>
+</section>
+
+<section class="admin-panel">
+<header class="admin-panel-header">
+    <div>
         <p>Public lands</p>
         <h2>PAD-US</h2>
     </div>
