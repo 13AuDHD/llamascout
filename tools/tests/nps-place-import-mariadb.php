@@ -11,9 +11,38 @@ $db->exec("CREATE TABLE place_status_history (place_id INT,old_status VARCHAR(30
 $db->exec("CREATE TABLE place_facility_facts (place_id INT PRIMARY KEY,official_address_1 VARCHAR(255),official_address_2 VARCHAR(255),official_city VARCHAR(100),official_state VARCHAR(20),official_postal_code VARCHAR(20),official_phone VARCHAR(100),official_email VARCHAR(255),reservation_url VARCHAR(1024),source_provider VARCHAR(100),source_external_id VARCHAR(128)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE nps_raw_records (resource_type VARCHAR(30),park_code VARCHAR(4),record_id VARCHAR(128),record_name VARCHAR(255),source_json LONGTEXT,source_hash VARCHAR(64),source_url VARCHAR(1024),PRIMARY KEY(resource_type,park_code,record_id)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE nps_ridb_review_events (id INT AUTO_INCREMENT PRIMARY KEY,nps_record_id VARCHAR(128),nps_park_code VARCHAR(4),decision VARCHAR(30),ridb_facility_id VARCHAR(30),nps_source_hash VARCHAR(64)) ENGINE=InnoDB");
+// Minimal real MariaDB canonical schema, generated from the shared storage definitions.
+$db->exec("ALTER TABLE places ADD place_report_answer_state TEXT NULL");
+$tables=[];
+foreach (llama_place_report_published_definitions() as $def) $tables[$def['table']][$def['column']]=true;
+$tables['place_amenities']['toilets']=true; // compatibility mirror
+$existing=array_column($db->query('SHOW COLUMNS FROM places')->fetchAll(PDO::FETCH_ASSOC),'Field');
+foreach ($tables as $table=>$columns) {
+    if ($table==='places') {
+        foreach (array_keys($columns) as $column) if (!in_array($column,$existing,true))
+            $db->exec("ALTER TABLE places ADD `$column` TEXT NULL");
+        continue;
+    }
+    $defs=['id INT AUTO_INCREMENT PRIMARY KEY','place_id INT NULL'];
+    if ($table==='place_sensory') $defs[]='period VARCHAR(20)';
+    foreach (array_keys($columns) as $column) if (!in_array($column,['id','place_id','period'],true)) $defs[]="`$column` TEXT NULL";
+    $db->exec("CREATE TABLE `$table` (".implode(',',$defs).") ENGINE=InnoDB");
+}
+$db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_campsites (id INT PRIMARY KEY,place_id INT,is_active TINYINT,map_feature_id INT,site_code VARCHAR(64),site_name VARCHAR(100))");
+$db->exec("CREATE TABLE place_map_features (id INT PRIMARY KEY,place_id INT,is_active TINYINT,feature_type VARCHAR(50),label VARCHAR(100),metadata_json TEXT)");
+$db->exec("CREATE TABLE place_campsite_area_links (place_id INT,campsite_id INT,area_feature_id INT)");
+$db->exec("CREATE TABLE place_map_camping_sites (feature_id INT,camping_area_feature_id INT,site_code VARCHAR(64))");
+$db->exec("CREATE TABLE admin_audit_log (actor_user_id INT,target_user_id INT,action VARCHAR(100),summary TEXT,metadata JSON,ip_address VARCHAR(64))");
 $db->exec("CREATE TABLE place_images (id INT AUTO_INCREMENT PRIMARY KEY,place_id INT,src VARCHAR(2048),alt_text VARCHAR(255),is_featured TINYINT,sort_order INT,uploaded_by INT) ENGINE=InnoDB");
 $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_nps_photo_attribution.sql'));
 $raw=['id'=>'nps-willow-fixture','name'=>'Willow Beach fixture','description'=>'Example official campground','latitude'=>'35.87','longitude'=>'-114.66','reservationUrl'=>'https://example.org/reserve','addresses'=>[['type'=>'Physical','city'=>'Willow Beach','stateCode'=>'AZ','postalCode'=>'86445','line1'=>'Example road']],'campsites'=>['totalSites'=>'37']];
+$raw['url']='https://www.nps.gov/fixture';
+$raw['amenities']=['toilets'=>['Flush Toilets - year round'],'potableWater'=>['Water Spigots - seasonal'],
+    'showers'=>['Hot - year round'],'laundry'=>'No','dumpStation'=>'Yes - year round','campStore'=>'Yes - seasonal',
+    'trashRecyclingCollection'=>'Yes - year round','staffOrVolunteerHostOnsite'=>'Yes - seasonal','internetConnectivity'=>'Yes - year round'];
+$raw['operatingHours']=[['standardHours'=>array_fill_keys(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],'All Day')]];
+$raw['accessibility']=['rvMaxLength'=>'45','wheelchairAccess'=>'Yes'];
 $raw['images']=[
     ['url'=>'https://www.nps.gov/common/uploads/fixture-a.jpg','credit'=>'NPS','caption'=>'Campground','altText'=>'Tents'],
     ['url'=>'https://www.nps.gov/common/uploads/fixture-b.jpg','credit'=>'NPS / Jane Doe','caption'=>'Road'],
@@ -33,6 +62,28 @@ verify($blocked,'Stale preview rejected');
 $result=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],true);
 verify($result['created'],'Place created');
 $id=$result['place_id'];
+verify($result['answers_added']>=7,'Structured facts published through canonical writer');
+verify($db->query("SELECT state FROM places WHERE id=".$id)->fetchColumn()==='Arizona','NPS state code normalized on import');
+verify($db->query("SELECT official_state FROM place_facility_facts WHERE place_id=".$id)->fetchColumn()==='AZ','Original official state code retained');
+$db->exec("UPDATE places SET state='AZ' WHERE id=".$id);
+$current=llama_place_report_current_place_answers($db,$id);
+verify($current['state']['value']==='Arizona','Previously imported abbreviation does not break report reads');
+verify(llama_place_report_values_equal('AZ','Arizona',llama_report_question('state')),'State comparisons normalize codes');
+verify((string)$current['campsite_count']['value']==='37','Reported Site count published');
+verify($current['amenity_toilets']['value']==='flush','Official toilet type');
+verify((string)$current['amenity_potable_water']['value']==='2','Seasonal potable water preserved');
+verify($current['amenity_laundry']['recorded'] && (string)(int)$current['amenity_laundry']['value']==='0','Explicit No published');
+verify(empty($current['amenity_wifi']['recorded']),'Internet Yes not assumed to be WiFi');
+verify((int)$db->query('SELECT COUNT(*) FROM place_campsites')->fetchColumn()===0,'Aggregate count does not create individual Sites');
+verify((int)$db->query("SELECT COUNT(*) FROM admin_audit_log WHERE action='nps.place_answers_applied'")->fetchColumn()===1,'Per-field source audit recorded');
+$db->beginTransaction();
+llama_report_current_store_save($db,$id,'place','place',$id,'amenity_laundry','1');
+$db->commit();
+$plan2=llama_nps_import_plan($db,$db,'lake',$raw['id']);
+$enriched=llama_nps_import_linked_photos($db,$db,'lake',$raw['id'],1,$plan2['signature'],true);
+verify($enriched['answers_added']===0,'Repeat enrichment does not rewrite recorded answers');
+verify((bool)llama_place_report_current_place_answers($db,$id)['amenity_laundry']['value'],'Curated canonical answer preserved');
+
 verify($result['photos_added']===2,'Only credited eligible NPS images imported');
 verify((int)$db->query('SELECT COUNT(*) FROM place_images')->fetchColumn()===2,'Two images stored');
 verify($db->query('SELECT photo_credit FROM place_images WHERE is_featured=1')->fetchColumn()==='NPS','Initial hero credited');

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 require_once __DIR__ . '/nps-photo-policy.php';
+require_once __DIR__ . '/place-report/definitions.php';
 
 /**
  * NPS campground enrichment for a previously confirmed RIDB Place.
@@ -79,6 +80,10 @@ function llama_nps_fill_fields(array $nps): array
         $reservation = null;
     }
 
+    $sourceState = llama_nps_fill_text($address['stateCode'] ?? null);
+    $state = $sourceState === null ? null : llama_place_report_state_value($sourceState);
+    if (!in_array($state,llama_place_report_states(),true)) $state = null;
+
     return [
         'places' => [
             'description' => llama_nps_fill_text($nps['description'] ?? null),
@@ -87,7 +92,7 @@ function llama_nps_fill_fields(array $nps): array
             'public_latitude' => $lat === null ? null : round($lat, 1),
             'public_longitude' => $lon === null ? null : round($lon, 1),
             'city' => llama_nps_fill_text($address['city'] ?? null),
-            'state' => llama_nps_fill_text($address['stateCode'] ?? null),
+            'state' => $state,
         ],
         'place_facility_facts' => [
             'official_address_1' => llama_nps_fill_text($address['line1'] ?? null),
