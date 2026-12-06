@@ -5268,6 +5268,26 @@ $check('Admin Site saves respect actual prospective dependencies and bulk protec
         'Protected imported answer is not an intended bulk write');
     $assert(admin_place_plan_bulk_site_answers($no, $proposed, [], $proposed, false, 'Site B') === [],
         'Protected override is not an intended bulk write');
+    $accessible = ['site_accessible'=>'1'];
+    foreach (['unknown', '', null, 'not supplied'] as $placeholder) {
+        $baseline = llama_place_report_campsite_imported_form_values(['accessible_status'=>$placeholder]);
+        $assert(!array_key_exists('site_accessible',$baseline),'Unverified accessibility is unanswered');
+        $assert(admin_place_plan_bulk_site_answers($yes, [], $baseline, $accessible, false, 'Mapped Site') === $accessible,
+            'Fill-only can mark a previously unmapped designation');
+    }
+    $legacy = ['site_accessible'=>llama_place_report_unknown_token()];
+    $assert(admin_place_plan_bulk_site_answers($yes, [], $legacy, $accessible, false, 'Legacy Site') === $accessible,
+        'Legacy imported Unknown placeholder does not block bulk fill');
+    $negative = llama_place_report_campsite_imported_form_values(['accessible_status'=>'no']);
+    $assert($negative === ['site_accessible'=>'0'], 'Explicit imported No remains a factual answer');
+    $assert(admin_place_plan_bulk_site_answers($yes, [], $negative, $accessible, false, 'Site B') === [],
+        'Fill-only protects official No');
+    $assert(admin_place_plan_bulk_site_answers($yes, [], $negative, $accessible, true, 'Site B') === $accessible,
+        'Explicit overwrite can correct official No');
+    $assert(admin_place_plan_bulk_site_answers($yes, ['site_accessible'=>false], [], $accessible, false, 'Site B') === [],
+        'Explicit recorded No remains protected');
+    $assert(admin_place_plan_bulk_site_answers($yes, [], ['site_accessible'=>'1'], ['site_accessible'=>'0'], false, 'Site B') === [],
+        'Explicit imported Yes remains protected');
     $assert(admin_place_plan_bulk_site_answers($no, [], [], ['dogs_required_to_be_leashed' => '1', 'pets_allowed' => '1'], true, 'Site B')
         === ['dogs_required_to_be_leashed' => '1', 'pets_allowed' => '1'], 'Parent proposal must be evaluated before child regardless of order');
     foreach ([
