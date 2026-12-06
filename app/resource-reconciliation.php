@@ -188,16 +188,15 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             // Lock the Resource, then recheck the exact source identity and state.
             $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
             $lock->execute([$id]); $r=$lock->fetch(PDO::FETCH_ASSOC);
-            $result=['id'=>$id,'name'=>$snapshot['name'],'changes'=>[],'reason'=>'','category'=>'Needs review','archive_token'=>null,
-                'latitude'=>$snapshot['latitude'],'longitude'=>$snapshot['longitude'],'source_external_id'=>$snapshot['source_external_id']];
+            $result=['id'=>$id,'name'=>$r['name']??$snapshot['name'],'changes'=>[],'reason'=>'','category'=>'Needs review','archive_token'=>null,
+                'latitude'=>$r['latitude']??$snapshot['latitude'],'longitude'=>$r['longitude']??$snapshot['longitude'],'source_external_id'=>$r['source_external_id']??$snapshot['source_external_id']];
             $relevance=$r?llama_resource_cleanup_relevance($r,$tags):'';
             if ($r && !empty($r['is_active']) && empty($r['parent_place_id']) && empty($r['verified_at'])
                 && ($r['source_provider']??'')==='OpenStreetMap') $result['archive_token']=llama_resource_cleanup_token($r);
             if ($relevance!=='') {
                 $result['category']='Archive review';
                 $result['reason']=$relevance;
-            } else
-            if (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
+            } elseif (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
                 || in_array($snapshot['source_review_reason']??'',['Resource identity or status changed','Resource coordinates edited since import','OSM node moved; confirm location','Source indicates changed access or closure'],true)) {
                 $result['reason']='Changed, verified, restricted or inactive source record';
             } else {
