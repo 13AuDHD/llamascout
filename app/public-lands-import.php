@@ -136,12 +136,12 @@ function llama_public_lands_usfs_publish(PDO $cache,PDO $db,string $id,int $acto
     return llama_public_lands_publish($cache,$db,$id,$actor,$signature,$confirmed,$targetId,'usfs');
 }
 
-function llama_public_lands_publish(PDO $cache,PDO $db,string $id,int $actor,string $signature,bool $confirmed,int $targetId,string $provider): array
+function llama_public_lands_publish(PDO $cache,PDO $db,string $id,int $actor,string $signature,bool $confirmed,int $targetId,string $provider,bool $importBoundary=false): array
 {
     if (!in_array($provider,['usfs','blm'],true)) throw new InvalidArgumentException('Choose a supported provider.');
     $providerLabel=$provider==='blm'?'Bureau of Land Management':'U.S. Forest Service';
     if (!$confirmed || $actor<1 || $db->inTransaction()) throw new InvalidArgumentException('Confirm the reviewed campground.');
-    return llama_nps_bulk_with_budget($cache,$db,static function() use($cache,$db,$id,$actor,$signature,$targetId,$provider,$providerLabel):array {
+    return llama_nps_bulk_with_budget($cache,$db,static function() use($cache,$db,$id,$actor,$signature,$targetId,$provider,$providerLabel,$importBoundary):array {
         $lock=llama_nps_publication_lock($db,0);
         try {
             $db->beginTransaction();
@@ -181,9 +181,17 @@ function llama_public_lands_publish(PDO $cache,PDO $db,string $id,int $actor,str
                 }
                 if ($keys) llama_place_report_publish_data($db,$placeId,$data,$keys);
             }
+            $boundaryId=null;
+            if ($importBoundary) {
+                if ($provider!=='blm' || !$plan['geometry']['polygon']) throw new RuntimeException('This boundary requires manual geometry review.');
+                $q=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1 FOR UPDATE");
+                $q->execute([$placeId]);
+                if ($q->fetchColumn()!==false) throw new RuntimeException('An existing Place boundary is protected. Uncheck boundary import to attach the source only.');
+                $boundaryId=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',$plan['name'],$plan['geometry']['polygon']);
+            }
             admin_users_audit($db,$actor,null,$provider.'.campground_source_linked','Reviewed official '.$providerLabel.' campground source.',
-                ['place_id'=>$placeId,'source_id'=>$id,'source_hash'=>$plan['source']['source_hash'],'created'=>!$targetId]);
-            $db->commit();return ['place_id'=>$placeId,'created'=>!$targetId];
+                ['place_id'=>$placeId,'source_id'=>$id,'source_hash'=>$plan['source']['source_hash'],'created'=>!$targetId,'boundary_id'=>$boundaryId,'source_url'=>$plan['source']['source_url']]);
+            $db->commit();return ['place_id'=>$placeId,'created'=>!$targetId,'boundary_id'=>$boundaryId];
         } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
         finally {$q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);}
     });
