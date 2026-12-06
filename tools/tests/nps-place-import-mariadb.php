@@ -198,8 +198,8 @@ $blocked=false;try { llama_nps_bulk_new(array_fill(0,31,$encode($new)),1); } cat
 verify($blocked,'Hard cap of 30 selected campgrounds');
 require_once dirname(__DIR__,2).'/app/nps-place-combine.php';
 $groupRaw=[
-    ['id'=>'group-tent','name'=>'Example Campground','latitude'=>'47','longitude'=>'-113','campsites'=>['totalSites'=>'9'],'fees'=>[['title'=>'Camping fee','cost'=>'35','description'=>'$35 per night.']],'amenities'=>['toilets'=>['Flush Toilets - year round'],'laundry'=>'No']],
-    ['id'=>'group-rv','name'=>'Example RV Park','latitude'=>'47.0001','longitude'=>'-113.0001','campsites'=>['totalSites'=>'28'],'fees'=>[['title'=>'Camping fee','cost'=>'70','description'=>'$70 per night.']],'amenities'=>['toilets'=>['Flush Toilets - year round'],'laundry'=>'Yes - year round']],
+    ['id'=>'group-tent','name'=>'Example Campground','description'=>'Tent section description','latitude'=>'47','longitude'=>'-113','campsites'=>['totalSites'=>'9'],'fees'=>[['title'=>'Camping fee','cost'=>'35','description'=>'$35 per night.']],'amenities'=>['toilets'=>['Flush Toilets - year round'],'laundry'=>'No']],
+    ['id'=>'group-rv','name'=>'Example RV Park','description'=>'RV section description','addresses'=>[['type'=>'Physical','city'=>'Example City','stateCode'=>'MT']],'latitude'=>'47.0001','longitude'=>'-113.0001','campsites'=>['totalSites'=>'28'],'fees'=>[['title'=>'Camping fee','cost'=>'70','description'=>'$70 per night.']],'amenities'=>['toilets'=>['Flush Toilets - year round'],'laundry'=>'Yes - year round']],
 ];
 $selection=[];
 foreach ($groupRaw as $r) {
@@ -216,6 +216,16 @@ $dup=llama_nps_combine_reconcile($plan['plans'],['duplicate','duplicate']);
 verify(!isset($dup['answers']['campsite_count']),'Conflicting overlapping counts not summed');
 $r=llama_nps_combine_create($db,$db,$selection,1,$plan['signature'],'Example Campground & RV Park',0,['tent_site','rv_site'],true);
 $combined=$r['place_id'];
+$combinedDescription=$db->query("SELECT description FROM places WHERE id=".$combined)->fetchColumn();
+verify(str_contains($combinedDescription,"Example Campground:\nTent section description") && str_contains($combinedDescription,"Example RV Park:\nRV section description"),'Both attributed section descriptions retained');
+verify($db->query("SELECT city FROM places WHERE id=".$combined)->fetchColumn()==='Example City','Secondary source fills missing city');
+verify((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=".$combined)->fetchColumn()===0,'Aggregate source totals do not fabricate Sites');
+$db->exec("UPDATE places SET description=NULL,city=NULL WHERE id=".$combined);
+$db->exec("UPDATE place_facility_facts SET official_city=NULL WHERE place_id=".$combined);
+$repairPlan=llama_nps_combine_plan($db,$db,$selection,1);
+$repair=llama_nps_combine_create($db,$db,$selection,1,$repairPlan['signature'],'',0,['tent_site','rv_site'],true,$combined);
+verify(!$repair['created'] && $repair['place_id']===$combined && $repair['core_fields_added']>=3,'Repeat combine repairs blank existing Place in place');
+verify($db->query("SELECT description FROM places WHERE id=".$combined)->fetchColumn()===$combinedDescription,'Repair restores source descriptions');
 verify(llama_nps_place_source_count($db,$combined)===2,'Both official NPS records linked to one Place');
 verify((int)llama_nps_import_existing_link($db,'nps','group-rv')['id']===$combined,'Secondary exact identity preserved');
 verify((int)llama_place_report_current_place_answers($db,$combined)['campsite_count']['value']===37,'Combined total stored in canonical report');
@@ -259,4 +269,16 @@ verify((bool)$partial['blockers'],'Partial selection cannot expand combined Plac
 $cross=llama_nps_combine_plan($db,$db,[$selected[0],$selection[0]],1);
 verify((bool)$cross['blockers'],'Separate existing Places cannot be merged');
 verify((int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===5,'No extra Place created by attachment');
+$emptySelection=[];
+foreach ([['id'=>'empty-tent','name'=>'Empty Tent','latitude'=>'44','longitude'=>'-111'],['id'=>'empty-rv','name'=>'Empty RV','latitude'=>'44','longitude'=>'-111']] as $row) {
+    $j=$encode($row);$hash=hash('sha256',$j);
+    $insert->execute(['lake',$row['id'],$row['name'],$j,$hash,'https://www.nps.gov/fixture']);
+    $emptySelection[]=$encode(['lake',$row['id'],$hash,$row['name']]);
+}
+$empty=llama_nps_combine_plan($db,$db,$emptySelection,1);
+$blocked=false;
+try { llama_nps_combine_create($db,$db,$emptySelection,1,$empty['signature'],'Empty combined',0,['tent_site','rv_site'],true); }
+catch (RuntimeException $e) { $blocked=str_contains($e->getMessage(),'No usable details'); }
+verify($blocked && (int)$db->query("SELECT COUNT(*) FROM places")->fetchColumn()===5,'Coordinates-only combined import rolls back');
+verify(llama_nps_import_existing_link($db,'nps','empty-tent')===null,'Empty import leaves no source link');
 echo "PASS: bounded NPS import, source combination, existing Place reconciliation and safe refresh\n";
