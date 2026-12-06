@@ -10,19 +10,26 @@ $region=(string)($_GET['region']??'');
 if ($region!=='' && !isset(llama_osm_resource_states()[$region])) $region='';
 $after=max(0,(int)($_GET['after']??0));
 $ready=llama_resource_reconcile_ready($db);
-$error=''; $out=null;
+$error=''; $out=null; $notice='';
 $apply=false; $automatic=false;
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!$ready || !moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Reload Admin and verify the request.');
+        $archive=($_POST['mode']??'')==='archive';
         $apply=($_POST['mode']??'')==='apply';
         $automatic=$apply && ($_POST['continue']??'')==='1';
         if ($apply && ($_POST['confirm']??'')!=='1') throw new InvalidArgumentException('Confirm automatic changes first.');
+        if ($archive && ($_POST['archive_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm the selected Resources.');
         if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
         $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,$apply);
+        if ($archive) {
+            $count=llama_resource_cleanup_archive($db,(int)$admin['id'],(array)($_POST['selected']??[]),$out);
+            $notice=$count.' Resources archived.';
+            $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,false);
+        }
     } catch (Throwable $e) {
         llama_log_caught_exception($e,'admin.resource_reconciliation');
-        $error='Reconciliation stopped. Previously saved changes are preserved. Retry the same batch.';
+        $error=$e instanceof InvalidArgumentException?$e->getMessage():'Reconciliation stopped. Previously saved changes are preserved. Review the same batch again.';
     }
 }
 $adminPageTitle='Resource Reconciliation';
@@ -46,10 +53,42 @@ require __DIR__.'/_header.php';
 <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php endif; ?>
 <?php if ($out!==null): ?>
 <h3><?= $apply?'Saved batch':'Preview batch' ?> · <?= count($out['results']) ?> Resources</h3>
-<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Resource</th><th><?= $apply?'Changes saved':'Supported changes' ?></th><th>Review / remaining work</th></tr></thead><tbody>
-<?php foreach ($out['results'] as $row): ?><tr><td><?= $e($row['name']) ?> (#<?= (int)$row['id'] ?>)</td>
-<td><?= $e(implode('; ',$row['changes'])?:'None') ?></td><td><?= $e($row['reason']) ?></td></tr><?php endforeach; ?>
+<?php if ($notice!==''): ?><p role="status"><?= $e($notice) ?></p><?php endif; ?>
+<?php
+$groups=[];
+foreach ($out['results'] as $row) $groups[$row['category']][]=$row;
+?>
+<div class="admin-user-form-actions">
+<?php foreach ($groups as $category=>$items): ?><span><?= $e($category) ?>: <?= count($items) ?></span><?php endforeach; ?>
+</div>
+<?php if (!$apply): ?>
+<form method="post" action="<?= $e('/resource-reconciliation.php?region='.rawurlencode($region).'&after='.$after) ?>" id="cleanup-archive-form">
+<input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+<?php endif; ?>
+
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><?php if (!$apply): ?><th>Archive</th><?php endif; ?><th>Resource</th><th><?= $apply?'Changes saved':'Supported changes' ?></th><th>Review / remaining work</th></tr></thead><tbody>
+<?php foreach (['Archive review','Place match','Supported cleanup','Place review','Needs location research','Needs review'] as $category):
+    foreach ($groups[$category]??[] as $row): ?>
+<tr><?php if (!$apply): ?><td><?php if ($row['archive_token']): ?><input type="checkbox" name="selected[]" value="<?= $e($row['id'].':'.$row['archive_token']) ?>" data-archive-review="<?= $category==='Archive review'?'1':'0' ?>" aria-label="<?= $e('Archive '.$row['name']) ?>"><?php endif; ?></td><?php endif; ?>
+<td><?= $e($row['name']) ?><br><a href="/resources.php?id=<?= (int)$row['id'] ?>" target="_blank" rel="noopener">Manage</a>
+<?php if (preg_match('~^(node|way|relation)/[1-9][0-9]{0,19}$~D',(string)$row['source_external_id'])): ?>
+ · <a href="https://www.openstreetmap.org/<?= $e($row['source_external_id']) ?>" target="_blank" rel="noopener">OSM</a><?php endif; ?>
+<?php if (is_numeric($row['latitude']) && is_numeric($row['longitude'])): ?>
+ · <a href="https://www.google.com/maps/search/?api=1&amp;query=<?= $e(rawurlencode($row['latitude'].','.$row['longitude'])) ?>" target="_blank" rel="noopener">Map</a><?php endif; ?>
+</td><td><?= $e(implode('; ',$row['changes'])?:'None') ?></td><td><strong><?= $e($category) ?></strong><br><?= $e($row['reason']) ?></td></tr>
+<?php endforeach; endforeach; ?>
 </tbody></table></div>
+<?php if (!$apply): ?>
+<div class="admin-user-form-actions"><button class="admin-button is-muted" type="button" id="select-archive-review">Select flagged Resources</button>
+<button class="admin-button is-muted" type="button" id="clear-archive-review">Clear selection</button></div>
+<label><input type="checkbox" name="archive_confirm" value="1" required> Archive only the selected Resources</label>
+<button class="admin-button" type="submit" name="mode" value="archive">Archive selected</button>
+</form>
+<script>
+document.getElementById('select-archive-review')?.addEventListener('click',function(){document.querySelectorAll('#cleanup-archive-form input[name="selected[]"]').forEach(function(c){c.checked=c.dataset.archiveReview==='1';});});
+document.getElementById('clear-archive-review')?.addEventListener('click',function(){document.querySelectorAll('#cleanup-archive-form input[name="selected[]"]').forEach(function(c){c.checked=false;});});
+</script>
+<?php endif; ?>
 <?php if ($out['done']): ?><p>Reached the end of the selected inventory.</p><?php endif; ?>
 <?php endif; ?>
 <?php if (!$out || !$out['done']): ?>
