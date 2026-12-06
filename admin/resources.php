@@ -955,6 +955,7 @@ $e =
 
 <?php if ($showInventory): ?>
     <div class="admin-user-form-actions">
+        <a class="admin-button" href="/resource-reconciliation.php">Resource cleanup</a>
         <a class="admin-button" href="/resource-address-enrichment.php">Missing Resource addresses</a>
         <a class="admin-button is-muted" href="<?= $archivedInventory ? '/resources.php' : '/resources.php?archived=1' ?>"><?= $archivedInventory ? 'Active Resources' : 'Archived Resources' ?></a>
     </div>

@@ -31,8 +31,13 @@ function llama_resource_reconcile_name(array $r,array $baseline,array $tags): ?s
         $street=trim((string)($tags['addr:street']??''));
         $number=trim((string)($tags['addr:housenumber']??''));
         $city=trim((string)($tags['addr:city']??$tags['addr:town']??$tags['addr:village']??''));
-        if ($street!=='' && $number!=='' && $city!=='') {
-            $title=$original.' - '.$number.' '.$street.', '.$city;
+        // Existing saved address context is also useful, even when a house number is absent.
+        $street=$street!==''?trim($number.' '.$street):trim((string)($r['street_address']??''));
+        $city=$city!==''?$city:trim((string)($r['city']??''));
+        $state=trim((string)($r['state_region']??''));
+        $location=implode(', ',array_filter([$street,$city,$state],static fn($v)=>$v!==''));
+        if (($street!=='' || $city!=='') && $location!=='') {
+            $title=$original.' - '.$location;
             if (mb_strlen($title)<=160) return $title;
         }
     }
@@ -110,6 +115,56 @@ function llama_resource_reconcile_parent(PDO $db,array $r,array $services,array 
     return ['reason'=>'Inside a Place; ownership or matching Service not confirmed'];
 }
 
+/** Only retained evidence, never guesses based on a generic amenity or distance. */
+function llama_resource_cleanup_relevance(array $r,array $tags): string
+{
+    if (in_array(strtolower(trim((string)($tags['access']??''))),['private','no','employees','members','residents','customers','permit'],true)
+        || in_array($r['access_policy']??'unknown',['restricted','customers','members','registered_guests'],true))
+        return 'Restricted access';
+    foreach (['disused','abandoned','construction','demolished'] as $key)
+        if (strtolower((string)($tags[$key]??''))==='yes') return 'Closed or inactive source';
+    if (strtolower(trim((string)($tags['opening_hours']??'')))==='closed') return 'Closed or inactive source';
+    // Same-object context only. A nearby zoo or school is not proof of ownership.
+    if (in_array(strtolower((string)($tags['tourism']??'')),['zoo','theme_park'],true)
+        || in_array(strtolower((string)($tags['amenity']??'')),['school','college','university','kindergarten'],true))
+        return 'Potentially unsuitable venue';
+    if (in_array(strtolower((string)($tags['highway']??'')),['path','footway','steps'],true)
+        || strtolower((string)($tags['motor_vehicle']??''))==='no')
+        return 'Possible pedestrian-only access';
+    return '';
+}
+
+/** Archive only exact rows explicitly selected from a fresh preview.
+ * Revalidate the displayed snapshot and leave all service/history data intact. */
+function llama_resource_cleanup_archive(PDO $db,int $actor,array $selected,array $preview): int
+{
+    if ($actor<1 || !$selected || count($selected)>25 || $db->inTransaction()) throw new InvalidArgumentException('Choose up to 25 reviewed Resources.');
+    $allowed=[];
+    foreach ($preview['results']??[] as $row) if (!empty($row['archive_token'])) $allowed[(string)$row['id']]=$row['archive_token'];
+    $db->beginTransaction();
+    try {
+        $read=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
+        $write=$db->prepare('UPDATE resources SET is_active=0,updated_by=? WHERE id=? AND is_active=1');
+        $count=0;$seen=[];
+        foreach ($selected as $item) {
+            if (!is_string($item) || !preg_match('/^([1-9][0-9]*):([a-f0-9]{64})$/D',$item,$m) || isset($seen[$m[1]])
+                || !isset($allowed[$m[1]]) || !hash_equals($allowed[$m[1]],$m[2])) throw new InvalidArgumentException('Review the current batch again before archiving.');
+            $seen[$m[1]]=true;$read->execute([$m[1]]);$r=$read->fetch(PDO::FETCH_ASSOC);
+            if (!$r || !$r['is_active'] || !empty($r['parent_place_id']) || !empty($r['verified_at'])
+                || !hash_equals(llama_resource_cleanup_token($r),$m[2])) throw new RuntimeException('A Resource changed after preview. Review again.');
+            $write->execute([$actor,$m[1]]);$count+=$write->rowCount();
+            admin_users_audit($db,$actor,null,'resource.cleanup_archived','Admin archived a reviewed imported Resource.',
+                ['resource_id'=>(int)$m[1],'source_external_id'=>$r['source_external_id']]);
+        }
+        $db->commit();return $count;
+    } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
+}
+
+function llama_resource_cleanup_token(array $r): string
+{
+    return hash('sha256',json_encode($r,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE));
+}
+
 function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply): array
 {
     if ($actor<1 || $after<0 || !llama_resource_reconcile_ready($db)) throw new InvalidArgumentException('Resource reconciliation unavailable.');
@@ -133,8 +188,15 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             // Lock the Resource, then recheck the exact source identity and state.
             $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
             $lock->execute([$id]); $r=$lock->fetch(PDO::FETCH_ASSOC);
-            $result=['id'=>$id,'name'=>$snapshot['name'],'changes'=>[],'reason'=>''];
-            if (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
+            $result=['id'=>$id,'name'=>$r['name']??$snapshot['name'],'changes'=>[],'reason'=>'','category'=>'Needs review','archive_token'=>null,
+                'latitude'=>$r['latitude']??$snapshot['latitude'],'longitude'=>$r['longitude']??$snapshot['longitude'],'source_external_id'=>$r['source_external_id']??$snapshot['source_external_id']];
+            $relevance=$r?llama_resource_cleanup_relevance($r,$tags):'';
+            if ($r && !empty($r['is_active']) && empty($r['parent_place_id']) && empty($r['verified_at'])
+                && ($r['source_provider']??'')==='OpenStreetMap') $result['archive_token']=llama_resource_cleanup_token($r);
+            if ($relevance!=='') {
+                $result['category']='Archive review';
+                $result['reason']=$relevance;
+            } elseif (!$r || !llama_resource_reconcile_source_valid($r,$baseline,$tags)
                 || in_array($snapshot['source_review_reason']??'',['Resource identity or status changed','Resource coordinates edited since import','OSM node moved; confirm location','Source indicates changed access or closure'],true)) {
                 $result['reason']='Changed, verified, restricted or inactive source record';
             } else {
@@ -157,6 +219,7 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                     } else $result['reason']='Link could not be safely saved';
                 } else {
                     $result['reason']=$parent['reason']??'';
+                    if ($result['reason']==='') $result['reason']='No verified Place match';
                     $name=llama_resource_reconcile_name($r,$baseline,$tags);
                     if ($name!==null) {
                         $slug=llama_resource_slug($name);
@@ -175,6 +238,9 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                         VALUES (?,?,"unknown","unknown",?,1)')->execute([$id,$service,$order++]);
                     $result['changes'][]='Add '.llama_resource_service_types()[$service].' ('.$tag.'=yes)';
                 }
+                if ($result['changes']) $result['category']=isset($parent['place_id'])?'Place match':'Supported cleanup';
+                elseif (isset($parent['reason'])) $result['category']='Place review';
+                else $result['category']='Needs location research';
                 if (!$result['changes'] && $result['reason']==='') $result['reason']='No supported changes in cached data';
                 if ($apply && $result['changes']) admin_users_audit($db,$actor,null,'research_scout.resource_reconciled',
                     'Reconciled existing Resource using local source evidence.',
