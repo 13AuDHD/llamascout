@@ -12,7 +12,7 @@ $db->exec("CREATE TABLE place_facility_facts (place_id INT PRIMARY KEY,official_
 $db->exec("CREATE TABLE nps_raw_records (resource_type VARCHAR(30),park_code VARCHAR(4),record_id VARCHAR(128),record_name VARCHAR(255),source_json LONGTEXT,source_hash VARCHAR(64),source_url VARCHAR(1024),PRIMARY KEY(resource_type,park_code,record_id)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE nps_ridb_review_events (id INT AUTO_INCREMENT PRIMARY KEY,nps_record_id VARCHAR(128),nps_park_code VARCHAR(4),decision VARCHAR(30),ridb_facility_id VARCHAR(30),nps_source_hash VARCHAR(64)) ENGINE=InnoDB");
 $raw=['id'=>'nps-willow-fixture','name'=>'Willow Beach fixture','description'=>'Example official campground','latitude'=>'35.87','longitude'=>'-114.66','reservationUrl'=>'https://example.org/reserve','addresses'=>[['type'=>'Physical','city'=>'Willow Beach','stateCode'=>'AZ','postalCode'=>'86445','line1'=>'Example road']],'campsites'=>['totalSites'=>'37']];
-$insert=$db->prepare("INSERT INTO nps_raw_records VALUES ('campgrounds',?,?,?,?,?)");
+$insert=$db->prepare("INSERT INTO nps_raw_records VALUES ('campgrounds',?,?,?,?,?,?)");
 $encode=static fn(array $r):string=>json_encode($r,JSON_THROW_ON_ERROR);
 $json=$encode($raw); $insert->execute(['lake',$raw['id'],$raw['name'],$json,hash('sha256',$json),'https://www.nps.gov/fixture']);
 $plan=llama_nps_import_plan($db,$db,'lake',$raw['id']);
