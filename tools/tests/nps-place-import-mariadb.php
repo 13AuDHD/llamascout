@@ -343,3 +343,37 @@ try { llama_public_lands_usfs_publish($db,$db,'test-usfs-2',1,$otherPlan['signat
 catch (RuntimeException $e) { $held=true; }
 verify($held,'A different USFS identity needs manual review before attaching');
 echo "PASS: bounded USFS campground cache, publication and source identity\n";
+
+
+require_once dirname(__DIR__,2).'/app/public-lands-blm.php';
+$blmFixture=['attributes'=>['GlobalID'=>'{11111111-2222-3333-4444-555555555555}','FET_TYPE'=>1,
+    'FET_SUBTYPE'=>'Campground','FET_NAME'=>'BLM Fixture Campground','ADMIN_ST'=>'AZ',
+    'DESCRIPTION'=>'Official BLM fixture','WEB_LINK'=>'https://www.blm.gov/visit/example'],
+    'geometry'=>['rings'=>[[[-112.1,32.1],[-112.1,32.2],[-112.0,32.2],[-112.0,32.1],[-112.1,32.1]]]]];
+$blmId='11111111-2222-3333-4444-555555555555';
+verify(llama_public_lands_cache_blm($db,[$blmFixture])===1,'Official BLM polygon cached by stable GlobalID');
+$blmPlan=llama_public_lands_blm_plan($db,$db,$blmId);
+verify($blmPlan['geometry']['polygon']!==null && $blmPlan['placeType']==='developed-campground','Simple BLM campground polygon compatible');
+verify($blmPlan['fields']['places']['state']===null,'Administrative state is not treated as a physical address');
+$db->exec("ALTER TABLE place_map_features MODIFY id INT AUTO_INCREMENT, ADD source_type VARCHAR(30), ADD accuracy_m DOUBLE, ADD created_by INT, ADD updated_by INT, ADD verified_at DATETIME, ADD sort_order INT, ADD created_at DATETIME, ADD updated_at DATETIME");
+$db->exec("CREATE TABLE IF NOT EXISTS place_map_area_details (feature_id INT PRIMARY KEY)");
+$db->exec("CREATE TABLE IF NOT EXISTS place_map_feature_rates (feature_id INT)");
+$blmResult=llama_public_lands_publish($db,$db,$blmId,1,$blmPlan['signature'],true,0,'blm',true);
+verify($blmResult['created'] && $blmResult['boundary_id']>0,'One BLM Place and explicit boundary published');
+verify((int)$db->query("SELECT COUNT(*) FROM place_map_features WHERE place_id=".(int)$blmResult['place_id']." AND feature_type='place_boundary' AND ST_SRID(geometry)=4326")->fetchColumn()===1,'Official boundary saved by canonical map writer');
+verify(llama_nps_import_existing_link($db,'blm',$blmId)['name']==='BLM Fixture Campground','BLM source link preserved');
+verify(!llama_public_lands_publish($db,$db,$blmId,1,$blmPlan['signature'],true,0,'blm',true)['created'],'Repeat BLM import creates no duplicate');
+$general=$blmFixture;$general['attributes']['FET_TYPE']=4;$general['attributes']['FET_SUBTYPE']='SRMA';$general['attributes']['FET_NAME']='Generic Recreation Management Area';
+verify(llama_public_lands_cache_blm($db,[$general])===0,'General BLM management area never becomes a camping Place');
+$ltva=$blmFixture;$ltva['attributes']['GlobalID']='{22222222-2222-3333-4444-555555555555}';$ltva['attributes']['FET_NAME']='Example Long Term Visitor Area';$ltva['attributes']['FET_TYPE']=4;
+$ltva['geometry']['rings'][]=[[-112.08,32.12],[-112.02,32.12],[-112.02,32.18],[-112.08,32.18],[-112.08,32.12]];
+verify(llama_public_lands_cache_blm($db,[$ltva])===1,'Named LTVA accepted');
+$ltvaPlan=llama_public_lands_blm_plan($db,$db,'22222222-2222-3333-4444-555555555555');
+verify($ltvaPlan['placeType']==='dispersed-camping' && $ltvaPlan['geometry']['polygon']===null && $ltvaPlan['geometry']['rings']===2,'LTVA classified, hole retained without lossy boundary publication');
+[$px,$py]=$ltvaPlan['geometry']['point'];
+verify(!($px>-112.08 && $px<-112.02 && $py>32.12 && $py<32.18),'Derived reference point does not fall inside the excluded hole');
+$held=false;
+try {llama_public_lands_publish($db,$db,'22222222-2222-3333-4444-555555555555',1,$ltvaPlan['signature'],true,0,'blm',true);}
+catch (RuntimeException $e) {$held=str_contains($e->getMessage(),'geometry review');}
+verify($held && llama_nps_import_existing_link($db,'blm','22222222-2222-3333-4444-555555555555')===null,'Unsupported boundary request rolls back entire publication');
+echo "PASS: BLM camping catalog, canonical boundary, complex geometry protection\n";
