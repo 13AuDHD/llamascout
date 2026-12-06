@@ -7,6 +7,10 @@ on:
       - '.github/workflows/nps-enrichment-smoke.yml'
       - 'app/nps-batch-fill.php'
       - 'app/nps-place-fill.php'
+      - 'app/nps-photo-policy.php'
+      - 'tools/migrations/20261205_nps_photo_attribution.sql'
+      - 'app/places.php'
+      - 'partials/place/gallery.php'
       - 'app/nps-place-import.php'
       - 'admin/nps-place-import.php'
       - 'tools/tests/nps-place-import-mariadb.php'
@@ -22,6 +26,10 @@ on:
       - '.github/workflows/nps-enrichment-smoke.yml'
       - 'app/nps-batch-fill.php'
       - 'app/nps-place-fill.php'
+      - 'app/nps-photo-policy.php'
+      - 'tools/migrations/20261205_nps_photo_attribution.sql'
+      - 'app/places.php'
+      - 'partials/place/gallery.php'
       - 'app/nps-place-import.php'
       - 'admin/nps-place-import.php'
       - 'tools/tests/nps-place-import-mariadb.php'
@@ -58,6 +66,7 @@ jobs:
       - name: PHP syntax
         run: |
           php -l app/nps.php
+          php -l app/nps-photo-policy.php
           php -l app/nps-place-fill.php
           php -l app/nps-batch-fill.php
           php -l app/nps-publication-readiness.php

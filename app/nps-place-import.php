@@ -72,7 +72,9 @@ function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id): arra
     // Bind confirmation to the exact cached source and visible candidate set.
     $signature=hash('sha256',json_encode([$park,$id,$source['source_hash'],$linked,$reviews,$candidates,$blockers],JSON_THROW_ON_ERROR));
     return ['source'=>$source,'name'=>$name,'fields'=>$fields,'linked'=>$linked,
-        'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature];
+        'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature,
+        'photos'=>llama_nps_fill_images($raw),'photo_storage_ready'=>llama_place_photo_attribution_ready($db),
+        'photos_source_count'=>count((array)($raw['images'] ?? []))];
 }
 
 function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int $actor,string $signature,bool $distinct): array
@@ -118,12 +120,39 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         $q=$db->prepare('INSERT INTO place_status_history (place_id,old_status,new_status,reason,changed_by)
             VALUES (?,NULL,?,?,?)');
         $q->execute([$placeId,'active','Imported from NPS campground '.$id.'.',$actor]);
+        $photosAdded=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,$url);
         $db->commit();
-        return ['place_id'=>$placeId,'created'=>true];
+        return ['place_id'=>$placeId,'created'=>true,'photos_added'=>$photosAdded];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
     } finally {
         $release=$db->prepare('SELECT RELEASE_LOCK(?)'); $release->execute([$lockName]);
+    }
+}
+
+/** Append eligible photos to an exactly linked active NPS Place. */
+function llama_nps_import_linked_photos(PDO $cache,PDO $db,string $park,string $id,int $actor,string $signature): array
+{
+    if ($actor<1 || $db->inTransaction()) throw new InvalidArgumentException('Authorized import required.');
+    $db->beginTransaction();
+    try {
+        $plan=llama_nps_import_plan($cache,$db,$park,$id);
+        if (!$plan['linked'] || !hash_equals($plan['signature'],$signature))
+            throw new RuntimeException('Source or Place changed. Inspect again.');
+        if (!$plan['photo_storage_ready']) throw new RuntimeException('Install the photo attribution migration first.');
+        $placeId=(int)$plan['linked']['id'];
+        $q=$db->prepare('SELECT status FROM places WHERE id=? FOR UPDATE');
+        $q->execute([$placeId]);
+        if (!in_array($q->fetchColumn(),['active','featured'],true))
+            throw new RuntimeException('Archived or inactive Places are not modified.');
+        $link=llama_nps_import_existing_link($db,'nps',$id);
+        if ((int)($link['id'] ?? 0)!==$placeId) throw new RuntimeException('Source link changed. Inspect again.');
+        $added=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,(string)$plan['source']['source_url']);
+        $db->commit();
+        return ['place_id'=>$placeId,'created'=>false,'photos_added'=>$added];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
     }
 }

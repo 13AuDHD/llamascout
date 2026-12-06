@@ -30,6 +30,8 @@ if ($canPreviewPlacePhotos && $galleryImages):
                         class="place-photo-thumb<?= !empty($image['is_featured']) ? ' is-featured' : '' ?>"
                         type="button"
                         data-gallery-open="<?= (int) $index ?>"
+                        data-photo-caption="<?= place_h((string)($image['photo_caption'] ?? '')) ?>"
+                        data-photo-credit="<?= place_h((string)($image['photo_credit'] ?? '')) ?>"
                         aria-label="Open photo <?= (int) $index + 1 ?> of <?= count($galleryImages) ?>"
                     >
                         <img
@@ -57,6 +59,11 @@ if ($canPreviewPlacePhotos && $galleryImages):
                 <?php endif; ?>
             <?php endforeach; ?>
         </div>
+        <?php $photoCredits = array_values(array_unique(array_filter(array_map(
+            static fn(array $image): string => trim((string)($image['photo_credit'] ?? '')), $galleryImages)))); ?>
+        <?php if ($photoCredits): ?>
+            <p class="place-photo-gallery-help">Photo credits: <?= place_h(implode(' · ', $photoCredits)) ?></p>
+        <?php endif; ?>
         <p class="place-photo-gallery-help">
             <?= $canOpenPlaceGallery
                 ? 'Tap a photo to see it larger.'

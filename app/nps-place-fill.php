@@ -1,6 +1,7 @@
 <?php
 
 declare(strict_types=1);
+require_once __DIR__ . '/nps-photo-policy.php';
 
 /**
  * NPS campground enrichment for a previously confirmed RIDB Place.
@@ -105,20 +106,15 @@ function llama_nps_fill_images(array $nps): array
 {
     $images = [];
     foreach ((array) ($nps['images'] ?? []) as $image) {
-        if (!is_array($image)) {
-            continue;
-        }
-        $url = trim((string) ($image['url'] ?? ''));
-        if (strlen($url) > 2048 || !preg_match('~^https://[^\s]+$~i', $url)) {
-            continue;
-        }
+        if (!is_array($image) || !llama_nps_photo_eligible($image)) continue;
+        $url = trim((string) $image['url']);
         $images[$url] = [
             'url' => $url,
             'alt' => llama_nps_fill_text($image['altText'] ?? $image['title'] ?? $nps['name'] ?? null),
+            'credit' => trim((string)$image['credit']),
+            'caption' => llama_nps_fill_text($image['caption'] ?? $image['title'] ?? null),
         ];
-        if (count($images) >= 50) {
-            break;
-        }
+        if (count($images)>=50) break;
     }
     return array_values($images);
 }
@@ -259,26 +255,14 @@ function llama_nps_fill_apply(PDO $npsDb, PDO $db, string $park, string $npsId, 
         $url = preg_match('~^https://~i', $pair['source_url']) ? $pair['source_url'] : null;
         $link->execute([$pair['place_id'], 'nps', 'campground', $pair['nps_id'], $url]);
 
-        $sort = $db->prepare('SELECT COALESCE(MAX(sort_order), -1) FROM place_images WHERE place_id = ?');
-        $sort->execute([$pair['place_id']]);
-        $order = (int) $sort->fetchColumn() + 1;
-        $featured = $db->prepare('SELECT COUNT(*) FROM place_images WHERE place_id = ? AND is_featured = 1');
-        $featured->execute([$pair['place_id']]);
-        $hasFeatured = (int) $featured->fetchColumn() > 0;
-        $insert = $db->prepare('INSERT INTO place_images
-            (place_id, src, alt_text, is_featured, sort_order, uploaded_by)
-            VALUES (?, ?, ?, ?, ?, ?)');
+        $photosAdded=0;
         if ($includePhotos) {
-            foreach ($preview['images_new'] as $image) {
-                $insert->execute([$pair['place_id'], $image['url'], $image['alt'] ?? $pair['place_name'],
-                    $hasFeatured ? 0 : 1, $order++, $userId > 0 ? $userId : null]);
-                $hasFeatured = true;
-            }
+            $photosAdded=llama_nps_photo_append($db,(int)$pair['place_id'],$preview['images_new'],$userId,$url);
         }
         $db->commit();
         return ['place_id' => $pair['place_id'], 'place_name' => $pair['place_name'],
             'fields_filled' => count($preview['fill']), 'fields_skipped' => count($preview['conflict']),
-            'photos_added' => $includePhotos ? count($preview['images_new']) : 0,
+            'photos_added' => $photosAdded,
             'photos_already_present' => $preview['images_existing']];
     } catch (Throwable $error) {
         if ($db->inTransaction()) {
