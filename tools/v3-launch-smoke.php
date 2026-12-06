@@ -3211,6 +3211,14 @@ $check('Community ratings distinguish observations, facts and derived values', s
     $js = file_get_contents(dirname(__DIR__).'/js/place-campsites.js');
     $assert(str_contains($js,'rating >= 0 && rating <= 5') && str_contains($js,'length:5') && str_contains($js,'value.trim() !==') && str_contains($js,'Number.isFinite(rating)'),
         'Signal renderer accepts zero and fractional scores, while missing data stays unknown.');
+    $css = file_get_contents(dirname(__DIR__).'/css/site/features/place-campsites.css');
+    $assert(str_contains($css,'background:color-mix(in srgb,var(--cell-active-color,var(--text)) var(--cell-fill,0%)')
+        && !preg_match('/\\.place-campsite-cell-signal[^{}]*\\{[^{}]*linear-gradient/s',$css),
+        'Fractional Site signal bars must shade full height rather than create a shorter filled bar.');
+    foreach ([2=>7,3=>10,4=>13,5=>16] as $bar=>$height) {
+        $assert(str_contains($css,'.cell-bar:nth-child('.$bar.') {height:'.$height.'px;}'),
+            'Site signal bars must retain increasing heights.');
+    }
 });
 
 $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warnings', static function () use ($assert): void {
