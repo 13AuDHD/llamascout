@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/nps-place-fill.php';
 require_once __DIR__ . '/nps-report-mapping.php';
+require_once __DIR__ . '/nps-rates-seasons.php';
 require_once __DIR__ . '/moderation.php';
 
 /** Work from the already acquired NPS cache. No API calls or inferred Site inventory. */
@@ -76,7 +77,8 @@ function llama_nps_import_plan(PDO $cache,PDO $db,string $park,string $id): arra
         'candidates'=>$candidates,'ridb_ids'=>$ridbIds,'blockers'=>$blockers,'signature'=>$signature,
         'photos'=>llama_nps_fill_images($raw),'photo_storage_ready'=>llama_place_photo_attribution_ready($db),
         'photos_source_count'=>count((array)($raw['images'] ?? [])),
-        'report_candidates'=>llama_nps_report_candidates($raw)];
+        'report_candidates'=>llama_nps_report_candidates($raw),
+        'rate_plan'=>llama_nps_rate_plan($raw),'season_candidate'=>llama_nps_season_candidate($raw)];
 }
 
 function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int $actor,string $signature,bool $distinct): array
@@ -124,8 +126,10 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         $q->execute([$placeId,'active','Imported from NPS campground '.$id.'.',$actor]);
         $photosAdded=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,$url);
         $report=llama_nps_report_apply($db,$placeId,$actor,$plan['source']);
+        $rates=llama_nps_rates_apply($db,$placeId,$actor,$plan['source']);
+        $seasons=llama_nps_season_apply($db,$placeId,$actor,$plan['source']);
         $db->commit();
-        return ['place_id'=>$placeId,'created'=>true,'photos_added'=>$photosAdded,'answers_added'=>$report['applied'],'answers_skipped'=>$report['skipped']];
+        return ['place_id'=>$placeId,'created'=>true,'photos_added'=>$photosAdded,'answers_added'=>$report['applied'],'answers_skipped'=>$report['skipped'],'rates_added'=>$rates,'seasons_added'=>$seasons];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
@@ -153,8 +157,10 @@ function llama_nps_import_linked_photos(PDO $cache,PDO $db,string $park,string $
         if ((int)($link['id'] ?? 0)!==$placeId) throw new RuntimeException('Source link changed. Inspect again.');
         $added=llama_nps_photo_append($db,$placeId,$plan['photos'],$actor,(string)$plan['source']['source_url']);
         $report=$includeReport ? llama_nps_report_apply($db,$placeId,$actor,$plan['source']) : ['applied'=>0,'skipped'=>0];
+        $rates=$includeReport ? llama_nps_rates_apply($db,$placeId,$actor,$plan['source']) : 0;
+        $seasons=$includeReport ? llama_nps_season_apply($db,$placeId,$actor,$plan['source']) : 0;
         $db->commit();
-        return ['place_id'=>$placeId,'created'=>false,'photos_added'=>$added,'answers_added'=>$report['applied'],'answers_skipped'=>$report['skipped']];
+        return ['place_id'=>$placeId,'created'=>false,'photos_added'=>$added,'answers_added'=>$report['applied'],'answers_skipped'=>$report['skipped'],'rates_added'=>$rates,'seasons_added'=>$seasons];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;

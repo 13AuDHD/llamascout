@@ -21,11 +21,11 @@ try {
             throw new InvalidArgumentException('Session expired. Reload before importing.');
         if ($action==='import_photos' || $action==='enrich') {
             $result=llama_nps_import_linked_photos($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),(string)($_POST['signature'] ?? ''),$action==='enrich');
-            $notice='Added '.(int)$result['photos_added'].' credited NPS photos and '.(int)$result['answers_added'].' Scout Report answers. Existing data preserved.';
+            $notice='Added '.(int)$result['photos_added'].' credited NPS photos and '.(int)$result['answers_added'].' Scout Report answers, '.(int)$result['rates_added'].' rates and '.(int)$result['seasons_added'].' operating seasons. Existing data preserved.';
         } else {
             $result=llama_nps_import_create($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),
                 (string)($_POST['signature'] ?? ''),($_POST['distinct'] ?? '')==='1');
-            $notice=$result['created'] ? 'Place imported from the existing NPS cache. '.(int)($result['photos_added'] ?? 0).' credited photos and '.(int)($result['answers_added'] ?? 0).' Scout Report answers added.' : 'Source is already linked; existing Place preserved.';
+            $notice=$result['created'] ? 'Place imported from the existing NPS cache. '.(int)($result['photos_added'] ?? 0).' credited photos and '.(int)($result['answers_added'] ?? 0).' Scout Report answers, '.(int)($result['rates_added'] ?? 0).' rates and '.(int)($result['seasons_added'] ?? 0).' operating seasons added.' : 'Source is already linked; existing Place preserved.';
         }
     }
     if ($id!=='') $plan=llama_nps_import_plan($cache,$db,$park,$id);
@@ -72,6 +72,22 @@ require __DIR__.'/_header.php';
     <?php if ($plan['report_candidates']): ?><dl><?php foreach ($plan['report_candidates'] as $item): ?>
         <dt><?= moderation_e($item['label']) ?></dt><dd><?= moderation_e(is_array($item['evidence']) ? implode('; ',array_map('strval',$item['evidence'])) : (string)$item['evidence']) ?> <small><?= moderation_e($item['path']) ?></small></dd>
     <?php endforeach; ?></dl><?php endif; ?>
+    <h3>Rates &amp; operating seasons</h3>
+    <?php if ($plan['rate_plan']['entries']): ?>
+        <p><?= count($plan['rate_plan']['rows']) ?> supported rate rows. <?= $plan['rate_plan']['held'] ? 'Ambiguous or conflicting fees require review; no rates will be automatically published.' : 'Existing pricing is preserved.' ?></p>
+        <dl><?php foreach ($plan['rate_plan']['entries'] as $fee): ?>
+            <dt><?= moderation_e($fee['title']) ?> · <?= moderation_e($fee['cost']) ?></dt>
+            <dd><?= moderation_e($fee['description']) ?> <?= $fee['candidate'] ? '' : '(Review required)' ?></dd>
+        <?php endforeach; ?></dl>
+    <?php else: ?><p>No published fees in the source record.</p><?php endif; ?>
+    <?php if ($plan['season_candidate']): ?>
+        <p>Explicit annual operating season: <?= moderation_e($plan['season_candidate']['start_mmdd'].' to '.$plan['season_candidate']['end_mmdd']) ?>. Existing seasons are preserved.</p>
+    <?php else: ?><p>No unambiguous recurring operating season found. Weekly hours are not seasonal dates.</p><?php endif; ?>
+    <?php foreach ((array)($plan['source']['raw']['operatingHours'] ?? []) as $hours): if (!is_array($hours)) continue; ?>
+        <p><strong><?= moderation_e((string)($hours['name'] ?? 'Official operating hours')) ?></strong> <?= moderation_e((string)($hours['description'] ?? '')) ?></p>
+        <?php if (!empty($hours['exceptions'])): ?><p>Source exceptions require review; no closures are generated automatically.</p><?php endif; ?>
+    <?php endforeach; ?>
+    <?php if ($plan['linked']): ?><p><a href="/campsite-pricing.php?place_id=<?= (int)$plan['linked']['id'] ?>">Manage Rates &amp; Closures</a></p><?php endif; ?>
     <h3>Place photos</h3>
     <p><?= count($plan['photos']) ?> eligible NPS photos of <?= (int)$plan['photos_source_count'] ?> source images. Unclear or third-party credits are not imported.</p>
     <?php if (!$plan['photo_storage_ready']): ?><p>Photo attribution migration required. Place import can continue without photos.</p><?php endif; ?>
@@ -80,7 +96,7 @@ require __DIR__.'/_header.php';
     <?php endforeach; ?></ul><?php endif; ?>
     <?php if ($plan['linked']): ?>
         <p>Already linked: <a href="/place.php?id=<?= (int)$plan['linked']['id'] ?>"><?= moderation_e($plan['linked']['name']) ?></a> (<?= moderation_e($plan['linked']['status']) ?>).</p>
-        <?php if (($plan['report_candidates'] || ($plan['photo_storage_ready'] && $plan['photos'])) && in_array($plan['linked']['status'],['active','featured'],true)): ?>
+        <?php if (($plan['report_candidates'] || $plan['rate_plan']['rows'] || $plan['season_candidate'] || ($plan['photo_storage_ready'] && $plan['photos'])) && in_array($plan['linked']['status'],['active','featured'],true)): ?>
             <form method="post" action="/nps-place-import.php">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="action" value="enrich">
@@ -88,7 +104,7 @@ require __DIR__.'/_header.php';
                 <input type="hidden" name="id" value="<?= moderation_e($id) ?>">
                 <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
                 <input type="hidden" name="signature" value="<?= moderation_e($plan['signature']) ?>">
-                <button class="admin-button" type="submit">Fill missing NPS facts and photos</button>
+                <button class="admin-button" type="submit">Fill missing NPS facts, photos and rates</button>
             </form>
         <?php endif; ?>
     <?php else: ?>

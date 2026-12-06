@@ -108,6 +108,9 @@ function llama_nps_report_candidates(array $raw): array
     // The weekly normal schedule is not an annual season or a live opening.
     $hours=$raw['operatingHours'] ?? null;
     if (is_array($hours) && count($hours)===1 && is_array($hours[0] ?? null)) {
+        $description=rtrim(llama_nps_report_token($hours[0]['description'] ?? null),'.');
+        if (in_array($description,['open year-round','open year round','the campground is open year-round','the campground is open year round','campground is open year-round','campground is open year round'],true))
+            $add('place_open_year_round','1','operatingHours.0.description',$hours[0]['description']);
         $standard=$hours[0]['standardHours'] ?? [];
         $days=['monday','tuesday','wednesday','thursday','friday','saturday','sunday'];
         if (is_array($standard) && count(array_filter($days,static fn($d)=>llama_nps_report_token($standard[$d] ?? null)==='all day'))===7)
