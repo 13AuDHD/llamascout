@@ -315,3 +315,31 @@ verify((int)$db->query("SELECT COUNT(*) FROM resources r JOIN resource_services 
 verify(llama_ridb_camp_hosts_import($db,$db,$combined,1,'10101')===['added'=>0,'existing'=>2,'held'=>1],'Repeated Host import does not duplicate Resources');
 verify($db->query("SELECT site_name FROM place_campsites WHERE id=9901")->fetchColumn()==='Curated Site','Existing Site preserved for review');
 echo "PASS: canonical RIDB Camp Host Resources, coordinates and idempotence\n";
+
+
+require_once dirname(__DIR__,2).'/app/public-lands-import.php';
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261206_public_lands_reference.sql'));
+$usfsFixture=['attributes'=>['site_cn'=>'test-usfs-1','site_name'=>'USFS Fixture Campground','site_type'=>'CAMPGROUND',
+    'recarea_name'=>'USFS Fixture Campground','recarea_description'=>'Official fixture description','states_spanned'=>'AZ',
+    'usda_portal_url'=>'https://www.fs.usda.gov/example','fee_description'=>'$20 nightly'],
+    'geometry'=>['x'=>-110.555,'y'=>34.555]];
+verify(llama_public_lands_cache_usfs($db,[$usfsFixture])===1,'USFS exact source cached');
+$usfsPlan=llama_public_lands_usfs_plan($db,$db,'test-usfs-1');
+verify(!$usfsPlan['linked'] && !$usfsPlan['blockers'],'USFS fixture ready for review');
+$usfsResult=llama_public_lands_usfs_publish($db,$db,'test-usfs-1',1,$usfsPlan['signature'],true);
+$usfsPlace=$usfsResult['place_id'];
+verify($usfsResult['created'] && $usfsPlace>0,'Reviewed USFS campground creates one Place');
+verify($db->query("SELECT description FROM places WHERE id=".$usfsPlace)->fetchColumn()==='Official fixture description','Official campground description retained');
+verify((int)llama_nps_import_existing_link($db,'usfs','test-usfs-1')['id']===$usfsPlace,'USFS source identity kept separately');
+verify(!llama_public_lands_usfs_publish($db,$db,'test-usfs-1',1,$usfsPlan['signature'],true)['created'],'USFS repeated import idempotent');
+$trailhead=$usfsFixture;$trailhead['attributes']['site_cn']='trailhead';$trailhead['attributes']['site_type']='TRAILHEAD';
+verify(llama_public_lands_cache_usfs($db,[$trailhead])===0,'Trailhead never imported as campground');
+$other=$usfsFixture;$other['attributes']['site_cn']='test-usfs-2';$other['attributes']['recarea_name']='Unrelated parent';
+verify(llama_public_lands_cache_usfs($db,[$other])===1,'Second official source cached');
+$otherPlan=llama_public_lands_usfs_plan($db,$db,'test-usfs-2');
+verify($otherPlan['fields']['places']['description']===null,'Parent recreation area description is not mistaken for campground description');
+$held=false;
+try { llama_public_lands_usfs_publish($db,$db,'test-usfs-2',1,$otherPlan['signature'],true,$usfsPlace); }
+catch (RuntimeException $e) { $held=true; }
+verify($held,'A different USFS identity needs manual review before attaching');
+echo "PASS: bounded USFS campground cache, publication and source identity\n";
