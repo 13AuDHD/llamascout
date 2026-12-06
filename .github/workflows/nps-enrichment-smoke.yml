@@ -7,6 +7,9 @@ on:
       - '.github/workflows/nps-enrichment-smoke.yml'
       - 'app/nps-batch-fill.php'
       - 'app/nps-place-fill.php'
+      - 'app/nps-place-import.php'
+      - 'admin/nps-place-import.php'
+      - 'tools/tests/nps-place-import-mariadb.php'
       - 'app/nps-publication-readiness.php'
       - 'app/nps-reviewed-publication-plan.php'
       - 'admin/nps-place-fill.php'
@@ -19,6 +22,9 @@ on:
       - '.github/workflows/nps-enrichment-smoke.yml'
       - 'app/nps-batch-fill.php'
       - 'app/nps-place-fill.php'
+      - 'app/nps-place-import.php'
+      - 'admin/nps-place-import.php'
+      - 'tools/tests/nps-place-import-mariadb.php'
       - 'app/nps-publication-readiness.php'
       - 'app/nps-reviewed-publication-plan.php'
       - 'admin/nps-place-fill.php'
@@ -33,6 +39,20 @@ permissions:
 jobs:
   nps-source-enrichment:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: nps-import-test-only
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_nps_import_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - name: PHP syntax
@@ -52,3 +72,16 @@ jobs:
         run: php tools/tests/nps-publication-readiness-smoke.php
       - name: Reviewed NPS field destination and blockers
         run: php tools/tests/nps-reviewed-publication-plan-smoke.php
+
+      - name: Verify standalone Place publication on MariaDB
+        env:
+          LLAMA_NPS_IMPORT_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_nps_import_test;charset=utf8mb4
+          LLAMA_NPS_IMPORT_TEST_PASSWORD: nps-import-test-only
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql
+          fi
+          php -l app/nps-place-import.php
+          php -l admin/nps-place-import.php
+          php tools/tests/nps-place-import-mariadb.php

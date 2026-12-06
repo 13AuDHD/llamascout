@@ -312,6 +312,7 @@ require __DIR__ . '/_header.php';
 </p>
 
 <div class="admin-user-form-actions">
+<a class="admin-button is-secondary" href="/nps-place-import.php">Import NPS campgrounds</a>
 <a
     class="admin-button is-secondary"
     href="<?= moderation_e(
