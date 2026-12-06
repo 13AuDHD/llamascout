@@ -291,17 +291,17 @@
     display: none !important;
 }
 
-/* Calculated overall cell service: 0 is known no service; five bars reflect the 0–5 scale. */
+/* Calculated overall cell service: 0 is known no service; five bars reflect the 0–5 scale.
+   Fractional bars use full-height shading so a partial taller bar never looks shorter than its neighbor. */
 .place-campsite-row-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem; min-width:0; }
 .place-campsite-cell-signal { flex:none; display:inline-flex; gap:2px; align-items:flex-end; padding:3px 5px; border:1px solid var(--border); border-radius:5px; color:var(--text-muted); font-size:.65rem; line-height:1; }
-.place-campsite-cell-signal .cell-bar { width:3px; height:4px; border-radius:1px; background:linear-gradient(to top,var(--text) var(--cell-fill,0%),transparent var(--cell-fill,0%)), color-mix(in srgb,currentColor 25%,transparent); }
+.place-campsite-cell-signal .cell-bar { width:3px; height:4px; border-radius:1px; background:color-mix(in srgb,var(--cell-active-color,var(--text)) var(--cell-fill,0%),color-mix(in srgb,currentColor 25%,transparent)); }
 .place-campsite-cell-signal .cell-bar:nth-child(2) {height:7px;}
 .place-campsite-cell-signal .cell-bar:nth-child(3) {height:10px;}
 .place-campsite-cell-signal .cell-bar:nth-child(4) {height:13px;}
 .place-campsite-cell-signal .cell-bar:nth-child(5) {height:16px;}
-.place-campsite-cell-signal.is-none {color:#d97878;}
+.place-campsite-cell-signal.is-none {color:#d97878; --cell-active-color:currentColor;}
 
-.place-campsite-cell-signal.is-none .cell-bar { background:linear-gradient(to top,currentColor var(--cell-fill,0%),transparent var(--cell-fill,0%)),color-mix(in srgb,currentColor 25%,transparent); }
 
 
 .place-campsite-status-badge.is-possibly-occupied {
