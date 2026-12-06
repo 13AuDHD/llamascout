@@ -21,11 +21,11 @@ try {
             throw new InvalidArgumentException('Session expired. Reload before importing.');
         if ($action==='import_photos' || $action==='enrich') {
             $result=llama_nps_import_linked_photos($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),(string)($_POST['signature'] ?? ''),$action==='enrich');
-            $notice='Added '.(int)$result['photos_added'].' credited NPS photos and '.(int)$result['answers_added'].' Scout Report answers, '.(int)$result['rates_added'].' rates and '.(int)$result['seasons_added'].' operating seasons. Existing data preserved.';
+            $notice='Added '.(int)$result['photos_added'].' credited NPS photos and '.(int)$result['answers_added'].' Scout Report answers, '.(int)$result['rates_added'].' rates and '.(int)$result['seasons_added'].' operating seasons, '.(int)$result['resources_added'].' Resources. '.(int)$result['resources_held'].' Resource candidates held for review. Existing data preserved.';
         } else {
             $result=llama_nps_import_create($cache,$db,$park,$id,(int)($adminUser['id'] ?? 0),
                 (string)($_POST['signature'] ?? ''),($_POST['distinct'] ?? '')==='1');
-            $notice=$result['created'] ? 'Place imported from the existing NPS cache. '.(int)($result['photos_added'] ?? 0).' credited photos and '.(int)($result['answers_added'] ?? 0).' Scout Report answers, '.(int)($result['rates_added'] ?? 0).' rates and '.(int)($result['seasons_added'] ?? 0).' operating seasons added.' : 'Source is already linked; existing Place preserved.';
+            $notice=$result['created'] ? 'Place imported from the existing NPS cache. '.(int)($result['photos_added'] ?? 0).' credited photos and '.(int)($result['answers_added'] ?? 0).' Scout Report answers, '.(int)($result['rates_added'] ?? 0).' rates and '.(int)($result['seasons_added'] ?? 0).' operating seasons and '.(int)($result['resources_added'] ?? 0).' Resources added. '.(int)($result['resources_held'] ?? 0).' Resource candidates held for review.' : 'Source is already linked; existing Place preserved.';
         }
     }
     if ($id!=='') $plan=llama_nps_import_plan($cache,$db,$park,$id);
@@ -88,6 +88,23 @@ require __DIR__.'/_header.php';
         <?php if (!empty($hours['exceptions'])): ?><p>Source exceptions require review; no closures are generated automatically.</p><?php endif; ?>
     <?php endforeach; ?>
     <?php if ($plan['linked']): ?><p><a href="/campsite-pricing.php?place_id=<?= (int)$plan['linked']['id'] ?>">Manage Rates &amp; Closures</a></p><?php endif; ?>
+    <h3>Linked Resources</h3>
+    <p>Confirmed shared amenities can create linked Resources without GPS pins. Existing Resources and nearby potential duplicates are preserved. Exact locations, quantity, access and fees are not inferred.</p>
+    <?php if (!$plan['resource_preview']['ready']): ?><p>Existing linked/unmapped Resource migrations are required before creating these Resources.</p><?php endif; ?>
+    <?php if (!$plan['resource_preview']['candidates']): ?><p>No supported positive shared amenities in this source.</p><?php else: ?>
+        <ul><?php foreach ($plan['resource_preview']['candidates'] as $candidate): ?>
+            <li><?= moderation_e($candidate['name']) ?><?= $candidate['status']==='seasonal'?' (Seasonal)':'' ?>
+                <?php if (!empty($candidate['mapped_matches'])): ?> · Possible mapped duplicate; held for review:
+                    <?php foreach ($candidate['mapped_matches'] as $match): ?>
+                        <a href="/resources.php?id=<?= (int)$match['id'] ?>"><?= moderation_e($match['name']) ?></a>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </li>
+        <?php endforeach; ?></ul>
+    <?php endif; ?>
+    <?php if (!empty($result['resource_outcomes'])): ?><dl><?php foreach ($result['resource_outcomes'] as $key=>$message): ?>
+        <dt><?= moderation_e(llama_research_resource_definitions()[$key]['name'] ?? $key) ?></dt><dd><?= moderation_e($message) ?></dd>
+    <?php endforeach; ?></dl><?php endif; ?>
     <h3>Place photos</h3>
     <p><?= count($plan['photos']) ?> eligible NPS photos of <?= (int)$plan['photos_source_count'] ?> source images. Unclear or third-party credits are not imported.</p>
     <?php if (!$plan['photo_storage_ready']): ?><p>Photo attribution migration required. Place import can continue without photos.</p><?php endif; ?>
@@ -96,7 +113,7 @@ require __DIR__.'/_header.php';
     <?php endforeach; ?></ul><?php endif; ?>
     <?php if ($plan['linked']): ?>
         <p>Already linked: <a href="/place.php?id=<?= (int)$plan['linked']['id'] ?>"><?= moderation_e($plan['linked']['name']) ?></a> (<?= moderation_e($plan['linked']['status']) ?>).</p>
-        <?php if (($plan['report_candidates'] || $plan['rate_plan']['rows'] || $plan['season_candidate'] || ($plan['photo_storage_ready'] && $plan['photos'])) && in_array($plan['linked']['status'],['active','featured'],true)): ?>
+        <?php if (($plan['report_candidates'] || $plan['rate_plan']['rows'] || $plan['season_candidate'] || ($plan['resource_preview']['ready'] && $plan['resource_preview']['candidates']) || ($plan['photo_storage_ready'] && $plan['photos'])) && in_array($plan['linked']['status'],['active','featured'],true)): ?>
             <form method="post" action="/nps-place-import.php">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="action" value="enrich">
@@ -104,7 +121,7 @@ require __DIR__.'/_header.php';
                 <input type="hidden" name="id" value="<?= moderation_e($id) ?>">
                 <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
                 <input type="hidden" name="signature" value="<?= moderation_e($plan['signature']) ?>">
-                <button class="admin-button" type="submit">Fill missing NPS facts, photos and rates</button>
+                <button class="admin-button" type="submit">Fill missing NPS facts, photos, rates and Resources</button>
             </form>
         <?php endif; ?>
     <?php else: ?>
