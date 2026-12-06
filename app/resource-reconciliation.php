@@ -15,7 +15,47 @@ function llama_resource_reconcile_ready(PDO $db): bool
     } catch (PDOException $e) { return false; }
 }
 
-/** Only an import-generated title can be changed automatically. */
+/** Reconstruct the exact earlier generated titles; never strip arbitrary
+ * manually assigned names or real business names. */
+function llama_resource_reconcile_legacy_names(array $r,array $baseline,array $tags): array
+{
+    $original=trim((string)($baseline['name']??''));
+    $street=trim((string)($tags['addr:street']??''));
+    $number=trim((string)($tags['addr:housenumber']??''));
+    $city=trim((string)($tags['addr:city']??$tags['addr:town']??$tags['addr:village']??''));
+    $out=[];
+    if ($street!=='' && $number!=='' && $city!=='') $out[]=$original.' - '.$number.' '.$street.', '.$city;
+    $street=$street!==''?trim($number.' '.$street):trim((string)($r['street_address']??''));
+    $city=$city!==''?$city:trim((string)($r['city']??''));
+    $state=trim((string)($r['state_region']??''));
+    if ($street!=='' || $city!=='') $out[]=$original.' - '.implode(', ',array_filter([$street,$city,$state],static fn($v)=>$v!==''));
+    return $out;
+}
+
+function llama_resource_reconcile_road(array $r,array $tags): ?string
+{
+    $road=trim((string)($tags['addr:street']??''));
+    if ($road==='') {
+        $road=trim(explode(',',(string)($r['street_address']??''),2)[0]);
+        // A numbered road such as 25 Road is not a house number.
+        if (preg_match('/^\d+[A-Za-z]?(?:-\d+)?(?:\s+\d+\/\d+)?\s+(.+)$/uD',$road,$m)
+            && !preg_match('/^(?:road|rd\.?|street|st\.?|avenue|ave\.?|lane|ln\.?|drive|dr\.?|highway|hwy\.?|way|court|ct\.?|trail|tr\.?)$/iD',$m[1]))
+            $road=trim($m[1]);
+    }
+    if ($road==='' || mb_strlen($road)>130 || !preg_match('/\p{L}/u',$road)
+        || preg_match('/^(?:p\.?\s*o\.?\s+box|post office box)\b/i',$road)) return null;
+    return $road;
+}
+
+function llama_resource_reconcile_generic_label(array $baseline,string $identity): bool
+{
+    foreach (['potable_water','water_fill','toilet','dump_station','shower','laundry','trash','recycling'] as $service)
+        if (llama_research_resource_generic_name((string)($baseline['name']??''),$service,$identity)) return true;
+    return in_array(mb_strtolower(trim((string)($baseline['name']??''))),['propane','propane fill','propane refill','propane station'],true);
+}
+
+/** Change import-generated titles, including the previous address format.
+ * A real source name wins; city-only records stay for review. */
 function llama_resource_reconcile_name(array $r,array $baseline,array $tags): ?string
 {
     $original=trim((string)($baseline['name']??''));
@@ -23,25 +63,32 @@ function llama_resource_reconcile_name(array $r,array $baseline,array $tags): ?s
     $identity=(string)($r['source_external_id']??'');
     if ($original==='' || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$identity,$m)) return null;
     $stripped=preg_replace('/ \([^()]+ '.preg_quote($m[1],'/').' '.preg_quote($m[2],'/').'\)$/i','',$current);
-    if ($stripped!==$original) return null; // Curated or previously reconciled name.
+    $generic=llama_resource_reconcile_generic_label($baseline,$identity);
+    $legacy=$generic && in_array($current,llama_resource_reconcile_legacy_names($r,$baseline,$tags),true);
+    if ($stripped!==$original && !$legacy) return null;
     $name=trim((string)($tags['name']??''));
-    if ($name!=='' && $name!==$current && mb_strlen($name)<=160) return $name;
-    if ($name==='' && $stripped!==$current) {
-        // A location qualifier, not a source ID, distinguishes generic names.
-        $street=trim((string)($tags['addr:street']??''));
-        $number=trim((string)($tags['addr:housenumber']??''));
-        $city=trim((string)($tags['addr:city']??$tags['addr:town']??$tags['addr:village']??''));
-        // Existing saved address context is also useful, even when a house number is absent.
-        $street=$street!==''?trim($number.' '.$street):trim((string)($r['street_address']??''));
-        $city=$city!==''?$city:trim((string)($r['city']??''));
-        $state=trim((string)($r['state_region']??''));
-        $location=implode(', ',array_filter([$street,$city,$state],static fn($v)=>$v!==''));
-        if (($street!=='' || $city!=='') && $location!=='') {
-            $title=$original.' - '.$location;
-            if (mb_strlen($title)<=160) return $title;
-        }
+    if ($name!=='' && $name!==$current && mb_strlen($name)<=160
+        && (!$generic || !llama_resource_reconcile_generic_label(['name'=>$name],$identity))) return $name;
+    if (!$generic) return null;
+    $road=llama_resource_reconcile_road($r,$tags);
+    if ($road===null) return null;
+    $title=$original.' - '.$road;
+    return $title!==$current && mb_strlen($title)<=160?$title:null;
+}
+
+/** Generate stable readable suffix candidates, not source IDs. Existing
+ * names are never changed merely to make room for another Resource. */
+function llama_resource_reconcile_road_candidates(string $name,array $baseline,array $r,array $tags): array
+{
+    $label=trim((string)($baseline['name']??''));
+    $road=llama_resource_reconcile_road($r,$tags);
+    if ($road===null || $name!==$label.' - '.$road || !llama_resource_reconcile_generic_label($baseline,(string)$r['source_external_id'])) return [$name];
+    $out=[$name];
+    foreach (range('A','Z') as $letter) {
+        $candidate=$label.' '.$letter.' - '.$road;
+        if (mb_strlen($candidate)<=160) $out[]=$candidate;
     }
-    return null;
+    return $out;
 }
 
 /** Only explicit positive tags on the same OSM object establish additional
@@ -177,7 +224,7 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
     $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT 25');
     $stmt->execute($params);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
-    $results=[];
+    $results=[];$reservedSlugs=[];
     foreach ($rows as $snapshot) {
         $id=(int)$snapshot['id'];
         $after=$id;
@@ -222,12 +269,19 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                     if ($result['reason']==='') $result['reason']='No verified Place match';
                     $name=llama_resource_reconcile_name($r,$baseline,$tags);
                     if ($name!==null) {
-                        $slug=llama_resource_slug($name);
                         $dup=$db->prepare('SELECT id FROM resources WHERE id<>? AND (slug=? OR (parent_place_id IS NULL AND name=?)) LIMIT 1');
-                        $dup->execute([$id,$slug,$name]);
-                        if ($slug==='' || strlen($slug)>190 || $dup->fetchColumn()) $result['reason']='Name collision; review physical identity';
+                        $available=null;
+                        foreach (llama_resource_reconcile_road_candidates($name,$baseline,$r,$tags) as $candidateName) {
+                            $slug=llama_resource_slug($candidateName);
+                            if ($slug==='' || isset($reservedSlugs[$slug])) continue;
+                            $dup->execute([$id,$slug,$candidateName]);
+                            if (!$dup->fetchColumn()) {$available=[$candidateName,$slug];break;}
+                        }
+                        if ($available===null) $result['reason']='Name collision; review physical identity';
                         else {
+                            [$name,$slug]=$available;
                             if ($apply) $db->prepare('UPDATE resources SET name=?,slug=?,updated_by=? WHERE id=?')->execute([$name,$slug,$actor,$id]);
+                            $reservedSlugs[$slug]=true;
                             $result['changes'][]='Rename to '.$name;
                         }
                     }
