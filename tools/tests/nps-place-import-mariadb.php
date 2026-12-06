@@ -28,6 +28,9 @@ foreach ($tables as $table=>$columns) {
     foreach (array_keys($columns) as $column) if (!in_array($column,['id','place_id','period'],true)) $defs[]="`$column` TEXT NULL";
     $db->exec("CREATE TABLE `$table` (".implode(',',$defs).") ENGINE=InnoDB");
 }
+if (!in_array('rate_cards_json',array_column($db->query('SHOW COLUMNS FROM place_rules')->fetchAll(PDO::FETCH_ASSOC),'Field'),true))
+    $db->exec("ALTER TABLE place_rules ADD rate_cards_json LONGTEXT NULL");
+$db->exec("CREATE TABLE place_seasons (id INT AUTO_INCREMENT PRIMARY KEY,place_id INT,name VARCHAR(100),start_mmdd VARCHAR(5),end_mmdd VARCHAR(5),is_default TINYINT,is_active TINYINT,sort_order INT,notes TEXT,source_url VARCHAR(2048),updated_by INT,created_by INT,is_recurring TINYINT,starts_on DATE,ends_on DATE)");
 $db->exec("CREATE TABLE place_report_current_answers (place_id INT,target_scope VARCHAR(16),target_source VARCHAR(64),target_id INT,question_key VARCHAR(191),answer_state VARCHAR(16),value_json JSON,updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(place_id,target_scope,target_source,target_id,question_key)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_campsites (id INT PRIMARY KEY,place_id INT,is_active TINYINT,map_feature_id INT,site_code VARCHAR(64),site_name VARCHAR(100))");
 $db->exec("CREATE TABLE place_map_features (id INT PRIMARY KEY,place_id INT,is_active TINYINT,feature_type VARCHAR(50),label VARCHAR(100),metadata_json TEXT)");
@@ -38,10 +41,15 @@ $db->exec("CREATE TABLE place_images (id INT AUTO_INCREMENT PRIMARY KEY,place_id
 $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261205_nps_photo_attribution.sql'));
 $raw=['id'=>'nps-willow-fixture','name'=>'Willow Beach fixture','description'=>'Example official campground','latitude'=>'35.87','longitude'=>'-114.66','reservationUrl'=>'https://example.org/reserve','addresses'=>[['type'=>'Physical','city'=>'Willow Beach','stateCode'=>'AZ','postalCode'=>'86445','line1'=>'Example road']],'campsites'=>['totalSites'=>'37']];
 $raw['url']='https://www.nps.gov/fixture';
+$raw['fees']=[
+    ['title'=>'RV Sites','cost'=>'70.00','description'=>'$70 per night.'],
+    ['title'=>'Tent Sites','cost'=>'35.00','description'=>'$35 per night.'],
+    ['title'=>'RV Sites','cost'=>'420.00','description'=>'$420 per week.'],
+];
 $raw['amenities']=['toilets'=>['Flush Toilets - year round'],'potableWater'=>['Water Spigots - seasonal'],
     'showers'=>['Hot - year round'],'laundry'=>'No','dumpStation'=>'Yes - year round','campStore'=>'Yes - seasonal',
     'trashRecyclingCollection'=>'Yes - year round','staffOrVolunteerHostOnsite'=>'Yes - seasonal','internetConnectivity'=>'Yes - year round'];
-$raw['operatingHours']=[['standardHours'=>array_fill_keys(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],'All Day')]];
+$raw['operatingHours']=[['description'=>'The campground is open annually from May 1 through October 31. Closed the rest of the year.','standardHours'=>array_fill_keys(['monday','tuesday','wednesday','thursday','friday','saturday','sunday'],'All Day')]];
 $raw['accessibility']=['rvMaxLength'=>'45','wheelchairAccess'=>'Yes'];
 $raw['images']=[
     ['url'=>'https://www.nps.gov/common/uploads/fixture-a.jpg','credit'=>'NPS','caption'=>'Campground','altText'=>'Tents'],
@@ -62,6 +70,19 @@ verify($blocked,'Stale preview rejected');
 $result=llama_nps_import_create($db,$db,'lake',$raw['id'],1,$plan['signature'],true);
 verify($result['created'],'Place created');
 $id=$result['place_id'];
+verify($result['rates_added']===3,'Explicit RV and tent duration rates imported');
+$rates=llama_pricing_document($db,['id'=>$id]);
+verify(count($rates['rows'])===3 && $rates['rows'][0]['match']['site_type']==='rv_site','Canonical category rate row');
+verify($rates['rows'][1]['price']===35.0 && $rates['rows'][2]['unit']==='week','Different stay units stay distinct');
+verify(llama_pricing_place_overview($rates)['label']==='From: $35 / night','Published overview without individual Site records');
+verify($result['seasons_added']===1,'Explicit recurring operating season imported');
+$seasons=llama_seasons_for_place($db,$id,true);
+verify(count($seasons)===1 && $seasons[0]['start_mmdd']==='05-01' && $seasons[0]['end_mmdd']==='10-31','Inclusive published operating interval');
+verify(llama_nps_rate_plan(['fees'=>[['title'=>'Camping fee','cost'=>'0','description'=>'']]])['rows']===[],'Unspecified zero not free');
+verify(llama_nps_rate_plan(['fees'=>[['title'=>'Camping fee','cost'=>'20','description'=>'per night'],['title'=>'Camping fee','cost'=>'30','description'=>'per night']]])['held'],'Conflicting price withheld');
+verify(llama_nps_rate_plan(['fees'=>[['title'=>'Camping fee','cost'=>'20','description'=>'per night'],['title'=>'Entrance fee','cost'=>'10','description'=>'per vehicle']]])['held'],'Incomplete price schedule withheld');
+verify(llama_nps_season_candidate(['operatingHours'=>[['description'=>'Open May through October']]])===null,'Vague season does not imply dates');
+verify(llama_nps_season_candidate(['operatingHours'=>[['description'=>$raw['operatingHours'][0]['description'],'exceptions'=>[['name'=>'Temporary closure']]]]])===null,'Exceptions not turned into recurring schedules');
 verify($result['answers_added']>=7,'Structured facts published through canonical writer');
 verify($db->query("SELECT state FROM places WHERE id=".$id)->fetchColumn()==='Arizona','NPS state code normalized on import');
 verify($db->query("SELECT official_state FROM place_facility_facts WHERE place_id=".$id)->fetchColumn()==='AZ','Original official state code retained');
@@ -82,6 +103,8 @@ $db->commit();
 $plan2=llama_nps_import_plan($db,$db,'lake',$raw['id']);
 $enriched=llama_nps_import_linked_photos($db,$db,'lake',$raw['id'],1,$plan2['signature'],true);
 verify($enriched['answers_added']===0,'Repeat enrichment does not rewrite recorded answers');
+verify($enriched['rates_added']===0 && $enriched['seasons_added']===0,'Repeat import preserves existing pricing and season');
+verify(llama_pricing_document($db,['id'=>$id])===$rates,'Rate document preserved exactly');
 verify((bool)llama_place_report_current_place_answers($db,$id)['amenity_laundry']['value'],'Curated canonical answer preserved');
 
 verify($result['photos_added']===2,'Only credited eligible NPS images imported');

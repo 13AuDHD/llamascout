@@ -8,6 +8,10 @@ on:
       - 'app/nps-batch-fill.php'
       - 'app/nps-place-fill.php'
       - 'app/nps-report-mapping.php'
+      - 'app/nps-rates-seasons.php'
+      - 'app/place-pricing.php'
+      - 'app/place-report/season-definitions.php'
+      - 'app/admin-campsite-pricing.php'
       - 'app/nps-photo-policy.php'
       - 'tools/migrations/20261205_nps_photo_attribution.sql'
       - 'app/places.php'
@@ -28,6 +32,10 @@ on:
       - 'app/nps-batch-fill.php'
       - 'app/nps-place-fill.php'
       - 'app/nps-report-mapping.php'
+      - 'app/nps-rates-seasons.php'
+      - 'app/place-pricing.php'
+      - 'app/place-report/season-definitions.php'
+      - 'app/admin-campsite-pricing.php'
       - 'app/nps-photo-policy.php'
       - 'tools/migrations/20261205_nps_photo_attribution.sql'
       - 'app/places.php'
@@ -69,6 +77,7 @@ jobs:
         run: |
           php -l app/nps.php
           php -l app/nps-report-mapping.php
+          php -l app/nps-rates-seasons.php
           php -l app/nps-photo-policy.php
           php -l app/nps-place-fill.php
           php -l app/nps-batch-fill.php
