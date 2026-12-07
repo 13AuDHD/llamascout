@@ -714,12 +714,36 @@
     const occupancyPill = (site) => site.occupancy_status === 'possibly_occupied'
         ? '<span class="place-campsite-status-badge is-possibly-occupied" title="Anonymous active check-in; the Site may be occupied." aria-label="Checked in; Site may be occupied">Checked in</span>'
         : '';
-    const renderSiteDetail = (site) => `
+    const renderReservationRequirements = site => {
+        const rows = Array.isArray(site?.reservation_requirements) ? site.reservation_requirements : [];
+        if (!rows.length) return '';
+        const line = (label, values) => Array.isArray(values) && values.length
+            ? '<small>' + label + ': ' + escapeHtml(values.join(', ')) + '</small>' : '';
+        const source = value => {
+            try {
+                const url = new URL(value);
+                return ['https:', 'http:'].includes(url.protocol)
+                    ? '<a href="' + escapeHtml(url.href) + '" target="_blank" rel="noopener noreferrer">Official source</a>' : '';
+            } catch (_) { return ''; }
+        };
+        return '<details class="scout-reservation-requirements"><summary><strong>Site reservation requirements</strong></summary>'
+            + '<div class="scout-reservation-requirements-body">'
+            + rows.map(rule => '<div class="scout-reservation-rule"><strong>' + escapeHtml(rule.name)
+                + '</strong><small>' + escapeHtml(rule.scope) + '</small><p>' + escapeHtml(rule.description) + '</p>'
+                + line('Seasons', rule.seasons) + line('Replaces', rule.replaces)
+                + (rule.notes ? '<p>' + escapeHtml(rule.notes) + '</p>' : '')
+                + (rule.source_url ? source(rule.source_url) : '')
+                + (rule.verified_on ? '<small>Verified ' + escapeHtml(rule.verified_on) + '</small>' : '') + '</div>').join('')
+            + '<p class="pricing-caption">Published requirements, not live booking availability. Confirm with the reservation provider.</p></div></details>';
+    };
+    const renderSiteDetail = (site, resolved = null) => `
         <article
             class="place-campsite-detail"
             data-campsite-detail-id="${escapeHtml(site.feature_id)}"
         >
             ${closureDetails(site)}
+            ${occupancyPill(site)}
+            <div data-site-reservation-requirements>${hasCompleteAccess ? renderReservationRequirements(resolved) : ''}</div>
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status === 'open'
                 ? '<aside class="place-campsite-seasonal-open" role="status">Normally open during this season. Check current conditions before traveling.</aside>'
                 : ''}
@@ -1838,6 +1862,8 @@
                         siteDetails.set(activeId, payload.site);
                         if (selectionRequest === request && selectedId === activeId) {
                             updateScoutReport(payload.site);
+                            const requirements = mount.querySelector('[data-site-reservation-requirements]');
+                            if (requirements) requirements.innerHTML = renderReservationRequirements(payload.site);
                             const selectedRow = sites.find(
                                 (candidate) => String(candidate.feature_id) === activeId
                             );
@@ -1870,7 +1896,7 @@
             if (detailMount) {
                 detailMount.innerHTML =
                     renderSiteDetail(
-                        site
+                        site, resolved
                     );
             }
 
