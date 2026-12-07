@@ -55,7 +55,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         } else {
             $packages[]=[$price['row_id']??'',(float)$price['amount'],$price['stay_terms']??null];
         }
-        if ($detailed && !empty($doc['reservation_rules'])) {
+        if (empty($doc['invalid']) && !empty($doc['reservation_rules'])) {
             $rules=llama_reservation_rules_for_night($doc,$siteId,$season,$date,$arrival);
             if (($rules['minimum_nights']??0)>$count) $blocked['minimum']='The stay is shorter than a published minimum stay requirement.';
             foreach ($rules['active'] as $rule) {
@@ -89,6 +89,11 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
             if ($kind==='discount'||isset($represented[$kind])||$definition['field']===null) continue;
             if (isset($values[$definition['field']]) && is_numeric($values[$definition['field']]) && (float)$values[$definition['field']]>0)
                 $add($pending,'legacy-'.$kind,$definition['label'],'Reported amount without a matching billing policy; confirm the charge.');
+        }
+        if ($detailed) {
+            $personRate=llama_pricing_for_site($daily,$site,$date,'person_night');
+            if (($personRate['state']??'')==='priced' && ($personRate['amount']??0)>0)
+                $add($pending,'person-rate','Per-person rate','Confirm whether this is an alternative lodging rate or an additional charge.');
         }
         if (!isset($represented['extra_vehicle']) && $detailed) {
             $vehicle=llama_pricing_for_site($daily,$site,$date,'vehicle_night');
@@ -141,7 +146,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
                 default=>null
             };
             if ($perNight!==null) {
-                if ($chargeMode==='once') {$feeComplete=false;break;}
+                if ($chargeMode!==null && $chargeMode!=='night') {$feeComplete=false;break;}
                 $chargeMode='night';$feeTotal+=$perNight*$cents((float)$amount);continue;
             }
             $quantity=match($basis) {
@@ -151,7 +156,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
             };
             if ($quantity!==null) {
                 $candidate=[$basis,$quantity,$amount,$fee['id']];
-                if ($chargeMode==='night'||($once!==null&&$once!==$candidate)) {$feeComplete=false;break;}
+                if (($chargeMode!==null&&$chargeMode!=='once')||($once!==null&&$once!==$candidate)) {$feeComplete=false;break;}
                 $chargeMode='once';$once=$candidate;continue;
             }
             // A tax on lodging alone is computable only for a complete
