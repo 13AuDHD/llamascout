@@ -845,6 +845,7 @@
         $('site').disabled = true;
         clearBulk();
         $('manage-seasons').disabled = true;
+        $('closure-link-wrap').hidden = true;
         state.rateGroups = [];
         state.groupVersion = null;
         state.pricingHolidays = [];
@@ -877,6 +878,8 @@
             const data = await api({ajax: 'place', place_id: item.id});
             if (request !== state.placeRequest) return;
             state.place = data.place;
+            $('closure-link').href = '/closed-places.php?place_id=' + encodeURIComponent(data.place.id);
+            $('closure-link-wrap').hidden = false;
             state.profile = data.pricing_profile || null;
             renderProfile();
             acceptReportFacts(data.report_facts, data.place.id);
