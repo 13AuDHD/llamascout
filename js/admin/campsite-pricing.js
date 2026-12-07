@@ -2181,7 +2181,7 @@
                 }));
                 extendedList.append(card);
             }
-            if(!extendedList.childElementCount) extendedList.append(occupancyLabel('p','No extended-stay rates recorded.'));
+            if(!extendedList.childElementCount) extendedList.append(occupancyLabel('p','No flat extended-stay rates recorded.'));
         }
         if (!snapshot.rows.length) list.append(occupancyLabel('p','No group-size rates recorded.'));
         for (const row of snapshot.rows) {
@@ -2293,7 +2293,8 @@
         const unit=$('occupancy-unit').value;
         const enabled=extendedUnits.includes(unit);
         $('stay-terms').hidden=!enabled;
-        if(!enabled) return;
+        $('stay-terms').disabled=!enabled;
+        if(!enabled) { $('stay-period').required=false; return; }
         const basis=$('stay-basis');
         const choices={week:['unknown','fixed_nights'],month:['unknown','fixed_nights','calendar_month'],stay:['unknown','fixed_nights','whole_stay'],season:['unknown','whole_season']}[unit];
         const labels={unknown:'Not reported',fixed_nights:'Fixed number of nights',calendar_month:'Calendar month',whole_stay:'Entire stay',whole_season:'Entire season'};
@@ -2305,6 +2306,7 @@
         const fixed=basis.value==='fixed_nights';
         $('stay-period-wrap').hidden=!fixed;
         $('stay-period').required=fixed;
+        $('stay-period').disabled=!fixed;
         if(fixed && unit==='week') $('stay-period').value=7;
         $('stay-period').readOnly=unit==='week';
     };
@@ -2366,7 +2368,7 @@
             await loadBulk();
             if(isMultiple()) { state.bulkIds=new Set(bulkBefore.filter(bulkEligible)); renderBulkSites(); }
             renderSeasons(); renderEditor();
-            $('occupancy-status').textContent=change.operation==='delete'?'Group-size rates removed.':'Group-size rates saved.';
+            $('occupancy-status').textContent=change.extended_flat?(change.operation==='delete'?'Extended-stay rate removed.':'Extended-stay rate saved.'):(change.operation==='delete'?'Group-size rates removed.':'Group-size rates saved.');
         } catch(error) {
             const message=(saved?'Saved, but reload failed: ':'Not saved: ')+error.message;
             if(occupancyDialog.open) occupancyMessage(message,true); else $('occupancy-status').textContent=message;
