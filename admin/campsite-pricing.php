@@ -590,6 +590,9 @@ require __DIR__ . '/_header.php';
         <h2>Group-size pricing</h2>
         <div id="cpr-occupancy-list"></div>
         <button type="button" class="cpr-ghost" id="cpr-occupancy-add">Add group-size rates</button>
+        <h3>Extended-stay pricing</h3>
+        <div id="cpr-extended-list"></div>
+        <button type="button" class="cpr-ghost" id="cpr-extended-add">Add extended-stay rate</button>
         <p id="cpr-occupancy-status" role="status"></p>
     </section>
 
@@ -604,6 +607,17 @@ require __DIR__ . '/_header.php';
             <option value="week">Per week</option><option value="month">Per month</option>
             <option value="stay">Per stay</option><option value="season">Per season</option>
         </select></label>
+        <label id="cpr-extended-scope-wrap" hidden>Applies to<select id="cpr-extended-scope"><option value="place">Entire Place</option><option value="selected">Selected Sites</option></select></label>
+        <fieldset id="cpr-stay-terms" hidden>
+            <legend>Extended-stay terms</legend>
+            <label>Billing period<select id="cpr-stay-basis"></select></label>
+            <label id="cpr-stay-period-wrap" hidden>Nights per billing period<input id="cpr-stay-period" type="number" min="1" max="3660" step="1"></label>
+            <div class="cpr-report-grid">
+                <label>Minimum qualifying nights<input id="cpr-stay-min" type="number" min="1" max="3660" step="1"></label>
+                <label>Maximum qualifying nights<input id="cpr-stay-max" type="number" min="1" max="3660" step="1"></label>
+            </div>
+            <small>These limits describe when this rate applies, not the property's maximum stay rule.</small>
+        </fieldset>
         <div id="cpr-occupancy-tiers"></div>
         <button type="button" class="cpr-ghost" id="cpr-occupancy-add-tier">Add group-size tier</button>
         <label>Notes<textarea id="cpr-occupancy-notes" maxlength="1000" rows="2"></textarea></label>
