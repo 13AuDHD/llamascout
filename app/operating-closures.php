@@ -351,9 +351,10 @@ function llama_closure_save(
 
 /** Overdue first, then today, upcoming, and closures without review dates. */
 function llama_closure_admin_list(
-    PDO $db
+    PDO $db,
+    ?int $placeId = null
 ): array {
-    $stmt = $db->query(
+    $stmt = $db->prepare(
         "SELECT
             c.*,
             p.name AS place_name,
@@ -366,14 +367,16 @@ function llama_closure_admin_list(
          LEFT JOIN place_campsites cs
             ON cs.id = c.campsite_id
            AND cs.place_id = c.place_id
-         WHERE c.status <> 'open'
-         ORDER BY
+         WHERE c.status <> 'open'"
+         . ($placeId !== null ? ' AND c.place_id = ?' : '') .
+         " ORDER BY
             (c.review_date IS NULL) ASC,
             c.review_date ASC,
             p.name ASC,
             c.campsite_id ASC
          LIMIT 1000"
     );
+    $stmt->execute($placeId !== null ? [$placeId] : []);
 
     return
         $stmt->fetchAll(PDO::FETCH_ASSOC)

@@ -11,14 +11,30 @@ $adminUser = moderation_require_admin();
 $db = db();
 $error = '';
 
+$scopePlaceId = max(0, (int) ($_GET['place_id'] ?? 0));
+$scopePlace = null;
+if ($scopePlaceId > 0) {
+    $stmt = $db->prepare('SELECT id, name, state FROM places WHERE id = ? AND status NOT IN ("removed", "archived")');
+    $stmt->execute([$scopePlaceId]);
+    $scopePlace = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$scopePlace) {
+        http_response_code(404);
+        exit('Place not found.');
+    }
+}
+$closureUrl = '/closed-places.php' . ($scopePlace ? '?place_id=' . $scopePlaceId : '');
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!moderation_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
         http_response_code(403);
         $error = 'Your session expired. Reload the page and try again.';
     } else {
         try {
+            if ($scopePlace && (int) ($_POST['place_id'] ?? 0) !== $scopePlaceId) {
+                throw new InvalidArgumentException('Choose a Site within the selected Place.');
+            }
             llama_closure_save($db, $_POST, (int) ($adminUser['id'] ?? 0));
-            header('Location: /closed-places.php?updated=1', true, 303);
+            header('Location: ' . $closureUrl . ($scopePlace ? '&' : '?') . 'updated=1', true, 303);
             exit;
         } catch (InvalidArgumentException $exception) {
             $error = $exception->getMessage();
@@ -29,7 +45,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 
 try {
-    $closed = llama_closure_admin_list($db);
+    $closed = llama_closure_admin_list($db, $scopePlace ? $scopePlaceId : null);
 } catch (PDOException $exception) {
     $closed = [];
     $error = 'Unable to load verified closures. Check the closure database table.';
@@ -38,9 +54,13 @@ try {
 // Admin-only searchable Place picker: IDs never need to be memorized.
 $placeChoices = [];
 try {
-    $placeChoices = $db->query(
-        'SELECT id, name, state FROM places WHERE status NOT IN ("removed", "archived") ORDER BY name ASC, id ASC LIMIT 10000'
-    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    if ($scopePlace) {
+        $placeChoices = [$scopePlace];
+    } else {
+        $placeChoices = $db->query(
+            'SELECT id, name, state FROM places WHERE status NOT IN ("removed", "archived") ORDER BY name ASC, id ASC LIMIT 10000'
+        )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
 } catch (PDOException $exception) {
     $error = 'Unable to load the Place selector.';
 }
@@ -56,6 +76,9 @@ if ($editId > 0) {
         );
         $statement->execute([$editId]);
         $editRecord = $statement->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($editRecord !== null && $scopePlace && (int) $editRecord['place_id'] !== $scopePlaceId) {
+            $editRecord = null;
+        }
         if ($editRecord === null) {
             $error = 'The closure record no longer exists.';
         }
@@ -63,7 +86,8 @@ if ($editId > 0) {
         $error = 'Unable to load that closure into the editor.';
     }
 }
-$fieldValue = static function (string $key, string $default = '') use ($editRecord): string {
+$fieldValue = static function (string $key, string $default = '') use ($editRecord, $scopePlaceId, $scopePlace): string {
+    if ($scopePlace && $key === 'place_id') return (string) $scopePlaceId;
     return (string) ($_POST[$key] ?? $editRecord[$key] ?? $default);
 };
 
@@ -97,7 +121,14 @@ $adminActiveNav = 'closed_places';
 require __DIR__ . '/_header.php';
 ?>
 
-<div class="closure-admin">
+<div class="closure-admin"<?= $scopePlace ? ' data-closure-scoped="1"' : '' ?>>
+    <?php if ($scopePlace): ?>
+        <div class="admin-user-form-actions">
+            <a class="admin-button is-muted" href="/campsite-pricing.php?place_id=<?= $scopePlaceId ?>">Back to Rates &amp; Closures</a>
+            <a class="admin-button is-muted" href="/closed-places.php">All Places</a>
+        </div>
+        <h2><?= moderation_e((string) $scopePlace['name']) ?></h2>
+    <?php endif; ?>
     <header class="closure-page-header">
         <div>
             <p class="eyebrow">Operating status &amp; verification</p>
@@ -152,7 +183,7 @@ require __DIR__ . '/_header.php';
                 </p>
             <?php endif; ?>
 
-            <form method="post" action="/closed-places.php" class="closure-form admin-form" id="closure-form">
+            <form method="post" action="<?= moderation_e($closureUrl) ?>" class="closure-form admin-form" id="closure-form">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
 
                 <div class="closure-form-grid">
@@ -218,7 +249,7 @@ require __DIR__ . '/_header.php';
                 <div class="closure-form-actions">
                     <div>
                         <button class="admin-button" type="submit">Save closure schedule</button>
-                        <a class="admin-button is-muted" href="/closed-places.php#closure-editor-title">New / clear form</a>
+                        <a class="admin-button is-muted" href="<?= moderation_e($closureUrl . '#closure-editor-title') ?>">New / clear form</a>
                     </div>
                     <small>Dates use the Place's local calendar. Closure begins at midnight on its start date, then ends at midnight on the reopening date. Review dates are reminders only.</small>
                 </div>
@@ -279,7 +310,7 @@ require __DIR__ . '/_header.php';
 
                                     <div class="closure-review-actions">
                                         <a class="admin-button is-muted"
-                                            href="/closed-places.php?edit=<?= (int) $row['id'] ?>#closure-editor-title">Edit / verify</a>
+                                            href="/closed-places.php?edit=<?= (int) $row['id'] ?><?= $scopePlace ? '&amp;place_id=' . $scopePlaceId : '' ?>#closure-editor-title">Edit / verify</a>
                                         <a class="admin-button is-muted" href="/place.php?id=<?= (int) $row['place_id'] ?>">View Place</a>
                                     </div>
                                 </div>
