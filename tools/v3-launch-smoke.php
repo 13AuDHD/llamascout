@@ -44,6 +44,33 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Operating calendar preserves gaps, verified closure precedence, and Place scope', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/operating-calendar.php';
+    $seasons = [
+        ['id'=>1,'name'=>'Early','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-04-23','ends_on'=>'2027-05-06'],
+        ['id'=>2,'name'=>'Peak','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-09','ends_on'=>'2027-10-31'],
+        ['id'=>3,'name'=>'Winter closure','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-11-01','ends_on'=>'2027-12-31'],
+    ];
+    $facts=[1=>['method'=>'first_come'],2=>['method'=>'reservable'],3=>['closed'=>true]];
+    $closure=['status'=>'temporary','closure_began'=>'2027-07-01','expected_reopening'=>'2027-07-04'];
+    $calendar=llama_operating_calendar_year($seasons,$facts,$closure,2027,'2027-06-01');
+    $assert($calendar['first']==='2027-04-23' && $calendar['last']==='2027-10-31','Operating window uses saved seasons, not questionnaire dates');
+    $assert($calendar['scheduled_days']===190,'Scheduled count must exclude gaps and normally closed seasons');
+    $segments=$calendar['segments'];
+    $gap=array_values(array_filter($segments,static fn($s)=>$s['start']==='2027-05-07'));
+    $assert(count($gap)===1 && $gap[0]['state']==='unreported' && $gap[0]['days']===2,'Missing operating dates are not assumed open or closed');
+    $verified=array_values(array_filter($segments,static fn($s)=>$s['state']==='verified_closed'));
+    $assert(count($verified)===1 && $verified[0]['days']===3 && $verified[0]['end']==='2027-07-03','Verified closure overrides normal operations; reopening day excluded');
+    $assert(array_sum(array_column($segments,'days'))===365,'No missing calendar days');
+    $winter=[['id'=>4,'name'=>'Winter','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'11-01','end_mmdd'=>'02-29']];
+    $leap=llama_operating_calendar_year($winter,[],null,2028,'2028-01-01');
+    $assert($leap['days']===366 && $leap['scheduled_days']===121,'Recurring winter season crosses New Year and includes leap day');
+    $unknown=llama_operating_calendar_year([],[],null,2027,'2027-01-01');
+    $assert($unknown['first']===null && $unknown['segments'][0]['state']==='unreported','Unpublished calendar does not imply closure');
+    $undated=llama_operating_calendar_year([],[],['status'=>'permanent'],2027,'2027-07-01');
+    $assert($undated['segments'][0]['state']==='unreported' && $undated['segments'][1]['start']==='2027-07-01','Undated closure must not invent historical start');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
