@@ -44,6 +44,39 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Public fee details use authorized amounts without inferring unknown fees or discounts', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/public-fee-details.php';
+    $doc=llama_pricing_empty();
+    $doc['fee_policies']=[
+        ['kind'=>'reservation','status'=>'required','basis'=>'reservation'],
+        ['kind'=>'entrance','status'=>'required','basis'=>'pass','valid_days'=>7],
+        ['kind'=>'extra_vehicle','status'=>'conditional','basis'=>'extra_vehicle_night','amount_source'=>'vehicle_rate','condition'=>'Additional vehicles','included_vehicles'=>1],
+        ['kind'=>'tax','name'=>'Sales tax','status'=>'required','basis'=>'percent','amount'=>8.375,'tax_base'=>'lodging'],
+        ['kind'=>'deposit','status'=>'required','basis'=>'stay','amount'=>100,'refundability'=>'refundable'],
+        ['kind'=>'entrance','site_ids'=>[12],'status'=>'included','basis'=>'pass'],
+        ['kind'=>'discount','discount_category'=>'senior','discount_target'=>'lodging','status'=>'conditional','condition'=>'Qualifying pass','basis'=>'percent','amount'=>50],
+        ['kind'=>'service','name'=>'Private Site fee','site_ids'=>[99],'basis'=>'stay','amount'=>25]
+    ];
+    $doc=llama_pricing_validate($doc);
+    $details=llama_public_fee_details($doc,['reservation_fee'=>8,'entrance_facility_fee'=>0,'extra_vehicle_fee'=>99,'discounts_available'=>['senior']],12,null,8.0);
+    $fees=array_column($details['fees'],null,'name');
+    $assert(str_contains($fees['Reservation / booking']['amount_label'],'$8'),'Uses existing Scout Report amount');
+    $assert($fees['Entrance / facility']['amount_label']==='Included in rate','Included exception hides inherited fee amount');
+    $assert(str_contains($fees['Extra vehicle']['amount_label'],'$8') && !str_contains($fees['Extra vehicle']['amount_label'],'99'),'Uses selected vehicle rate only');
+    $assert(str_contains($fees['Sales tax']['amount_label'],'8.375%'),'Tax precision retained');
+    $assert(in_array('Refundable deposit',$fees['Deposit']['details'],true),'Deposit remains identified as refundable');
+    $assert(count($details['discounts'])===1 && $details['discounts'][0]['status']==='Conditional','Approved discount remains conditional');
+    $assert(!str_contains(json_encode($details),'Private Site fee') && !str_contains(json_encode($details),'site_ids'),'Unrelated Site and selectors are not exposed');
+    $unknown=llama_public_fee_details($doc,[]);
+    $unknownFees=array_column($unknown['fees'],null,'name');
+    $assert(str_contains($unknownFees['Reservation / booking']['amount_label'],'Amount not reported') && !$unknown['discounts'],'Unknown amount and discount remain unknown');
+    $zero=llama_public_fee_details($doc,['entrance_facility_fee'=>0]);
+    $assert(str_contains(array_column($zero['fees'],null,'name')['Entrance / facility']['amount_label'],'$0'),'Explicit zero is not missing');
+    $doc['profile']['mode']='contact';
+    $dormant=llama_public_fee_details($doc,[],12,null,8.0);
+    $assert(str_contains(array_column($dormant['fees'],null,'name')['Extra vehicle']['amount_label'],'Amount not reported'),'Contact-only profile does not publish dormant vehicle prices');
+});
+
 $check('Seasonal fees and discount terms retain scope and do not become automatic charges', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/admin-fee-policies.php';
     $doc=llama_pricing_empty();
