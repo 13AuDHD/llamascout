@@ -756,6 +756,122 @@
             +group('Additional fees',fees)+group('Potential discounts',discounts)
             +'<p class="pricing-caption">For the selected season or normal report. Unreported charges are not free. Discounts require eligibility; confirm with the provider.</p></div></details>';
     };
+
+    // The authorized report supplies the capability; no guess from catalog
+    // labels, today's closure, selected report season or check-in state.
+    const renderStayEstimate = site => {
+        if (site?.stay_estimate_available !== true) return '';
+        return '<details class="scout-reservation-requirements site-stay-estimate"><summary><strong>Estimate stay cost</strong></summary>'
+            + '<div class="scout-reservation-requirements-body"><p class="pricing-caption">Based on published rates for your dates. Not a booking or live availability check.</p>'
+            + '<form data-stay-estimate-form><div class="site-stay-estimate-fields">'
+            + '<label>Arrival<input name="arrival" type="date" required></label>'
+            + '<label>Departure<input name="departure" type="date" required></label>'
+            + '<label>People<input name="people" type="number" min="1" max="100000" step="1" value="1" required></label>'
+            + '<label>Vehicles<input name="vehicles" type="number" min="1" max="1000" step="1" value="1" required></label>'
+            + '<label class="site-stay-estimate-unit">Rate type<select name="unit">'
+            + '<option value="night">Nightly rate</option><option value="week">Weekly package (if published)</option>'
+            + '<option value="month">Monthly package (if published)</option><option value="stay">Whole-stay package (if published)</option></select></label>'
+            + '</div><button type="submit" class="button" data-stay-estimate-submit>Calculate estimate</button></form>'
+            + '<div data-stay-estimate-result aria-live="polite" aria-atomic="true"></div></div></details>';
+    };
+
+    const estimateMoney = amount => typeof amount === 'number' && Number.isFinite(amount)
+        ? new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'}).format(amount) : 'Amount not reported';
+
+    const renderStayEstimateResult = estimate => {
+        const rows = key => Array.isArray(estimate[key]) ? estimate[key] : [];
+        const moneyRows = (label, entries) => entries.length
+            ? '<h4>' + label + '</h4><ul class="site-stay-estimate-lines">' + entries.map(row =>
+                '<li><span>' + escapeHtml(row.name) + '</span><strong>' + escapeHtml(estimateMoney(row.amount)) + '</strong></li>').join('') + '</ul>' : '';
+        const textRows = (label, entries) => entries.length
+            ? '<h4>' + label + '</h4><ul class="site-stay-estimate-notes">' + entries.map(row =>
+                '<li>' + escapeHtml(row) + '</li>').join('') + '</ul>' : '';
+        const lines = rows('lines');
+        const deposits = rows('deposits').map(row => ({
+            ...row, name: String(row.name ?? '') + (row.refundability === 'refundable' ? ' (refundable)' : ' (refundability unconfirmed)'),
+        }));
+        return '<div class="site-stay-estimate-output">'
+            + '<p><strong>' + escapeHtml(estimate.nights) + ' night(s)</strong></p>'
+            + (lines.length
+                ? '<div class="site-stay-estimate-subtotal"><span>Known subtotal (not a final total)</span><strong>' + escapeHtml(estimateMoney(estimate.known_subtotal)) + '</strong></div>'
+                : '<p><strong>No calculable charges reported.</strong> This does not mean the stay is free.</p>')
+            + (estimate.lodging_complete === true ? '' : '<p>Camping cost is not fully known.</p>')
+            + textRows('Reported restrictions', rows('restrictions'))
+            + moneyRows('Documented charges', lines)
+            + moneyRows('Deposits (not included in subtotal)', deposits)
+            + textRows('Charges to confirm', rows('unresolved').map(row => String(row.name ?? '') + ': ' + String(row.reason ?? '')))
+            + textRows('Potential discounts (not applied)', rows('potential_discounts').map(row => {
+                const amount = row.basis === 'percent' && typeof row.amount === 'number'
+                    ? String(row.amount) + '%' : estimateMoney(row.amount) + (row.basis === 'night' ? ' per night' : row.basis === 'stay' ? ' per stay' : '');
+                return String(row.name ?? '') + ': ' + amount + (row.condition ? '. ' + row.condition : '');
+            }))
+            + textRows('Important notes', rows('warnings')) + '</div>';
+    };
+
+    // One explicit request at a time; changing inputs or Site invalidates
+    // the old result even if fetch completes after its abort.
+    const bindStayEstimate = (container, placeSlug, siteId) => {
+        const form = container?.querySelector('[data-stay-estimate-form]');
+        if (!form) return () => {};
+        const result = container.querySelector('[data-stay-estimate-result]');
+        const button = form.querySelector('[data-stay-estimate-submit]');
+        let controller = null;
+        let version = 0;
+        const cancel = () => {
+            ++version;
+            controller?.abort();
+            controller = null;
+            button.disabled = false;
+            result.replaceChildren();
+            result.removeAttribute('aria-busy');
+        };
+        form.addEventListener('input', cancel);
+        form.addEventListener('change', cancel);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            cancel();
+            if (!form.reportValidity()) return;
+            const fields = new FormData(form);
+            const arrival = String(fields.get('arrival') ?? '');
+            const departure = String(fields.get('departure') ?? '');
+            const nights = (Date.parse(departure) - Date.parse(arrival)) / 86400000;
+            if (!Number.isInteger(nights) || nights < 1 || nights > 366) {
+                result.textContent = 'Select a stay of 1 to 366 nights.';
+                return;
+            }
+            const token = version;
+            controller = new AbortController();
+            button.disabled = true;
+            result.setAttribute('aria-busy', 'true');
+            result.textContent = 'Calculating estimate…';
+            const query = new URLSearchParams({
+                slug: placeSlug, site: String(siteId), mode: 'estimate', arrival, departure,
+                people: String(fields.get('people')), vehicles: String(fields.get('vehicles')), unit: String(fields.get('unit')),
+            });
+            const current = () => version === token && form.isConnected;
+            try {
+                const response = await fetch('/api/place-campsite-detail.php?' + query.toString(),
+                    {cache:'no-store', credentials:'same-origin', signal:controller.signal});
+                const payload = await response.json();
+                if (!current()) return;
+                if (!response.ok || !payload.ok || !payload.estimate) {
+                    result.textContent = typeof payload.error === 'string' ? payload.error : 'Unable to calculate this stay. Try again.';
+                    return;
+                }
+                result.innerHTML = renderStayEstimateResult(payload.estimate);
+            } catch (error) {
+                if (current()) result.textContent = 'Unable to calculate this stay. Try again.';
+            } finally {
+                if (current()) {
+                    controller = null;
+                    button.disabled = false;
+                    result.removeAttribute('aria-busy');
+                }
+            }
+        });
+        return cancel;
+    };
+
     const renderSiteDetail = (site, resolved = null, canViewRequirements = false) => `
         <article
             class="place-campsite-detail"
@@ -765,6 +881,7 @@
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status !== 'closed' ? occupancyPill(site) : ''}
             <div data-site-reservation-requirements>${canViewRequirements ? renderReservationRequirements(resolved) : ''}</div>
             <div data-site-fee-details>${canViewRequirements ? renderFeeDetails(resolved) : ''}</div>
+            <div data-site-stay-estimate>${canViewRequirements ? renderStayEstimate(resolved) : ''}</div>
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status === 'open'
                 ? '<aside class="place-campsite-seasonal-open" role="status">Normally open during this season. Check current conditions before traveling.</aside>'
                 : ''}
@@ -1668,6 +1785,7 @@
 
         const siteDetails = new Map();
         let selectionRequest = 0;
+        let stopEstimate = () => {};
 
         const browser =
             payload.browser
@@ -1844,6 +1962,7 @@
                     site.feature_id
                 );
 
+            stopEstimate();
             const request = ++selectionRequest;
             const resolved = siteDetails.get(selectedId);
 
@@ -1887,6 +2006,12 @@
                             if (requirements) requirements.innerHTML = renderReservationRequirements(payload.site);
                             const feeDetails=mount.querySelector('[data-site-fee-details]');
                             if (feeDetails) feeDetails.innerHTML=renderFeeDetails(payload.site);
+                            const estimator = mount.querySelector('[data-site-stay-estimate]');
+                            if (estimator) {
+                                stopEstimate();
+                                estimator.innerHTML = renderStayEstimate(payload.site);
+                                stopEstimate = bindStayEstimate(estimator, slug, activeId);
+                            }
                             const selectedRow = sites.find(
                                 (candidate) => String(candidate.feature_id) === activeId
                             );
@@ -1921,6 +2046,7 @@
                     renderSiteDetail(
                         site, resolved, hasCompleteAccess
                     );
+                stopEstimate = bindStayEstimate(detailMount, slug, selectedId);
             }
 
             mount
@@ -1980,6 +2106,7 @@
         };
 
         const clearSiteSelection = () => {
+            stopEstimate();
             selectedId = '';
             syncHistoryLink();
             // An old Site request must not overwrite Place answers on completion.
