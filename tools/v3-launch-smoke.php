@@ -44,6 +44,44 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Fee policy editor preserves pricing and rejects ambiguous changes', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/admin-fee-policies.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'night','unit'=>'night','price'=>37],['id'=>'vehicle','unit'=>'vehicle_night','price'=>8]];
+    $doc['reservation_rules']=[['id'=>'minimum','name'=>'Minimum stay','minimum_nights'=>2]];
+    $doc=llama_pricing_validate($doc);
+    $before=admin_cpr_fee_snapshot($doc);
+    $assert($before['editable'] && !$before['rows'],'No invented fee policies for existing Places');
+    $next=admin_cpr_fee_merge($doc,['operation'=>'save','id'=>'','policy'=>[
+        'kind'=>'reservation','name'=>'Online reservation','status'=>'conditional','basis'=>'reservation',
+        'amount_source'=>'report','condition'=>'Only when booked online'
+    ]]);
+    $assert($next['rows']===$doc['rows'] && $next['reservation_rules']===$doc['reservation_rules'],'Existing rates and restrictions are unchanged');
+    $id=$next['fee_policies'][0]['id'];
+    $assert(admin_cpr_fee_snapshot($next)['version']!==$before['version'],'Revision changes after save');
+    $assert($next['fee_policies'][0]['amount']===null,'Do not duplicate existing Scout Report amount');
+    $edited=admin_cpr_fee_merge($next,['operation'=>'save','id'=>$id,'policy'=>[
+        'kind'=>'reservation','name'=>'Online reservation','status'=>'included','basis'=>'reservation','site_ids'=>[12,13]
+    ]]);
+    $assert($edited['fee_policies'][0]['id']===$id && $edited['fee_policies'][0]['site_ids']===[12,13],'Policy edit retains identity and explicit scope');
+    $removed=admin_cpr_fee_merge($edited,['operation'=>'delete','id'=>$id]);
+    $assert($removed===$doc,'Removing the policy leaves prior rate document intact');
+    foreach ([
+        ['operation'=>'delete','id'=>'missing'],
+        ['operation'=>'save','id'=>'','policy'=>['kind'=>'reservation','amount'=>8]],
+        ['operation'=>'save','id'=>'','policy'=>['kind'=>'reservation']],
+    ] as $bad) {
+        $rejected=false;try {admin_cpr_fee_merge($next,$bad);} catch (InvalidArgumentException) {$rejected=true;}
+        $assert($rejected,'Missing policy or duplicated charge must be rejected');
+    }
+    $assert(!admin_cpr_fee_snapshot($doc+['invalid'=>true])['editable'],'Invalid pricing cannot be edited');
+    $root=dirname(__DIR__);
+    $php=file_get_contents($root.'/admin/campsite-pricing.php');
+    $js=file_get_contents($root.'/js/admin/campsite-pricing.js');
+    $assert(str_contains($php,"'save-fee-policy'") && str_contains($php,'admin_cpr_save_fee_policy('),'Uses protected pricing endpoint');
+    $assert(str_contains($js,'fee_version:state.feePolicies.version') && str_contains($js,'feeSites=selectedIds()'),'Editor uses revision and existing Site picker');
+});
+
 $check('Fee policies reuse reported charges and distinguish billing, tax and deposit terms', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/place-pricing.php';
     $doc=llama_pricing_empty();
