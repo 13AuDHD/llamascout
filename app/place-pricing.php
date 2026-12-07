@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/reservation-rules.php';
+require_once __DIR__ . '/fee-policies.php';
 
 /** One published rate card, shared by reports, Site readers and discovery. */
 function llama_pricing_empty(): array
@@ -177,6 +178,10 @@ function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
     if (array_key_exists('reservation_rules', $raw)) {
         $rules = llama_reservation_rules_validate($raw['reservation_rules'], $doc['holidays']);
         if ($rules) $doc['reservation_rules'] = $rules;
+    }
+    if (array_key_exists('fee_policies',$raw)) {
+        $policies=llama_fee_policies_validate($raw['fee_policies']);
+        if ($policies) $doc['fee_policies']=$policies;
     }
     foreach ($raw['rows'] as $index => $row) {
         if (!is_array($row)) throw new InvalidArgumentException('Invalid rate row.');
