@@ -44,6 +44,33 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Public reservation requirements preserve Site scope and hide restricted selectors', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    require_once $root.'/app/place-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['reservation_rules']=[
+        ['id'=>'base','name'=>'Place weekend','when'=>'weekdays','weekdays'=>[5,6],'minimum_nights'=>2],
+        ['id'=>'site','name'=>'Site exception','site_ids'=>[12],'minimum_nights'=>1,'overrides'=>['base']],
+        ['id'=>'private','name'=>'Other Site private rule','site_ids'=>[99],'minimum_nights'=>3],
+        ['id'=>'archived','name'=>'Archived requirement','season_ids'=>[7],'minimum_nights'=>4],
+        ['id'=>'season','name'=>'Peak requirement','season_ids'=>[8],'minimum_nights'=>3],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $seasons=[['id'=>7,'name'=>'Old','is_active'=>0],['id'=>8,'name'=>'Peak','is_active'=>1]];
+    $place=llama_reservation_public_requirements($doc,$seasons);
+    $site=llama_reservation_public_requirements($doc,$seasons,12);
+    $assert(count($place)===2 && count($site)===3,'Place and selected Site requirements must stay scoped');
+    $assert(!str_contains(json_encode($site),'Other Site private rule') && !str_contains(json_encode($site),'Archived requirement'),'Other Site and archived rules excluded');
+    $assert(!str_contains(json_encode($site),'site_ids') && !str_contains(json_encode($site),'season_ids'),'No raw selectors in public output');
+    $exception=array_values(array_filter($site,static fn($r)=>$r['name']==='Site exception'))[0];
+    $assert($exception['scope']==='Site-specific' && $exception['replaces']===['Place weekend'],'Site exception identifies inherited requirement');
+    $assert(llama_reservation_public_requirements(['invalid'=>true],[])===[],'Invalid pricing cannot publish requirements');
+    $js=file_get_contents($root.'/js/place-campsites.js');
+    $assert(str_contains($js,'data-site-reservation-requirements') && str_contains($js,'occupancyPill(site)'),'Site detail retains occupancy signal and requirement mount');
+    $partial=file_get_contents($root.'/partials/place/reservation-requirements.php');
+    $assert(str_contains($partial,'empty($placeReportCanViewCommunity)'),'Place detail requires Complete Access');
+});
+
 $check('Reservation exception precedence is explicit, scoped and date-sensitive', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/place-pricing.php';
     $doc=llama_pricing_empty();
