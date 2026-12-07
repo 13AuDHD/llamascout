@@ -593,6 +593,7 @@ require __DIR__ . '/_header.php';
         <label>Rule name<input id="cpr-rule-name" maxlength="120" required placeholder="Weekend minimum"></label>
         <label>Applies to<select id="cpr-rule-scope"><option value="place">Entire Place</option><option value="selected">Selected Sites</option></select></label>
         <div id="cpr-rule-site-summary"></div>
+        <button type="button" class="cpr-ghost" id="cpr-rule-use-selection" hidden>Use current Site selection</button>
         <label>Operating seasons<select id="cpr-rule-seasons" multiple size="4"></select></label>
         <small>No selection means all seasons.</small>
         <label>When<select id="cpr-rule-when"><option value="always">Any reservation</option><option value="weekdays">Selected nights of the week</option><option value="holiday">Selected holidays</option><option value="dates">Specific date range</option></select></label>
