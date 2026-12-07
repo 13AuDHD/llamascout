@@ -88,6 +88,19 @@ $placeReportSections =
 $publicReportGroups =
     llama_report_public_question_groups();
 
+// The managed calendar above owns public operating dates. Keep legacy
+// answers intact for moderation, edit forms, history, and unscheduled Places.
+// Do not suppress other seasonal access or Site-specific questions.
+if ($placeReportReadMode === 'scout-report' && !empty($placeManagedOperatingCalendar)) {
+    foreach ($publicReportGroups as &$calendarGroup) {
+        $calendarGroup[1] = array_values(array_diff(
+            $calendarGroup[1], ['seasonal_closure', 'season_begins', 'season_ends']
+        ));
+    }
+    unset($calendarGroup);
+}
+
+
 $approvedGroupPages =
     llama_place_report_approved_group_page_lookup();
 /* Official contact data is sourced from the existing RIDB facility resolver. */
