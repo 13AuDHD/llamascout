@@ -329,7 +329,12 @@ try {
         $rateDoc, $seasonState['seasons'] ?? [], $campsiteId
     );
     $site['summary'] = llama_place_campsite_summary($site);
-    $site = llama_pricing_enrich_sites($db, $place, [$site], $rateDoc, $rateDate)[0];
+    $site = llama_pricing_enrich_sites($db, $place, [$site], $rateDoc, $rateDate, true)[0];
+    require_once dirname(__DIR__) . '/app/public-fee-details.php';
+    $site['fee_details'] = llama_public_fee_details($rateDoc,
+        llama_public_fee_site_values($currentAnswers,$effectiveValues),
+        $campsiteId, $rateDoc['_season_id'] ?? null, $site['_fee_vehicle_amount'] ?? null);
+    unset($site['_fee_vehicle_amount']);
 
     llama_place_campsite_detail_json([
         'ok' => true,
