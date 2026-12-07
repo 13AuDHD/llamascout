@@ -403,3 +403,18 @@ try {llama_public_lands_blm_recarea_feature(array_replace($gateway,['RecAreaDesc
 catch (InvalidArgumentException $e) {$rejected=true;}
 verify($rejected,'Unverified management does not enter BLM catalog');
 echo "PASS: cached RIDB recreation-area fallback and independent source identity\n";
+
+
+// Expected invalid selections must be detected before any database work.
+$selectionOne=json_encode(['lame','validation-a',str_repeat('a',64),'Campground A'],JSON_THROW_ON_ERROR);
+$selectionTwo=json_encode(['lame','validation-b',str_repeat('b',64),'Campground B'],JSON_THROW_ON_ERROR);
+$selectionDuplicate=json_encode(['grca','validation-a',str_repeat('a',64),'Same source in another park'],JSON_THROW_ON_ERROR);
+foreach ([[],[$selectionOne],[$selectionOne,$selectionDuplicate],
+    [$selectionOne,$selectionTwo,$selectionDuplicate],array_fill(0,4,$selectionOne)] as $invalidSelection) {
+    $rejected=false;
+    try {llama_nps_combine_selection($invalidSelection,1);}
+    catch (InvalidArgumentException $e) {$rejected=true;}
+    verify($rejected,'Invalid or repeated source selection rejected before comparison');
+}
+verify(count(llama_nps_combine_selection([$selectionOne,$selectionTwo],1)['items'])===2,'Two distinct sources accepted');
+echo "PASS: NPS comparison selection preflight\n";

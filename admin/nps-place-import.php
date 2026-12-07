@@ -11,7 +11,7 @@ $adminActiveNav='nps-importer';
 $query=mb_substr(trim((string)($_GET['q'] ?? $_POST['q'] ?? '')),0,100);
 $park=trim((string)($_GET['park'] ?? $_POST['park'] ?? ''));
 $id=trim((string)($_GET['id'] ?? $_POST['id'] ?? ''));
-$page=max(1,min(10000,(int)($_GET['page'] ?? 1)));
+$page=max(1,min(10000,(int)($_GET['page'] ?? $_POST['page'] ?? 1)));
 $error=''; $notice=''; $plan=null; $rows=[]; $more=false; $result=null;
 $actor=(int)$adminUser['id'];
 $comparison=null;$selection=[];
@@ -23,16 +23,36 @@ try {
         $action=(string)($_POST['action'] ?? '');
         if (!in_array($action,['import','import_photos','enrich','attach','bulk_start','bulk_clear','compare','combine'],true) || !moderation_verify_csrf((string)($_POST['csrf_token'] ?? '')))
             throw new InvalidArgumentException('Session expired. Reload before importing.');
-        if ($action==='bulk_start' || $action==='bulk_clear') {
+        // Expected selection and confirmation errors are inline form validation.
+        // Keep failures in database reads/publication on the normal logging path.
+        $newJob=null;
+        if ($action==='bulk_start' || $action==='compare' || $action==='combine') {
+            $selection=(array)($_POST['selection']??[]);
+            try {
+                if ($action==='bulk_start') {
+                    if (($_POST['bulk_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm the selected bulk import.');
+                    $newJob=llama_nps_bulk_new($selection,$actor);
+                } else {
+                    llama_nps_combine_selection($selection,$actor);
+                }
+            } catch (InvalidArgumentException $validation) {
+                $error=$validation->getMessage();
+                $action='';
+            }
+        }
+        if ($action==='') {
+            // No import or queue mutation; continue rendering the search results.
+        } elseif ($action==='bulk_start' || $action==='bulk_clear') {
             if ($action==='bulk_start') {
                 if ($job && $job['next']<count($job['items'])) throw new RuntimeException('Resume or clear the saved selection first.');
-                if (($_POST['bulk_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm the selected bulk import.');
-                $_SESSION['nps_place_bulk_job']=llama_nps_bulk_new((array)($_POST['selection']??[]),$actor);
+                $_SESSION['nps_place_bulk_job']=$newJob;
             } else unset($_SESSION['nps_place_bulk_job']);
             header('Location: /nps-place-import.php?'.http_build_query(['q'=>$query,'page'=>$page]),true,303);
             exit;
         }
-        if ($action==='compare' || $action==='combine') {
+        if ($action==='') {
+            // Invalid selection was already reported above.
+        } elseif ($action==='compare' || $action==='combine') {
             $selection=(array)($_POST['selection']??[]);
             if ($action==='compare') {
                 $comparison=llama_nps_bulk_with_budget($cache,$db,static fn()=>llama_nps_combine_plan($cache,$db,$selection,$actor));
@@ -273,13 +293,13 @@ require __DIR__.'/_header.php';
     <input type="hidden" name="page" value="<?= $page ?>">
     <div class="admin-table-wrap"><table class="admin-table">
         <thead><tr><th>Select</th><th>Campground</th><th>Park</th><th>Source ID</th><th></th></tr></thead>
-        <tbody><?php foreach ($rows as $row): ?>
-            <tr><td><input type="checkbox" name="selection[]" aria-label="<?= moderation_e('Select '.$row['record_name']) ?>" value="<?= moderation_e(json_encode([$row['park_code'],$row['record_id'],$row['source_hash'],$row['record_name']],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE)) ?>"></td><td><?= moderation_e($row['record_name']) ?></td><td><?= moderation_e($row['park_code']) ?></td>
+        <tbody><?php foreach ($rows as $row): $rowSelection=json_encode([$row['park_code'],$row['record_id'],$row['source_hash'],$row['record_name']],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE); ?>
+            <tr><td><input type="checkbox" name="selection[]" aria-label="<?= moderation_e('Select '.$row['record_name']) ?>" value="<?= moderation_e($rowSelection) ?>" <?= in_array($rowSelection,$selection,true)?'checked':'' ?>></td><td><?= moderation_e($row['record_name']) ?></td><td><?= moderation_e($row['park_code']) ?></td>
             <td><?= moderation_e($row['record_id']) ?></td><td><a class="admin-button is-secondary" href="/nps-place-import.php?<?= moderation_e(http_build_query(['q'=>$query,'page'=>$page,'park'=>$row['park_code'],'id'=>$row['record_id']])) ?>">Inspect</a></td></tr>
         <?php endforeach; ?></tbody>
     </table></div>
     <button type="submit" name="action" value="compare" class="admin-button is-secondary" formnovalidate>Compare &amp; Combine</button>
-    <label><input type="checkbox" name="bulk_confirm" value="1"> Import selected new campgrounds; hold potential duplicates for review.</label>
+    <label><input type="checkbox" name="bulk_confirm" value="1" required> Import selected new campgrounds; hold potential duplicates for review.</label>
     <button type="submit" name="action" value="bulk_start" class="admin-button" <?= $job && $job['next']<count($job['items'])?'disabled':'' ?>>Prepare selected bulk import</button>
     </form>
     <div class="admin-user-form-actions">
