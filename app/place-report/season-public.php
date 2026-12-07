@@ -245,8 +245,8 @@ function llama_public_season_place_conditions(PDO $db, int $placeId, int $season
     );
 }
 
-/** A verified closure overrides normal seasons only while its date window is active. */
-function llama_public_place_active_closure(PDO $db, int $placeId): ?array
+/** The calendar and current-status consumers use the same verified record. */
+function llama_public_place_closure_record(PDO $db, int $placeId): ?array
 {
     if ($placeId < 1) {
         return null;
@@ -263,6 +263,13 @@ function llama_public_place_active_closure(PDO $db, int $placeId): ?array
     );
     $stmt->execute([$placeId]);
     $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return is_array($row) ? $row : null;
+}
+
+/** A verified closure overrides normal seasons only while its date window is active. */
+function llama_public_place_active_closure(PDO $db, int $placeId): ?array
+{
+    $row = llama_public_place_closure_record($db, $placeId);
     if (!$row || !llama_closure_is_active(
         $row, llama_closure_local_today((string) ($row['state'] ?? ''))
     )) {
