@@ -736,14 +736,14 @@
                 + (rule.verified_on ? '<small>Verified ' + escapeHtml(rule.verified_on) + '</small>' : '') + '</div>').join('')
             + '<p class="pricing-caption">Published requirements, not live booking availability. Confirm with the reservation provider.</p></div></details>';
     };
-    const renderSiteDetail = (site, resolved = null) => `
+    const renderSiteDetail = (site, resolved = null, canViewRequirements = false) => `
         <article
             class="place-campsite-detail"
             data-campsite-detail-id="${escapeHtml(site.feature_id)}"
         >
             ${closureDetails(site)}
-            ${occupancyPill(site)}
-            <div data-site-reservation-requirements>${hasCompleteAccess ? renderReservationRequirements(resolved) : ''}</div>
+            ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status !== 'closed' ? occupancyPill(site) : ''}
+            <div data-site-reservation-requirements>${canViewRequirements ? renderReservationRequirements(resolved) : ''}</div>
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status === 'open'
                 ? '<aside class="place-campsite-seasonal-open" role="status">Normally open during this season. Check current conditions before traveling.</aside>'
                 : ''}
@@ -1896,7 +1896,7 @@
             if (detailMount) {
                 detailMount.innerHTML =
                     renderSiteDetail(
-                        site, resolved
+                        site, resolved, hasCompleteAccess
                     );
             }
 
