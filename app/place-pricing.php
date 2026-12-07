@@ -98,10 +98,10 @@ function llama_pricing_profile_status(array $doc): ?string
 }
 
 /** Strict on every write path; never coerce bad numbers into Free. */
-function llama_pricing_validate(mixed $raw): array
+function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
 {
     if (is_string($raw)) {
-        if (strlen($raw) > 60000) throw new InvalidArgumentException('The rate card is too large.');
+        if (strlen($raw) > ($intermediate ? 1000000 : 60000)) throw new InvalidArgumentException('The rate card is too large.');
         try { $raw = json_decode($raw, true, 64, JSON_THROW_ON_ERROR); }
         catch (JsonException) { throw new InvalidArgumentException('Invalid rate card data.'); }
     }
@@ -120,7 +120,7 @@ function llama_pricing_validate(mixed $raw): array
         if (!is_int($day) || $day < 0 || $day > 6) throw new InvalidArgumentException('Invalid weekend night.');
     }
     $doc['weekend_days'] = array_values(array_unique($days));
-    foreach (['rows' => 500, 'holidays' => 60] as $key => $limit) {
+    foreach (['rows' => $intermediate ? 1000 : 500, 'holidays' => 60] as $key => $limit) {
         if (!is_array($raw[$key] ?? null) || !array_is_list($raw[$key]) || count($raw[$key]) > $limit) {
             throw new InvalidArgumentException('Invalid or excessive pricing ' . $key . '.');
         }
@@ -153,6 +153,15 @@ function llama_pricing_validate(mixed $raw): array
             $cleanMatch[$key] = array_values(array_unique($ids));
         }
         $cleanMatch['site_selection'] = !empty($match['site_selection']);
+        // Compacted individual overrides retain their original specificity.
+        // Only an explicit, unqualified Site selection can use this flag.
+        if (!empty($match['site_override'])) {
+            if (!$cleanMatch['site_selection'] || !$cleanMatch['site_ids'] || $cleanMatch['feature_ids'] || $cleanMatch['area_ids'])
+                throw new InvalidArgumentException('Invalid shared Site override.');
+            foreach (['category','layout','hookups','site_type','raw_type','legacy_category','legacy_site','loop'] as $key)
+                if (!empty($cleanMatch[$key])) throw new InvalidArgumentException('Shared Site overrides must be unqualified.');
+            $cleanMatch['site_override'] = true;
+        }
         if ($cleanMatch['site_selection'] && !$cleanMatch['site_ids']) throw new InvalidArgumentException('Choose at least one Site, or select All matching Sites.');
         $unit = (string) ($row['unit'] ?? 'night');
         if (!in_array($unit, ['night','day','week','month','stay','season','person_night','vehicle_night'], true)) throw new InvalidArgumentException('Invalid rate unit.');
@@ -191,7 +200,7 @@ function llama_pricing_validate(mixed $raw): array
         if (in_array($out['id'], array_column($doc['rows'], 'id'), true)) throw new InvalidArgumentException('Duplicate rate row identifier.');
         $doc['rows'][] = $out;
     }
-    if (strlen(json_encode($doc, JSON_THROW_ON_ERROR)) > 60000) throw new InvalidArgumentException('The rate card is too large.');
+    if (strlen(json_encode($doc, JSON_THROW_ON_ERROR)) > ($intermediate ? 1000000 : 60000)) throw new InvalidArgumentException('The rate card is too large.');
     return $doc;
 }
 
@@ -296,7 +305,7 @@ function llama_pricing_match(array $match, array $site): ?int
         // An individually selected Site rate must outrank a shared
         // Place, Area or multi-Site rate. That is the intended precedence
         // of per-Site seasonal overrides in the canonical v2 document.
-        $score += count($match['site_ids']) === 1 ? 1100 : 1000;
+        $score += (count($match['site_ids']) === 1 || !empty($match['site_override'])) ? 1100 : 1000;
     }
     foreach (['category' => 'pricing_category', 'site_type' => 'site_type', 'layout' => 'parking_style', 'raw_type' => 'raw_site_type', 'loop' => 'pricing_loop', 'legacy_site' => 'site_code', 'legacy_category' => 'raw_site_type'] as $key => $source) {
         $wanted = (string) ($match[$key] ?? '');

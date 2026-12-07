@@ -434,11 +434,89 @@ function admin_cpr_vehicle_amounts(
     return $values;
 }
 
+/** Compact rows keep the original per-Site override precedence.
+ * Split only the Site being edited, retaining its complete schedule. */
+function admin_cpr_split_shared_site(array $doc,int $siteId,string $unit,string $name): array
+{
+    $id=match($unit) {'day'=>'cpr-day-site-','vehicle_night'=>'cpr-vehicle-site-',default=>'cpr-site-'}.$siteId;
+    $found=null;
+    foreach ($doc['rows'] as $i=>$row) {
+        if ($row['unit']!==$unit || empty($row['match']['site_override'])
+            || !in_array($siteId,$row['match']['site_ids'],true)) continue;
+        if ($found!==null) throw new InvalidArgumentException('Conflicting shared Site overrides.');
+        $found=$i;
+    }
+    if ($found===null) return $doc;
+    foreach ($doc['rows'] as $i=>$row)
+        if ($i!==$found && $row['id']===$id) throw new InvalidArgumentException('Conflicting individual Site override.');
+    $row=$doc['rows'][$found];
+    $remaining=array_values(array_diff($row['match']['site_ids'],[$siteId]));
+    if ($remaining) $doc['rows'][$found]['match']['site_ids']=$remaining;
+    else unset($doc['rows'][$found]);
+    $row['id']=$id;
+    $row['name']=$name;
+    $row['match']['site_ids']=[$siteId];
+    unset($row['match']['site_override']);
+    $doc['rows'][]=$row;
+    $doc['rows']=array_values($doc['rows']);
+    return $doc;
+}
+
+/** Group only generated, unconditional Site overrides whose complete
+ * schedule and source metadata are identical. Never collapse overlaps. */
+function admin_cpr_compact_site_rates(array $doc): array
+{
+    $doc=llama_pricing_validate($doc,true);
+    $groups=[];$owners=[];
+    foreach ($doc['rows'] as $i=>$row) {
+        $match=$row['match'];$ids=$match['site_ids'];
+        if (!$ids || !$match['site_selection'] || $match['feature_ids'] || $match['area_ids']
+            || !in_array($row['unit'],['night','day','vehicle_night'],true)) continue;
+        foreach (['category','layout','hookups','site_type','raw_type','legacy_category','legacy_site','loop'] as $key)
+            if (!empty($match[$key])) continue 2;
+        $prefix=match($row['unit']) {'day'=>'cpr-day-site-','vehicle_night'=>'cpr-vehicle-site-',default=>'cpr-site-'};
+        if (empty($match['site_override']) && (count($ids)!==1 || $row['id']!==$prefix.$ids[0])) continue;
+        if (!empty($match['site_override']) && !str_starts_with($row['id'],'cpr-shared-')) continue;
+        $signature=$row;
+        unset($signature['id'],$signature['name'],$signature['match']['site_override'],$signature['match']['site_ids']);
+        $key=hash('sha256',json_encode($signature,JSON_THROW_ON_ERROR));
+        $groups[$key][]=$i;
+        foreach ($ids as $id) $owners[$row['unit']][$id]=($owners[$row['unit']][$id]??0)+1;
+    }
+    $used=array_fill_keys(array_column($doc['rows'],'id'),true);
+    foreach ($groups as $key=>$indices) {
+        if (count($indices)<2) continue;
+        $ids=[];$row=$doc['rows'][$indices[0]];
+        foreach ($indices as $i) {
+            foreach ($doc['rows'][$i]['match']['site_ids'] as $id) {
+                if ($owners[$row['unit']][$id]!==1) continue 3;
+                $ids[]=$id;
+            }
+        }
+        if (count($ids)>1000) continue;
+        sort($ids,SORT_NUMERIC);
+        $id='cpr-shared-'.substr(hash('sha256',$key.':'.implode(',',$ids)),0,40);
+        if (isset($used[$id])) continue;
+        $used[$id]=true;
+        $row['id']=$id;
+        $row['name']=$row['unit']==='vehicle_night'?'Selected Sites · Extra vehicle':'Selected Sites';
+        $row['match']['site_ids']=$ids;
+        $row['match']['site_override']=true;
+        $doc['rows'][$indices[0]]=$row;
+        foreach (array_slice($indices,1) as $i) unset($doc['rows'][$i]);
+    }
+    $doc['rows']=array_values($doc['rows']);
+    return llama_pricing_validate($doc);
+}
+
 /** Add/update only the vehicle_night row owned by one Site or group. */
 function admin_cpr_merge_vehicle(
     array $document, string $rowId, array $match,
-    string $name, array $changes
+    string $name, array $changes, bool $deferValidation = false
 ): array {
+    if (!array_filter($changes,static fn($change)=>array_key_exists('vehicle',$change))) return $document;
+    if (preg_match('/^cpr-vehicle-site-([1-9][0-9]*)$/D',$rowId,$m))
+        $document=admin_cpr_split_shared_site($document,(int)$m[1],'vehicle_night',$name.' · Extra vehicle');
     $index = null;
     foreach ($document['rows'] as $i => $row) {
         if ((string) ($row['id'] ?? '') !== $rowId) continue;
@@ -495,7 +573,7 @@ function admin_cpr_merge_vehicle(
         unset($document['rows'][$index]);
         $document['rows'] = array_values($document['rows']);
     }
-    return llama_pricing_validate($document);
+    return $deferValidation ? $document : llama_pricing_validate($document);
 }
 
 /**
@@ -507,8 +585,11 @@ function admin_cpr_merge_rates(
     array $document,
     int $siteId,
     array $site,
-    array $changes
+    array $changes,
+    bool $deferValidation = false
 ): array {
+    if (!array_filter($changes,static fn($change)=>array_key_exists('rates',$change))) return $document;
+    $document=admin_cpr_split_shared_site($document,$siteId,llama_pricing_site_unit($site),trim((string)($site['site_name']??''))?:'Site #'.$siteId);
     $rowIndex = null;
     $unit = llama_pricing_site_unit($site);
     $dedicatedId = ($unit === 'day' ? 'cpr-day-site-' : 'cpr-site-') . $siteId;
@@ -628,7 +709,7 @@ function admin_cpr_merge_rates(
     $row['seasons'] = array_values($periods);
     unset($row);
 
-    return llama_pricing_validate($document);
+    return $deferValidation ? $document : llama_pricing_validate($document);
 }
 
 /** One authorized, CSRF-checked caller wraps all edits in one transaction. */
@@ -1620,17 +1701,25 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
             // Every baseline is read from the original persisted document.
             // Merge each Site's own effective amounts; never replace another
             // Site's prices with those of the first selected Site.
+            $selected=array_fill_keys($ids,true);
+            $sites=array_filter(llama_place_campsites($db,$placeId),static fn($s)=>isset($selected[(int)$s['id']]));
+            $parentStmt=$db->prepare('SELECT type FROM places WHERE id=?');
+            $parentStmt->execute([$placeId]);
+            $parentType=(string)$parentStmt->fetchColumn();
+            $sites=array_map(static fn($s)=>array_replace($s,['place_type'=>$parentType]),$sites);
+            $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$previous);
+            $seasons=llama_seasons_for_place($db,$placeId);
+            $byId=array_column($sites,null,'id');
             foreach ($ids as $id) {
-                $siteSnapshot = admin_cpr_snapshot($db, $placeId, $id);
-                if ($nightly && !empty($siteSnapshot['rate_conflict'])) {
-                    throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
-                }
-                $site = $siteSnapshot['site'];
+                $site=$byId[$id]??null;
+                if (!$site || llama_pricing_site_unit($site)==='day') throw new InvalidArgumentException('Selected Site is no longer eligible.');
                 if ($nightly) {
+                    [$ratesBySeason,$conflict]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),'night',$seasons);
+                    if ($conflict) throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
                     $rates = admin_cpr_bulk_nightly_rates(
-                        $siteSnapshot['rates_by_season'][(string) $seasonId] ?? [], $nightly);
+                        $ratesBySeason[(string) $seasonId] ?? [], $nightly);
                     $doc = admin_cpr_merge_rates($doc, $id, $site,
-                        [['season_id'=>$seasonId,'rates'=>$rates]]);
+                        [['season_id'=>$seasonId,'rates'=>$rates]],true);
                 }
                 if (array_key_exists('vehicle', $patch)) {
                     $match = ['category'=>'','layout'=>'','hookups'=>'','raw_type'=>'',
@@ -1638,9 +1727,10 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
                         'feature_ids'=>[],'area_ids'=>[],'site_selection'=>true];
                     $doc = admin_cpr_merge_vehicle($doc, 'cpr-vehicle-site-' . $id, $match,
                         trim((string) ($site['site_name'] ?? '')) ?: 'Site #' . $id,
-                        [['season_id'=>$seasonId,'vehicle'=>$patch['vehicle']]]);
+                        [['season_id'=>$seasonId,'vehicle'=>$patch['vehicle']]],true);
                 }
             }
+            $doc=admin_cpr_compact_site_rates($doc);
             if ($doc !== $previous) {
                 $encoded = json_encode($doc, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
                 $existing = $db->prepare('SELECT place_id FROM place_rules WHERE place_id = ? FOR UPDATE');
