@@ -44,6 +44,50 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Occupancy tiers resolve group-size rates, preserve flat rates and guard existing editors', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/admin-campsite-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['holidays']=[['id'=>'h','name'=>'Holiday','start'=>'2027-05-28','end'=>'2027-05-30','recurring'=>false]];
+    $doc['rows']=[
+        ['id'=>'group','name'=>'Group Site A','unit'=>'night','match'=>['site_ids'=>[10],'site_selection'=>true],
+            'occupancy_tiers'=>[
+                ['min_people'=>1,'max_people'=>50,'price'=>75,'weekend_price'=>80,'holiday_prices'=>['h'=>90],
+                    'seasons'=>[['season_id'=>2,'price'=>100]]],
+                ['min_people'=>51,'max_people'=>null,'price'=>125,'weekend_price'=>130,'holiday_prices'=>['h'=>150],
+                    'seasons'=>[['season_id'=>2,'price'=>150]]],
+            ]],
+        ['id'=>'flat','name'=>'Group Site B','unit'=>'night','match'=>['site_ids'=>[11],'site_selection'=>true],'price'=>50]
+    ];
+    $doc=llama_pricing_validate($doc);
+    $a=['id'=>10,'max_people'=>100];
+    $b=['id'=>11,'max_people'=>100];
+    $range=llama_pricing_for_site($doc,$a,'2027-05-24');
+    $assert($range['state']==='priced' && $range['minimum']===75.0 && $range['maximum']===125.0 && $range['amount']===null,'Unknown occupancy yields a range, not a quote');
+    $assert(llama_pricing_for_site($doc,$a,'2027-05-24','night',50)['amount']===75.0,'50 people use first tier');
+    $assert(llama_pricing_for_site($doc,$a,'2027-05-24','night',51)['amount']===125.0,'51 people use second tier');
+    $assert(llama_pricing_for_site($doc,$a,'2027-05-24','night',101)['state']==='unknown','Over-capacity group has no tier quote');
+    $assert(llama_pricing_for_site($doc,$a,'2027-05-28','night',51)['amount']===150.0,'Holiday override applies inside tier');
+    $assert(llama_pricing_for_site($doc,$a,'2027-06-04','night',50)['amount']===80.0,'Weekend price applies inside tier');
+    $seasonal=$doc; $seasonal['_season_id']=2;
+    $assert(llama_pricing_for_site($seasonal,$a,'2027-06-04','night',51)['amount']===150.0,'Seasonal fallback applies inside tier');
+    $assert(llama_pricing_for_site($doc,$b,'2027-05-24','night',51)['amount']===50.0,'Other group Site retains its independent flat rate');
+    $assert(llama_pricing_decode(json_encode($doc,JSON_THROW_ON_ERROR))===$doc,'Tier schedule round-trips without losing data');
+    $matrix=llama_pricing_public_matrix($doc,[],[10=>'A',11=>'B']);
+    $assert(count($matrix['base']['rows'])===3,'Public matrix separates group sizes and flat rates');
+    $restricted=llama_pricing_public_matrix($doc,[],[11=>'B']);
+    $assert(count($restricted['base']['rows'])===1,'Private Site tiers cannot leak into public matrix');
+    [, $conflict]=admin_cpr_resolve_season_rates($doc,$a,'night',[['id'=>2]]);
+    $assert($conflict,'Legacy flat editor must not edit a tiered schedule');
+    foreach ([50,52] as $badMin) {
+        $bad=$doc; $bad['rows'][0]['occupancy_tiers'][1]['min_people']=$badMin;
+        $rejected=false; try { llama_pricing_validate($bad); } catch (InvalidArgumentException) { $rejected=true; }
+        $assert($rejected,'Overlapping or gapped group sizes must be rejected');
+    }
+    $bad=$doc; $bad['rows'][0]['price']=50;
+    $rejected=false; try { llama_pricing_validate($bad); } catch (InvalidArgumentException) { $rejected=true; }
+    $assert($rejected,'Mixing flat and tier pricing on one row must fail');
+});
+
 $check('Public reservation requirements preserve Site scope and hide restricted selectors', static function () use ($assert): void {
     $root=dirname(__DIR__);
     require_once $root.'/app/place-pricing.php';
