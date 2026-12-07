@@ -52,6 +52,7 @@
     })();
 
     let lastWeatherData = null;
+    let activeWeatherTab = 'current';
 
     const setWeatherUnitPreference = (unit) => {
 
@@ -177,6 +178,7 @@
 
     const number = (value) => {
 
+        if (value === null || value === undefined || value === '') return null;
         const parsed = Number(value);
 
         return Number.isFinite(parsed) ? parsed : null;
@@ -496,6 +498,21 @@
 
         `;
 
+    };
+
+    const selectWeatherTab = (key, focus = false) => {
+        const tabs = [...content.querySelectorAll('[data-weather-tab]')];
+        if (!tabs.some(tab => tab.dataset.weatherTab === key)) return;
+        activeWeatherTab = key;
+        tabs.forEach(tab => {
+            const selected = tab.dataset.weatherTab === key;
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            if (selected && focus) tab.focus();
+        });
+        content.querySelectorAll('[data-weather-panel]').forEach(panel => {
+            panel.hidden = panel.dataset.weatherPanel !== key;
+        });
     };
 
     const renderWeather = (data) => {
@@ -948,43 +965,50 @@
 
             .join('');
 
+        // Current and forecast use the same response and unit preference.
+        // Free/visitor weather remains city-only, as before.
+        if (!cards) activeWeatherTab = 'current';
         content.innerHTML = `
-
-            ${currentHtml}
-
-            ${
-
-                cards
-
-                    ? `
-
-                        <div class="place-weather-forecast">
-
-                            <h3>5-day forecast</h3>
-
-                            <div class="place-weather-forecast-grid">
-
-                                ${cards}
-
-                            </div>
-
-                        </div>
-
-                    `
-
-                    : ''
-
-            }
-
-            <p class="place-weather-note">
-
-                Forecast uses campsite’s location and elevation.
-
-            </p>
-
+            <div class="place-weather-tab-panel">
+                <div class="place-weather-tabs" role="tablist" aria-label="Weather views">
+                    <button type="button" id="weather-tab-current" role="tab"
+                        aria-controls="weather-panel-current" aria-selected="true"
+                        data-weather-tab="current">Current Weather</button>
+                    ${cards ? `<button type="button" id="weather-tab-forecast" role="tab"
+                        aria-controls="weather-panel-forecast" aria-selected="false" tabindex="-1"
+                        data-weather-tab="forecast">5-day Forecast</button>` : ''}
+                </div>
+                <div class="place-weather-tab-body" id="weather-panel-current" role="tabpanel"
+                    aria-labelledby="weather-tab-current" data-weather-panel="current" tabindex="0">
+                    ${currentHtml}
+                </div>
+                ${cards ? `<div class="place-weather-tab-body" id="weather-panel-forecast" role="tabpanel"
+                    aria-labelledby="weather-tab-forecast" data-weather-panel="forecast" tabindex="0" hidden>
+                    <div class="place-weather-forecast-grid">${cards}</div>
+                </div>` : ''}
+                <p class="place-weather-note">Forecast uses campsite’s location and elevation.</p>
+            </div>
         `;
+        selectWeatherTab(activeWeatherTab);
 
     };
+
+    content.addEventListener('click', event => {
+        const tab = event.target.closest('[data-weather-tab]');
+        if (tab && content.contains(tab)) selectWeatherTab(tab.dataset.weatherTab);
+    });
+
+    content.addEventListener('keydown', event => {
+        const tab = event.target.closest('[data-weather-tab]');
+        if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const tabs = [...content.querySelectorAll('[data-weather-tab]')];
+        const index = tabs.indexOf(tab);
+        if (index < 0) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        selectWeatherTab(tabs[next].dataset.weatherTab, true);
+    });
 
     const loadWeather = async () => {
 
