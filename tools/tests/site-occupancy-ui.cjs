@@ -45,6 +45,14 @@ main.innerHTML=w.render(occupied,resolved);
 assert.doesNotMatch(main.textContent,/Minimum 2 nights/);
 main.innerHTML=w.render(occupied,resolved,true);
 assert.match(main.textContent,/Minimum 2 nights/);
+const feeResolved={fee_details:{fees:[{name:'Extra vehicle',amount_label:'$8 per night',scope:'Site-specific',status:'Conditional',details:['1 vehicle included']}],discounts:[{name:'Senior discount',amount_label:'50%',scope:'Place-wide',status:'Conditional'}]}};
+main.innerHTML=w.render(occupied,feeResolved);
+assert.doesNotMatch(main.textContent,/Extra vehicle|Senior discount/);
+main.innerHTML=w.render(occupied,feeResolved,true);
+assert.match(main.textContent,/Extra vehicle/);
+assert.match(main.textContent,/Potential discounts/);
+assert.match(main.textContent,/Senior discount/);
+
 assert.match(main.textContent,/Checked in/);
 // The list still uses the original anonymous occupancy pill.
 assert.match(src,/\$\{occupancyPill\(site\)\}/);
