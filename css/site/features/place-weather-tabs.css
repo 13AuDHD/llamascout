@@ -1,0 +1,49 @@
+/* One weather panel, with only the selected view visible. */
+.place-weather-tab-panel {
+    border: 1px solid var(--border-color, rgba(128, 128, 128, .35));
+    border-radius: 12px;
+    overflow: hidden;
+}
+.place-weather-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 6px;
+    border-bottom: 1px solid var(--border-color, rgba(128, 128, 128, .35));
+}
+.place-weather-tabs button {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 8px;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+}
+.place-weather-tabs button[aria-selected="true"] {
+    background: rgba(128, 128, 128, .15);
+    border-color: rgba(128, 128, 128, .4);
+}
+.place-weather-tabs button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+.place-weather-tab-body { padding: 12px; }
+.place-weather-tab-body[hidden] { display: none !important; }
+.place-weather-tab-body .place-weather-current {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    margin: 0;
+}
+.place-weather-tab-panel > .place-weather-note {
+    margin: 0;
+    padding: 0 16px 16px;
+}
+@media (max-width: 600px) {
+    .place-weather-tab-body { padding: 8px; }
+    .place-weather-tabs button { padding: 12px 6px; font-size: .9rem; }
+}
