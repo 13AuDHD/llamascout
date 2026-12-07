@@ -12,6 +12,7 @@
         profileSaving: false,
         reportFacts: null,
         reservationRules: null,
+        feePolicies: null,
         occupancyPricing: null,
         ruleSaving: false,
         reportDraft: {},
@@ -871,6 +872,8 @@
         state.place = null;
         state.profile = null;
         state.reservationRules = null;
+        state.feePolicies = null;
+        renderFeePolicies();
         state.occupancyPricing = null;
         renderOccupancyPricing();
         renderReservationRules();
@@ -887,6 +890,7 @@
             if (request !== state.placeRequest) return;
             state.place = data.place;
             state.reservationRules = data.reservation_rules || null;
+            state.feePolicies = data.fee_policies || null;
             state.occupancyPricing = data.occupancy_pricing || null;
             $('closure-link').href = '/closed-places.php?place_id=' + encodeURIComponent(data.place.id);
             $('closure-link-wrap').hidden = false;
@@ -903,6 +907,7 @@
             state.pricingHolidays = data.pricing_holidays || [];
             state.placeClosure = data.place_closure || null;
             renderReservationRules();
+            renderFeePolicies();
             renderOccupancyPricing();
             state.site = null;
             state.drafts = new Map();
@@ -948,6 +953,8 @@
             state.place = null;
             state.profile = null;
             state.reservationRules = null;
+        state.feePolicies = null;
+        renderFeePolicies();
             state.occupancyPricing = null;
             renderOccupancyPricing();
             renderReservationRules();
@@ -2402,6 +2409,178 @@
                 site_ids:ids,unit:$('occupancy-unit').value,name:$('occupancy-name').value.trim(),
                 ...(extendedFlat?{schedule:rates[0]}:{tiers:rates}),stay_terms:readStayTerms(),notes:$('occupancy-notes').value,
                 source_url:$('occupancy-source').value.trim(),verified_on:$('occupancy-verified').value});
+        });
+    }
+
+    // Fee metadata never writes the canonical Scout Report amounts or rates.
+    const feeDialog=$('fee-dialog');
+    let feeId='', feeSites=[];
+    const feeBasisLabels={unknown:'Not reported',reservation:'Per reservation',stay:'Per stay',night:'Per night',day:'Per day',week:'Per week',month:'Per month',season:'Per season',person:'Per person',person_night:'Per person / night',person_day:'Per person / day',vehicle:'Per vehicle',vehicle_night:'Per vehicle / night',vehicle_day:'Per vehicle / day',extra_vehicle_night:'Per extra vehicle / night',extra_vehicle_stay:'Per extra vehicle / stay',pass:'Per pass',kwh:'Per kilowatt-hour',gallon:'Per gallon',percent:'Percentage'};
+    const feeStatusLabels={unknown:'Not reported',required:'Required',conditional:'Conditional',optional:'Optional',included:'Included in rate',not_charged:'Not charged'};
+    const feeOptions=(node,options,chosen)=>{
+        node.replaceChildren();
+        for(const [value,label] of Object.entries(options)) {
+            const opt=occupancyLabel('option',label);opt.value=value;node.append(opt);
+        }
+        if(Object.hasOwn(options,chosen)) node.value=chosen;
+    };
+    const feeMessage=(message,error=false)=>{
+        $('fee-dialog-status').textContent=message;
+        $('fee-dialog-status').dataset.error=error?'1':'0';
+    };
+    const feeCanEdit=()=>{
+        if(!state.place || !state.feePolicies?.editable || pickerBusy()) return false;
+        if(changesForSave().length || bulkDirty() || profileDirty() || reportDirty()) {
+            $('fee-status').textContent='Save or discard your other changes first.';
+            return false;
+        }
+        return true;
+    };
+    const renderFeePolicies=()=>{
+        if(!feeDialog) return;
+        const snapshot=state.feePolicies;
+        $('fee-policies').hidden=!state.place||!snapshot;
+        $('fee-add').disabled=!snapshot?.editable;
+        const list=$('fee-list');list.replaceChildren();
+        if(!snapshot) return;
+        if(!snapshot.editable) {list.textContent='Review invalid pricing before editing fee policies.';return;}
+        if(!snapshot.rows.length) list.append(occupancyLabel('p','No additional fee policies recorded.'));
+        for(const row of snapshot.rows) {
+            const card=document.createElement('div');card.className='cpr-season-choice';
+            const words=document.createElement('span');
+            const amount=row.amount_source==='report'?'Scout Report amount':row.amount_source==='vehicle_rate'?'Existing extra vehicle rate':row.amount==null?'Amount not reported':row.basis==='percent'?row.amount+'%':money(row.amount);
+            words.append(occupancyLabel('strong',row.name),occupancyLabel('small',(row.site_ids.length?ruleTargetLabel(row.site_ids):'Entire Place')+' · '+feeStatusLabels[row.status]),
+                occupancyLabel('small',amount+' · '+feeBasisLabels[row.basis]));
+            card.append(words,occupancyButton('Edit',()=>openFee(row)),occupancyButton('Remove',()=>{
+                if(feeCanEdit() && window.confirm('Remove this fee policy? Existing Scout Report amounts and rate schedules will remain.')) saveFee({operation:'delete',id:row.id});
+            }));
+            list.append(card);
+        }
+    };
+    const syncFeeFields=()=>{
+        const kind=$('fee-kind').value, status=$('fee-applicability').value;
+        const field=state.feePolicies.catalog[kind]?.field;
+        const sourceOptions=field?{report:'Existing Scout Report amount'}:{fixed:'Enter amount'};
+        if(kind==='extra_vehicle') sourceOptions.vehicle_rate='Existing extra vehicle rate';
+        const priorSource=$('fee-amount-source').value;
+        feeOptions($('fee-amount-source'),sourceOptions,priorSource);
+        const source=$('fee-amount-source').value;
+        const allowed=Object.fromEntries(Object.entries(feeBasisLabels).filter(([key])=>{
+            if(source==='vehicle_rate') return key==='extra_vehicle_night';
+            if(kind==='tax') return ['unknown','percent','night','stay','person_night'].includes(key);
+            if(key==='percent') return false;
+            if(key==='kwh') return kind==='electricity';
+            if(key==='gallon') return kind==='water';
+            if(key.startsWith('extra_vehicle_')) return kind==='extra_vehicle';
+            return true;
+        }));
+        const priorBasis=$('fee-basis').value;
+        feeOptions($('fee-basis'),allowed,priorBasis);
+        const basis=$('fee-basis').value;
+        const show=(id,visible,control)=>{$(id).hidden=!visible;$(control).disabled=!visible;};
+        const fixed=source==='fixed'&&!['included','not_charged'].includes(status);
+        show('fee-amount-wrap',fixed,'fee-amount');
+        $('fee-amount').step=basis==='percent'?'.0001':'.01';
+        $('fee-amount').max=basis==='percent'?'100':'999999.99';
+        show('fee-vehicles-wrap',kind==='extra_vehicle','fee-vehicles');
+        show('fee-validity-wrap',basis==='pass','fee-validity');
+        show('fee-tax-wrap',kind==='tax'&&basis==='percent','fee-tax-base');
+        show('fee-refund-wrap',kind==='deposit','fee-refund');
+        $('fee-condition').required=status==='conditional';
+        $('fee-amount-help').textContent=source==='report'?'Edit the amount in the existing '+(kind==='reservation'?'Reservations / Scout Report':'Place or Site Scout Report')+' fields.':source==='vehicle_rate'?'Uses the existing extra-vehicle rate in Rates & Closures.':fixed?(basis==='percent'?'Enter the published percentage, not a dollar amount. Leave blank if unknown.':'USD; leave blank if the amount is not reported.'):'No additional charge is entered.';
+        const selected=$('fee-scope').value==='selected';
+        $('fee-sites').textContent=selected?(feeSites.length?ruleTargetLabel(feeSites):'Select Sites first using the Site picker.'):'Entire Place';
+        $('fee-use-selection').hidden=!selected||!selectedIds().length;
+    };
+    const openFee=(row=null)=>{
+        if(!feeCanEdit()) return;
+        feeId=row?.id||'';feeSites=row?[...row.site_ids]:selectedIds();
+        feeOptions($('fee-kind'),Object.fromEntries(Object.entries(state.feePolicies.catalog).map(([key,v])=>[key,v.label])),row?.kind||'reservation');
+        $('fee-name').value=row?.name||state.feePolicies.catalog[$('fee-kind').value].label;
+        $('fee-scope').value=feeSites.length?'selected':'place';
+        $('fee-applicability').value=row?.status||'unknown';
+        syncFeeFields();
+        if(row) {
+            $('fee-amount-source').value=row.amount_source;syncFeeFields();
+            $('fee-basis').value=row.basis;syncFeeFields();
+        }
+        $('fee-amount').value=row?.amount??'';
+        $('fee-vehicles').value=row?.included_vehicles??'';
+        $('fee-validity').value=row?.valid_days??'';
+        $('fee-tax-base').value=row?.tax_base||'unknown';
+        $('fee-refund').value=row?.refundability||'unknown';
+        $('fee-condition').value=row?.condition||'';
+        $('fee-notes').value=row?.notes||'';
+        $('fee-source').value=row?.source_url||'';
+        $('fee-verified').value=row?.verified_on||'';
+        syncFeeFields();feeMessage('');feeDialog.showModal();
+    };
+    const saveFee=async change=>{
+        if(!feeCanEdit()) return;
+        const placeBefore={...state.place},choiceBefore=$('site').value,seasonBefore=state.seasonId;
+        const bulkBefore=[...state.bulkIds],filtersBefore={...state.matchingFilters};
+        state.ruleSaving=true;
+        $('fee-save').disabled=$('fee-cancel').disabled=$('fee-add').disabled=true;
+        $('place-search').disabled=true;syncBulk();
+        let saved=false;
+        try {
+            const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json',Accept:'application/json'},
+                body:JSON.stringify({action:'save-fee-policy',csrf_token:$('csrf').value,
+                    place_id:placeBefore.id,fee_version:state.feePolicies.version,change})});
+            const data=await response.json();
+            if(!response.ok||data.success!==true) throw new Error(data.message||'Fee policy not saved.');
+            saved=true;
+            if(feeDialog.open) feeDialog.close();
+            await loadPlace(placeBefore);
+            if(!state.place||!state.feePolicies) throw new Error('Refresh to reload saved fees.');
+            state.matchingFilters=filtersBefore;
+            if(state.seasons.some(s=>String(s.id)===String(seasonBefore))) {
+                state.seasonId=seasonBefore;$('bulk-season').value=String(seasonBefore);
+            }
+            if(choiceBefore&&[...$('site').options].some(o=>o.value===choiceBefore)) {
+                $('site').value=choiceBefore;await loadSelectedSite();
+            }
+            await loadBulk();
+            if(isMultiple()) {state.bulkIds=new Set(bulkBefore.filter(bulkEligible));renderBulkSites();}
+            renderSeasons();renderEditor();
+            $('fee-status').textContent=change.operation==='delete'?'Fee policy removed.':'Fee policy saved.';
+        } catch(error) {
+            const message=(saved?'Saved, but reload failed: ':'Not saved: ')+error.message;
+            if(feeDialog.open) feeMessage(message,true);else $('fee-status').textContent=message;
+        } finally {
+            state.ruleSaving=false;
+            $('fee-save').disabled=$('fee-cancel').disabled=false;
+            $('fee-add').disabled=!state.feePolicies?.editable;
+            $('place-search').disabled=false;syncBulk();
+        }
+    };
+    if(feeDialog) {
+        $('fee-add').addEventListener('click',()=>openFee());
+        $('fee-kind').addEventListener('change',()=>{
+            $('fee-name').value=state.feePolicies.catalog[$('fee-kind').value].label;
+            $('fee-amount').value='';$('fee-vehicles').value='';$('fee-validity').value='';
+            $('fee-tax-base').value='unknown';$('fee-refund').value='unknown';
+            syncFeeFields();
+        });
+        for(const id of ['fee-scope','fee-applicability','fee-basis','fee-amount-source']) $(id).addEventListener('change',syncFeeFields);
+        $('fee-use-selection').addEventListener('click',()=>{feeSites=selectedIds();syncFeeFields();});
+        $('fee-cancel').addEventListener('click',()=>feeDialog.close());
+        feeDialog.addEventListener('cancel',event=>{if(state.ruleSaving)event.preventDefault();});
+        $('fee-form').addEventListener('submit',event=>{
+            event.preventDefault();
+            const ids=$('fee-scope').value==='selected'?feeSites:[];
+            if($('fee-scope').value==='selected'&&!ids.length) {feeMessage('Select at least one Site.',true);return;}
+            const number=id=>$(id).disabled||$(id).value===''?null:Number($(id).value);
+            saveFee({operation:'save',id:feeId,policy:{
+                kind:$('fee-kind').value,name:$('fee-name').value.trim(),site_ids:ids,
+                status:$('fee-applicability').value,basis:$('fee-basis').value,amount_source:$('fee-amount-source').value,
+                amount:number('fee-amount'),included_vehicles:number('fee-vehicles'),valid_days:number('fee-validity'),
+                tax_base:$('fee-tax-base').disabled?'unknown':$('fee-tax-base').value,
+                refundability:$('fee-refund').disabled?'unknown':$('fee-refund').value,
+                condition:$('fee-condition').value,notes:$('fee-notes').value,
+                source_url:$('fee-source').value.trim(),verified_on:$('fee-verified').value
+            }});
         });
     }
 
