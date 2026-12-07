@@ -55,9 +55,13 @@ try {
 // Admin-only searchable Place picker: IDs never need to be memorized.
 $placeChoices = [];
 try {
-    $placeChoices = $scopePlace ? [$scopePlace] : $db->query(
-        'SELECT id, name, state FROM places WHERE status NOT IN ("removed", "archived") ORDER BY name ASC, id ASC LIMIT 10000'
-    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    if ($scopePlace) {
+        $placeChoices = [$scopePlace];
+    } else {
+        $placeChoices = $db->query(
+            'SELECT id, name, state FROM places WHERE status NOT IN ("removed", "archived") ORDER BY name ASC, id ASC LIMIT 10000'
+        )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
 } catch (PDOException $exception) {
     $error = 'Unable to load the Place selector.';
 }
