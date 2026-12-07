@@ -323,6 +323,11 @@ try {
     [$rateDoc, $rateDate] = llama_pricing_public_night(
         llama_pricing_document($db, $place), $activeSeason, $_GET['season'] ?? null
     );
+    // Only Complete Access reaches this report response. Include inherited
+    // Place requirements and this Site's exceptions, never other Site IDs.
+    $site['reservation_requirements'] = llama_reservation_public_requirements(
+        $rateDoc, $seasonState['seasons'] ?? [], $campsiteId
+    );
     $site['summary'] = llama_place_campsite_summary($site);
     $site = llama_pricing_enrich_sites($db, $place, [$site], $rateDoc, $rateDate)[0];
 
