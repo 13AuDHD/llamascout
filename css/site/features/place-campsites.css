@@ -322,3 +322,28 @@
 [data-site-reservation-requirements]:empty { display:none; }
 
 [data-site-fee-details]:empty { display:none; }
+
+
+/* Optional date-based estimate within the existing selected Site details. */
+[data-site-stay-estimate]:empty { display:none; }
+.site-stay-estimate form { display:grid; gap:12px; min-width:0; }
+.site-stay-estimate-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.site-stay-estimate-fields label { display:grid; gap:5px; min-width:0; font-size:.85rem; font-weight:600; }
+.site-stay-estimate-fields input, .site-stay-estimate-fields select {
+    box-sizing:border-box; width:100%; min-width:0; padding:9px;
+    min-height:44px; border:1px solid var(--border); border-radius:8px;
+    background:var(--background); color:var(--text); font:inherit; font-size:1rem;
+}
+.site-stay-estimate-unit { grid-column:1/-1; }
+.site-stay-estimate form button { justify-self:start; min-height:44px; }
+.site-stay-estimate-output { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }
+.site-stay-estimate-output p, .site-stay-estimate-output h4 { margin:0; }
+.site-stay-estimate-subtotal { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; padding-block:10px; border-block:1px solid var(--border); }
+.site-stay-estimate-subtotal strong { font-size:1.25rem; font-variant-numeric:tabular-nums; }
+.site-stay-estimate-lines { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+.site-stay-estimate-lines li { display:flex; justify-content:space-between; gap:12px; }
+.site-stay-estimate-lines li strong { flex:none; font-variant-numeric:tabular-nums; }
+.site-stay-estimate-notes { margin:0; padding-inline-start:20px; display:grid; gap:5px; }
+@media(max-width:360px) {
+    .site-stay-estimate-fields { grid-template-columns:minmax(0,1fr); }
+}
