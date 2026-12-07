@@ -204,6 +204,38 @@ function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
         $out['source_url'] = $url;
         $out['verified_on'] = ($row['verified_on'] ?? '') === '' ? '' : llama_pricing_date((string) $row['verified_on']);
         if (in_array($out['id'], array_column($doc['rows'], 'id'), true)) throw new InvalidArgumentException('Duplicate rate row identifier.');
+        if (array_key_exists('occupancy_tiers', $row)) {
+            $tiers = $row['occupancy_tiers'];
+            if (!is_array($tiers) || !array_is_list($tiers) || !$tiers || count($tiers) > 20
+                || !in_array($unit, ['night','day','week','month','stay','season'], true)) {
+                throw new InvalidArgumentException('Invalid occupancy-based rates.');
+            }
+            if ($out['price'] !== null || $out['weekend_price'] !== null || $out['holiday_price'] !== null
+                || $out['seasons'] || $out['holiday_prices']) {
+                throw new InvalidArgumentException('Choose flat pricing or occupancy tiers, not both on one rate.');
+            }
+            $out['occupancy_tiers'] = [];
+            $next = 1;
+            foreach ($tiers as $tier) {
+                if (!is_array($tier) || array_is_list($tier)) throw new InvalidArgumentException('Invalid group-size tier.');
+                $min = $tier['min_people'] ?? null;
+                $max = $tier['max_people'] ?? null;
+                if ($next === null || !is_int($min) || $min !== $next || $min > 100000
+                    || ($max !== null && (!is_int($max) || $max < $min || $max > 100000))) {
+                    throw new InvalidArgumentException('Occupancy tiers must start at one and be consecutive, with no overlaps or gaps.');
+                }
+                // Reuse the existing schedule validator; never recursively accept
+                // another tier, selector or pricing unit inside the tier.
+                $schedule = array_intersect_key($tier, array_flip(['price','weekend_price','holiday_price','holiday_prices','seasons']));
+                $nested = llama_pricing_empty();
+                $nested['holidays'] = $doc['holidays'];
+                $nested['rows'] = [$schedule + ['id'=>'tier','unit'=>$unit]];
+                $clean = llama_pricing_validate($nested, $intermediate)['rows'][0];
+                $out['occupancy_tiers'][] = ['min_people'=>$min, 'max_people'=>$max]
+                    + array_intersect_key($clean, array_flip(['price','weekend_price','holiday_price','holiday_prices','seasons']));
+                $next = $max === null ? null : $max + 1;
+            }
+        }
         $doc['rows'][] = $out;
     }
     if (strlen(json_encode($doc, JSON_THROW_ON_ERROR)) > ($intermediate ? 1000000 : 60000)) throw new InvalidArgumentException('The rate card is too large.');
@@ -344,8 +376,31 @@ function llama_pricing_match(array $match, array $site): ?int
     return $missing ? -1 : $score;
 }
 
-function llama_pricing_row_price(array $doc, array $row, ?string $date): array
+function llama_pricing_row_price(array $doc, array $row, ?string $date, ?int $people = null, ?int $capacity = null): array
 {
+    if (!empty($row['occupancy_tiers'])) {
+        if (!empty($row['needs_review'])) return ['state'=>'needs_review','amount'=>null];
+        if ($people !== null && ($people < 1 || ($capacity !== null && $people > $capacity))) {
+            return ['state'=>'unknown','amount'=>null];
+        }
+        $values = [];
+        $partial = false;
+        foreach ($row['occupancy_tiers'] as $tier) {
+            if ($capacity !== null && $tier['min_people'] > $capacity) continue;
+            if ($people !== null && ($people < $tier['min_people'] || ($tier['max_people'] !== null && $people > $tier['max_people']))) continue;
+            $price = llama_pricing_row_price($doc, $tier, $date);
+            if ($people !== null) return $price;
+            if ($price['state'] === 'conflict' || $price['state'] === 'needs_review') return $price;
+            if ($price['state'] !== 'priced') { $partial = true; continue; }
+            $values[] = $price['amount'] ?? $price['minimum'];
+            $values[] = $price['amount'] ?? $price['maximum'];
+        }
+        // A partial schedule is not a complete range, nor evidence of free camping.
+        $last = $row['occupancy_tiers'][count($row['occupancy_tiers'])-1]['max_people'];
+        if ($people === null && $capacity !== null && $last !== null && $last < $capacity) $partial = true;
+        if (!$values || $partial) return ['state'=>'unknown','amount'=>null];
+        return ['state'=>'priced','amount'=>null,'minimum'=>min($values),'maximum'=>max($values),'label'=>'Group-size pricing'];
+    }
     if (!empty($row['needs_review'])) return ['state' => 'needs_review', 'amount' => null];
     $prices = array_intersect_key($row, array_flip(['price','weekend_price','holiday_price']));
     $label = 'Base';
@@ -418,7 +473,7 @@ function llama_pricing_site_unit(array $site): string
 }
 
 /** Site conditions resolve once, then that row's own date schedule is applied. */
-function llama_pricing_for_site(array $doc, array $site, ?string $date = null, string $unit = 'night'): array
+function llama_pricing_for_site(array $doc, array $site, ?string $date = null, string $unit = 'night', ?int $people = null): array
 {
     if ($date !== null) llama_pricing_date($date);
     if (!empty($doc['invalid'])) return ['state' => 'needs_review', 'label' => 'Needs pricing review'];
@@ -431,7 +486,8 @@ function llama_pricing_for_site(array $doc, array $site, ?string $date = null, s
         if (($row['unit'] ?? 'night') !== $unit) continue;
         $score = llama_pricing_match($row['match'] ?? [], $site);
         if ($score === null) continue;
-        $rowPrice = llama_pricing_row_price($doc, $row, $date);
+        $capacity = filter_var($site['max_people'] ?? null, FILTER_VALIDATE_INT);
+        $rowPrice = llama_pricing_row_price($doc, $row, $date, $people, $capacity && $capacity > 0 ? $capacity : null);
         if ($rowPrice['state'] === 'unknown' && !empty($row['seasons'])) {
             // A row that only applies in another season must not mask the base rate.
             continue;
@@ -502,7 +558,19 @@ function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSi
             'notes'=>$rate['notes'] ?? '', 'source_url'=>$rate['source_url'] ?? '',
             'verified_on'=>$rate['verified_on'] ?? ''];
     };
+    $displayRows = [];
     foreach ($doc['rows'] ?? [] as $rate) {
+        if (empty($rate['occupancy_tiers'])) { $displayRows[] = $rate; continue; }
+        foreach ($rate['occupancy_tiers'] as $tier) {
+            $label = $tier['min_people'] . ($tier['max_people'] === null ? '+ people'
+                : ($tier['min_people'] === $tier['max_people'] ? ' people' : ' to ' . $tier['max_people'] . ' people'));
+            $expanded = array_replace($rate, array_intersect_key($tier,array_flip(['price','weekend_price','holiday_price','holiday_prices','seasons'])));
+            unset($expanded['occupancy_tiers']);
+            $expanded['name'] = trim((string)$rate['name']) . ' · ' . $label;
+            $displayRows[] = $expanded;
+        }
+    }
+    foreach ($displayRows as $rate) {
         if (!empty($rate['needs_review'])) continue;
         $match = $rate['match'] ?? [];
         $scope = '';
