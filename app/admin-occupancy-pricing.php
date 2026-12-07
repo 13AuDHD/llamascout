@@ -3,12 +3,23 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/admin-campsite-pricing.php';
 
+/** Only unqualified explicitly assigned Site rows can use this editor. */
+function admin_cpr_occupancy_simple_row(array $row): bool
+{
+    $match=$row['match'];
+    if (empty($match['site_ids']) || !empty($match['feature_ids']) || !empty($match['area_ids'])) return false;
+    foreach (['category','layout','hookups','site_type','raw_type','legacy_category','legacy_site','loop'] as $key)
+        if (!empty($match[$key])) return false;
+    return in_array($row['unit'],['night','day','week','month','stay','season'],true) && empty($row['needs_review']);
+}
+
 /** Keep a single shared rate row for identical occupancy tiers. */
 function admin_cpr_occupancy_snapshot(array $doc): array
 {
     return ['editable'=>empty($doc['invalid']) && ($doc['profile']['mode'] ?? 'detailed') === 'detailed',
         'version'=>hash('sha256',json_encode($doc,JSON_THROW_ON_ERROR)),
-        'rows'=>array_values(array_filter($doc['rows'],static fn($r)=>!empty($r['occupancy_tiers'])))];
+        'rows'=>array_values(array_filter($doc['rows'],static fn($r)=>!empty($r['occupancy_tiers']))),
+        'convertible'=>array_values(array_filter($doc['rows'],static fn($r)=>empty($r['occupancy_tiers']) && admin_cpr_occupancy_simple_row($r)))];
 }
 
 /** Pure mutation: refuse ambiguous explicit Site matches, never silently
@@ -19,7 +30,9 @@ function admin_cpr_occupancy_merge(array $doc, array $change): array
     $id=$change['id'] ?? '';
     if (!in_array($op,['save','delete'],true) || !is_string($id)) throw new InvalidArgumentException('Invalid group-size rate change.');
     $index=array_search($id,array_column($doc['rows'],'id'),true);
-    if ($id !== '' && ($index === false || empty($doc['rows'][$index]['occupancy_tiers']))) {
+    $convert=($change['convert_flat'] ?? false) === true;
+    if ($id !== '' && ($index === false || (!admin_cpr_occupancy_simple_row($doc['rows'][$index]))
+        || (empty($doc['rows'][$index]['occupancy_tiers']) && !($convert && $op==='save')))) {
         throw new InvalidArgumentException('Group-size rate no longer exists.');
     }
     if ($op === 'delete') {
@@ -33,6 +46,12 @@ function admin_cpr_occupancy_merge(array $doc, array $change): array
     $ids=array_values(array_unique($ids)); sort($ids,SORT_NUMERIC);
     $unit=$change['unit'] ?? '';
     if (!in_array($unit,['night','day','week','month','stay','season'],true)) throw new InvalidArgumentException('Choose a valid rate unit.');
+    if ($convert) {
+        if ($index===false || !empty($doc['rows'][$index]['occupancy_tiers'])) throw new InvalidArgumentException('Select an existing flat rate to convert.');
+        $oldIds=$doc['rows'][$index]['match']['site_ids'];
+        sort($oldIds,SORT_NUMERIC);
+        if ($ids!==$oldIds || $unit!==$doc['rows'][$index]['unit']) throw new InvalidArgumentException('Conversion must retain the exact Sites and rate unit of the original flat rate.');
+    }
     // Exact Site-specific rates must not compete at the same precedence.
     // An inherited general rate stays intact, including on other Sites.
     foreach ($doc['rows'] as $i=>$row) {
