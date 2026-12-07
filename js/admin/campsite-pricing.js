@@ -1982,6 +1982,11 @@
             scope.textContent = (rule.site_ids.length ? ruleTargetLabel(rule.site_ids) : 'Entire Place')
                 + ' · ' + (seasons.length ? seasons.join(', ') : 'All seasons');
             words.append(name,description,scope);
+            if (rule.overrides?.length) {
+                const override = document.createElement('small');
+                override.textContent = 'Replaces: ' + rule.overrides.map(id => snapshot.rules.find(r => r.id === id)?.name || id).join(', ');
+                words.append(override);
+            }
             const edit = document.createElement('button');
             edit.type = 'button'; edit.className = 'cpr-ghost'; edit.textContent = 'Edit';
             edit.addEventListener('click', () => openReservationRule(rule));
@@ -2033,6 +2038,7 @@
         $('rule-recurring').checked = Boolean(rule?.period?.recurring);
         $('rule-start').value = rule?.period?.start || '';
         $('rule-end').value = rule?.period?.end || '';
+        fillRuleOptions($('rule-overrides'),state.reservationRules.rules.filter(r=>r.id!==ruleId),rule?.overrides || [],r=>r.name + ' · ' + (r.site_ids.length ? ruleTargetLabel(r.site_ids) : 'Entire Place'));
         $('rule-notes').value = rule?.notes || '';
         $('rule-source').value = rule?.source_url || '';
         $('rule-verified').value = rule?.verified_on || '';
@@ -2114,6 +2120,7 @@
             period:when==='dates'?{start:$('rule-start').value.trim(),end:$('rule-end').value.trim(),recurring:$('rule-recurring').checked}:null,
             require_together:when!=='always' && $('rule-together').checked,
             minimum_nights:$('rule-minimum').value===''?null:Number($('rule-minimum').value),
+            overrides:chosenOptions($('rule-overrides')),
             notes:$('rule-notes').value,source_url:$('rule-source').value.trim(),verified_on:$('rule-verified').value
         };
         saveReservationRule({operation:'save',id:ruleId,rule});

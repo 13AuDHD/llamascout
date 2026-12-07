@@ -79,8 +79,19 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
         if ($minimum !== null && (!is_int($minimum) || $minimum < 1 || $minimum > 3660)) {
             throw new InvalidArgumentException('Enter a valid minimum number of nights.');
         }
-        if ($minimum === null && !$together) {
-            throw new InvalidArgumentException('Specify a minimum stay or required consecutive nights.');
+        $overrides = $rule['overrides'] ?? [];
+        if (!is_array($overrides) || !array_is_list($overrides) || count($overrides) > 59) {
+            throw new InvalidArgumentException('Invalid reservation rule overrides.');
+        }
+        foreach ($overrides as $target) {
+            if (!is_string($target) || $target === $id || !preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', $target)) {
+                throw new InvalidArgumentException('A rule cannot override itself or an invalid rule.');
+            }
+        }
+        $overrides = array_values(array_unique($overrides));
+        sort($overrides, SORT_STRING);
+        if ($minimum === null && !$together && !$overrides) {
+            throw new InvalidArgumentException('Specify a minimum stay, required consecutive nights or a rule to waive.');
         }
         $holidayIds = $rule['holiday_ids'] ?? [];
         if (!is_array($holidayIds) || !array_is_list($holidayIds) || count($holidayIds) > 60) {
@@ -130,7 +141,9 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
             'minimum_nights'=>$minimum, 'holiday_ids'=>$holidayIds, 'period'=>$period,
             'notes'=>trim($notes), 'source_url'=>$source,
             'verified_on'=>$verified === '' ? '' : llama_pricing_date($verified)];
+        if ($overrides) $result[count($result)-1]['overrides'] = $overrides;
     }
+    llama_reservation_rule_order($result);
     return $result;
 }
 
@@ -158,5 +171,83 @@ function llama_reservation_rule_description(array $rule, array $holidays): strin
         'dates' => ($rule['trigger'] === 'arrival' ? 'Arrivals during ' : 'Stays overlapping ') . $rule['period']['start'] . ' to ' . $rule['period']['end'] . ($rule['period']['recurring'] ? ' (annually)' : ''),
         default => 'All applicable reservations',
     };
-    return $prefix . ': ' . implode('; ', $parts) . '.';
+    return $prefix . ': ' . ($parts ? implode('; ', $parts) : 'Waives the selected requirements') . '.';
+}
+
+
+/**
+ * Explicit directed precedence. Validate references and reject cycles.
+ * Stable ordering by ID makes results independent of the order of stored rows.
+ */
+function llama_reservation_rule_order(array $rules): array
+{
+    $byId = array_column($rules, null, 'id');
+    $incoming = array_fill_keys(array_keys($byId), 0);
+    foreach ($byId as $rule) {
+        foreach ($rule['overrides'] ?? [] as $target) {
+            if (!isset($byId[$target])) {
+                throw new InvalidArgumentException('A reservation rule refers to a missing requirement. Remove the override before deleting that rule.');
+            }
+            ++$incoming[$target];
+        }
+    }
+    $order = [];
+    while ($incoming) {
+        $ready = array_keys(array_filter($incoming, static fn($count) => $count === 0));
+        if (!$ready) throw new InvalidArgumentException('Reservation rule overrides cannot form a circular dependency.');
+        sort($ready, SORT_STRING);
+        foreach ($ready as $id) {
+            $order[] = $id;
+            unset($incoming[$id]);
+            foreach ($byId[$id]['overrides'] ?? [] as $target) --$incoming[$target];
+        }
+    }
+    return $order;
+}
+
+/**
+ * Resolve the rules triggered on one actual night of a proposed stay.
+ * An exception suppresses ONLY explicitly named rules that trigger on that
+ * same night for that Site/season. A suppressed rule cannot suppress others.
+ * No inference of bookability, closures, stay maximums or fee amounts.
+ * Call with already validated pricing rules and canonical season for the night.
+ */
+function llama_reservation_rules_for_night(array $doc, ?int $siteId, ?int $seasonId, string $night, string $arrival): array
+{
+    llama_pricing_date($night);
+    llama_pricing_date($arrival);
+    if ($night < $arrival) throw new InvalidArgumentException('The stay night cannot precede arrival.');
+    $rules = $doc['reservation_rules'] ?? [];
+    $holidays = array_column($doc['holidays'] ?? [], null, 'id');
+    $weekday = (int)(new DateTimeImmutable($night))->format('N');
+    $matched = [];
+    foreach ($rules as $rule) {
+        if ($rule['site_ids'] && !in_array($siteId, $rule['site_ids'], true)) continue;
+        if ($rule['season_ids'] && !in_array($seasonId, $rule['season_ids'], true)) continue;
+        if ($rule['trigger'] === 'arrival' && $night !== $arrival) continue;
+        $applies = match ($rule['when']) {
+            'always' => true,
+            'weekdays' => in_array($weekday, $rule['weekdays'], true),
+            'dates' => llama_pricing_in_period($rule['period'], $night),
+            'holiday' => (bool)array_filter($rule['holiday_ids'], static fn($id) =>
+                isset($holidays[$id]) && llama_pricing_in_period($holidays[$id], $night)),
+            default => false,
+        };
+        if ($applies) $matched[$rule['id']] = $rule;
+    }
+    $active = [];
+    $suppressed = [];
+    foreach (llama_reservation_rule_order($rules) as $id) {
+        if (!isset($matched[$id]) || isset($suppressed[$id])) continue;
+        $rule = $matched[$id];
+        $active[] = $rule;
+        foreach ($rule['overrides'] ?? [] as $target) {
+            if (isset($matched[$target])) $suppressed[$target] = $id;
+        }
+    }
+    $minimum = null;
+    foreach ($active as $rule) {
+        if ($rule['minimum_nights'] !== null) $minimum = max($minimum ?? 0, $rule['minimum_nights']);
+    }
+    return ['active'=>$active, 'suppressed'=>$suppressed, 'minimum_nights'=>$minimum];
 }

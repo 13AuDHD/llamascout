@@ -46,7 +46,12 @@ function llama_admin_reservation_save(PDO $db, int $placeId, int $actorId, strin
             $rule = $raw['rule'] ?? null;
             if (!is_array($rule)) throw new InvalidArgumentException('Invalid reservation rule.');
             $rule['id'] = $index === false ? 'reservation-' . bin2hex(random_bytes(8)) : $id;
-            $rule = llama_reservation_rules_validate([$rule], $doc['holidays'])[0];
+            // Validate the full rule set so overrides can reference existing
+            // rules, and missing references or circular dependencies fail.
+            $newIndex = $index === false ? count($rules) : $index;
+            $rules[$newIndex] = $rule;
+            $rules = llama_reservation_rules_validate($rules, $doc['holidays']);
+            $rule = $rules[$newIndex];
             // Validate target ownership in one bounded query, including unlisted
             // Sites so an existing assignment is not lost when a Site is hidden.
             if ($rule['site_ids']) {
@@ -59,7 +64,6 @@ function llama_admin_reservation_save(PDO $db, int $placeId, int $actorId, strin
                 $ids = array_map('intval',array_column(llama_seasons_for_place($db,$placeId,true),'id'));
                 if (array_diff($rule['season_ids'],$ids)) throw new InvalidArgumentException('All selected seasons must belong to this Place.');
             }
-            if ($index === false) $rules[] = $rule; else $rules[$index] = $rule;
         }
         $doc['reservation_rules'] = $rules;
         $doc = llama_pricing_validate($doc);

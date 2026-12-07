@@ -44,6 +44,60 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Reservation exception precedence is explicit, scoped and date-sensitive', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/place-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['holidays']=[['id'=>'memorial','name'=>'Memorial weekend','start'=>'2027-05-28','end'=>'2027-05-30','recurring'=>false]];
+    $doc['reservation_rules']=[
+        ['id'=>'weekend','name'=>'Weekend','when'=>'weekdays','weekdays'=>[5,6],'require_together'=>true,'minimum_nights'=>2],
+        ['id'=>'holiday','name'=>'Holiday exception','when'=>'holiday','holiday_ids'=>['memorial'],'minimum_nights'=>3,'require_together'=>true,'overrides'=>['weekend']],
+        ['id'=>'late','name'=>'Late season','season_ids'=>[9],'minimum_nights'=>1,'overrides'=>['weekend']],
+        ['id'=>'site','name'=>'Site 12 minimum','site_ids'=>[12],'minimum_nights'=>4],
+        ['id'=>'waiver','name'=>'Waive weekend for Site 13','site_ids'=>[13],'when'=>'weekdays','weekdays'=>[5,6],'overrides'=>['weekend']],
+        ['id'=>'arrival','name'=>'Sunday arrivals','when'=>'weekdays','weekdays'=>[7],'trigger'=>'arrival','minimum_nights'=>2]
+    ];
+    $doc=llama_pricing_validate($doc);
+    $normal=llama_reservation_rules_for_night($doc,11,1,'2027-05-21','2027-05-21');
+    $assert($normal['minimum_nights']===2 && !$normal['suppressed'],'Normal weekend retains two nights');
+    $holiday=llama_reservation_rules_for_night($doc,11,1,'2027-05-28','2027-05-28');
+    $assert($holiday['minimum_nights']===3 && $holiday['suppressed']===['weekend'=>'holiday'],'Holiday replaces only named weekend rule');
+    $other=llama_reservation_rules_for_night($doc,12,1,'2027-05-28','2027-05-28');
+    $assert($other['minimum_nights']===4 && in_array('site',array_column($other['active'],'id'),true),'Unrelated Site requirement remains active');
+    $later=llama_reservation_rules_for_night($doc,11,1,'2027-06-04','2027-05-28');
+    $assert($later['minimum_nights']===2 && !$later['suppressed'],'Holiday cannot waive an unrelated later weekend in the same stay');
+    $late=llama_reservation_rules_for_night($doc,11,9,'2027-10-15','2027-10-15');
+    $assert($late['minimum_nights']===1 && isset($late['suppressed']['weekend']),'Season-specific relaxation applies only in assigned season');
+    $waived=llama_reservation_rules_for_night($doc,13,1,'2027-05-21','2027-05-21');
+    $assert($waived['minimum_nights']===null && isset($waived['suppressed']['weekend']),'Explicit waiver need not invent minimum nights');
+    $arrive=llama_reservation_rules_for_night($doc,11,1,'2027-06-06','2027-06-06');
+    $pass=llama_reservation_rules_for_night($doc,11,1,'2027-06-06','2027-06-05');
+    $assert($arrive['minimum_nights']===2 && $pass['minimum_nights']===null,'Arrival-trigger rule does not apply on later stay nights');
+    $reordered=$doc;
+    $reordered['reservation_rules']=array_reverse($doc['reservation_rules']);
+    $assert(llama_reservation_rules_for_night($reordered,12,1,'2027-05-28','2027-05-28')===$other,'Precedence independent of storage order');
+    $assert(llama_pricing_decode(json_encode($doc,JSON_THROW_ON_ERROR))===$doc,'Overrides survive document round-trip');
+    foreach ([
+        [['id'=>'a','name'=>'Missing','overrides'=>['missing']]],
+        [['id'=>'a','name'=>'Self','overrides'=>['a']]],
+        [['id'=>'a','name'=>'Cycle A','overrides'=>['b']],['id'=>'b','name'=>'Cycle B','overrides'=>['a']]],
+    ] as $invalidRules) {
+        $bad=llama_pricing_empty();
+        $bad['reservation_rules']=$invalidRules;
+        $rejected=false;
+        try { llama_pricing_validate($bad); } catch (InvalidArgumentException) { $rejected=true; }
+        $assert($rejected,'Missing or circular override reference must fail');
+    }
+    $chain=llama_pricing_empty();
+    $chain['reservation_rules']=[
+        ['id'=>'base','name'=>'Base','minimum_nights'=>2],
+        ['id'=>'middle','name'=>'Middle','minimum_nights'=>3,'overrides'=>['base']],
+        ['id'=>'top','name'=>'Top','minimum_nights'=>1,'overrides'=>['middle']]
+    ];
+    $chain=llama_pricing_validate($chain);
+    $result=llama_reservation_rules_for_night($chain,null,null,'2027-05-28','2027-05-28');
+    $assert($result['minimum_nights']===2 && $result['suppressed']===['middle'=>'top'],'Suppressed rule cannot waive another requirement');
+});
+
 $check('Reservation editor uses canonical pricing document and revision protection', static function () use ($assert): void {
     $root=dirname(__DIR__);
     require_once $root.'/app/admin-reservation-rules.php';
