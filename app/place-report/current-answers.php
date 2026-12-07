@@ -1058,6 +1058,28 @@ function llama_place_report_current_answer_contract_issues(): array
         }
     }
 
+    // Imported Site rating is a categorical choice, not a numeric rating.
+    foreach (['site_rating','condition_rating','location_rating'] as $key) {
+        $field=llama_place_report_fields()[$key]??null;
+        if (!is_array($field)) { $issues[]='Missing Site classification field: '.$key; continue; }
+        foreach (['STANDARD'=>'Standard',' prime '=>'Prime','n/a'=>'N/A','Not applicable'=>'N/A'] as $raw=>$expected) {
+            try {
+                $answer=llama_place_report_current_site_answer_envelope($field,true,$raw,$siteTarget);
+                $parsed=llama_place_report_parse_answer($field,$raw);
+                if ($answer['value']!==$expected || !$answer['recorded'] || $parsed['value']!==$expected
+                    || llama_place_report_answer_form_value($field,$raw)!==$expected
+                    || !llama_place_report_values_equal($raw,$expected,$field))
+                    $issues[]='Site classification normalization failed: '.$key.' '.$raw;
+            } catch (InvalidArgumentException $e) { $issues[]='Known Site classification rejected: '.$key.' '.$raw; }
+        }
+        foreach (['4.5','unrecognized grade'] as $invalid) {
+            try {
+                llama_place_report_parse_answer($field,$invalid);
+                $issues[]='Unsupported Site classification accepted: '.$key;
+            } catch (InvalidArgumentException $e) { /* Still invalid. */ }
+        }
+    }
+
     $projectionAnswers = [
         'unknown_field' =>
             $unknown,
