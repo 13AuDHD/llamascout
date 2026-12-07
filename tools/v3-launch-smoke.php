@@ -134,6 +134,55 @@ $check('Stay restrictions resolve complete weekday and holiday blocks and existi
     $assert(llama_reservation_period_occurrence(['start'=>'02-27','end'=>'02-29','recurring'=>true],'2028-02-29')===['2028-02-27','2028-02-29'],'Leap day retained');
 });
 
+$check('Extended billing uses exact periods and keeps uncertain charges separate', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/stay-estimator.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[
+        ['id'=>'night','unit'=>'night','price'=>20],
+        ['id'=>'month','unit'=>'month','price'=>600,'stay_terms'=>['billing_basis'=>'calendar_month']],
+    ];
+    $doc['fee_policies']=[
+        ['kind'=>'electricity','name'=>'Weekly electricity','status'=>'required','basis'=>'week','amount'=>14],
+        ['kind'=>'tax','name'=>'Local tax','status'=>'required','basis'=>'percent','tax_base'=>'lodging_and_mandatory_fees','amount'=>10],
+        ['kind'=>'tax','name'=>'Lodging tax','status'=>'required','basis'=>'percent','tax_base'=>'lodging','amount'=>5],
+        ['kind'=>'deposit','name'=>'Refundable security','status'=>'required','basis'=>'stay','amount'=>100,'refundability'=>'refundable'],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $estimate=static function(array $d,string $a,string $b,string $unit='night',array $values=[]): array {
+        $nights=[];
+        for ($day=new DateTimeImmutable($a);$day<new DateTimeImmutable($b);$day=$day->modify('+1 day')) {
+            $nights[]=['date'=>$day->format('Y-m-d'),'season_id'=>null,'operating_status'=>'open','values'=>$values];
+        }
+        return llama_stay_estimate($d,['id'=>12],$a,$b,2,1,$nights,$unit);
+    };
+    $week=$estimate($doc,'2027-06-01','2027-06-08');
+    $assert(abs($week['known_subtotal']-176.4)<.001,'Lodging 140, utility 14, local tax 15.40, lodging tax 7; no tax on refundable deposit or other taxes');
+    $assert(count($week['deposits'])===1,'Refundable deposit separate');
+    $partial=$estimate($doc,'2027-06-01','2027-06-07');
+    $assert(abs($partial['known_subtotal']-126)<.001 && count($partial['unresolved'])===2,'Partial weekly charge and dependent tax unresolved; independent lodging tax still known');
+    $monthly=$doc;$monthly['fee_policies']=[];
+    foreach ([['2027-02-01','2027-03-01',600],['2028-02-01','2028-03-01',600],['2027-12-01','2028-02-01',1200]] as [$a,$b,$cost]) {
+        $result=$estimate($monthly,$a,$b,'month');
+        $assert($result['lodging_complete'] && $result['known_subtotal']==$cost,'Full calendar months across leap and year boundaries');
+    }
+    $partialMonth=$estimate($monthly,'2027-02-15','2027-03-15','month');
+    $assert(!$partialMonth['lodging_complete'],'No assumed anniversary or partial-month billing');
+    $uncertain=$doc;
+    $uncertain['fee_policies'][]=['kind'=>'entrance','status'=>'conditional','condition'=>'Without annual pass','basis'=>'pass','valid_days'=>3];
+    $uncertain['fee_policies'][]=['kind'=>'water','status'=>'required','basis'=>'gallon','amount'=>0.25];
+    $uncertain['fee_policies'][]=['kind'=>'discount','status'=>'conditional','condition'=>'Eligible senior','discount_category'=>'senior','discount_target'=>'lodging','basis'=>'percent','amount'=>50];
+    $uncertain=llama_pricing_validate($uncertain);
+    $result=$estimate($uncertain,'2027-06-01','2027-06-08','night',['entrance_facility_fee'=>10,'discounts_available'=>['senior']]);
+    $assert(abs($result['known_subtotal']-161)<.001,'Unresolved pass and usage prevent broader tax; discount never automatically subtracted');
+    $notes=implode(' ',array_column($result['unresolved'],'reason'));
+    $assert(str_contains($notes,'exceeds one pass validity period') && str_contains($notes,'Actual usage'),'Pass duration and usage limitations visible');
+    $assert($result['potential_discounts'][0]['covers_stay']===true,'Discount coverage is reported, not eligibility');
+    $nights=[];
+    foreach (['2027-06-01','2027-06-02'] as $index=>$date) $nights[]=['date'=>$date,'season_id'=>null,'operating_status'=>'open','values'=>$index===0?['discounts_available'=>['senior']]:[]];
+    $mixed=llama_stay_estimate($uncertain,['id'=>12],'2027-06-01','2027-06-03',2,1,$nights);
+    $assert($mixed['potential_discounts'][0]['reported_nights']===1 && !$mixed['potential_discounts'][0]['covers_stay'],'Partial discount coverage not presented as whole-stay benefit');
+});
+
 $check('Stay estimator itemizes known costs and leaves uncertainty explicit', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/stay-estimator.php';
     $doc=llama_pricing_empty();
