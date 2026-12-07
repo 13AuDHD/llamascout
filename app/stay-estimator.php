@@ -3,6 +3,15 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/place-pricing.php';
 
+/** A full calendar month is first-of-month to first-of-next-month.
+ * Mid-month anniversary billing and partial months require published terms. */
+function llama_stay_calendar_months(DateTimeImmutable $start, DateTimeImmutable $end): ?int
+{
+    if ($start->format('d')!=='01' || $end->format('d')!=='01' || $end<=$start) return null;
+    return ((int)$end->format('Y')-(int)$start->format('Y'))*12
+        +(int)$end->format('n')-(int)$start->format('n');
+}
+
 /**
  * Informational estimate for one authorized overnight Site.
  * Each night is supplied by the server with its canonical season, effective
@@ -23,6 +32,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
     $siteId=(int)$site['id'];
     $lines=[];$pending=[];$deposits=[];$discounts=[];$warnings=[];$blocked=[];
     $known=0;$lodging=0;$lodgingComplete=true;$packages=[];$feesByKey=[];$nightly=[];
+    $discountCoverage=[];$deferredTaxes=[];$mandatoryFees=0;
     $detailed=empty($doc['invalid']) && ($doc['profile']['mode'] ?? 'detailed')==='detailed';
     $capacity=filter_var($site['max_people'] ?? null,FILTER_VALIDATE_INT);
     if ($capacity!==false && $capacity>0 && $people>$capacity) $blocked['capacity']='Party exceeds the reported Site capacity.';
@@ -79,6 +89,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         foreach (llama_discount_policies_for_target($daily,$approved,$siteId,$season) as $discount) {
             $discounts[$discount['id']]=['name'=>$discount['name'],'amount'=>$discount['amount'],'basis'=>$discount['basis'],
                 'condition'=>$discount['condition'],'target'=>$discount['discount_target']];
+            $discountCoverage[$discount['id']][]=$date;
         }
         $policies=llama_fee_policies_for_target($daily,$siteId,$season);
         $represented=[];
@@ -120,6 +131,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         $qualifies=$count>=($terms['min_nights']??1) && $count<=($terms['max_nights']??3660);
         $quantity=null;
         if ($basis==='fixed_nights' && $period>0 && $count%$period===0) $quantity=intdiv($count,$period);
+        if ($unit==='month' && $basis==='calendar_month') $quantity=llama_stay_calendar_months($start,$end);
         if ($unit==='stay' && $basis==='whole_stay') $quantity=1;
         // Fixed stay package is one package, never an assumed repeatable rate.
         if ($unit==='stay' && $quantity!==1) $quantity=null;
@@ -135,7 +147,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
     $known=$lodging;
     foreach ($feesByKey as $key=>$entries) {
         $name=$entries[0]['fee']['name'];$feeTotal=0;$feeComplete=true;$depositType=null;$chargeMode=null;$once=null;
-        $taxBaseByNight=[];
+        $taxBaseByNight=[];$taxBase=null;$reason='Applicability, amount, billing terms or seasonal changes require confirmation.';
         foreach ($entries as $entry) {
             $fee=$entry['fee'];$amount=$entry['amount'];$status=$fee['status'];$basis=$fee['basis'];
             if ($fee['kind']==='deposit') {
@@ -149,8 +161,23 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
             }
             if ($status!=='required') {$feeComplete=false;break;}
             if ($amount===null) {$feeComplete=false;break;}
-            // Only compute unambiguous billing units. No pass renewal,
-            // calendar-month proration, metered consumption or assumed day count.
+            // Metered utilities need actual consumption. Pass duration does
+            // not establish how many passes a group needs or renewal rules.
+            if ($basis==='pass') {
+                $validity=$fee['valid_days']??null;
+                $reason='Published pass price: '.llama_pricing_money((float)$amount).' per pass.'
+                    .($validity!==null?' Valid for '.$validity.' day(s).':' Validity not reported.')
+                    .' Confirm how many passes are needed and whether renewal is required.';
+                if ($validity!==null && $count>$validity) $reason.=' The stay exceeds one pass validity period.';
+                $feeComplete=false;break;
+            }
+            if ($basis==='kwh' || $basis==='gallon') {
+                $reason='Metered rate: '.llama_pricing_money((float)$amount).($basis==='kwh'?' per kWh.':' per gallon.')
+                    .' Actual usage is required to calculate the charge.';
+                $feeComplete=false;break;
+            }
+            // Only compute explicit, unambiguous billing units. No daily
+            // checkout assumption, partial periods or assumed monthly basis.
             $perNight=match($basis) {
                 'night'=>1,'person_night'=>$people,'vehicle_night'=>$vehicles,
                 'extra_vehicle_night'=>$fee['included_vehicles']===null?null:max(0,$vehicles-$fee['included_vehicles']),
@@ -163,6 +190,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
             $quantity=match($basis) {
                 'reservation','stay'=>1,'person'=>$people,'vehicle'=>$vehicles,
                 'extra_vehicle_stay'=>$fee['included_vehicles']===null?null:max(0,$vehicles-$fee['included_vehicles']),
+                'week'=>$count%7===0?intdiv($count,7):null,
                 default=>null
             };
             if ($quantity!==null) {
@@ -170,11 +198,11 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
                 if (($chargeMode!==null&&$chargeMode!=='once')||($once!==null&&$once!==$candidate)) {$feeComplete=false;break;}
                 $chargeMode='once';$once=$candidate;continue;
             }
-            // A tax on lodging alone is computable only for a complete
-            // nightly amount and stable rate across the whole stay.
-            if ($fee['kind']==='tax' && $basis==='percent' && $fee['tax_base']==='lodging' && $lodgingComplete) {
-                if ($chargeMode!==null&&$chargeMode!=='tax') {$feeComplete=false;break;}
-                $chargeMode='tax';$taxBaseByNight[]=(float)$amount;continue;
+            // Percent taxes are resolved after non-tax charges. Do not tax
+            // another tax, a refundable deposit or an unconfirmed charge.
+            if ($fee['kind']==='tax' && $basis==='percent' && in_array($fee['tax_base'],['lodging','lodging_and_mandatory_fees'],true) && $lodgingComplete) {
+                if (($chargeMode!==null&&$chargeMode!=='tax') || ($taxBase!==null&&$taxBase!==$fee['tax_base'])) {$feeComplete=false;break;}
+                $chargeMode='tax';$taxBase=$fee['tax_base'];$taxBaseByNight[]=(float)$amount;continue;
             }
             $feeComplete=false;break;
         }
@@ -186,10 +214,13 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         }
         if ($chargeMode==='tax') {
             if (count($taxBaseByNight)!==$count || count(array_unique($taxBaseByNight,SORT_REGULAR))!==1) $feeComplete=false;
-            else $feeTotal=(int)round($lodging*$taxBaseByNight[0]/100);
+            else {
+                $deferredTaxes[$key]=['name'=>$name,'base'=>$taxBase,'percent'=>$taxBaseByNight[0]];
+                continue;
+            }
         }
         if (!$feeComplete) {
-            $add($pending,$key,$name,'Applicability, amount, billing terms or seasonal changes require confirmation.');
+            $add($pending,$key,$name,$reason);
             continue;
         }
         if ($chargeMode===null) continue;
@@ -197,7 +228,31 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
             $deposits[]=$line($name,$feeTotal)+['refundability'=>$depositType];continue;
         }
         $lines[]=$line($name,$feeTotal);$known+=$feeTotal;
+        if ($entries[0]['fee']['kind']!=='tax') $mandatoryFees+=$feeTotal;
     }
+    // Do not compute a broader taxable base while other documented
+    // charges remain unresolved. Ignore unresolved taxes themselves.
+    $unresolvedCharge=false;
+    foreach (array_keys($pending) as $key) {
+        if (!str_starts_with($key,'tax:')) {$unresolvedCharge=true;break;}
+    }
+    foreach ($deferredTaxes as $key=>$tax) {
+        if ($tax['base']==='lodging_and_mandatory_fees' && $unresolvedCharge) {
+            $add($pending,$key,$tax['name'],'Taxable mandatory charges are not fully resolved.');
+            continue;
+        }
+        $base=$lodging+($tax['base']==='lodging_and_mandatory_fees'?$mandatoryFees:0);
+        $feeTotal=(int)round($base*$tax['percent']/100);
+        $lines[]=$line($tax['name'],$feeTotal);$known+=$feeTotal;
+    }
+    foreach ($discounts as $id=>&$discount) {
+        $dates=$discountCoverage[$id];
+        $discount['reported_nights']=count($dates);
+        $discount['first_reported_night']=$dates[0];
+        $discount['last_reported_night']=$dates[count($dates)-1];
+        $discount['covers_stay']=count($dates)===$count;
+    }
+    unset($discount);
     if ($blocked) $warnings['blocked']='Published restrictions conflict with this stay; the estimate is not a booking recommendation.';
     $warnings['coverage']='Only documented, calculable charges are included. Unreported fees, taxes and discounts may change the total.';
     $warnings['availability']='Not a reservation or live availability check.';
