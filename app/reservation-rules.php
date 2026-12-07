@@ -66,10 +66,10 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
             throw new InvalidArgumentException('Select weekdays only for a weekday rule.');
         }
         $together = $rule['require_together'] ?? false;
-        if (!is_bool($together) || ($together && $when !== 'weekdays')) {
-            throw new InvalidArgumentException('Required weekday blocks must use a weekday rule.');
+        if (!is_bool($together) || ($together && $when === 'always')) {
+            throw new InvalidArgumentException('Required night blocks need weekdays, holidays or a date range.');
         }
-        if ($together) {
+        if ($together && $when === 'weekdays') {
             if (count($days) < 2) throw new InvalidArgumentException('Select at least two consecutive required nights.');
             $starts = 0;
             foreach ($days as $day) if (!in_array($day === 1 ? 7 : $day - 1, $days, true)) ++$starts;
@@ -103,6 +103,18 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
         } elseif ($period !== null) {
             throw new InvalidArgumentException('A date range is only valid for a date-specific reservation rule.');
         }
+        // A required holiday/date block means every night of the published
+        // window, not just a minimum-length stay somewhere inside that window.
+        if ($together && $when !== 'weekdays') {
+            $blocks = $when === 'dates' ? [$period] : array_values(array_filter(
+                $holidays, static fn($holiday) => in_array($holiday['id'], $holidayIds, true)
+            ));
+            foreach ($blocks as $block) {
+                if ($block['start'] === $block['end']) {
+                    throw new InvalidArgumentException('A required date block must include at least two nights.');
+                }
+            }
+        }
         $notes = $rule['notes'] ?? '';
         $source = $rule['source_url'] ?? '';
         $verified = $rule['verified_on'] ?? '';
@@ -129,13 +141,16 @@ function llama_reservation_rule_description(array $rule, array $holidays): strin
     $parts = [];
     if ($rule['minimum_nights'] !== null) $parts[] = 'Minimum ' . $rule['minimum_nights'] . ' consecutive night' . ($rule['minimum_nights'] === 1 ? '' : 's');
     $days = $rule['weekdays'];
-    if ($rule['require_together']) {
+    if ($rule['require_together'] && $rule['when'] === 'weekdays') {
         // Present a contiguous block in chronological order, even across Sunday.
         $first = $days[0];
         foreach ($days as $day) if (!in_array($day === 1 ? 7 : $day - 1, $days, true)) { $first = $day; break; }
         $ordered = [];
         for ($i = 0; $i < count($days); ++$i) $ordered[] = $names[(($first - 1 + $i) % 7) + 1];
         $parts[] = implode(', ', $ordered) . ' nights must be reserved together';
+    }
+    if ($rule['require_together'] && $rule['when'] !== 'weekdays') {
+        $parts[] = 'All nights of the specified date window must be reserved together';
     }
     $prefix = match ($rule['when']) {
         'weekdays' => ($rule['trigger'] === 'arrival' ? 'Arrivals on ' : 'Stays including ') . implode(', ', array_map(static fn($day) => $names[$day], $days)),
