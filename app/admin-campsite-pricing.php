@@ -1701,15 +1701,23 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
             // Every baseline is read from the original persisted document.
             // Merge each Site's own effective amounts; never replace another
             // Site's prices with those of the first selected Site.
+            $selected=array_fill_keys($ids,true);
+            $sites=array_filter(llama_place_campsites($db,$placeId),static fn($s)=>isset($selected[(int)$s['id']]));
+            $parentStmt=$db->prepare('SELECT type FROM places WHERE id=?');
+            $parentStmt->execute([$placeId]);
+            $parentType=(string)$parentStmt->fetchColumn();
+            $sites=array_map(static fn($s)=>array_replace($s,['place_type'=>$parentType]),$sites);
+            $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$previous);
+            $seasons=llama_seasons_for_place($db,$placeId);
+            $byId=array_column($sites,null,'id');
             foreach ($ids as $id) {
-                $siteSnapshot = admin_cpr_snapshot($db, $placeId, $id);
-                if ($nightly && !empty($siteSnapshot['rate_conflict'])) {
-                    throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
-                }
-                $site = $siteSnapshot['site'];
+                $site=$byId[$id]??null;
+                if (!$site || llama_pricing_site_unit($site)==='day') throw new InvalidArgumentException('Selected Site is no longer eligible.');
                 if ($nightly) {
+                    [$ratesBySeason,$conflict]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),'night',$seasons);
+                    if ($conflict) throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
                     $rates = admin_cpr_bulk_nightly_rates(
-                        $siteSnapshot['rates_by_season'][(string) $seasonId] ?? [], $nightly);
+                        $ratesBySeason[(string) $seasonId] ?? [], $nightly);
                     $doc = admin_cpr_merge_rates($doc, $id, $site,
                         [['season_id'=>$seasonId,'rates'=>$rates]],true);
                 }
