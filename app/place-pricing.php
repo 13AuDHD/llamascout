@@ -99,6 +99,46 @@ function llama_pricing_profile_status(array $doc): ?string
     return $doc['profile']['fee_status'] ?? null;
 }
 
+/** Published extended-stay terms, not an automatic billing or proration policy. */
+function llama_pricing_stay_terms(mixed $raw, string $unit): array
+{
+    if (!is_array($raw) || array_is_list($raw) || !in_array($unit,['week','month','stay','season'],true)) {
+        throw new InvalidArgumentException('Extended-stay terms require a weekly, monthly, per-stay or seasonal rate.');
+    }
+    $basis=$raw['billing_basis'] ?? 'unknown';
+    $allowed=match($unit) {
+        'week'=>['unknown','fixed_nights'],
+        'month'=>['unknown','fixed_nights','calendar_month'],
+        'stay'=>['unknown','fixed_nights','whole_stay'],
+        'season'=>['unknown','whole_season'],
+    };
+    if (!in_array($basis,$allowed,true)) throw new InvalidArgumentException('Choose a billing period appropriate to the rate unit.');
+    $min=$raw['min_nights'] ?? null; $max=$raw['max_nights'] ?? null; $period=$raw['period_nights'] ?? null;
+    foreach ([$min,$max,$period] as $n) if ($n!==null && (!is_int($n) || $n<1 || $n>3660)) throw new InvalidArgumentException('Stay lengths must be whole numbers between 1 and 3660 nights.');
+    if ($min!==null && $max!==null && $min>$max) throw new InvalidArgumentException('Minimum stay cannot exceed maximum stay.');
+    if ($basis==='fixed_nights') {
+        if ($period===null) throw new InvalidArgumentException('Enter the number of nights covered by one billing period.');
+        if ($unit==='week' && $period!==7) throw new InvalidArgumentException('A weekly rate covers seven nights.');
+    } elseif ($period!==null) throw new InvalidArgumentException('Fixed nights apply only to a fixed-night billing period.');
+    return ['billing_basis'=>$basis,'period_nights'=>$period,'min_nights'=>$min,'max_nights'=>$max];
+}
+
+function llama_pricing_stay_terms_label(array $terms): string
+{
+    $parts=[];
+    $basis=match($terms['billing_basis'] ?? 'unknown') {
+        'fixed_nights'=>'Per '.$terms['period_nights'].' nights',
+        'calendar_month'=>'Per calendar month',
+        'whole_stay'=>'Entire stay',
+        'whole_season'=>'Entire operating season',
+        default=>'Billing period not specified',
+    };
+    $parts[]=$basis;
+    if (($terms['min_nights'] ?? null)!==null) $parts[]='Rate applies from '.$terms['min_nights'].' nights';
+    if (($terms['max_nights'] ?? null)!==null) $parts[]='Rate applies through '.$terms['max_nights'].' nights';
+    return implode(' · ',$parts);
+}
+
 /** Strict on every write path; never coerce bad numbers into Free. */
 function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
 {
@@ -235,6 +275,9 @@ function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
                     + array_intersect_key($clean, array_flip(['price','weekend_price','holiday_price','holiday_prices','seasons']));
                 $next = $max === null ? null : $max + 1;
             }
+        }
+        if (array_key_exists('stay_terms',$row)) {
+            $out['stay_terms']=llama_pricing_stay_terms($row['stay_terms'],$unit);
         }
         $doc['rows'][] = $out;
     }
@@ -513,6 +556,7 @@ function llama_pricing_for_site(array $doc, array $site, ?string $date = null, s
     if ($price['rate_name'] === '') $price['rate_name'] = ucfirst((string) ($row['match']['category'] ?? '')) ?: 'All Sites';
     $price['label'] = llama_pricing_label($price, $unit);
     $price['unit'] = $unit; $price['currency'] = 'USD';
+    if (count($matches)===1 && isset($row['stay_terms'])) $price['stay_terms']=$row['stay_terms'];
     return $price;
 }
 
@@ -555,7 +599,7 @@ function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSi
         $groups[$key] ??= ['name'=>$heading, 'dates'=>$dates, 'rows'=>[]];
         $groups[$key]['rows'][] = ['label'=>$label, 'scope'=>$scope,
             'unit'=>$rate['unit'] ?? 'night', 'amounts'=>$cells, 'events'=>$events,
-            'notes'=>$rate['notes'] ?? '', 'source_url'=>$rate['source_url'] ?? '',
+            'notes'=>trim(implode(' · ',array_filter([isset($rate['stay_terms']) ? llama_pricing_stay_terms_label($rate['stay_terms']) : '',$rate['notes'] ?? '']))), 'source_url'=>$rate['source_url'] ?? '',
             'verified_on'=>$rate['verified_on'] ?? ''];
     };
     $displayRows = [];

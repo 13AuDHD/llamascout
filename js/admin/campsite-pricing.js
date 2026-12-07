@@ -2136,7 +2136,8 @@
 
     // Group-size schedules use the same picker, revision and save endpoint.
     const occupancyDialog = $('occupancy-dialog');
-    let occupancyRow = null, occupancyIds = [], occupancyConvert = false, occupancyRenderKey = '';
+    let occupancyRow = null, occupancyIds = [], occupancyConvert = false, extendedFlat = false, occupancyRenderKey = '';
+    const extendedUnits = ['week','month','stay','season'];
     const occupancyUnitLabels = {night:'night',day:'day',week:'week',month:'month',stay:'stay',season:'season'};
     const occupancyScheduleKeys = ['price','weekend_price','holiday_price'];
     const occupancyScheduleLabels = ['Base rate','Weekend rate','Holiday rate'];
@@ -2159,14 +2160,29 @@
         const snapshot=state.occupancyPricing;
         $('occupancy-pricing').hidden=!state.place || !snapshot;
         $('occupancy-add').disabled=!snapshot?.editable;
+        if ($('extended-add')) $('extended-add').disabled=!snapshot?.editable;
         const selected=selectedIds();
         const renderKey=JSON.stringify([state.place?.id,snapshot?.version,snapshot?.editable,selected]);
         if(renderKey===occupancyRenderKey) return;
         occupancyRenderKey=renderKey;
         const list=$('occupancy-list');
         list.replaceChildren();
+        const extendedList=$('extended-list');
+        if (extendedList) extendedList.replaceChildren();
         if (!snapshot) return;
-        if (!snapshot.editable) { list.textContent='Switch to valid Detailed pricing to edit group-size rates.'; return; }
+        if (!snapshot.editable) { list.textContent='Switch to valid Detailed pricing to edit exact rates.'; return; }
+        if (extendedList) {
+            for (const row of snapshot.extended || []) {
+                const card=document.createElement('div'); card.className='cpr-season-choice';
+                const words=document.createElement('span');
+                words.append(occupancyLabel('strong',row.name),occupancyLabel('small',(row.match.site_ids.length?ruleTargetLabel(row.match.site_ids):'Entire Place')+' · '+money(row.price)+' / '+row.unit));
+                card.append(words,occupancyButton('Edit',()=>openOccupancy(row,false,true)),occupancyButton('Remove',()=>{
+                    if(occupancyCanEdit() && window.confirm('Remove this extended-stay rate?')) saveOccupancy({operation:'delete',id:row.id,extended_flat:true});
+                }));
+                extendedList.append(card);
+            }
+            if(!extendedList.childElementCount) extendedList.append(occupancyLabel('p','No flat extended-stay rates recorded.'));
+        }
         if (!snapshot.rows.length) list.append(occupancyLabel('p','No group-size rates recorded.'));
         for (const row of snapshot.rows) {
             const card=document.createElement('div'); card.className='cpr-season-choice';
@@ -2228,7 +2244,7 @@
         const min=occupancyField('From people','number',value.min_people??1,1,100000,1);
         const max=occupancyField('Through people (blank = Site capacity)','number',value.max_people,1,100000,1);
         min.node.required=true;
-        card.append(legend,min.wrap,max.wrap);
+        if (extendedFlat) card.append(occupancyLabel('legend','Published rate')); else card.append(legend,min.wrap,max.wrap);
         const readBase=makeOccupancySchedule(card,value);
         const extras=document.createElement('details');
         extras.append(occupancyLabel('summary','Season and holiday rates'));
@@ -2264,27 +2280,62 @@
             seasons:[...seasonReaders.values()].map(fn=>fn())
         });
         occupancyReaders.set(card,read);
-        card.append(occupancyButton('Remove tier',()=>{occupancyReaders.delete(card);card.remove();}));
+        if(!extendedFlat) card.append(occupancyButton('Remove tier',()=>{occupancyReaders.delete(card);card.remove();}));
         $('occupancy-tiers').append(card);
     };
     const syncOccupancySites=()=>{
-        $('occupancy-sites').textContent=occupancyIds.length?ruleTargetLabel(occupancyIds):'Select Sites in the Site picker before adding group-size rates.';
-        $('occupancy-use-selection').hidden=occupancyConvert || !selectedIds().length;
+        const entire=extendedFlat && $('extended-scope')?.value==='place';
+        $('occupancy-sites').textContent=entire?'Entire Place':(occupancyIds.length?ruleTargetLabel(occupancyIds):'Select Sites in the existing Site picker.');
+        $('occupancy-use-selection').hidden=entire || occupancyConvert || !selectedIds().length;
     };
-    const openOccupancy=(row=null,convert=false)=>{
+    const syncStayTerms=(terms=null)=>{
+        if(!$('stay-terms')) return;
+        const unit=$('occupancy-unit').value;
+        const enabled=extendedUnits.includes(unit);
+        $('stay-terms').hidden=!enabled;
+        $('stay-terms').disabled=!enabled;
+        if(!enabled) { $('stay-period').required=false; return; }
+        const basis=$('stay-basis');
+        const choices={week:['unknown','fixed_nights'],month:['unknown','fixed_nights','calendar_month'],stay:['unknown','fixed_nights','whole_stay'],season:['unknown','whole_season']}[unit];
+        const labels={unknown:'Not reported',fixed_nights:'Fixed number of nights',calendar_month:'Calendar month',whole_stay:'Entire stay',whole_season:'Entire season'};
+        const prior=terms?.billing_basis ?? basis.value;
+        basis.replaceChildren();
+        for(const value of choices) {const opt=occupancyLabel('option',labels[value]);opt.value=value;basis.append(opt);}
+        basis.value=choices.includes(prior)?prior:'unknown';
+        if(terms) { $('stay-period').value=terms.period_nights??''; $('stay-min').value=terms.min_nights??''; $('stay-max').value=terms.max_nights??''; }
+        const fixed=basis.value==='fixed_nights';
+        $('stay-period-wrap').hidden=!fixed;
+        $('stay-period').required=fixed;
+        $('stay-period').disabled=!fixed;
+        if(fixed && unit==='week') $('stay-period').value=7;
+        $('stay-period').readOnly=unit==='week';
+    };
+    const readStayTerms=()=>{
+        if(!$('stay-terms') || !extendedUnits.includes($('occupancy-unit').value)) return undefined;
+        const basis=$('stay-basis').value;
+        const number=id=>$(id).value===''?null:Number($(id).value);
+        return {billing_basis:basis,period_nights:basis==='fixed_nights'?number('stay-period'):null,min_nights:number('stay-min'),max_nights:number('stay-max')};
+    };
+    const openOccupancy=(row=null,convert=false,extended=false)=>{
         if(!occupancyCanEdit()) return;
-        occupancyRow=row; occupancyConvert=convert;
+        occupancyRow=row; occupancyConvert=convert; extendedFlat=extended;
         occupancyIds=row?[...row.match.site_ids]:selectedIds();
-        if(!occupancyIds.length) { $('occupancy-status').textContent='Select at least one Site first.'; return; }
+        if(!extended && !occupancyIds.length) { $('occupancy-status').textContent='Select at least one Site first.'; return; }
+        if($('extended-scope-wrap')) { $('extended-scope-wrap').hidden=!extended; $('extended-scope').value=occupancyIds.length?'selected':'place'; }
+        $('occupancy-title').textContent=extended?'Extended-stay pricing':'Group-size pricing';
+        $('occupancy-add-tier').hidden=extended;
+        $('occupancy-save').textContent=extended?'Save extended-stay rate':'Save group-size rates';
         if(convert && !window.confirm('Convert this flat rate to group-size tiers? Its existing schedule will be copied into the first tier. Changes take effect only when you save.')) return;
-        $('occupancy-name').value=row?.name||'Group-size rate';
-        $('occupancy-unit').value=row?.unit||(state.site?.rate_unit==='day'?'day':'night');
+        $('occupancy-name').value=row?.name||(extended?'Extended-stay rate':'Group-size rate');
+        for(const opt of $('occupancy-unit').options) opt.disabled=extended&&!extendedUnits.includes(opt.value);
+        $('occupancy-unit').value=row?.unit||(extended?'week':(state.site?.rate_unit==='day'?'day':'night'));
+        syncStayTerms(row?.stay_terms || {billing_basis:'unknown',period_nights:null,min_nights:null,max_nights:null});
         $('occupancy-unit').disabled=convert;
         $('occupancy-notes').value=row?.notes||'';
         $('occupancy-source').value=row?.source_url||'';
         $('occupancy-verified').value=row?.verified_on||'';
         $('occupancy-tiers').replaceChildren(); occupancyReaders.clear();
-        const tiers=convert?[{min_people:1,max_people:null,...Object.fromEntries(['price','weekend_price','holiday_price','holiday_prices','seasons'].map(k=>[k,row[k]]))}]:row?.occupancy_tiers||[{min_people:1,max_people:null}];
+        const tiers=extended?[row||{}]:convert?[{min_people:1,max_people:null,...Object.fromEntries(['price','weekend_price','holiday_price','holiday_prices','seasons'].map(k=>[k,row[k]]))}]:row?.occupancy_tiers||[{min_people:1,max_people:null}];
         tiers.forEach(occupancyTier);
         syncOccupancySites(); occupancyMessage(''); occupancyDialog.showModal();
     };
@@ -2317,7 +2368,7 @@
             await loadBulk();
             if(isMultiple()) { state.bulkIds=new Set(bulkBefore.filter(bulkEligible)); renderBulkSites(); }
             renderSeasons(); renderEditor();
-            $('occupancy-status').textContent=change.operation==='delete'?'Group-size rates removed.':'Group-size rates saved.';
+            $('occupancy-status').textContent=change.extended_flat?(change.operation==='delete'?'Extended-stay rate removed.':'Extended-stay rate saved.'):(change.operation==='delete'?'Group-size rates removed.':'Group-size rates saved.');
         } catch(error) {
             const message=(saved?'Saved, but reload failed: ':'Not saved: ')+error.message;
             if(occupancyDialog.open) occupancyMessage(message,true); else $('occupancy-status').textContent=message;
@@ -2329,6 +2380,10 @@
     };
     if(occupancyDialog) {
         $('occupancy-add').addEventListener('click',()=>openOccupancy());
+        $('extended-add')?.addEventListener('click',()=>openOccupancy(null,false,true));
+        $('extended-scope')?.addEventListener('change',syncOccupancySites);
+        $('occupancy-unit').addEventListener('change',()=>syncStayTerms());
+        $('stay-basis')?.addEventListener('change',()=>syncStayTerms());
         $('occupancy-use-selection').addEventListener('click',()=>{occupancyIds=selectedIds();syncOccupancySites();});
         $('occupancy-add-tier').addEventListener('click',()=>{
             if(occupancyReaders.size>=20) {occupancyMessage('Maximum 20 tiers.',true);return;}
@@ -2340,10 +2395,12 @@
         occupancyDialog.addEventListener('cancel',event=>{if(state.ruleSaving)event.preventDefault();});
         $('occupancy-form').addEventListener('submit',event=>{
             event.preventDefault();
-            if(!occupancyReaders.size || !occupancyIds.length) {occupancyMessage('Select Sites and enter at least one tier.',true);return;}
-            saveOccupancy({operation:'save',id:occupancyRow?.id||'',convert_flat:occupancyConvert,
-                site_ids:occupancyIds,unit:$('occupancy-unit').value,name:$('occupancy-name').value.trim(),
-                tiers:[...occupancyReaders.values()].map(fn=>fn()),notes:$('occupancy-notes').value,
+            const ids=extendedFlat&&$('extended-scope').value==='place'?[]:occupancyIds;
+            if(!occupancyReaders.size || (!ids.length && !(extendedFlat&&$('extended-scope').value==='place'))) {occupancyMessage('Select Sites and enter a rate.',true);return;}
+            const rates=[...occupancyReaders.values()].map(fn=>fn());
+            saveOccupancy({operation:'save',id:occupancyRow?.id||'',convert_flat:occupancyConvert,extended_flat:extendedFlat,
+                site_ids:ids,unit:$('occupancy-unit').value,name:$('occupancy-name').value.trim(),
+                ...(extendedFlat?{schedule:rates[0]}:{tiers:rates}),stay_terms:readStayTerms(),notes:$('occupancy-notes').value,
                 source_url:$('occupancy-source').value.trim(),verified_on:$('occupancy-verified').value});
         });
     }
