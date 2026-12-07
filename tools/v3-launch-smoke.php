@@ -44,6 +44,37 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Group-size editor preserves other rates and requires explicit flat conversion', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/admin-occupancy-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[
+        ['id'=>'flat-a','name'=>'Site A','unit'=>'night','match'=>['site_ids'=>[10],'site_selection'=>true],'price'=>75],
+        ['id'=>'flat-b','name'=>'Site B','unit'=>'night','match'=>['site_ids'=>[11],'site_selection'=>true],'price'=>50],
+        ['id'=>'vehicle','name'=>'Extra vehicle','unit'=>'vehicle_night','match'=>['site_ids'=>[10],'site_selection'=>true],'price'=>8]
+    ];
+    $doc=llama_pricing_validate($doc);
+    $change=['operation'=>'save','id'=>'','site_ids'=>[10],'unit'=>'night','name'=>'Site A groups','tiers'=>[
+        ['min_people'=>1,'max_people'=>50,'price'=>75],
+        ['min_people'=>51,'max_people'=>null,'price'=>125]
+    ]];
+    $rejected=false; try { admin_cpr_occupancy_merge($doc,$change); } catch (InvalidArgumentException) { $rejected=true; }
+    $assert($rejected,'Existing flat rate must not be silently replaced');
+    $change['id']='flat-a'; $change['convert_flat']=true;
+    $next=admin_cpr_occupancy_merge($doc,$change);
+    $assert($next['rows'][1]===$doc['rows'][1] && $next['rows'][2]===$doc['rows'][2],'Unrelated flat rate and vehicle fee must remain unchanged');
+    $assert(llama_pricing_for_site($next,['id'=>10,'max_people'=>100],'2027-05-24','night',51)['amount']===125.0,'Converted Site resolves upper tier');
+    $assert(llama_pricing_for_site($next,['id'=>11],'2027-05-24')['amount']===50.0,'Other Site remains flat priced');
+    $assert(admin_cpr_occupancy_snapshot($next)['version']!==admin_cpr_occupancy_snapshot($doc)['version'],'Pricing revision changes');
+    $change['site_ids']=[11];
+    $rejected=false; try { admin_cpr_occupancy_merge($doc,$change); } catch (InvalidArgumentException) { $rejected=true; }
+    $assert($rejected,'Conversion cannot silently reassign Sites');
+    $removed=admin_cpr_occupancy_merge($next,['operation'=>'delete','id'=>'flat-a']);
+    $assert(count($removed['rows'])===2 && $removed['rows'][0]===$doc['rows'][1],'Deleting tiers does not remove other rates');
+    $change['id']=''; $change['convert_flat']=false; $change['site_ids']=[12,13];
+    $shared=admin_cpr_occupancy_merge($doc,$change);
+    $assert(count($shared['rows'])===4 && $shared['rows'][3]['match']['site_ids']===[12,13] && $shared['rows'][3]['match']['site_override'],'Multiple Sites share one explicit tier schedule');
+});
+
 $check('Occupancy tiers resolve group-size rates, preserve flat rates and guard existing editors', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/admin-campsite-pricing.php';
     $doc=llama_pricing_empty();
