@@ -2451,6 +2451,8 @@
             const amount=row.amount_source==='report'?'Scout Report amount':row.amount_source==='vehicle_rate'?'Existing extra vehicle rate':row.amount==null?'Amount not reported':row.basis==='percent'?row.amount+'%':money(row.amount);
             words.append(occupancyLabel('strong',row.name),occupancyLabel('small',(row.site_ids.length?ruleTargetLabel(row.site_ids):'Entire Place')+' · '+feeStatusLabels[row.status]),
                 occupancyLabel('small',amount+' · '+feeBasisLabels[row.basis]));
+            if(row.season_ids?.length) words.append(occupancyLabel('small','Seasons: '+row.season_ids.map(id=>state.allSeasons.find(s=>Number(s.id)===id)?.name||'Season #'+id).join(', ')));
+            if(row.kind==='discount') words.append(occupancyLabel('small','Discount: '+(snapshot.discount_categories[row.discount_category]||row.discount_category)+' · '+(snapshot.discount_targets[row.discount_target]||row.discount_target)));
             card.append(words,occupancyButton('Edit',()=>openFee(row)),occupancyButton('Remove',()=>{
                 if(feeCanEdit() && window.confirm('Remove this fee policy? Existing Scout Report amounts and rate schedules will remain.')) saveFee({operation:'delete',id:row.id});
             }));
@@ -2458,7 +2460,14 @@
         }
     };
     const syncFeeFields=()=>{
-        const kind=$('fee-kind').value, status=$('fee-applicability').value;
+        const kind=$('fee-kind').value;
+        const discount=kind==='discount';
+        const applicability=$('fee-applicability');
+        for(const opt of applicability.options) opt.disabled=discount&&!['conditional','unknown'].includes(opt.value);
+        if(discount && !['conditional','unknown'].includes(applicability.value)) applicability.value='conditional';
+        const status=applicability.value;
+        $('fee-discount-wrap').hidden=!discount;
+        $('fee-discount-category').disabled=$('fee-discount-target').disabled=!discount;
         const field=state.feePolicies.catalog[kind]?.field;
         const sourceOptions=field?{report:'Existing Scout Report amount'}:{fixed:'Enter amount'};
         if(kind==='extra_vehicle') sourceOptions.vehicle_rate='Existing extra vehicle rate';
@@ -2468,6 +2477,7 @@
         const allowed=Object.fromEntries(Object.entries(feeBasisLabels).filter(([key])=>{
             if(source==='vehicle_rate') return key==='extra_vehicle_night';
             if(kind==='tax') return ['unknown','percent','night','stay','person_night'].includes(key);
+            if(discount) return ['unknown','percent','night','stay'].includes(key);
             if(key==='percent') return false;
             if(key==='kwh') return kind==='electricity';
             if(key==='gallon') return kind==='water';
@@ -2498,6 +2508,9 @@
         feeOptions($('fee-kind'),Object.fromEntries(Object.entries(state.feePolicies.catalog).map(([key,v])=>[key,v.label])),row?.kind||'reservation');
         $('fee-name').value=row?.name||state.feePolicies.catalog[$('fee-kind').value].label;
         $('fee-scope').value=feeSites.length?'selected':'place';
+        fillRuleOptions($('fee-seasons'),state.allSeasons.filter(s=>s.active||row?.season_ids?.includes(Number(s.id))),row?.season_ids||[],s=>s.name+(s.active?'':' (archived)'));
+        feeOptions($('fee-discount-category'),state.feePolicies.discount_categories,row?.discount_category||'senior');
+        feeOptions($('fee-discount-target'),state.feePolicies.discount_targets,row?.discount_target||'lodging');
         $('fee-applicability').value=row?.status||'unknown';
         syncFeeFields();
         if(row) {
@@ -2561,6 +2574,7 @@
             $('fee-name').value=state.feePolicies.catalog[$('fee-kind').value].label;
             $('fee-amount').value='';$('fee-vehicles').value='';$('fee-validity').value='';
             $('fee-tax-base').value='unknown';$('fee-refund').value='unknown';
+            if($('fee-kind').value==='discount') $('fee-applicability').value='conditional';
             syncFeeFields();
         });
         for(const id of ['fee-scope','fee-applicability','fee-basis','fee-amount-source']) $(id).addEventListener('change',syncFeeFields);
@@ -2574,6 +2588,9 @@
             const number=id=>$(id).disabled||$(id).value===''?null:Number($(id).value);
             saveFee({operation:'save',id:feeId,policy:{
                 kind:$('fee-kind').value,name:$('fee-name').value.trim(),site_ids:ids,
+                season_ids:chosenOptions($('fee-seasons')).map(Number),
+                discount_category:$('fee-discount-category').disabled?null:$('fee-discount-category').value,
+                discount_target:$('fee-discount-target').disabled?null:$('fee-discount-target').value,
                 status:$('fee-applicability').value,basis:$('fee-basis').value,amount_source:$('fee-amount-source').value,
                 amount:number('fee-amount'),included_vehicles:number('fee-vehicles'),valid_days:number('fee-validity'),
                 tax_base:$('fee-tax-base').disabled?'unknown':$('fee-tax-base').value,
