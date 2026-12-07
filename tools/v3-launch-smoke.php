@@ -44,6 +44,18 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Managed calendar replaces only duplicate public dates and preserves legacy fallback', static function () use ($assert): void {
+    $root = dirname(__DIR__);
+    require_once $root . '/app/operating-calendar.php';
+    $assert(!llama_operating_calendar_has_dated_seasons([]), 'No seasons must retain legacy dates');
+    $assert(!llama_operating_calendar_has_dated_seasons([['id'=>1,'is_active'=>1,'is_recurring'=>1]]), 'Undated manual season must retain legacy dates');
+    $assert(!llama_operating_calendar_has_dated_seasons([['id'=>1,'is_active'=>0,'start_mmdd'=>'04-01','end_mmdd'=>'10-31']]), 'Archived dates must not replace legacy dates');
+    $assert(llama_operating_calendar_has_dated_seasons([['id'=>1,'start_mmdd'=>'04-01','end_mmdd'=>'10-31']]), 'Recurring dates establish managed schedule');
+    $assert(llama_operating_calendar_has_dated_seasons([['id'=>1,'is_recurring'=>0,'starts_on'=>'2027-04-01','ends_on'=>'2027-10-31']]), 'Year-specific dates establish managed schedule');
+    $report = file_get_contents($root . '/partials/place-report/read-only.php');
+    $assert(str_contains($report, "&& !empty(\$placeManagedOperatingCalendar)") && str_contains($report, "['seasonal_closure', 'season_begins', 'season_ends']"), 'Only managed calendar suppresses duplicate public fields');
+});
+
 $check('Operating calendar preserves gaps, verified closure precedence, and Place scope', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/operating-calendar.php';
     $seasons = [
