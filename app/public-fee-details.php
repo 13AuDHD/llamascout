@@ -10,14 +10,12 @@ function llama_public_fee_report_values(array $data): array
     $values=[];
     $keys=array_merge(array_filter(array_column(llama_fee_policy_catalog(),'field')),['discounts_available']);
     // Applicability rules consume the canonical form-shaped input.
-    $input=[];
-    foreach (llama_place_report_fields() as $key=>$field) {
-        if (llama_place_report_answer_state($data,$key)==='answered') {
-            $input[$key]=llama_place_report_get_path($data,(string)$field['storage']);
-        }
-    }
+    $input=llama_place_report_form_input_from_data($data);
     foreach ($keys as $key) {
-        if (array_key_exists($key,$input) && llama_place_report_question_applicable($input,$key)) $values[$key]=$input[$key];
+        if (llama_place_report_answer_state($data,$key)==='answered' && llama_place_report_question_applicable($input,$key)) {
+            $field=llama_report_question($key);
+            if ($field && in_array('place',$field['report_scopes'] ?? [],true)) $values[$key]=llama_place_report_get_path($data,(string)$field['storage']);
+        }
     }
     return $values;
 }
@@ -45,13 +43,13 @@ function llama_public_fee_details(array $doc,array $values,?int $siteId=null,?in
     if (!is_array($approved)) $approved=[];
     $fees=llama_fee_policies_for_target($doc,$siteId,$seasonId);
     $discounts=llama_discount_policies_for_target($doc,$approved,$siteId,$seasonId);
-    $project=static function(array $row) use ($catalog,$values,$vehicleAmount,$basisLabels,$statusLabels): array {
+    $project=static function(array $row) use ($catalog,$values,$vehicleAmount,$basisLabels,$statusLabels,$doc): array {
         $amount=null;
         if ($row['amount_source']==='fixed') $amount=$row['amount'];
         elseif ($row['amount_source']==='report') {
             $raw=$values[$catalog[$row['kind']]['field']] ?? null;
             if (is_numeric($raw) && is_finite((float)$raw) && (float)$raw>=0) $amount=(float)$raw;
-        } elseif ($row['amount_source']==='vehicle_rate') $amount=$vehicleAmount;
+        } elseif ($row['amount_source']==='vehicle_rate' && ($doc['profile']['mode'] ?? 'detailed')==='detailed') $amount=$vehicleAmount;
         $waived=in_array($row['status'],['included','not_charged'],true);
         $text=$waived?$statusLabels[$row['status']]:($amount===null?'Amount not reported':($row['basis']==='percent'?rtrim(rtrim(number_format($amount,4,'.',''),'0'),'.').'%':llama_pricing_money($amount)));
         if (!$waived && $basisLabels[$row['basis']]!=='') $text.=' · '.$basisLabels[$row['basis']];
