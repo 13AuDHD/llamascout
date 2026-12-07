@@ -803,7 +803,8 @@
             + textRows('Potential discounts (not applied)', rows('potential_discounts').map(row => {
                 const amount = row.basis === 'percent' && typeof row.amount === 'number'
                     ? String(row.amount) + '%' : estimateMoney(row.amount) + (row.basis === 'night' ? ' per night' : row.basis === 'stay' ? ' per stay' : '');
-                return String(row.name ?? '') + ': ' + amount + (row.condition ? '. ' + row.condition : '');
+                return String(row.name ?? '') + ': ' + amount + (row.condition ? '. ' + row.condition : '')
+                    + (row.covers_stay === false ? '. Reported on ' + String(row.reported_nights) + ' of ' + String(estimate.nights) + ' nights; confirm which dates qualify.' : '');
             }))
             + textRows('Important notes', rows('warnings')) + '</div>';
     };
