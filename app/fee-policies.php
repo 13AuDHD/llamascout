@@ -24,6 +24,13 @@ function llama_fee_policy_catalog(): array
     ];
 }
 
+/** Separate named taxes, deposits, permits and services may coexist. */
+function llama_fee_policy_key(array $row): string
+{
+    return in_array($row['kind'],['tax','deposit','permit','service'],true)
+        ? $row['kind'].':'.mb_strtolower(trim($row['name'])) : $row['kind'];
+}
+
 function llama_fee_policies_validate(mixed $raw): array
 {
     if (!is_array($raw) || !array_is_list($raw) || count($raw)>60) throw new InvalidArgumentException('Invalid or excessive additional fee policies.');
@@ -55,8 +62,11 @@ function llama_fee_policies_validate(mixed $raw): array
         if ($basis==='kwh' && $kind!=='electricity') throw new InvalidArgumentException('Kilowatt-hour pricing applies to electricity.');
         if ($basis==='gallon' && $kind!=='water') throw new InvalidArgumentException('Per-gallon pricing applies to water.');
         if ($source!=='fixed' && array_key_exists('amount',$policy) && $policy['amount']!==null) throw new InvalidArgumentException('Do not duplicate existing Scout Report or extra vehicle amounts.');
-        $amount=$source==='fixed'?llama_pricing_amount($policy['amount'] ?? null):null;
-        if ($basis==='percent' && $amount!==null && $amount>100) throw new InvalidArgumentException('Tax percentage must be between 0 and 100.');
+        $rawAmount=$policy['amount'] ?? null;
+        if ($source==='fixed' && $basis==='percent' && $rawAmount!==null && $rawAmount!=='') {
+            if (!is_numeric($rawAmount) || !is_finite((float)$rawAmount) || (float)$rawAmount<0 || (float)$rawAmount>100) throw new InvalidArgumentException('Tax percentage must be between 0 and 100.');
+            $amount=round((float)$rawAmount,4);
+        } else $amount=$source==='fixed'?llama_pricing_amount($rawAmount):null;
         if (in_array($status,['included','not_charged'],true) && $amount!==null && $amount>0) throw new InvalidArgumentException('Included or uncharged fees cannot add a positive charge.');
         $included=$policy['included_vehicles'] ?? null;
         if ($included!==null && ($kind!=='extra_vehicle' || !is_int($included) || $included<0 || $included>1000)) throw new InvalidArgumentException('Invalid included vehicle allowance.');
@@ -78,7 +88,7 @@ function llama_fee_policies_validate(mixed $raw): array
         foreach ($rows as $other) {
             $sameLevel=(!$ids && !$other['site_ids']) || ($ids && $other['site_ids'] && array_intersect($ids,$other['site_ids']));
             $canOverlap=!$ids || !$other['site_ids'] || array_intersect($ids,$other['site_ids']);
-            if ($sameLevel && $other['kind']===$kind) throw new InvalidArgumentException('Overlapping fee policies for the same category. Use one policy per applicable scope.');
+            if ($sameLevel && llama_fee_policy_key($other)===llama_fee_policy_key(['kind'=>$kind,'name'=>$name])) throw new InvalidArgumentException('Overlapping fee policies for the same category. Use one policy per applicable scope.');
             $pair=[$kind,$other['kind']];
             if ($canOverlap && in_array('entrance_parking',$pair,true) && array_intersect(['entrance','parking'],$pair)) throw new InvalidArgumentException('A combined entrance/parking charge cannot overlap separate entrance or parking policies.');
             if ($canOverlap && in_array('utility_bundle',$pair,true) && array_intersect(['electricity','water','sewer'],$pair)) throw new InvalidArgumentException('A combined utility charge cannot overlap separate utility policies.');
@@ -98,8 +108,8 @@ function llama_fee_policies_for_target(array $doc, ?int $siteId=null): array
     if (!empty($doc['invalid'])) return [];
     $place=[];$site=[];
     foreach ($doc['fee_policies'] ?? [] as $row) {
-        if (!$row['site_ids']) $place[$row['kind']]=$row;
-        elseif ($siteId!==null && in_array($siteId,$row['site_ids'],true)) $site[$row['kind']]=$row;
+        if (!$row['site_ids']) $place[llama_fee_policy_key($row)]=$row;
+        elseif ($siteId!==null && in_array($siteId,$row['site_ids'],true)) $site[llama_fee_policy_key($row)]=$row;
     }
     return array_values(array_replace($place,$site));
 }
