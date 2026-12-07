@@ -44,6 +44,26 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Reservation editor uses canonical pricing document and revision protection', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    require_once $root.'/app/admin-reservation-rules.php';
+    $doc=llama_pricing_empty();
+    $before=llama_admin_reservation_snapshot($doc);
+    $assert($before['editable'] && $before['rules']===[],'Legacy document has no invented requirements');
+    $doc['reservation_rules']=[['name'=>'Weekend','when'=>'weekdays','weekdays'=>[6,7],'minimum_nights'=>2,'require_together'=>true,'site_ids'=>[4,8]]];
+    $doc=llama_pricing_validate($doc);
+    $after=llama_admin_reservation_snapshot($doc);
+    $assert($before['version']!==$after['version'] && count($after['descriptions'])===1,'Rules have independent revision and description');
+    $doc['holidays']=[['id'=>'h','name'=>'Holiday','start'=>'2027-05-28','end'=>'2027-05-30','recurring'=>false]];
+    $assert(llama_admin_reservation_snapshot($doc)['version']!==$after['version'],'Holiday edits invalidate rule editor revision');
+    $doc['invalid']=true;
+    $assert(!llama_admin_reservation_snapshot($doc)['editable'],'Invalid rate documents are read-only');
+    $php=file_get_contents($root.'/admin/campsite-pricing.php');
+    $js=file_get_contents($root.'/js/admin/campsite-pricing.js');
+    $assert(str_contains($php,"'save-reservation-rule'") && str_contains($php,'llama_admin_reservation_save('),'Rule write uses the authorized pricing endpoint');
+    $assert(str_contains($js,'state.bulkIds') && str_contains($js,'rule_version:state.reservationRules.version'),'Existing Site selections and revision are reused');
+});
+
 $check('Reservation rules preserve flexible night blocks and holiday minimums independently from prices', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/place-pricing.php';
     $doc=llama_pricing_empty();
