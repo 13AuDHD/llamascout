@@ -328,6 +328,7 @@
         for (const key of bulkRateKeys) $('bulk-rate-' + key).disabled = !editable || busy;
         $('bulk-save').disabled = busy || !state.bulk?.version || !state.bulkIds.size
             || (!$('bulk-method').value && !(editable && Object.keys(bulkRatePatch()).length));
+        renderOccupancyPricing();
     };
     const siteTypeLabel = type => ({
         tent_site:'Tent',rv_site:'RV',mixed_site:'Tent / RV',equestrian_site:'Equestrian',
@@ -870,8 +871,8 @@
         state.place = null;
         state.profile = null;
         state.reservationRules = null;
-            state.occupancyPricing = null;
-            renderOccupancyPricing();
+        state.occupancyPricing = null;
+        renderOccupancyPricing();
         renderReservationRules();
         renderProfile();
         clearResults();
@@ -2135,7 +2136,7 @@
 
     // Group-size schedules use the same picker, revision and save endpoint.
     const occupancyDialog = $('occupancy-dialog');
-    let occupancyRow = null, occupancyIds = [], occupancyConvert = false;
+    let occupancyRow = null, occupancyIds = [], occupancyConvert = false, occupancyRenderKey = '';
     const occupancyUnitLabels = {night:'night',day:'day',week:'week',month:'month',stay:'stay',season:'season'};
     const occupancyScheduleKeys = ['price','weekend_price','holiday_price'];
     const occupancyScheduleLabels = ['Base rate','Weekend rate','Holiday rate'];
@@ -2158,6 +2159,10 @@
         const snapshot=state.occupancyPricing;
         $('occupancy-pricing').hidden=!state.place || !snapshot;
         $('occupancy-add').disabled=!snapshot?.editable;
+        const selected=selectedIds();
+        const renderKey=JSON.stringify([state.place?.id,snapshot?.version,snapshot?.editable,selected]);
+        if(renderKey===occupancyRenderKey) return;
+        occupancyRenderKey=renderKey;
         const list=$('occupancy-list');
         list.replaceChildren();
         if (!snapshot) return;
@@ -2180,7 +2185,7 @@
         }
         // Explicitly offer existing flat rows for conversion. No rate is
         // converted until the user saves the complete tier schedule.
-        for (const row of snapshot.convertible || []) {
+        for (const row of (snapshot.convertible || []).filter(r=>selected.length && r.match.site_ids.length===selected.length && r.match.site_ids.every(id=>selected.includes(Number(id))))) {
             const card=document.createElement('div'); card.className='cpr-season-choice';
             const words=document.createElement('span');
             words.append(occupancyLabel('strong',row.name || 'Flat rate'),occupancyLabel('small',ruleTargetLabel(row.match.site_ids)+' · Per '+row.unit));
