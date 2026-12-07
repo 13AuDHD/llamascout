@@ -12,12 +12,13 @@
 .oc-timeline { display:block; width:100%; height:auto; overflow:visible; }
 .oc-timeline text { fill:currentColor; font-size:10px; opacity:.78; }
 .oc-timeline line { stroke:currentColor; stroke-opacity:.12; stroke-width:.7px; }
+/* Same colors for the timeline, legend and period markers.
+   Named off-seasons are not closures unless explicitly reported closed. */
 .oc-unreported { fill:#999; background:#999; opacity:.38; }
-.oc-scheduled { fill:#579d79; background:#579d79; }
-.oc-reservable { fill:#37996b; background:#37996b; }
-.oc-first_come { fill:#d4a34e; background:#d4a34e; }
-.oc-verified_closed { fill:#c95f59; background:#c95f59; }
-.oc-season_closed { fill:#8b758e; background:#8b758e; }
+.oc-scheduled, .oc-reservable { fill:#4E8B68; background:#4E8B68; }
+.oc-first_come { fill:#C68A2B; background:#C68A2B; }
+.oc-verified_closed { fill:#C65454; background:#C65454; }
+.oc-season_closed { fill:#5B616E; background:#5B616E; }
 .oc-legend { display:flex; flex-wrap:wrap; gap:8px 16px; margin-bottom:14px; font-size:.8rem; }
 .oc-legend span { display:inline-flex; gap:6px; align-items:center; }
 .oc-legend i,.oc-period i { width:9px; height:9px; border-radius:3px; display:inline-block; flex:none; }

@@ -699,6 +699,28 @@ $check('Managed calendar replaces only duplicate public dates and preserves lega
     $assert(str_contains($report, "&& !empty(\$placeManagedOperatingCalendar)") && str_contains($report, "['seasonal_closure', 'season_begins', 'season_ends']"), 'Only managed calendar suppresses duplicate public fields');
 });
 
+$check('Operating calendar palette distinguishes reported booking methods and closures', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    $css=file_get_contents($root.'/css/site/features/operating-calendar.css');
+    foreach (['.oc-scheduled, .oc-reservable'=>'#4E8B68','.oc-first_come'=>'#C68A2B',
+        '.oc-verified_closed'=>'#C65454','.oc-season_closed'=>'#5B616E'] as $selector=>$color) {
+        $assert(str_contains($css,$selector.' { fill:'.$color.'; background:'.$color.'; }'),
+            'Calendar timeline and legend must share the approved color for '.$selector);
+    }
+    require_once $root.'/app/operating-calendar.php';
+    $seasons=[
+        ['id'=>1,'name'=>'Off Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-01-01','ends_on'=>'2027-04-29'],
+        ['id'=>2,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-04-30','ends_on'=>'2027-10-10'],
+    ];
+    $calendar=llama_operating_calendar_year($seasons,[1=>['method'=>'first_come'],2=>['method'=>'reservable']],null,2027,'2027-01-01');
+    $assert($calendar['segments'][0]['state']==='scheduled' && $calendar['segments'][0]['method']==='first_come',
+        'An open off-season with published FCFS method is amber, not a closure');
+    $assert($calendar['segments'][1]['method']==='reservable','Reservable season retains its own label');
+    $unknown=llama_operating_calendar_year($seasons,[],null,2027,'2027-01-01');
+    $assert($unknown['segments'][0]['method']===null && $unknown['segments'][0]['state']==='scheduled',
+        'Never infer FCFS from a season name or missing booking method');
+});
+
 $check('Operating calendar preserves gaps, verified closure precedence, and Place scope', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/operating-calendar.php';
     $seasons = [
