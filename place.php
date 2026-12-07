@@ -708,6 +708,7 @@ if ($pageDescription === '') {
 $pageStyles = [
     'site/features/place-campsites.css',
     'site/features/place-weather-tabs.css',
+    'site/features/operating-calendar.css',
     'site/features/place-linked-facilities.css',
     'resource-detail.css',
     'site/features/place-explorer-tabs.css',
@@ -784,6 +785,8 @@ require
         data-place-slug="<?= place_h((string) $place['slug']) ?>"
         data-complete-access="<?= $hasCompleteAccess ? '1' : '0' ?>"
     ></div>
+
+    <?php require __DIR__ . '/partials/place/operating-calendar.php'; ?>
 
     <?php
     require
