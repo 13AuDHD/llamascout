@@ -12,6 +12,7 @@
         profileSaving: false,
         reportFacts: null,
         reservationRules: null,
+        occupancyPricing: null,
         ruleSaving: false,
         reportDraft: {},
         reportPlaceId: null,
@@ -327,6 +328,7 @@
         for (const key of bulkRateKeys) $('bulk-rate-' + key).disabled = !editable || busy;
         $('bulk-save').disabled = busy || !state.bulk?.version || !state.bulkIds.size
             || (!$('bulk-method').value && !(editable && Object.keys(bulkRatePatch()).length));
+        renderOccupancyPricing();
     };
     const siteTypeLabel = type => ({
         tent_site:'Tent',rv_site:'RV',mixed_site:'Tent / RV',equestrian_site:'Equestrian',
@@ -869,6 +871,8 @@
         state.place = null;
         state.profile = null;
         state.reservationRules = null;
+        state.occupancyPricing = null;
+        renderOccupancyPricing();
         renderReservationRules();
         renderProfile();
         clearResults();
@@ -883,6 +887,7 @@
             if (request !== state.placeRequest) return;
             state.place = data.place;
             state.reservationRules = data.reservation_rules || null;
+            state.occupancyPricing = data.occupancy_pricing || null;
             $('closure-link').href = '/closed-places.php?place_id=' + encodeURIComponent(data.place.id);
             $('closure-link-wrap').hidden = false;
             state.profile = data.pricing_profile || null;
@@ -898,6 +903,7 @@
             state.pricingHolidays = data.pricing_holidays || [];
             state.placeClosure = data.place_closure || null;
             renderReservationRules();
+            renderOccupancyPricing();
             state.site = null;
             state.drafts = new Map();
             state.seasonId = null;
@@ -942,6 +948,8 @@
             state.place = null;
             state.profile = null;
             state.reservationRules = null;
+            state.occupancyPricing = null;
+            renderOccupancyPricing();
             renderReservationRules();
             renderProfile();
             syncReportFacts();
@@ -2125,6 +2133,220 @@
         };
         saveReservationRule({operation:'save',id:ruleId,rule});
     });
+
+    // Group-size schedules use the same picker, revision and save endpoint.
+    const occupancyDialog = $('occupancy-dialog');
+    let occupancyRow = null, occupancyIds = [], occupancyConvert = false, occupancyRenderKey = '';
+    const occupancyUnitLabels = {night:'night',day:'day',week:'week',month:'month',stay:'stay',season:'season'};
+    const occupancyScheduleKeys = ['price','weekend_price','holiday_price'];
+    const occupancyScheduleLabels = ['Base rate','Weekend rate','Holiday rate'];
+    const occupancyLabel = (tag, message) => {
+        const node = document.createElement(tag);
+        node.textContent = message;
+        return node;
+    };
+    const occupancyMessage = (message,error=false) => {
+        $('occupancy-dialog-status').textContent=message;
+        $('occupancy-dialog-status').dataset.error=error?'1':'0';
+    };
+    const occupancyButton = (label,action) => {
+        const b=occupancyLabel('button',label);
+        b.type='button'; b.className='cpr-ghost'; b.addEventListener('click',action);
+        return b;
+    };
+    const renderOccupancyPricing = () => {
+        if (!occupancyDialog) return;
+        const snapshot=state.occupancyPricing;
+        $('occupancy-pricing').hidden=!state.place || !snapshot;
+        $('occupancy-add').disabled=!snapshot?.editable;
+        const selected=selectedIds();
+        const renderKey=JSON.stringify([state.place?.id,snapshot?.version,snapshot?.editable,selected]);
+        if(renderKey===occupancyRenderKey) return;
+        occupancyRenderKey=renderKey;
+        const list=$('occupancy-list');
+        list.replaceChildren();
+        if (!snapshot) return;
+        if (!snapshot.editable) { list.textContent='Switch to valid Detailed pricing to edit group-size rates.'; return; }
+        if (!snapshot.rows.length) list.append(occupancyLabel('p','No group-size rates recorded.'));
+        for (const row of snapshot.rows) {
+            const card=document.createElement('div'); card.className='cpr-season-choice';
+            const words=document.createElement('span');
+            words.append(occupancyLabel('strong',row.name),occupancyLabel('small',ruleTargetLabel(row.match.site_ids)));
+            for(const tier of row.occupancy_tiers) {
+                const bounds=tier.min_people+' to '+(tier.max_people??'Site capacity');
+                words.append(occupancyLabel('small',bounds+' people · '+money(tier.price)+' / '+row.unit));
+            }
+            card.append(words,occupancyButton('Edit',()=>openOccupancy(row)),occupancyButton('Remove',()=>{
+                if (occupancyCanEdit() && window.confirm('Remove these group-size rates? Inherited rates may apply again.')) {
+                    saveOccupancy({operation:'delete',id:row.id});
+                }
+            }));
+            list.append(card);
+        }
+        // Explicitly offer existing flat rows for conversion. No rate is
+        // converted until the user saves the complete tier schedule.
+        for (const row of (snapshot.convertible || []).filter(r=>selected.length && r.match.site_ids.length===selected.length && r.match.site_ids.every(id=>selected.includes(Number(id))))) {
+            const card=document.createElement('div'); card.className='cpr-season-choice';
+            const words=document.createElement('span');
+            words.append(occupancyLabel('strong',row.name || 'Flat rate'),occupancyLabel('small',ruleTargetLabel(row.match.site_ids)+' · Per '+row.unit));
+            card.append(words,occupancyButton('Convert to group-size rates',()=>openOccupancy(row,true)));
+            list.append(card);
+        }
+    };
+    const occupancyCanEdit = () => {
+        if (!state.occupancyPricing?.editable || pickerBusy()) return false;
+        if (changesForSave().length || bulkDirty() || profileDirty() || reportDirty()) {
+            $('occupancy-status').textContent='Save or discard your other changes first.';
+            return false;
+        }
+        return true;
+    };
+    const occupancyField = (label,type,value,min,max,step) => {
+        const wrap=occupancyLabel('label',label);
+        const node=document.createElement('input');
+        node.type=type; node.value=value??'';
+        if (min!==undefined) node.min=String(min);
+        if (max!==undefined) node.max=String(max);
+        if (step!==undefined) node.step=String(step);
+        if (type==='number') node.inputMode=step===1?'numeric':'decimal';
+        wrap.append(node); return {wrap,node};
+    };
+    const makeOccupancySchedule = (parent,values={}) => {
+        const grid=document.createElement('div'); grid.className='cpr-report-grid';
+        const fields={};
+        occupancyScheduleKeys.forEach((key,index)=>{
+            const {wrap,node}=occupancyField(occupancyScheduleLabels[index],'number',values[key],0,999999.99,.01);
+            fields[key]=node; grid.append(wrap);
+        });
+        parent.append(grid);
+        return ()=>Object.fromEntries(occupancyScheduleKeys.map(key=>[key,fields[key].value===''?null:Number(fields[key].value)]));
+    };
+    const occupancyReaders=new Map();
+    const occupancyTier = (value={}) => {
+        const card=document.createElement('fieldset');
+        const legend=occupancyLabel('legend','Group-size tier');
+        const min=occupancyField('From people','number',value.min_people??1,1,100000,1);
+        const max=occupancyField('Through people (blank = Site capacity)','number',value.max_people,1,100000,1);
+        min.node.required=true;
+        card.append(legend,min.wrap,max.wrap);
+        const readBase=makeOccupancySchedule(card,value);
+        const extras=document.createElement('details');
+        extras.append(occupancyLabel('summary','Season and holiday rates'));
+        const holidayFields={};
+        for(const holiday of state.pricingHolidays) {
+            const {wrap,node}=occupancyField(holiday.name+' rate','number',value.holiday_prices?.[holiday.id],0,999999.99,.01);
+            holidayFields[holiday.id]=node;
+            extras.append(wrap);
+        }
+        const periods=document.createElement('div'); extras.append(periods);
+        const seasonReaders=new Map();
+        const addPeriod=period=>{
+            const section=document.createElement('fieldset');
+            const season=state.allSeasons.find(s=>Number(s.id)===Number(period.season_id));
+            section.append(occupancyLabel('legend',season?.name || (period.season_id?'Season #'+period.season_id:(period.name||'Date-specific rate')+' · '+period.start+' to '+period.end)));
+            const read=makeOccupancySchedule(section,period);
+            const key=period.season_id!=null?'season:'+period.season_id:'dates:'+JSON.stringify([period.start,period.end,period.recurring,period.name]);
+            if(seasonReaders.has(key)) return;
+            seasonReaders.set(key,()=>({...period,...read()}));
+            section.append(occupancyButton('Remove season rate',()=>{seasonReaders.delete(key);section.remove();}));
+            periods.append(section);
+        };
+        for(const period of value.seasons||[]) addPeriod(period);
+        const seasonSelect=document.createElement('select');
+        fillRuleOptions(seasonSelect,state.allSeasons.filter(s=>s.active),[],s=>s.name);
+        extras.append(seasonSelect,occupancyButton('Add season rate',()=>{
+            if(seasonSelect.value) addPeriod({season_id:Number(seasonSelect.value)});
+        }));
+        card.append(extras);
+        const read=()=>({
+            min_people:Number(min.node.value),max_people:max.node.value===''?null:Number(max.node.value),...readBase(),
+            holiday_prices:Object.fromEntries(Object.entries(holidayFields).filter(([,n])=>n.value!=='').map(([id,n])=>[id,Number(n.value)])),
+            seasons:[...seasonReaders.values()].map(fn=>fn())
+        });
+        occupancyReaders.set(card,read);
+        card.append(occupancyButton('Remove tier',()=>{occupancyReaders.delete(card);card.remove();}));
+        $('occupancy-tiers').append(card);
+    };
+    const syncOccupancySites=()=>{
+        $('occupancy-sites').textContent=occupancyIds.length?ruleTargetLabel(occupancyIds):'Select Sites in the Site picker before adding group-size rates.';
+        $('occupancy-use-selection').hidden=occupancyConvert || !selectedIds().length;
+    };
+    const openOccupancy=(row=null,convert=false)=>{
+        if(!occupancyCanEdit()) return;
+        occupancyRow=row; occupancyConvert=convert;
+        occupancyIds=row?[...row.match.site_ids]:selectedIds();
+        if(!occupancyIds.length) { $('occupancy-status').textContent='Select at least one Site first.'; return; }
+        if(convert && !window.confirm('Convert this flat rate to group-size tiers? Its existing schedule will be copied into the first tier. Changes take effect only when you save.')) return;
+        $('occupancy-name').value=row?.name||'Group-size rate';
+        $('occupancy-unit').value=row?.unit||(state.site?.rate_unit==='day'?'day':'night');
+        $('occupancy-unit').disabled=convert;
+        $('occupancy-notes').value=row?.notes||'';
+        $('occupancy-source').value=row?.source_url||'';
+        $('occupancy-verified').value=row?.verified_on||'';
+        $('occupancy-tiers').replaceChildren(); occupancyReaders.clear();
+        const tiers=convert?[{min_people:1,max_people:null,...Object.fromEntries(['price','weekend_price','holiday_price','holiday_prices','seasons'].map(k=>[k,row[k]]))}]:row?.occupancy_tiers||[{min_people:1,max_people:null}];
+        tiers.forEach(occupancyTier);
+        syncOccupancySites(); occupancyMessage(''); occupancyDialog.showModal();
+    };
+    const saveOccupancy=async change=>{
+        if (!occupancyCanEdit()) return;
+        const placeBefore={...state.place},choiceBefore=$('site').value,seasonBefore=state.seasonId;
+        const bulkBefore=[...state.bulkIds],filtersBefore={...state.matchingFilters};
+        state.ruleSaving=true;
+        $('occupancy-save').disabled=$('occupancy-cancel').disabled=true;
+        $('place-search').disabled=true; syncBulk();
+        let saved=false;
+        try {
+            const response=await fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json',Accept:'application/json'},
+                body:JSON.stringify({action:'save-occupancy-pricing',csrf_token:$('csrf').value,
+                    place_id:placeBefore.id,occupancy_version:state.occupancyPricing.version,change})});
+            const data=await response.json();
+            if(!response.ok||data.success!==true) throw new Error(data.message||'Group-size pricing not saved.');
+            saved=true;
+            if(occupancyDialog.open) occupancyDialog.close();
+            await loadPlace(placeBefore);
+            if(!state.place||!state.occupancyPricing) throw new Error('Refresh to reload saved pricing.');
+            state.matchingFilters=filtersBefore;
+            if(state.seasons.some(s=>String(s.id)===String(seasonBefore))) {
+                state.seasonId=seasonBefore; $('bulk-season').value=String(seasonBefore);
+            }
+            if(choiceBefore&&[...$('site').options].some(o=>o.value===choiceBefore)) {
+                $('site').value=choiceBefore; await loadSelectedSite();
+            }
+            await loadBulk();
+            if(isMultiple()) { state.bulkIds=new Set(bulkBefore.filter(bulkEligible)); renderBulkSites(); }
+            renderSeasons(); renderEditor();
+            $('occupancy-status').textContent=change.operation==='delete'?'Group-size rates removed.':'Group-size rates saved.';
+        } catch(error) {
+            const message=(saved?'Saved, but reload failed: ':'Not saved: ')+error.message;
+            if(occupancyDialog.open) occupancyMessage(message,true); else $('occupancy-status').textContent=message;
+        } finally {
+            state.ruleSaving=false;
+            $('occupancy-save').disabled=$('occupancy-cancel').disabled=false;
+            $('place-search').disabled=false; syncBulk();
+        }
+    };
+    if(occupancyDialog) {
+        $('occupancy-add').addEventListener('click',()=>openOccupancy());
+        $('occupancy-use-selection').addEventListener('click',()=>{occupancyIds=selectedIds();syncOccupancySites();});
+        $('occupancy-add-tier').addEventListener('click',()=>{
+            if(occupancyReaders.size>=20) {occupancyMessage('Maximum 20 tiers.',true);return;}
+            const last=[...occupancyReaders.values()].at(-1)?.();
+            if(last&&last.max_people===null) {occupancyMessage('Set the previous tier maximum before adding another.',true);return;}
+            occupancyTier({min_people:last?last.max_people+1:1,max_people:null}); occupancyMessage('');
+        });
+        $('occupancy-cancel').addEventListener('click',()=>occupancyDialog.close());
+        occupancyDialog.addEventListener('cancel',event=>{if(state.ruleSaving)event.preventDefault();});
+        $('occupancy-form').addEventListener('submit',event=>{
+            event.preventDefault();
+            if(!occupancyReaders.size || !occupancyIds.length) {occupancyMessage('Select Sites and enter at least one tier.',true);return;}
+            saveOccupancy({operation:'save',id:occupancyRow?.id||'',convert_flat:occupancyConvert,
+                site_ids:occupancyIds,unit:$('occupancy-unit').value,name:$('occupancy-name').value.trim(),
+                tiers:[...occupancyReaders.values()].map(fn=>fn()),notes:$('occupancy-notes').value,
+                source_url:$('occupancy-source').value.trim(),verified_on:$('occupancy-verified').value});
+        });
+    }
 
     // Existing Admin Place links can open the new pricing editor preselected.
     const params = new URLSearchParams(window.location.search);

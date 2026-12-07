@@ -14,6 +14,7 @@ require_once dirname(__DIR__) . '/app/place-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-definitions.php';
 require_once dirname(__DIR__) . '/app/admin-campsite-pricing.php';
 require_once dirname(__DIR__) . '/app/admin-reservation-rules.php';
+require_once dirname(__DIR__) . '/app/admin-occupancy-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
 require_once dirname(__DIR__) . '/app/place-report/current-answers.php';
 
@@ -33,7 +34,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing', 'save-reservation-rule'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing', 'save-reservation-rule', 'save-occupancy-pricing'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -42,7 +43,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-reservation-rule') {
+        if ($input['action'] === 'save-occupancy-pricing') {
+            if (!is_array($input['change'] ?? null)) throw new InvalidArgumentException('Invalid group-size pricing change.');
+            $result = admin_cpr_save_occupancy($db,(int)($input['place_id'] ?? 0),$actorId,
+                (string)($input['occupancy_version'] ?? ''),$input['change']);
+        } elseif ($input['action'] === 'save-reservation-rule') {
             if (!is_array($input['change'] ?? null)) throw new InvalidArgumentException('Invalid rule change.');
             $result = llama_admin_reservation_save($db, (int) ($input['place_id'] ?? 0), $actorId,
                 (string) ($input['rule_version'] ?? ''), $input['change']);
@@ -243,6 +248,7 @@ if (isset($_GET['ajax'])) {
                 'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId),
                 'report_facts' => admin_cpr_report_snapshot($db, $placeId),
                 'reservation_rules' => llama_admin_reservation_snapshot($document),
+                'occupancy_pricing' => admin_cpr_occupancy_snapshot($document),
                 'sites' => $sites,
                 'rate_groups' => admin_cpr_group_catalog(
                     $db, $placeId, $rawSites
@@ -579,6 +585,37 @@ require __DIR__ . '/_header.php';
         </fieldset>
         <p id="cpr-report-status" role="status"></p>
     </section>
+
+    <section class="cpr-card cpr-profile" id="cpr-occupancy-pricing" hidden>
+        <h2>Group-size pricing</h2>
+        <div id="cpr-occupancy-list"></div>
+        <button type="button" class="cpr-ghost" id="cpr-occupancy-add">Add group-size rates</button>
+        <p id="cpr-occupancy-status" role="status"></p>
+    </section>
+
+<dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-occupancy-dialog" aria-labelledby="cpr-occupancy-title">
+    <form class="cpr-holiday-modal" id="cpr-occupancy-form" method="dialog">
+        <header><h2 id="cpr-occupancy-title">Group-size pricing</h2></header>
+        <p id="cpr-occupancy-sites"></p>
+        <button type="button" class="cpr-ghost" id="cpr-occupancy-use-selection">Use current Site selection</button>
+        <label>Rate name<input id="cpr-occupancy-name" maxlength="120" required></label>
+        <label>Rate unit<select id="cpr-occupancy-unit">
+            <option value="night">Per night</option><option value="day">Per day</option>
+            <option value="week">Per week</option><option value="month">Per month</option>
+            <option value="stay">Per stay</option><option value="season">Per season</option>
+        </select></label>
+        <div id="cpr-occupancy-tiers"></div>
+        <button type="button" class="cpr-ghost" id="cpr-occupancy-add-tier">Add group-size tier</button>
+        <label>Notes<textarea id="cpr-occupancy-notes" maxlength="1000" rows="2"></textarea></label>
+        <label>Official source<input type="url" id="cpr-occupancy-source" maxlength="2048"></label>
+        <label>Verified on<input type="date" id="cpr-occupancy-verified"></label>
+        <div class="cpr-holiday-actions">
+            <button type="button" class="cpr-ghost" id="cpr-occupancy-cancel">Cancel</button>
+            <button type="submit" class="cpr-save" id="cpr-occupancy-save">Save group-size rates</button>
+        </div>
+        <p id="cpr-occupancy-dialog-status" role="status"></p>
+    </form>
+</dialog>
 
     <section class="cpr-card cpr-profile" id="cpr-reservation-rules" hidden>
         <h2>Reservation requirements</h2>
