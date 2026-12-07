@@ -218,8 +218,10 @@ if (isset($_GET['ajax'])) {
             }
             $allSeasons = llama_seasons_for_place($db, $placeId, true);
             $seasonVersion = admin_cpr_season_version($db, $placeId);
-            // Place-wide recurring closure comes from the existing
-            // approved Scout Report questions, not another season toggle.
+            // Retain older Scout Report dates as reconciliation evidence.
+            // Dated Manage Seasons definitions own the consumer calendar.
+            require_once dirname(__DIR__) . '/app/operating-calendar.php';
+            $managedCalendar = llama_operating_calendar_has_dated_seasons($allSeasons);
             $placeAnswers = llama_place_report_current_place_answers($db, $placeId);
             $closureAnswer = (array) ($placeAnswers['seasonal_closure'] ?? []);
             $closureReported = ($closureAnswer['state'] ?? '') === 'answered'
@@ -243,6 +245,7 @@ if (isset($_GET['ajax'])) {
                     llama_pricing_document($db, ['id' => $placeId])['holidays'] ?? []
                 ),
                 'place_closure' => [
+                    'managed_calendar' => $managedCalendar,
                     'reported' => $closureReported,
                     'begins' => $closureBegins,
                     'ends' => $closureEnds,

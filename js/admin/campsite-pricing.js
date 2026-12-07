@@ -1167,6 +1167,17 @@
             list.append(message);
             return;
         }
+        const legacy = state.placeClosure;
+        if (legacy?.reported && (legacy.begins || legacy.ends)) {
+            const note = document.createElement('p');
+            note.className = 'cpr-muted';
+            note.textContent = (legacy.managed_calendar
+                ? 'Earlier Scout Report dates (retained for reference; Manage Seasons controls the calendar): '
+                : 'Earlier Scout Report dates (confirm in Manage Seasons to publish the operating calendar): ')
+                + 'closure begins ' + (legacy.begins || 'not reported')
+                + '; closure ends ' + (legacy.ends || 'not reported') + '.';
+            list.append(note);
+        }
         const entries = calendarEntries(state.seasons, calendarHolidays(), calendarToday());
         if (!entries.length) {
             const message = document.createElement('p');

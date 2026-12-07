@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/app/operating-calendar.php';
 require_once dirname(__DIR__, 2) . '/app/place-report/season-public.php';
 
+$placeManagedOperatingCalendar = false;
 try {
     $calendarToday = llama_closure_local_today((string) ($place['state'] ?? ''));
     $calendarCurrentYear = (int) substr($calendarToday, 0, 4);
@@ -20,6 +21,7 @@ try {
     llama_log_caught_exception($exception, 'place.operating-calendar');
     return;
 }
+$placeManagedOperatingCalendar = llama_operating_calendar_has_dated_seasons($calendarSeasons);
 $calendarLabels = ['scheduled' => 'Scheduled season', 'reservable' => 'Reservable by default',
     'first_come' => 'FCFS by default', 'verified_closed' => 'Verified closure',
     'season_closed' => 'Seasonal closure', 'unreported' => 'No published season'];
