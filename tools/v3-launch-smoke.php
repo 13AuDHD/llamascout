@@ -44,6 +44,46 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Extended-stay billing terms and rates preserve nightly pricing and distinguish packages', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/admin-occupancy-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'night','name'=>'Nightly','unit'=>'night','price'=>40]];
+    $doc=llama_pricing_validate($doc);
+    $monthly=['operation'=>'save','id'=>'','extended_flat'=>true,'site_ids'=>[],'unit'=>'month','name'=>'Monthly',
+        'schedule'=>['price'=>650,'seasons'=>[['season_id'=>3,'price'=>800]]],
+        'stay_terms'=>['billing_basis'=>'calendar_month','min_nights'=>28]];
+    $next=admin_cpr_occupancy_merge($doc,$monthly);
+    $assert($next['rows'][0]===$doc['rows'][0],'Monthly pricing must not replace nightly rates');
+    $assert($next['rows'][1]['match']['site_ids']===[],'Place-wide rates work without attached Sites');
+    $weekly=['operation'=>'save','id'=>'','extended_flat'=>true,'site_ids'=>[12,13],'unit'=>'week','name'=>'Weekly',
+        'schedule'=>['price'=>225],
+        'stay_terms'=>['billing_basis'=>'fixed_nights','period_nights'=>7,'min_nights'=>7]];
+    $next=admin_cpr_occupancy_merge($next,$weekly);
+    $assert(count(admin_cpr_occupancy_snapshot($next)['extended'])===2,'Both extended rate types are editable');
+    $assert(llama_pricing_for_site($next,['id'=>12],'2027-05-24')['amount']===40.0,'Nightly amount remains intact');
+    $week=llama_pricing_for_site($next,['id'=>12],'2027-05-24','week');
+    $assert($week['amount']===225.0 && $week['stay_terms']['period_nights']===7,'Weekly amount is a seven-night package, not nightly');
+    $month=llama_pricing_for_site($next,['id'=>13],'2027-05-24','month');
+    $assert($month['amount']===650.0 && $month['stay_terms']['billing_basis']==='calendar_month','Calendar month retained without assuming 30 nights');
+    $matrix=llama_pricing_public_matrix($next,[],[12=>'A',13=>'B']);
+    $assert(str_contains(json_encode($matrix),'Per calendar month'),'Public matrix explains billing period');
+    $assert(llama_pricing_decode(json_encode($next,JSON_THROW_ON_ERROR))===$next,'Extended terms survive document round trip');
+    $monthly['id']=$next['rows'][1]['id'];
+    $monthly['stay_terms']=['billing_basis'=>'fixed_nights','period_nights'=>30,'min_nights'=>30];
+    $edited=admin_cpr_occupancy_merge($next,$monthly);
+    $assert($edited['rows'][1]['stay_terms']['period_nights']===30 && $edited['rows'][2]===$next['rows'][2],'Thirty-night rate is separate from calendar month');
+    $removed=admin_cpr_occupancy_merge($edited,['operation'=>'delete','id'=>$monthly['id'],'extended_flat'=>true]);
+    $assert(count($removed['rows'])===2 && $removed['rows'][0]===$doc['rows'][0],'Delete only the chosen extended rate');
+    foreach ([
+        ['billing_basis'=>'fixed_nights','period_nights'=>8],
+        ['billing_basis'=>'calendar_month'],
+        ['billing_basis'=>'unknown','min_nights'=>10,'max_nights'=>5],
+    ] as $invalid) {
+        $rejected=false;try { llama_pricing_stay_terms($invalid,'week'); } catch (InvalidArgumentException) { $rejected=true; }
+        $assert($rejected,'Invalid extended billing terms must fail');
+    }
+});
+
 $check('Group-size editor preserves other rates and requires explicit flat conversion', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/admin-occupancy-pricing.php';
     $doc=llama_pricing_empty();
