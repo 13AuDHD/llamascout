@@ -67,6 +67,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     llama_place_campsite_detail_json(['ok' => false, 'error' => 'Method not allowed.'], 405);
 }
 
+if (!is_string($_GET['slug'] ?? '') || !is_string($_GET['site'] ?? '')
+    || !is_string($_GET['mode'] ?? '')) {
+    llama_place_campsite_detail_json(['ok' => false, 'error' => 'Invalid Site request.'], 400);
+}
 $slug = trim((string) ($_GET['slug'] ?? ''));
 $campsiteId = max(0, (int) ($_GET['site'] ?? 0));
 if ($slug === '' || $campsiteId < 1) {
@@ -83,8 +87,12 @@ $user = current_user();
 $userId = (int) ($user['id'] ?? 0);
 $canRead = $userId > 0 && user_has_place_complete_access($placeId, $userId);
 $mode = strtolower(trim((string) ($_GET['mode'] ?? '')));
+if ($mode === 'estimate' && (!preg_match('/^[1-9][0-9]*$/D', $_GET['site'] ?? '')
+    || filter_var($_GET['site'], FILTER_VALIDATE_INT) === false)) {
+    llama_place_campsite_detail_json(['ok' => false, 'error' => 'Invalid Site ID.'], 400);
+}
 
-if (!in_array($mode, ['', 'media', 'report', 'history'], true)) {
+if (!in_array($mode, ['', 'media', 'report', 'history', 'estimate'], true)) {
     llama_place_campsite_detail_json(
         ['ok' => false, 'error' => 'Invalid Site detail mode.'],
         400
@@ -173,6 +181,33 @@ try {
     $place = place_member_by_slug($slug);
     if (!$place) {
         llama_place_campsite_detail_json(['ok' => false, 'error' => 'Place not found.'], 404);
+    }
+
+    // Estimation is an additional read mode of the same authorized Site
+    // endpoint, not a separate access tier. Do not load media/history or
+    // accept client-provided price, season, report or operating facts.
+    if ($mode === 'estimate') {
+        require_once dirname(__DIR__) . '/app/public-stay-estimate.php';
+        try {
+            $request = llama_stay_estimate_request($_GET);
+        } catch (InvalidArgumentException $exception) {
+            llama_place_campsite_detail_json(['ok' => false, 'error' => $exception->getMessage()], 400);
+        }
+        if ($request['arrival'] < llama_closure_local_today((string) ($place['state'] ?? ''))) {
+            llama_place_campsite_detail_json(['ok' => false, 'error' => 'Select an arrival date today or later.'], 400);
+        }
+        if (llama_pricing_site_unit(array_replace($site, ['place_type' => $place['type'] ?? ''])) !== 'night') {
+            llama_place_campsite_detail_json(['ok' => false, 'error' => 'Select an overnight Site.'], 400);
+        }
+        try {
+            $estimate = llama_public_stay_estimate($db, $place, $site, $request);
+        } catch (InvalidArgumentException $exception) {
+            llama_log_caught_exception($exception, 'place.campsite.estimate', [
+                'place_id' => $placeId, 'campsite_id' => $campsiteId,
+            ]);
+            llama_place_campsite_detail_json(['ok' => false, 'error' => 'This stay cannot be estimated from the published records.'], 422);
+        }
+        llama_place_campsite_detail_json(['ok' => true, 'estimate' => $estimate]);
     }
 
     $enriched = llama_campsite_closure_enrich($db, $placeId, [$site]);
