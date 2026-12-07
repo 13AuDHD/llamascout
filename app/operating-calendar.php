@@ -84,3 +84,18 @@ function llama_operating_calendar_facts(PDO $db, int $placeId): array
     }
     return $facts;
 }
+
+
+/** Undated manual report views alone do not replace legacy seasonal dates. */
+function llama_operating_calendar_has_dated_seasons(array $seasons): bool
+{
+    foreach ($seasons as $season) {
+        if ((int) ($season['is_active'] ?? 1) !== 1) continue;
+        if (llama_season_calendar_repeats($season)) {
+            if (!empty($season['start_mmdd']) && !empty($season['end_mmdd'])) return true;
+        } elseif (!empty($season['starts_on']) && !empty($season['ends_on'])) {
+            return true;
+        }
+    }
+    return false;
+}
