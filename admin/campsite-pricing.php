@@ -14,6 +14,7 @@ require_once dirname(__DIR__) . '/app/place-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-definitions.php';
 require_once dirname(__DIR__) . '/app/admin-campsite-pricing.php';
 require_once dirname(__DIR__) . '/app/admin-reservation-rules.php';
+require_once dirname(__DIR__) . '/app/admin-fee-policies.php';
 require_once dirname(__DIR__) . '/app/admin-occupancy-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
 require_once dirname(__DIR__) . '/app/place-report/current-answers.php';
@@ -34,7 +35,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing', 'save-reservation-rule', 'save-occupancy-pricing'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing', 'save-reservation-rule', 'save-occupancy-pricing', 'save-fee-policy'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -43,7 +44,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-occupancy-pricing') {
+        if ($input['action'] === 'save-fee-policy') {
+            if (!is_array($input['change'] ?? null)) throw new InvalidArgumentException('Invalid fee policy change.');
+            $result=admin_cpr_save_fee_policy($db,(int)($input['place_id'] ?? 0),$actorId,
+                (string)($input['fee_version'] ?? ''),$input['change']);
+        } elseif ($input['action'] === 'save-occupancy-pricing') {
             if (!is_array($input['change'] ?? null)) throw new InvalidArgumentException('Invalid group-size pricing change.');
             $result = admin_cpr_save_occupancy($db,(int)($input['place_id'] ?? 0),$actorId,
                 (string)($input['occupancy_version'] ?? ''),$input['change']);
@@ -248,6 +253,7 @@ if (isset($_GET['ajax'])) {
                 'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId),
                 'report_facts' => admin_cpr_report_snapshot($db, $placeId),
                 'reservation_rules' => llama_admin_reservation_snapshot($document),
+                'fee_policies' => admin_cpr_fee_snapshot($document),
                 'occupancy_pricing' => admin_cpr_occupancy_snapshot($document),
                 'sites' => $sites,
                 'rate_groups' => admin_cpr_group_catalog(
@@ -628,6 +634,42 @@ require __DIR__ . '/_header.php';
             <button type="submit" class="cpr-save" id="cpr-occupancy-save">Save group-size rates</button>
         </div>
         <p id="cpr-occupancy-dialog-status" role="status"></p>
+    </form>
+</dialog>
+
+    <section class="cpr-card cpr-profile" id="cpr-fee-policies" hidden>
+        <h2>Additional fees</h2>
+        <div id="cpr-fee-list"></div>
+        <button type="button" class="cpr-ghost" id="cpr-fee-add">Add fee policy</button>
+        <p id="cpr-fee-status" role="status"></p>
+    </section>
+
+<dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-fee-dialog" aria-labelledby="cpr-fee-title">
+    <form class="cpr-holiday-modal" id="cpr-fee-form" method="dialog">
+        <header><h2 id="cpr-fee-title">Additional fee</h2></header>
+        <label>Category<select id="cpr-fee-kind"></select></label>
+        <label>Fee name<input id="cpr-fee-name" maxlength="120" required></label>
+        <label>Applies to<select id="cpr-fee-scope"><option value="place">Entire Place</option><option value="selected">Selected Sites</option></select></label>
+        <p id="cpr-fee-sites"></p>
+        <button type="button" class="cpr-ghost" id="cpr-fee-use-selection" hidden>Use current Site selection</button>
+        <label>Applicability<select id="cpr-fee-applicability"><option value="unknown">Not reported</option><option value="required">Required</option><option value="conditional">Conditional</option><option value="optional">Optional</option><option value="included">Included in rate</option><option value="not_charged">Not charged</option></select></label>
+        <label>Billing basis<select id="cpr-fee-basis"></select></label>
+        <label>Amount source<select id="cpr-fee-amount-source"></select></label>
+        <p id="cpr-fee-amount-help" class="cpr-muted"></p>
+        <label id="cpr-fee-amount-wrap">Amount<input id="cpr-fee-amount" type="number" min="0" max="999999.99" step=".01" inputmode="decimal"></label>
+        <label id="cpr-fee-vehicles-wrap" hidden>Vehicles included<input id="cpr-fee-vehicles" type="number" min="0" max="1000" step="1"></label>
+        <label id="cpr-fee-validity-wrap" hidden>Pass validity (days)<input id="cpr-fee-validity" type="number" min="1" max="3660" step="1"></label>
+        <label id="cpr-fee-tax-wrap" hidden>Taxable amount<select id="cpr-fee-tax-base"><option value="unknown">Not reported</option><option value="lodging">Lodging only</option><option value="lodging_and_mandatory_fees">Lodging and mandatory fees</option></select></label>
+        <label id="cpr-fee-refund-wrap" hidden>Refundability<select id="cpr-fee-refund"><option value="unknown">Not reported</option><option value="refundable">Refundable</option><option value="partially_refundable">Partially refundable</option><option value="nonrefundable">Nonrefundable</option></select></label>
+        <label>Conditions<input id="cpr-fee-condition" maxlength="500"></label>
+        <label>Notes<textarea id="cpr-fee-notes" maxlength="1000" rows="2"></textarea></label>
+        <label>Official source<input id="cpr-fee-source" type="url" maxlength="2048"></label>
+        <label>Verified on<input id="cpr-fee-verified" type="date"></label>
+        <div class="cpr-holiday-actions">
+            <button type="button" class="cpr-ghost" id="cpr-fee-cancel">Cancel</button>
+            <button type="submit" class="cpr-save" id="cpr-fee-save">Save fee policy</button>
+        </div>
+        <p id="cpr-fee-dialog-status" role="status"></p>
     </form>
 </dialog>
 
