@@ -707,6 +707,7 @@ if ($pageDescription === '') {
 
 $pageStyles = [
     'site/features/place-campsites.css',
+    'site/features/place-weather-tabs.css',
     'site/features/place-linked-facilities.css',
     'resource-detail.css',
     'site/features/place-explorer-tabs.css',
@@ -815,7 +816,7 @@ require
 </article>
 
 <script src="/js/place-gallery.js?v=<?= (int) filemtime(__DIR__ . '/js/place-gallery.js') ?>"></script>
-<script src="/js/place.js"></script>
+<script src="/js/place.js?v=<?= (int) filemtime(__DIR__ . '/js/place.js') ?>"></script>
 <script src="/js/place-campsites.js?v=<?= (int) filemtime(__DIR__ . '/js/place-campsites.js') ?>"></script>
 
 <?php
