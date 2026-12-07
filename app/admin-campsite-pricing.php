@@ -196,6 +196,12 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
             if (($row['unit'] ?? 'night') !== $unit) continue;
             $score = llama_pricing_match($row['match'] ?? [], $context);
             if ($score === null || $score < 0) continue;
+            // The flat-rate editor cannot safely represent tiered schedules.
+            // Do not offer a misleading inherited flat rate for these Sites.
+            if (!empty($row['occupancy_tiers'])) {
+                $rateConflict = true;
+                continue;
+            }
 
             $base = [
                 'weekday' => $row['price'] ?? null,
@@ -670,6 +676,9 @@ function admin_cpr_merge_rates(
     }
 
     $row =& $document['rows'][$rowIndex];
+    if (!empty($row['occupancy_tiers'])) {
+        throw new InvalidArgumentException('This Site uses occupancy tiers. Edit its group-size pricing instead.');
+    }
     if (!empty($row['needs_review'])) {
         throw new InvalidArgumentException('This pricing row requires review before editing.');
     }
@@ -1496,6 +1505,9 @@ function admin_cpr_save_rate_group(
                 $index = array_key_last($doc['rows']);
             }
             $row =& $doc['rows'][$index];
+            if (!empty($row['occupancy_tiers'])) {
+                throw new InvalidArgumentException('This rate group uses occupancy tiers. Edit its group-size pricing instead.');
+            }
             if (($row['unit'] ?? '') !== 'night'
                 || (array) ($row['match'] ?? []) != $match) {
                 throw new InvalidArgumentException(
