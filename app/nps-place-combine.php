@@ -4,11 +4,19 @@ require_once __DIR__.'/nps-place-bulk.php';
 
 /** Bounded source selection. Same provider identity in two park contexts
  * is one record, not two inventories. */
+function llama_nps_combine_selection(array $selection,int $actor): array
+{
+    if (count($selection)<2 || count($selection)>3)
+        throw new InvalidArgumentException('Select two or three distinct source records.');
+    $job=llama_nps_bulk_new($selection,$actor);
+    if (count($job['items'])!==count($selection))
+        throw new InvalidArgumentException('Select two or three distinct source records.');
+    return $job;
+}
+
 function llama_nps_combine_plan(PDO $cache,PDO $db,array $selection,int $actor): array
 {
-    $job=llama_nps_bulk_new($selection,$actor);
-    if (count($job['items'])<2 || count($job['items'])>3 || count($selection)>3)
-        throw new InvalidArgumentException('Select two or three distinct source records.');
+    $job=llama_nps_combine_selection($selection,$actor);
     $plans=[];$blockers=[];$matches=[];$owners=[];$common=null;
     foreach ($job['items'] as $item) {
         $p=llama_nps_import_plan($cache,$db,$item['park'],$item['id'],false);
