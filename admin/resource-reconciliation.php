@@ -19,15 +19,20 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if (!$ready || !moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Reload Admin and verify the request.');
         $archive=($_POST['mode']??'')==='archive';
         $apply=($_POST['mode']??'')==='apply';
-        $automatic=$apply && ($_POST['continue']??'')==='1';
-        if ($apply && ($_POST['confirm']??'')!=='1') throw new InvalidArgumentException('Confirm automatic changes first.');
-        if ($archive && ($_POST['archive_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm the selected Resources.');
-        if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-        $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,$apply,$service);
-        if ($archive) {
-            $count=llama_resource_cleanup_archive($db,(int)$admin['id'],(array)($_POST['selected']??[]),$out);
-            $notice=$count.' Resources archived.';
-            $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,false,$service);
+        // Missing confirmation is ordinary form validation, not a system fault.
+        if ($apply && ($_POST['confirm']??'')!=='1') {
+            $error='Confirm automatic changes first.';
+        } elseif ($archive && ($_POST['archive_confirm']??'')!=='1') {
+            $error='Confirm the selected Resources.';
+        } else {
+            $automatic=$apply && ($_POST['continue']??'')==='1';
+            if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
+            $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,$apply,$service);
+            if ($archive) {
+                $count=llama_resource_cleanup_archive($db,(int)$admin['id'],(array)($_POST['selected']??[]),$out);
+                $notice=$count.' Resources archived.';
+                $out=llama_resource_reconcile_batch($db,(int)$admin['id'],$region,$after,false,$service);
+            }
         }
     } catch (Throwable $e) {
         llama_log_caught_exception($e,'admin.resource_reconciliation');
@@ -104,6 +109,18 @@ document.getElementById('clear-archive-review')?.addEventListener('click',functi
 <button class="admin-button is-muted" name="mode" value="preview" type="submit">Preview next batch</button>
 <a class="admin-button is-muted" href="<?= $e($url) ?>">Pause / resume here</a>
 </form>
+<script>
+document.getElementById('reconciliation-next')?.addEventListener('submit',function(event){
+    var confirm=this.elements.confirm;
+    if(event.submitter?.value==='apply'&&!confirm.checked){
+        event.preventDefault();
+        confirm.setCustomValidity('Confirm automatic changes first.');
+        confirm.reportValidity();
+        confirm.setCustomValidity('');
+        confirm.focus();
+    }
+});
+</script>
 <?php if ($automatic && $error===''): ?>
 <script>window.setTimeout(function(){var f=document.getElementById('reconciliation-next');if(f&&f.elements.continue.checked&&f.elements.confirm.checked)f.requestSubmit(f.querySelector('[value="apply"]'));},1200);</script>
 <?php endif; ?>
