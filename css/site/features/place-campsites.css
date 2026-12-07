@@ -320,3 +320,5 @@
 .scout-reservation-rule p, .scout-reservation-requirements-body > p { margin:0; }
 .scout-reservation-rule small { opacity:.8; }
 [data-site-reservation-requirements]:empty { display:none; }
+
+[data-site-fee-details]:empty { display:none; }
