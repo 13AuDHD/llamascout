@@ -611,10 +611,12 @@ require __DIR__ . '/_header.php';
         </div>
         <label id="cpr-rule-together-wrap" hidden><input type="checkbox" id="cpr-rule-together"> All selected nights must be reserved together</label>
         <label>Minimum consecutive nights<input id="cpr-rule-minimum" type="number" min="1" max="3660" step="1" placeholder="Not specified"></label>
+        <label>Replaces other requirements<select id="cpr-rule-overrides" multiple size="4"></select></label>
+        <small>Leave empty to add to existing requirements. Select only rules this exception replaces on matching nights. Leave the minimum and required nights blank to waive the selected rules.</small>
         <label>Notes / exceptions<textarea id="cpr-rule-notes" maxlength="1000" rows="3"></textarea></label>
         <label>Official source<input type="url" id="cpr-rule-source" maxlength="2048"></label>
         <label>Verified on<input type="date" id="cpr-rule-verified"></label>
-        <p class="cpr-muted">Reported requirements only. Multiple rules can apply; record any exceptions in notes. Maximum stay remains in the Scout Report.</p>
+        <p class="cpr-muted">Reported requirements only. Matching rules supplement each other unless explicitly replaced. Maximum stay remains in the Scout Report.</p>
         <div class="cpr-holiday-actions">
             <button type="button" class="cpr-ghost" id="cpr-rule-cancel">Cancel</button>
             <button type="submit" class="cpr-save" id="cpr-rule-save">Save requirement</button>
