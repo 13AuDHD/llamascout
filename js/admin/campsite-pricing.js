@@ -12,6 +12,7 @@
         profileSaving: false,
         reportFacts: null,
         reservationRules: null,
+        ruleSaving: false,
         reportDraft: {},
         reportPlaceId: null,
         reportSaving: false,
@@ -295,7 +296,7 @@
     };
     const bulkEligible = id => Object.prototype.hasOwnProperty.call(state.bulk?.statuses || {}, String(id));
     let pickerSort = 'site', pickerDirection = 1, listingBusy = false;
-    const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || listingBusy;
+    const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || state.ruleSaving || listingBusy;
     const syncBulk = () => {
         const visible = Boolean(state.place && isMultiple());
         $('site-picker').hidden = !state.place;
@@ -1933,7 +1934,7 @@
     });
     // Reservation requirements share the existing Place/Site picker and
     // calendars, but never modify the Site's rate or Scout Report answers.
-    let ruleId = '', ruleSites = [], ruleSaving = false;
+    let ruleId = '', ruleSites = [];
     const ruleDialog = $('rule-dialog');
     const selectedIds = () => isMultiple() ? [...state.bulkIds].map(Number)
         : (state.site ? [Number(state.site.id)] : []);
@@ -1995,7 +1996,7 @@
         });
     };
     const canEditReservationRule = () => {
-        if (!state.place || !state.reservationRules?.editable || pickerBusy() || ruleSaving) return false;
+        if (!state.place || !state.reservationRules?.editable || pickerBusy() || state.ruleSaving) return false;
         if (changesForSave().length || bulkDirty() || profileDirty() || reportDirty()) {
             $('rule-status').textContent = 'Save or discard your other changes first.';
             return false;
@@ -2039,16 +2040,17 @@
         ruleDialog.showModal();
     };
     const saveReservationRule = async change => {
-        if (ruleSaving || !state.place || !state.reservationRules?.editable) return;
+        if (state.ruleSaving || !state.place || !state.reservationRules?.editable) return;
         const placeBefore = {...state.place};
         const choiceBefore = $('site').value;
         const seasonBefore = state.seasonId;
         const bulkBefore = [...state.bulkIds];
         const filtersBefore = {...state.matchingFilters};
-        ruleSaving = true;
+        state.ruleSaving = true;
         $('rule-save').disabled = $('rule-cancel').disabled = true;
         $('rule-add').disabled = true;
         $('place-search').disabled = true;
+        syncBulk();
         let saved = false;
         try {
             const response = await fetch(endpoint,{
@@ -2084,19 +2086,20 @@
             const message = (saved ? 'Saved, but reload failed: ' : 'Not saved: ') + error.message;
             if (ruleDialog.open) ruleMessage(message,true); else $('rule-status').textContent = message;
         } finally {
-            ruleSaving = false;
+            state.ruleSaving = false;
             $('rule-save').disabled = $('rule-cancel').disabled = false;
             $('rule-add').disabled = !state.reservationRules?.editable;
             $('place-search').disabled = false;
+            syncBulk();
         }
     };
     $('rule-add').addEventListener('click', () => openReservationRule(null));
     for (const id of ['rule-when','rule-scope','rule-recurring']) $(id).addEventListener('change',syncRuleForm);
     $('rule-cancel').addEventListener('click',()=>ruleDialog.close());
-    ruleDialog.addEventListener('cancel',event=>{ if(ruleSaving) event.preventDefault(); });
+    ruleDialog.addEventListener('cancel',event=>{ if(state.ruleSaving) event.preventDefault(); });
     $('rule-form').addEventListener('submit',event=>{
         event.preventDefault();
-        if (ruleSaving) return;
+        if (state.ruleSaving) return;
         const when = $('rule-when').value;
         const sites = $('rule-scope').value === 'selected' ? ruleSites : [];
         if ($('rule-scope').value === 'selected' && !sites.length) { ruleMessage('Select Sites before adding a Site-specific rule.',true); return; }
