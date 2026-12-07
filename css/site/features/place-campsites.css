@@ -309,3 +309,14 @@
     border-color: color-mix(in srgb, #c78922 70%, var(--border));
     background: color-mix(in srgb, #c78922 15%, var(--background));
 }
+
+
+/* Compact read-only requirements shared by Place and selected Site details. */
+.scout-reservation-requirements { margin-block:12px; min-width:0; border-block:1px solid rgba(128,128,128,.25); }
+.scout-reservation-requirements summary { padding:12px 4px; cursor:pointer; overflow-wrap:anywhere; }
+.scout-reservation-requirements summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.scout-reservation-requirements-body { display:grid; gap:12px; padding:0 4px 12px; }
+.scout-reservation-rule { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; padding:10px 0; border-bottom:1px solid rgba(128,128,128,.18); }
+.scout-reservation-rule p, .scout-reservation-requirements-body > p { margin:0; }
+.scout-reservation-rule small { opacity:.8; }
+[data-site-reservation-requirements]:empty { display:none; }
