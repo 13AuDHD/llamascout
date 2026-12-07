@@ -343,5 +343,5 @@
             }
         };
 
-    loadPendingReports();
+    if (!document.querySelector('[data-closure-scoped]')) loadPendingReports();
 })();
