@@ -44,6 +44,53 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Fee policies reuse reported charges and distinguish billing, tax and deposit terms', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/place-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'night','name'=>'Nightly','unit'=>'night','price'=>37],['id'=>'vehicle','unit'=>'vehicle_night','price'=>8]];
+    $doc=llama_pricing_validate($doc);
+    $old=$doc;
+    $doc['fee_policies']=[
+        ['id'=>'booking','kind'=>'reservation','status'=>'conditional','basis'=>'reservation','condition'=>'Only when a reservation is made'],
+        ['id'=>'entry','kind'=>'entrance','status'=>'required','basis'=>'pass','valid_days'=>7],
+        ['id'=>'vehicles','kind'=>'extra_vehicle','status'=>'conditional','basis'=>'extra_vehicle_night','amount_source'=>'vehicle_rate','included_vehicles'=>1,'condition'=>'Additional vehicles beyond included allowance'],
+        ['id'=>'electric','kind'=>'electricity','status'=>'conditional','basis'=>'kwh','amount'=>0.15,'condition'=>'Metered electric usage'],
+        ['id'=>'tax','kind'=>'tax','name'=>'Lodging tax','status'=>'required','basis'=>'percent','amount'=>8.375,'tax_base'=>'lodging'],
+        ['id'=>'tax2','kind'=>'tax','name'=>'Local sales tax','status'=>'unknown','basis'=>'percent'],
+        ['id'=>'deposit','kind'=>'deposit','status'=>'required','basis'=>'stay','amount'=>100,'refundability'=>'refundable'],
+        ['id'=>'site-entry','kind'=>'entrance','site_ids'=>[12],'status'=>'included','basis'=>'pass'],
+        ['id'=>'permit','kind'=>'permit','status'=>'required','basis'=>'pass','amount'=>180,'valid_days'=>180],
+    ];
+    $clean=llama_pricing_validate($doc);
+    $assert($clean['rows']===$old['rows'],'Fee policies must not change nightly or extra vehicle prices');
+    $assert($clean['fee_policies'][0]['amount']===null && $clean['fee_policies'][0]['amount_source']==='report','Booking amount remains canonical in Scout Report');
+    $assert($clean['fee_policies'][2]['amount']===null && $clean['fee_policies'][2]['amount_source']==='vehicle_rate','Vehicle surcharge must reference existing rate');
+    $assert($clean['fee_policies'][4]['amount']===8.375,'Tax percentage retains published precision');
+    $assert($clean['fee_policies'][5]['amount']===null,'Unknown tax is not zero');
+    $assert($clean['fee_policies'][6]['refundability']==='refundable','Deposit remains a separate refundable charge');
+    $place=llama_fee_policies_for_target($clean);
+    $site=llama_fee_policies_for_target($clean,12);
+    $assert(count($place)===8 && count($site)===8,'Site policy replaces only corresponding Place policy');
+    $assert(in_array('site-entry',array_column($site,'id'),true) && !in_array('entry',array_column($site,'id'),true),'Site entrance exception wins');
+    $assert(!in_array('site-entry',array_column($place,'id'),true),'Site exception does not enter Place-wide policy');
+    $assert(llama_pricing_decode(json_encode($clean,JSON_THROW_ON_ERROR))===$clean,'Fee policies round trip');
+    $assert(!isset(llama_pricing_validate($old)['fee_policies']),'Legacy rate document remains unchanged');
+    foreach ([
+        [['kind'=>'reservation','amount'=>8]],
+        [['kind'=>'extra_vehicle','amount_source'=>'vehicle_rate','basis'=>'stay']],
+        [['kind'=>'tax','basis'=>'percent','amount'=>101]],
+        [['kind'=>'electricity','status'=>'included','amount'=>10]],
+        [['kind'=>'deposit','status'=>'conditional']],
+        [['kind'=>'entrance'],['kind'=>'entrance_parking','site_ids'=>[12]]],
+        [['kind'=>'utility_bundle'],['kind'=>'electricity']],
+        [['kind'=>'tax','name'=>'Local tax'],['kind'=>'tax','name'=>'local TAX']],
+        [['kind'=>'reservation','site_ids'=>[12,13]],['kind'=>'reservation','site_ids'=>[13,14]]],
+    ] as $bad) {
+        $rejected=false;try { llama_fee_policies_validate($bad); } catch (InvalidArgumentException) { $rejected=true; }
+        $assert($rejected,'Ambiguous or invalid fee policy must fail');
+    }
+});
+
 $check('Extended-stay billing terms and rates preserve nightly pricing and distinguish packages', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/admin-occupancy-pricing.php';
     $doc=llama_pricing_empty();
