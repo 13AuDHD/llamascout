@@ -251,3 +251,50 @@ function llama_reservation_rules_for_night(array $doc, ?int $siteId, ?int $seaso
     }
     return ['active'=>$active, 'suppressed'=>$suppressed, 'minimum_nights'=>$minimum];
 }
+
+
+/**
+ * Presentation of published requirements for one authorized target.
+ * Never expose selectors, IDs of other Sites, or names of out-of-scope rules.
+ * Keep all dated requirements visible, including those for future holidays.
+ * Archived or missing season assignments are not current published policy.
+ */
+function llama_reservation_public_requirements(array $doc, array $seasons, ?int $siteId = null): array
+{
+    if (!empty($doc['invalid'])) return [];
+    $seasonNames = [];
+    foreach ($seasons as $season) {
+        if ((int)($season['is_active'] ?? 1) === 1) {
+            $seasonNames[(int)$season['id']] = (string)$season['name'];
+        }
+    }
+    $visible = [];
+    foreach ($doc['reservation_rules'] ?? [] as $rule) {
+        if ($rule['site_ids'] && ($siteId === null || !in_array($siteId,$rule['site_ids'],true))) continue;
+        if ($rule['season_ids'] && !array_intersect($rule['season_ids'],array_keys($seasonNames))) continue;
+        $visible[$rule['id']] = $rule;
+    }
+    $rows = [];
+    foreach (llama_reservation_rule_order($doc['reservation_rules'] ?? []) as $id) {
+        if (!isset($visible[$id])) continue;
+        $rule = $visible[$id];
+        $replaces = [];
+        foreach ($rule['overrides'] ?? [] as $target) {
+            if (isset($visible[$target])) $replaces[] = $visible[$target]['name'];
+        }
+        // A waiver with no visible target has no useful public meaning.
+        if ($rule['minimum_nights'] === null && !$rule['require_together'] && !$replaces) continue;
+        $assigned = array_intersect_key($seasonNames,array_flip($rule['season_ids']));
+        $rows[] = [
+            'name'=>$rule['name'],
+            'description'=>llama_reservation_rule_description($rule,$doc['holidays']),
+            'scope'=>$rule['site_ids'] ? 'Site-specific' : 'Place-wide',
+            'seasons'=>array_values($assigned),
+            'replaces'=>$replaces,
+            'notes'=>$rule['notes'],
+            'source_url'=>$rule['source_url'],
+            'verified_on'=>$rule['verified_on'],
+        ];
+    }
+    return $rows;
+}
