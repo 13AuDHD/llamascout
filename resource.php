@@ -86,6 +86,42 @@ $resourceId =
         ?? 0
     );
 
+// TEMPORARY inventory-cleanup shortcut (issue #485).
+// Standalone Resource only; platform Owner inherits Admin in user_has_role.
+// Remove this block and the matching hero form when cleanup is complete.
+$quickArchiveViewer = !$isFacility && !$inline ? current_user() : null;
+$quickArchiveActorId = (int) ($quickArchiveViewer['id'] ?? 0);
+$canQuickArchive = !$isFacility && !$inline
+    && (int) ($resource['parent_place_id'] ?? 0) === 0
+    && $quickArchiveActorId > 0 && user_has_role('admin', $quickArchiveActorId);
+$quickArchiveError = '';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && ($_POST['resource_action'] ?? '') === 'quick_archive') {
+    if (!$canQuickArchive) {
+        http_response_code(403);
+        exit('Permission denied.');
+    }
+    $token = $_POST['csrf_token'] ?? null;
+    if (!is_string($token) || !moderation_verify_csrf($token)) {
+        http_response_code(403);
+        $quickArchiveError = 'Your session token expired. Reload and try again.';
+    } else {
+        try {
+            require_once __DIR__ . '/app/admin-resources.php';
+            // The ID comes from the active Resource resolved by this page,
+            // never from an independent posted target or a client redirect.
+            admin_resource_deactivate(db(), $quickArchiveActorId, $resourceId);
+            header('Location: /map.php', true, 303);
+            exit;
+        } catch (Throwable $exception) {
+            llama_log_caught_exception($exception, 'resource.quick_archive', ['resource_id' => $resourceId]);
+            http_response_code(500);
+            $quickArchiveError = 'Resource could not be archived. Try again.';
+        }
+    }
+}
+
+
 $images =
     llama_resource_images(
         db(),
@@ -442,6 +478,22 @@ $inlinePhotoPermissions = $inline
                     <i aria-hidden="true"><?= llama_icon('edit') ?></i>
                     Update Resource
                 </a>
+
+                <?php if ($canQuickArchive): ?>
+                    <?php /* TEMPORARY inventory-cleanup shortcut (issue #485). */ ?>
+                    <form method="post"
+                          action="/resource.php?slug=<?= rawurlencode((string) $resource['slug']) ?>"
+                          onsubmit="return confirm('Archive this Resource? Its data will be retained and it can be restored in Admin.');">
+                        <input type="hidden" name="resource_action" value="quick_archive">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(moderation_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+                        <button type="submit" class="place-detail-action-button">
+                            Archive Resource
+                        </button>
+                    </form>
+                    <?php if ($quickArchiveError !== ''): ?>
+                        <p role="alert"><?= htmlspecialchars($quickArchiveError, ENT_QUOTES, 'UTF-8') ?></p>
+                    <?php endif; ?>
+                <?php endif; ?>
 
                 <?php if ($coordinates !== ''): ?>
                     <button class="place-detail-action-button" type="button"
