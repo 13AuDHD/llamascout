@@ -44,6 +44,64 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Stay estimator itemizes known costs and leaves uncertainty explicit', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/stay-estimator.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[
+        ['id'=>'night','unit'=>'night','price'=>37,'weekend_price'=>42],
+        ['id'=>'vehicle','unit'=>'vehicle_night','price'=>8],
+    ];
+    $doc['fee_policies']=[
+        ['kind'=>'reservation','status'=>'required','basis'=>'reservation'],
+        ['kind'=>'extra_vehicle','status'=>'required','basis'=>'extra_vehicle_night','amount_source'=>'vehicle_rate','included_vehicles'=>1],
+        ['kind'=>'entrance','status'=>'conditional','basis'=>'pass','condition'=>'Without an annual pass','valid_days'=>7],
+        ['kind'=>'tax','name'=>'Sales tax','status'=>'required','basis'=>'percent','amount'=>5,'tax_base'=>'lodging'],
+        ['kind'=>'deposit','status'=>'required','basis'=>'stay','amount'=>100,'refundability'=>'refundable'],
+        ['kind'=>'discount','discount_category'=>'senior','discount_target'=>'lodging','status'=>'conditional','condition'=>'Eligible pass','basis'=>'percent','amount'=>50],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $nights=[];
+    foreach (['2027-05-27','2027-05-28','2027-05-29'] as $date) $nights[]=['date'=>$date,'season_id'=>null,'operating_status'=>'open','values'=>['reservation_fee'=>8,'discounts_available'=>['senior']]];
+    $result=llama_stay_estimate($doc,['id'=>10,'max_people'=>6],'2027-05-27','2027-05-30',2,2,$nights);
+    $assert(abs($result['known_subtotal']-159.05)<0.001,'Known lodging 121, vehicle 24, booking 8 and tax 6.05');
+    $assert($result['lodging_complete'] && !$result['is_final_total'],'Complete lodging is not a final total');
+    $assert(count($result['deposits'])===1 && $result['deposits'][0]['amount']==100,'Refundable deposit separate');
+    $assert(count($result['potential_discounts'])===1 && count($result['unresolved'])===1,'Discount and conditional admission remain outside subtotal');
+    $nights[1]['operating_status']='closed';
+    $assert(count(llama_stay_estimate($doc,['id'=>10,'max_people'=>1],'2027-05-27','2027-05-30',2,2,$nights)['restrictions'])===2,'Capacity and closure restrictions remain explicit');
+    $nights[1]['values']['reservation_fee']=9;
+    $changed=llama_stay_estimate($doc,['id'=>10],'2027-05-27','2027-05-30',2,2,$nights);
+    $assert(abs($changed['known_subtotal']-151.05)<0.001,'Changing once-per-stay fee is unresolved, not added multiple times');
+    $doc['profile']['mode']='contact';
+    $unknown=llama_stay_estimate($doc,['id'=>10],'2027-05-27','2027-05-30',2,2,$nights);
+    $assert(!$unknown['lodging_complete'] && $unknown['known_subtotal']==0,'Contact-only rates do not become known lodging or vehicle amounts');
+});
+
+$check('Stay estimator resolves group sizes, season changes and explicit packages', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/stay-estimator.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[
+        ['id'=>'group','unit'=>'night','match'=>['site_ids'=>[10],'site_selection'=>true],
+            'occupancy_tiers'=>[
+                ['min_people'=>1,'max_people'=>50,'price'=>75],
+                ['min_people'=>51,'max_people'=>null,'price'=>125,'seasons'=>[['season_id'=>2,'price'=>150]]]
+            ]],
+        ['id'=>'week','unit'=>'week','price'=>225,'stay_terms'=>['billing_basis'=>'fixed_nights','period_nights'=>7,'min_nights'=>7]],
+        ['id'=>'month','unit'=>'month','price'=>650,'stay_terms'=>['billing_basis'=>'calendar_month']],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $nights=[['date'=>'2027-05-27','season_id'=>1,'values'=>[]],['date'=>'2027-05-28','season_id'=>2,'values'=>[]]];
+    $result=llama_stay_estimate($doc,['id'=>10,'max_people'=>100],'2027-05-27','2027-05-29',51,1,$nights);
+    $assert($result['known_subtotal']==275 && $result['lodging_complete'],'Tier and season resolve on each actual night');
+    $week=[];for($i=1;$i<=7;$i++) $week[]=['date'=>sprintf('2027-06-%02d',$i),'season_id'=>null,'values'=>[]];
+    $package=llama_stay_estimate($doc,['id'=>10],'2027-06-01','2027-06-08',2,1,$week,'week');
+    $assert($package['known_subtotal']==225 && $package['lodging_complete'],'Exact weekly package chosen explicitly');
+    $partial=llama_stay_estimate($doc,['id'=>10],'2027-06-01','2027-06-07',2,1,array_slice($week,0,6),'week');
+    $assert(!$partial['lodging_complete'] && $partial['known_subtotal']==0,'No inferred proration');
+    $month=llama_stay_estimate($doc,['id'=>10],'2027-06-01','2027-06-08',2,1,$week,'month');
+    $assert(!$month['lodging_complete'],'No automatic calendar-month package calculation');
+});
+
 $check('Public fee details use authorized amounts without inferring unknown fees or discounts', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/public-fee-details.php';
     $doc=llama_pricing_empty();
