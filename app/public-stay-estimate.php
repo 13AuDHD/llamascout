@@ -124,7 +124,15 @@ function llama_public_stay_estimate(PDO $db, array $place, array $site, array $r
             $status = llama_public_season_site_statuses($db, $placeId, $seasonId, [$siteId])[$siteId] ?? null;
         }
         $effective = llama_place_report_current_answer_values($answers, 'effective');
-        return ['values' => llama_public_fee_site_values($answers, $effective),
+        $values = llama_public_fee_site_values($answers, $effective);
+        // Stay limit is an existing inherited Scout Report answer, not a
+        // second maximum-stay setting. Respect explicit unknown and applicability.
+        $limit = $answers['stay_limit_days'] ?? [];
+        if (($limit['state'] ?? '') === 'answered' && !empty($limit['recorded'])
+            && llama_place_report_question_applicable($effective, 'stay_limit_days')) {
+            $values['stay_limit_days'] = $limit['value'];
+        }
+        return ['values' => $values,
             'site_status' => $status, 'place_closed' => $seasonId !== null && !empty($seasonFacts[$seasonId]['closed'])];
     };
     $nights = llama_stay_nights($request, $seasons, $closures,
