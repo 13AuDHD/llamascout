@@ -11,6 +11,8 @@
         profile: null,
         profileSaving: false,
         reportFacts: null,
+        reservationRules: null,
+        ruleSaving: false,
         reportDraft: {},
         reportPlaceId: null,
         reportSaving: false,
@@ -294,7 +296,7 @@
     };
     const bulkEligible = id => Object.prototype.hasOwnProperty.call(state.bulk?.statuses || {}, String(id));
     let pickerSort = 'site', pickerDirection = 1, listingBusy = false;
-    const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || listingBusy;
+    const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || state.ruleSaving || listingBusy;
     const syncBulk = () => {
         const visible = Boolean(state.place && isMultiple());
         $('site-picker').hidden = !state.place;
@@ -866,6 +868,8 @@
         }
         state.place = null;
         state.profile = null;
+        state.reservationRules = null;
+        renderReservationRules();
         renderProfile();
         clearResults();
         ++state.searchRequest;
@@ -878,6 +882,7 @@
             const data = await api({ajax: 'place', place_id: item.id});
             if (request !== state.placeRequest) return;
             state.place = data.place;
+            state.reservationRules = data.reservation_rules || null;
             $('closure-link').href = '/closed-places.php?place_id=' + encodeURIComponent(data.place.id);
             $('closure-link-wrap').hidden = false;
             state.profile = data.pricing_profile || null;
@@ -892,6 +897,7 @@
             state.groupVersion = data.rate_groups?.version || null;
             state.pricingHolidays = data.pricing_holidays || [];
             state.placeClosure = data.place_closure || null;
+            renderReservationRules();
             state.site = null;
             state.drafts = new Map();
             state.seasonId = null;
@@ -935,6 +941,8 @@
             if (request !== state.placeRequest) return;
             state.place = null;
             state.profile = null;
+            state.reservationRules = null;
+            renderReservationRules();
             renderProfile();
             syncReportFacts();
             resetSiteSelection();
@@ -1924,6 +1932,193 @@
             setEditorEnabled(Boolean(selected()));
         }
     });
+    // Reservation requirements share the existing Place/Site picker and
+    // calendars, but never modify the Site's rate or Scout Report answers.
+    let ruleId = '', ruleSites = [];
+    const ruleDialog = $('rule-dialog');
+    const selectedIds = () => isMultiple() ? [...state.bulkIds].map(Number)
+        : (state.site ? [Number(state.site.id)] : []);
+    const fillRuleOptions = (node, items, chosen, label) => {
+        node.replaceChildren();
+        for (const item of items) {
+            const opt = document.createElement('option');
+            opt.value = String(item.id);
+            opt.textContent = label(item);
+            opt.selected = chosen.map(String).includes(opt.value);
+            node.append(opt);
+        }
+    };
+    const chosenOptions = node => [...node.selectedOptions].map(o => o.value);
+    const ruleMessage = (message, error = false) => {
+        $('rule-dialog-status').textContent = message;
+        $('rule-dialog-status').dataset.error = error ? '1' : '0';
+    };
+    const ruleTargetLabel = ids => {
+        const labels = ids.map(id => state.sites.find(s => Number(s.id) === Number(id))?.label || 'Site #' + id);
+        return labels.length > 6 ? labels.slice(0,6).join(', ') + ' + ' + (labels.length-6) + ' more' : labels.join(', ');
+    };
+    const renderReservationRules = () => {
+        const snapshot = state.reservationRules;
+        $('reservation-rules').hidden = !state.place || !snapshot;
+        $('rule-add').disabled = !snapshot?.editable;
+        const list = $('reservation-rule-list');
+        list.replaceChildren();
+        if (!snapshot) return;
+        if (!snapshot.editable) {
+            list.textContent = 'Existing pricing needs review before reservation requirements can be edited.';
+            return;
+        }
+        if (!snapshot.rules.length) list.textContent = 'No reservation requirements recorded.';
+        snapshot.rules.forEach((rule,index) => {
+            const row = document.createElement('div');
+            row.className = 'cpr-season-choice';
+            const words = document.createElement('span');
+            const name = document.createElement('strong');
+            name.textContent = rule.name;
+            const description = document.createElement('small');
+            description.textContent = snapshot.descriptions[index] || '';
+            const scope = document.createElement('small');
+            const seasons = rule.season_ids.map(id => state.allSeasons.find(s => Number(s.id) === id)?.name || 'Season #' + id);
+            scope.textContent = (rule.site_ids.length ? ruleTargetLabel(rule.site_ids) : 'Entire Place')
+                + ' · ' + (seasons.length ? seasons.join(', ') : 'All seasons');
+            words.append(name,description,scope);
+            const edit = document.createElement('button');
+            edit.type = 'button'; edit.className = 'cpr-ghost'; edit.textContent = 'Edit';
+            edit.addEventListener('click', () => openReservationRule(rule));
+            const remove = document.createElement('button');
+            remove.type = 'button'; remove.className = 'cpr-ghost'; remove.textContent = 'Remove';
+            remove.addEventListener('click', () => {
+                if (!canEditReservationRule()) return;
+                if (window.confirm('Remove reservation requirement "' + rule.name + '"?')) saveReservationRule({operation:'delete',id:rule.id});
+            });
+            row.append(words,edit,remove);
+            list.append(row);
+        });
+    };
+    const canEditReservationRule = () => {
+        if (!state.place || !state.reservationRules?.editable || pickerBusy() || state.ruleSaving) return false;
+        if (changesForSave().length || bulkDirty() || profileDirty() || reportDirty()) {
+            $('rule-status').textContent = 'Save or discard your other changes first.';
+            return false;
+        }
+        return true;
+    };
+    const syncRuleForm = () => {
+        const when = $('rule-when').value;
+        $('rule-weekdays').hidden = when !== 'weekdays';
+        $('rule-holidays-wrap').hidden = when !== 'holiday';
+        $('rule-dates').hidden = when !== 'dates';
+        $('rule-trigger-wrap').hidden = when === 'always';
+        $('rule-together-wrap').hidden = when === 'always';
+        const fmt = $('rule-recurring').checked ? 'MM-DD' : 'YYYY-MM-DD';
+        $('rule-start').placeholder = $('rule-end').placeholder = fmt;
+        $('rule-start').maxLength = $('rule-end').maxLength = $('rule-recurring').checked ? 5 : 10;
+        $('rule-use-selection').hidden = $('rule-scope').value !== 'selected' || !selectedIds().length;
+        $('rule-site-summary').textContent = $('rule-scope').value === 'place' ? ''
+            : (ruleSites.length ? ruleTargetLabel(ruleSites) : 'Select Sites using the existing Site picker first.');
+    };
+    const openReservationRule = rule => {
+        if (!canEditReservationRule()) return;
+        ruleId = rule?.id || '';
+        ruleSites = rule ? [...rule.site_ids] : selectedIds();
+        $('rule-name').value = rule?.name || '';
+        $('rule-scope').value = ruleSites.length ? 'selected' : 'place';
+        fillRuleOptions($('rule-seasons'),state.allSeasons.filter(s=>s.active || rule?.season_ids.includes(Number(s.id))),rule?.season_ids || [],s=>s.name + (s.active?'':' (archived)'));
+        fillRuleOptions($('rule-holidays'),state.pricingHolidays,rule?.holiday_ids || [],h=>h.name + ' · ' + h.start + ' to ' + h.end);
+        $('rule-when').value = rule?.when || 'always';
+        $('rule-trigger').value = rule?.trigger || 'any_night';
+        $('rule-together').checked = Boolean(rule?.require_together);
+        for (const day of $('rule-weekdays').querySelectorAll('input')) day.checked = Boolean(rule?.weekdays.includes(Number(day.value)));
+        $('rule-minimum').value = rule?.minimum_nights ?? '';
+        $('rule-recurring').checked = Boolean(rule?.period?.recurring);
+        $('rule-start').value = rule?.period?.start || '';
+        $('rule-end').value = rule?.period?.end || '';
+        $('rule-notes').value = rule?.notes || '';
+        $('rule-source').value = rule?.source_url || '';
+        $('rule-verified').value = rule?.verified_on || '';
+        ruleMessage('');
+        syncRuleForm();
+        ruleDialog.showModal();
+    };
+    const saveReservationRule = async change => {
+        if (state.ruleSaving || !state.place || !state.reservationRules?.editable) return;
+        const placeBefore = {...state.place};
+        const choiceBefore = $('site').value;
+        const seasonBefore = state.seasonId;
+        const bulkBefore = [...state.bulkIds];
+        const filtersBefore = {...state.matchingFilters};
+        state.ruleSaving = true;
+        $('rule-save').disabled = $('rule-cancel').disabled = true;
+        $('rule-add').disabled = true;
+        $('place-search').disabled = true;
+        syncBulk();
+        let saved = false;
+        try {
+            const response = await fetch(endpoint,{
+                method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json',Accept:'application/json'},
+                body:JSON.stringify({action:'save-reservation-rule',csrf_token:$('csrf').value,
+                    place_id:placeBefore.id,rule_version:state.reservationRules.version,change})
+            });
+            const data = await response.json();
+            if (!response.ok || data.success !== true) throw new Error(data.message || 'Reservation requirement was not saved.');
+            saved = true;
+            if (ruleDialog.open) ruleDialog.close();
+            await loadPlace(placeBefore);
+            if (!state.place || !state.reservationRules) throw new Error('Refresh the page to reload the saved requirement.');
+            state.matchingFilters = filtersBefore;
+            if (state.seasons.some(s=>String(s.id)===String(seasonBefore))) {
+                state.seasonId = seasonBefore;
+                $('bulk-season').value = String(seasonBefore);
+            }
+            if (choiceBefore && [...$('site').options].some(o=>o.value===choiceBefore)) {
+                $('site').value = choiceBefore;
+                await loadSelectedSite();
+            }
+            await loadBulk();
+            if (isMultiple()) {
+                state.bulkIds = new Set(bulkBefore.filter(bulkEligible));
+                renderBulkSites();
+            }
+            renderSeasons();
+            renderEditor();
+            $('rule-status').textContent = change.operation === 'delete' ? 'Requirement removed.' : 'Requirement saved.';
+        } catch (error) {
+            const message = (saved ? 'Saved, but reload failed: ' : 'Not saved: ') + error.message;
+            if (ruleDialog.open) ruleMessage(message,true); else $('rule-status').textContent = message;
+        } finally {
+            state.ruleSaving = false;
+            $('rule-save').disabled = $('rule-cancel').disabled = false;
+            $('rule-add').disabled = !state.reservationRules?.editable;
+            $('place-search').disabled = false;
+            syncBulk();
+        }
+    };
+    $('rule-add').addEventListener('click', () => openReservationRule(null));
+    for (const id of ['rule-when','rule-scope','rule-recurring']) $(id).addEventListener('change',syncRuleForm);
+    $('rule-use-selection').addEventListener('click',()=>{ ruleSites = selectedIds(); syncRuleForm(); });
+    $('rule-cancel').addEventListener('click',()=>ruleDialog.close());
+    ruleDialog.addEventListener('cancel',event=>{ if(state.ruleSaving) event.preventDefault(); });
+    $('rule-form').addEventListener('submit',event=>{
+        event.preventDefault();
+        if (state.ruleSaving) return;
+        const when = $('rule-when').value;
+        const sites = $('rule-scope').value === 'selected' ? ruleSites : [];
+        if ($('rule-scope').value === 'selected' && !sites.length) { ruleMessage('Select Sites before adding a Site-specific rule.',true); return; }
+        const rule = {
+            name:$('rule-name').value.trim(),site_ids:sites,
+            season_ids:chosenOptions($('rule-seasons')).map(Number),when,
+            trigger:when==='always'?'any_night':$('rule-trigger').value,
+            weekdays:when==='weekdays'?[...$('rule-weekdays').querySelectorAll('input:checked')].map(n=>Number(n.value)):[],
+            holiday_ids:when==='holiday'?chosenOptions($('rule-holidays')):[],
+            period:when==='dates'?{start:$('rule-start').value.trim(),end:$('rule-end').value.trim(),recurring:$('rule-recurring').checked}:null,
+            require_together:when!=='always' && $('rule-together').checked,
+            minimum_nights:$('rule-minimum').value===''?null:Number($('rule-minimum').value),
+            notes:$('rule-notes').value,source_url:$('rule-source').value.trim(),verified_on:$('rule-verified').value
+        };
+        saveReservationRule({operation:'save',id:ruleId,rule});
+    });
+
     // Existing Admin Place links can open the new pricing editor preselected.
     const params = new URLSearchParams(window.location.search);
     const placeId = Number(params.get('place_id') || 0);

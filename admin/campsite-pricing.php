@@ -13,6 +13,7 @@ require_once dirname(__DIR__) . '/app/place-campsites.php';
 require_once dirname(__DIR__) . '/app/place-pricing.php';
 require_once dirname(__DIR__) . '/app/place-report/season-definitions.php';
 require_once dirname(__DIR__) . '/app/admin-campsite-pricing.php';
+require_once dirname(__DIR__) . '/app/admin-reservation-rules.php';
 require_once dirname(__DIR__) . '/app/place-report/season-public.php';
 require_once dirname(__DIR__) . '/app/place-report/current-answers.php';
 
@@ -32,7 +33,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
         $input = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         if (!is_array($input) || !in_array(
-            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing'], true
+            (string) ($input['action'] ?? ''), ['save', 'save-holidays', 'save-season', 'save-group', 'save-profile', 'save-report-facts', 'save-bulk-availability', 'save-listing', 'save-reservation-rule'], true
         )) {
             throw new InvalidArgumentException('Invalid pricing save request.');
         }
@@ -41,7 +42,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             echo json_encode(['success' => false, 'message' => 'Your Admin session expired. Reload before saving.']);
             exit;
         }
-        if ($input['action'] === 'save-listing') {
+        if ($input['action'] === 'save-reservation-rule') {
+            if (!is_array($input['change'] ?? null)) throw new InvalidArgumentException('Invalid rule change.');
+            $result = llama_admin_reservation_save($db, (int) ($input['place_id'] ?? 0), $actorId,
+                (string) ($input['rule_version'] ?? ''), $input['change']);
+        } elseif ($input['action'] === 'save-listing') {
             if (!is_bool($input['listed'] ?? null) || !is_bool($input['expected_listed'] ?? null)) {
                 throw new InvalidArgumentException('Invalid listing state.');
             }
@@ -237,6 +242,7 @@ if (isset($_GET['ajax'])) {
                 'place' => $place,
                 'pricing_profile' => admin_cpr_profile_snapshot($db, $placeId),
                 'report_facts' => admin_cpr_report_snapshot($db, $placeId),
+                'reservation_rules' => llama_admin_reservation_snapshot($document),
                 'sites' => $sites,
                 'rate_groups' => admin_cpr_group_catalog(
                     $db, $placeId, $rawSites
@@ -573,6 +579,49 @@ require __DIR__ . '/_header.php';
         </fieldset>
         <p id="cpr-report-status" role="status"></p>
     </section>
+
+    <section class="cpr-card cpr-profile" id="cpr-reservation-rules" hidden>
+        <h2>Reservation requirements</h2>
+        <div id="cpr-reservation-rule-list"></div>
+        <button type="button" class="cpr-ghost" id="cpr-rule-add">Add requirement</button>
+        <p id="cpr-rule-status" role="status"></p>
+    </section>
+
+<dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-rule-dialog" aria-labelledby="cpr-rule-title">
+    <form class="cpr-holiday-modal" id="cpr-rule-form" method="dialog">
+        <header><h2 id="cpr-rule-title">Reservation requirement</h2></header>
+        <label>Rule name<input id="cpr-rule-name" maxlength="120" required placeholder="Weekend minimum"></label>
+        <label>Applies to<select id="cpr-rule-scope"><option value="place">Entire Place</option><option value="selected">Selected Sites</option></select></label>
+        <div id="cpr-rule-site-summary"></div>
+        <button type="button" class="cpr-ghost" id="cpr-rule-use-selection" hidden>Use current Site selection</button>
+        <label>Operating seasons<select id="cpr-rule-seasons" multiple size="4"></select></label>
+        <small>No selection means all seasons.</small>
+        <label>When<select id="cpr-rule-when"><option value="always">Any reservation</option><option value="weekdays">Selected nights of the week</option><option value="holiday">Selected holidays</option><option value="dates">Specific date range</option></select></label>
+        <label id="cpr-rule-trigger-wrap">Applies based on<select id="cpr-rule-trigger"><option value="any_night">Any included night</option><option value="arrival">Arrival night</option></select></label>
+        <fieldset id="cpr-rule-weekdays" hidden><legend>Nights of the week</legend>
+            <?php foreach (['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] as $index => $day): ?>
+                <label><input type="checkbox" value="<?= $index + 1 ?>"> <?= $day ?></label>
+            <?php endforeach; ?>
+        </fieldset>
+        <label id="cpr-rule-holidays-wrap" hidden>Holidays<select id="cpr-rule-holidays" multiple size="4"></select></label>
+        <div id="cpr-rule-dates" hidden>
+            <label><input type="checkbox" id="cpr-rule-recurring"> Repeat annually</label>
+            <label>First night<input id="cpr-rule-start" type="text" maxlength="10" placeholder="YYYY-MM-DD"></label>
+            <label>Last night (inclusive)<input id="cpr-rule-end" type="text" maxlength="10" placeholder="YYYY-MM-DD"></label>
+        </div>
+        <label id="cpr-rule-together-wrap" hidden><input type="checkbox" id="cpr-rule-together"> All selected nights must be reserved together</label>
+        <label>Minimum consecutive nights<input id="cpr-rule-minimum" type="number" min="1" max="3660" step="1" placeholder="Not specified"></label>
+        <label>Notes / exceptions<textarea id="cpr-rule-notes" maxlength="1000" rows="3"></textarea></label>
+        <label>Official source<input type="url" id="cpr-rule-source" maxlength="2048"></label>
+        <label>Verified on<input type="date" id="cpr-rule-verified"></label>
+        <p class="cpr-muted">Reported requirements only. Multiple rules can apply; record any exceptions in notes. Maximum stay remains in the Scout Report.</p>
+        <div class="cpr-holiday-actions">
+            <button type="button" class="cpr-ghost" id="cpr-rule-cancel">Cancel</button>
+            <button type="submit" class="cpr-save" id="cpr-rule-save">Save requirement</button>
+        </div>
+        <p id="cpr-rule-dialog-status" role="status"></p>
+    </form>
+</dialog>
 
 <dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-season-dialog"
         aria-labelledby="cpr-season-dialog-title">
