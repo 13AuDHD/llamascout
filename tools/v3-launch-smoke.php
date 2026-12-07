@@ -44,6 +44,52 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Authorized stay context validates inputs and resolves dates with cached seasonal facts', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/public-stay-estimate.php';
+    $request=['arrival'=>'2027-06-29','departure'=>'2027-07-05','people'=>'2','vehicles'=>'1'];
+    $parsed=llama_stay_estimate_request($request+['season'=>99,'values'=>['reservation_fee'=>0]]);
+    $assert($parsed===['arrival'=>'2027-06-29','departure'=>'2027-07-05','unit'=>'night','people'=>2,'vehicles'=>1],
+        'Client rates, season and answers ignored; only visitor inputs accepted');
+    foreach ([
+        ['arrival'=>['2027-06-29']], ['departure'=>'2027-02-30'],
+        ['departure'=>'2029-07-05'], ['departure'=>'2027-06-29'],
+        ['people'=>'2.5'], ['people'=>'0'], ['vehicles'=>'1001'], ['unit'=>'day'],
+    ] as $bad) {
+        $rejected=false;
+        try { llama_stay_estimate_request(array_replace($request,$bad)); }
+        catch (InvalidArgumentException $e) { $rejected=true; }
+        $assert($rejected,'Invalid stay choice rejected before context lookup');
+    }
+    $seasons=[
+        ['id'=>1,'name'=>'June','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'06-01','end_mmdd'=>'06-30'],
+        ['id'=>2,'name'=>'July','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'07-01','end_mmdd'=>'07-03'],
+    ];
+    $closures=[['status'=>'temporary','closure_began'=>'2027-07-01','expected_reopening'=>'2027-07-02']];
+    $calls=[];
+    $nights=llama_stay_nights($parsed,$seasons,$closures,'2027-06-01',static function (?int $id) use (&$calls): array {
+        $calls[]=$id;
+        return ['values'=>['reservation_fee'=>$id===2?9:8],'site_status'=>$id===null?null:'open'];
+    });
+    $assert($calls===[1,2,null],'One context lookup per distinct matched season or normal report');
+    $assert(array_column($nights,'season_id')===[1,1,2,2,2,null],'Canonical calendar and checkout exclusive');
+    $assert(array_column($nights,'operating_status')===['open','open','closed','open','open','closed'],
+        'Verified closure overrides schedule; reopening exclusive; gap not open');
+    $assert($nights[2]['values']['reservation_fee']===9,'Season-specific approved fees reused');
+    $assert(llama_stay_night_status([], '2027-06-01','2027-06-01',false,null,null,false)==='unknown',
+        'No operating evidence is not a confirmed opening');
+    $assert(llama_stay_night_status([], '2027-06-01','2027-06-01',true,1,'open',true)==='closed',
+        'Place-level seasonal closure overrides Site schedule');
+    $assert(llama_stay_night_status([['status'=>'temporary']], '2027-05-01','2027-06-01',false,null,null,false)==='unknown',
+        'Undated closure is not retroactive');
+    $api=file_get_contents(dirname(__DIR__).'/api/place-campsite-detail.php');
+    $estimate=strpos($api,"if (\$mode === 'estimate') {");
+    $assert($estimate!==false && strpos($api,'if (!$canRead)')<$estimate
+        && strpos($api,'llama_site_can_read(')<$estimate
+        && strpos($api,'place_member_by_slug(')<$estimate,
+        'Estimate mode remains behind the existing Site visibility and Complete Place access gates');
+    $assert(str_contains($api,"'Cache-Control: private, no-store'"),'Estimate response is private and not cacheable');
+});
+
 $check('Stay estimator itemizes known costs and leaves uncertainty explicit', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/stay-estimator.php';
     $doc=llama_pricing_empty();
