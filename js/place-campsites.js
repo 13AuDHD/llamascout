@@ -736,6 +736,26 @@
                 + (rule.verified_on ? '<small>Verified ' + escapeHtml(rule.verified_on) + '</small>' : '') + '</div>').join('')
             + '<p class="pricing-caption">Published requirements, not live booking availability. Confirm with the reservation provider.</p></div></details>';
     };
+    const renderFeeDetails = site => {
+        const fees=Array.isArray(site?.fee_details?.fees)?site.fee_details.fees:[];
+        const discounts=Array.isArray(site?.fee_details?.discounts)?site.fee_details.discounts:[];
+        if(!fees.length&&!discounts.length) return '';
+        const source=value=>{
+            try {const url=new URL(value);return ['https:','http:'].includes(url.protocol)?'<a href="'+escapeHtml(url.href)+'" target="_blank" rel="noopener noreferrer">Official source</a>':'';}
+            catch (_) {return '';}
+        };
+        const group=(label,rows)=>rows.length?'<h4>'+label+'</h4>'+rows.map(row=>
+            '<div class="scout-reservation-rule"><strong>'+escapeHtml(row.name)+'</strong><p>'+escapeHtml(row.amount_label)+'</p>'
+            +'<small>'+escapeHtml(row.scope)+' · '+escapeHtml(row.status)+'</small>'
+            +(Array.isArray(row.details)?row.details.map(detail=>'<small>'+escapeHtml(detail)+'</small>').join(''):'')
+            +(row.condition?'<p>'+escapeHtml(row.condition)+'</p>':'')
+            +(row.notes?'<p>'+escapeHtml(row.notes)+'</p>':'')
+            +(row.source_url?source(row.source_url):'')
+            +(row.verified_on?'<small>Verified '+escapeHtml(row.verified_on)+'</small>':'')+'</div>').join(''):'';
+        return '<details class="scout-reservation-requirements"><summary><strong>Site additional fees and discounts</strong></summary><div class="scout-reservation-requirements-body">'
+            +group('Additional fees',fees)+group('Potential discounts',discounts)
+            +'<p class="pricing-caption">For the selected season or normal report. Unreported charges are not free. Discounts require eligibility; confirm with the provider.</p></div></details>';
+    };
     const renderSiteDetail = (site, resolved = null, canViewRequirements = false) => `
         <article
             class="place-campsite-detail"
@@ -744,6 +764,7 @@
             ${closureDetails(site)}
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status !== 'closed' ? occupancyPill(site) : ''}
             <div data-site-reservation-requirements>${canViewRequirements ? renderReservationRequirements(resolved) : ''}</div>
+            <div data-site-fee-details>${canViewRequirements ? renderFeeDetails(resolved) : ''}</div>
             ${!site.is_closed && !site.place_verified_closed && site.seasonal_operating_status === 'open'
                 ? '<aside class="place-campsite-seasonal-open" role="status">Normally open during this season. Check current conditions before traveling.</aside>'
                 : ''}
@@ -1864,6 +1885,8 @@
                             updateScoutReport(payload.site);
                             const requirements = mount.querySelector('[data-site-reservation-requirements]');
                             if (requirements) requirements.innerHTML = renderReservationRequirements(payload.site);
+                            const feeDetails=mount.querySelector('[data-site-fee-details]');
+                            if (feeDetails) feeDetails.innerHTML=renderFeeDetails(payload.site);
                             const selectedRow = sites.find(
                                 (candidate) => String(candidate.feature_id) === activeId
                             );
