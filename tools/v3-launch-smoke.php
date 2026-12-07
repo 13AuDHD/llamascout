@@ -44,6 +44,48 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Reservation rules preserve flexible night blocks and holiday minimums independently from prices', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/place-pricing.php';
+    $doc=llama_pricing_empty();
+    $doc['holidays']=[['id'=>'memorial','name'=>'Memorial weekend','start'=>'2027-05-28','end'=>'2027-05-30','recurring'=>false]];
+    $doc['reservation_rules']=[
+        ['id'=>'fri','name'=>'Friday and Saturday','when'=>'weekdays','weekdays'=>[5,6],'require_together'=>true,'site_ids'=>[11,12]],
+        ['id'=>'sat','name'=>'Saturday and Sunday','when'=>'weekdays','weekdays'=>[6,7],'require_together'=>true,'site_ids'=>[13]],
+        ['id'=>'full','name'=>'Three-night weekend','when'=>'weekdays','weekdays'=>[5,6,7],'require_together'=>true,'minimum_nights'=>3,'season_ids'=>[2]],
+        ['id'=>'cross','name'=>'Sunday and Monday','when'=>'weekdays','weekdays'=>[1,7],'require_together'=>true],
+        ['id'=>'holiday-min','name'=>'Holiday minimum','when'=>'holiday','holiday_ids'=>['memorial'],'minimum_nights'=>2],
+        ['id'=>'holiday-block','name'=>'Holiday block','when'=>'holiday','holiday_ids'=>['memorial'],'require_together'=>true],
+        ['id'=>'event','name'=>'Event','when'=>'dates','period'=>['start'=>'2027-09-01','end'=>'2027-09-05'],'minimum_nights'=>3,'trigger'=>'arrival'],
+        ['id'=>'long','name'=>'Monthly stay minimum','minimum_nights'=>30]
+    ];
+    $clean=llama_pricing_validate($doc);
+    $assert(count($clean['reservation_rules'])===8,'All rule types must survive validation');
+    $assert($clean['weekend_days']===[5,6],'Reservation nights must not change weekend pricing');
+    $assert(llama_pricing_decode(json_encode($clean,JSON_THROW_ON_ERROR))===$clean,'Rule document must round-trip');
+    $assert(str_contains(llama_reservation_rule_description($clean['reservation_rules'][3],$clean['holidays']),'Sunday, Monday nights must be reserved together'),'Cross-week blocks must read in chronological order');
+    $assert(str_contains(llama_reservation_rule_description($clean['reservation_rules'][4],$clean['holidays']),'Minimum 2 consecutive nights'),'Holiday minimum is not hardcoded');
+    $assert(str_contains(llama_reservation_rule_description($clean['reservation_rules'][5],$clean['holidays']),'All nights'),'Required holiday block is distinct from minimum stay');
+    $assert(!array_key_exists('reservation_rules',llama_pricing_validate(llama_pricing_empty())),'Old documents retain their original structure');
+    foreach ([
+        ['name'=>'Bad block','when'=>'weekdays','weekdays'=>[2,5],'require_together'=>true],
+        ['name'=>'Missing holiday','when'=>'holiday','holiday_ids'=>['missing'],'minimum_nights'=>2],
+        ['name'=>'Bad Site','site_ids'=>[-1],'minimum_nights'=>2],
+        ['name'=>'No requirement'],
+        ['name'=>'Zero minimum','minimum_nights'=>0]
+    ] as $bad) {
+        $invalid=$doc;
+        $invalid['reservation_rules']=[$bad];
+        $rejected=false;
+        try { llama_pricing_validate($invalid); } catch (InvalidArgumentException) { $rejected=true; }
+        $assert($rejected,'Invalid reservation rule was accepted: '.$bad['name']);
+    }
+    $missing=$clean;
+    $missing['holidays']=[];
+    $rejected=false;
+    try { llama_pricing_validate($missing); } catch (InvalidArgumentException) { $rejected=true; }
+    $assert($rejected,'Deleting a referenced holiday must not silently discard restrictions');
+});
+
 $check('Managed calendar replaces only duplicate public dates and preserves legacy fallback', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/operating-calendar.php';
