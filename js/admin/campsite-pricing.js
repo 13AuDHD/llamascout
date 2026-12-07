@@ -2013,6 +2013,7 @@
         const fmt = $('rule-recurring').checked ? 'MM-DD' : 'YYYY-MM-DD';
         $('rule-start').placeholder = $('rule-end').placeholder = fmt;
         $('rule-start').maxLength = $('rule-end').maxLength = $('rule-recurring').checked ? 5 : 10;
+        $('rule-use-selection').hidden = $('rule-scope').value !== 'selected' || !selectedIds().length;
         $('rule-site-summary').textContent = $('rule-scope').value === 'place' ? ''
             : (ruleSites.length ? ruleTargetLabel(ruleSites) : 'Select Sites using the existing Site picker first.');
     };
@@ -2095,6 +2096,7 @@
     };
     $('rule-add').addEventListener('click', () => openReservationRule(null));
     for (const id of ['rule-when','rule-scope','rule-recurring']) $(id).addEventListener('change',syncRuleForm);
+    $('rule-use-selection').addEventListener('click',()=>{ ruleSites = selectedIds(); syncRuleForm(); });
     $('rule-cancel').addEventListener('click',()=>ruleDialog.close());
     ruleDialog.addEventListener('cancel',event=>{ if(state.ruleSaving) event.preventDefault(); });
     $('rule-form').addEventListener('submit',event=>{
