@@ -23,7 +23,6 @@ if ($scopePlaceId > 0) {
     }
 }
 $closureUrl = '/closed-places.php' . ($scopePlace ? '?place_id=' . $scopePlaceId : '');
-$editUrl = static fn(int $id): string => $closureUrl . ($scopePlace ? '&' : '?') . 'edit=' . $id . '#closure-editor-title';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!moderation_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
@@ -311,7 +310,7 @@ require __DIR__ . '/_header.php';
 
                                     <div class="closure-review-actions">
                                         <a class="admin-button is-muted"
-                                            href="<?= moderation_e($editUrl((int) $row['id'])) ?>">Edit / verify</a>
+                                            href="/closed-places.php?edit=<?= (int) $row['id'] ?><?= $scopePlace ? '&amp;place_id=' . $scopePlaceId : '' ?>#closure-editor-title">Edit / verify</a>
                                         <a class="admin-button is-muted" href="/place.php?id=<?= (int) $row['place_id'] ?>">View Place</a>
                                     </div>
                                 </div>
