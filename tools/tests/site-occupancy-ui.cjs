@@ -32,6 +32,21 @@ for (const site of [{occupancy_status:'unknown'},{occupancy_status:null},{}]) {
     main.innerHTML=w.render({feature_id:56,...site});
     assert.equal(main.textContent.trim(),'');
 }
+// Selected Site details show an anonymous active check-in only when not closed.
+main.innerHTML=w.render(occupied);
+assert.match(main.textContent,/Checked in/);
+assert.doesNotMatch(main.innerHTML,/123|private/);
+for (const closure of [{place_verified_closed:true},{seasonal_operating_status:'closed'}]) {
+    main.innerHTML=w.render({...occupied,...closure});
+    assert.doesNotMatch(main.textContent,/Checked in/);
+}
+const resolved={reservation_requirements:[{name:'Weekend',scope:'Site-specific',description:'Minimum 2 nights',seasons:[],replaces:[]}]};
+main.innerHTML=w.render(occupied,resolved);
+assert.doesNotMatch(main.textContent,/Minimum 2 nights/);
+main.innerHTML=w.render(occupied,resolved,true);
+assert.match(main.textContent,/Minimum 2 nights/);
+assert.match(main.textContent,/Checked in/);
+// The list still uses the original anonymous occupancy pill.
 assert.match(src,/\$\{occupancyPill\(site\)\}/);
 const css=read('css/site/features/place-campsites.css');
 assert.doesNotMatch(css,/\.place-campsite-detail\.is-closed|\.place-campsite-occupancy/);
