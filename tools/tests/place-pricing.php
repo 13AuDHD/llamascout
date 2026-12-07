@@ -331,6 +331,43 @@ check($bulkDoc['rows'][2]['seasons'][1]['price'] === 0.0, 'Explicit free rate pr
 check($bulkDoc['rows'][3] === $prior['rows'][3], 'Other selected Site remains unchanged in later single-Site edit');
 echo "PASS: selected Site partial bulk rate patch, explicit zero, preserved individual baselines and seasons\n";
 
+// Reproduce the owner's 132-Site save, plus the advertised 250-Site limit.
+foreach ([132,250] as $siteCount) {
+    $large=llama_pricing_empty();
+    for ($id=1;$id<=$siteCount;$id++) {
+        $site=['id'=>$id,'site_name'=>'Site '.$id];
+        $large=admin_cpr_merge_rates($large,$id,$site,
+            [['season_id'=>7,'rates'=>['weekday'=>37.0,'weekend'=>37.0,'holiday'=>37.0]]],true);
+        $match=['category'=>'','layout'=>'','hookups'=>'','raw_type'=>'','legacy_category'=>'','legacy_site'=>'','loop'=>'',
+            'site_ids'=>[$id],'feature_ids'=>[],'area_ids'=>[],'site_selection'=>true];
+        $large=admin_cpr_merge_vehicle($large,'cpr-vehicle-site-'.$id,$match,'Site '.$id,
+            [['season_id'=>7,'vehicle'=>8.0]],true);
+    }
+    $compact=admin_cpr_compact_site_rates($large);
+    check(count($compact['rows'])===2 && strlen(json_encode($compact))<10000,'Large identical rate and surcharge schedules compact into two rules');
+    check(llama_pricing_validate(json_encode($compact))===$compact,'Compact document survives canonical roundtrip');
+    $dateDoc=$compact;$dateDoc['_season_id']=7;
+    foreach ([1,15,$siteCount] as $id) {
+        $site=['id'=>$id];
+        check(llama_pricing_for_site($dateDoc,$site,'2027-05-01')['amount']===37.0,'Selected Site resolves its seasonal amount');
+        check(admin_cpr_vehicle_amounts($compact,$site,[['id'=>7]])['7']===8.0,'Selected Site resolves its extra vehicle fee');
+    }
+    $edited=admin_cpr_merge_rates($compact,15,['id'=>15,'site_name'=>'Site 15'],
+        [['season_id'=>8,'rates'=>['weekday'=>45.0,'weekend'=>45.0,'holiday'=>45.0]]]);
+    [$rates,$conflict]=admin_cpr_resolve_season_rates($edited,['id'=>15],'night',[['id'=>7],['id'=>8]]);
+    check(!$conflict && $rates['7']['weekday']===37.0 && $rates['8']['weekday']===45.0,'Individual edit retains other season on same Site');
+    [$rates,$conflict]=admin_cpr_resolve_season_rates($edited,['id'=>16],'night',[['id'=>7],['id'=>8]]);
+    check(!$conflict && $rates['7']['weekday']===37.0 && $rates['8']['weekday']===null,'Individual edit does not change another Site');
+    $edited=admin_cpr_merge_rates($edited,15,['id'=>15,'site_name'=>'Site 15'],
+        [['season_id'=>7,'rates'=>['weekday'=>45.0,'weekend'=>45.0,'holiday'=>45.0]]]);
+    $edited['_season_id']=7;
+    check(llama_pricing_for_site($edited,['id'=>15],'2027-05-01')['amount']===45.0
+        && llama_pricing_for_site($edited,['id'=>16],'2027-05-01')['amount']===37.0,'Individual rate overrides split cleanly');
+    check(llama_pricing_for_site($dateDoc,['id'=>$siteCount+1],'2027-05-01')['state']==='unknown','Nonselected Site receives no new rate');
+}
+echo "PASS: 132 and 250 selected Sites save compact rates and preserve individual overrides\n";
+
+
 
 // A reservable picnic pavilion and a group campsite have different rate units.
 $pavilion=['id'=>79,'site_name'=>'Pavilion','raw_site_type'=>'GROUP PICNIC AREA','site_type'=>'group_site'];
