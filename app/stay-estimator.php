@@ -159,23 +159,23 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
                 if ($chargeMode==='once') {$feeComplete=false;break;}
                 continue;
             }
-            if ($status!=='required') {$feeComplete=false;break;}
-            if ($amount===null) {$feeComplete=false;break;}
             // Metered utilities need actual consumption. Pass duration does
             // not establish how many passes a group needs or renewal rules.
-            if ($basis==='pass') {
+            if ($basis==='pass' && $amount!==null) {
                 $validity=$fee['valid_days']??null;
-                $reason='Published pass price: '.llama_pricing_money((float)$amount).' per pass.'
+                $reason='Published pass price on '.$nights[$entry['night']]['date'].': '.llama_pricing_money((float)$amount).' per pass.'
                     .($validity!==null?' Valid for '.$validity.' day(s).':' Validity not reported.')
-                    .' Confirm how many passes are needed and whether renewal is required.';
+                    .' Confirm applicability, how many passes are needed and whether renewal is required.';
                 if ($validity!==null && $count>$validity) $reason.=' The stay exceeds one pass validity period.';
                 $feeComplete=false;break;
             }
-            if ($basis==='kwh' || $basis==='gallon') {
-                $reason='Metered rate: '.llama_pricing_money((float)$amount).($basis==='kwh'?' per kWh.':' per gallon.')
+            if (($basis==='kwh' || $basis==='gallon') && $amount!==null) {
+                $reason='Metered rate on '.$nights[$entry['night']]['date'].': '.llama_pricing_money((float)$amount).($basis==='kwh'?' per kWh.':' per gallon.')
                     .' Actual usage is required to calculate the charge.';
                 $feeComplete=false;break;
             }
+            if ($status!=='required') {$feeComplete=false;break;}
+            if ($amount===null) {$feeComplete=false;break;}
             // Only compute explicit, unambiguous billing units. No daily
             // checkout assumption, partial periods or assumed monthly basis.
             $perNight=match($basis) {
