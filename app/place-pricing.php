@@ -720,7 +720,13 @@ function llama_pricing_place_summary(array $doc): string
 function llama_pricing_public_place_overview(PDO $db, array $place, array $doc): array
 {
     if (($doc['profile']['mode'] ?? 'detailed') !== 'detailed') return llama_pricing_place_overview($doc);
-    $linked = array_filter($doc['rows'], static fn ($row) => array_column($row['seasons'] ?? [], 'season_id'));
+    $linked = array_filter($doc['rows'], static function ($row): bool {
+        if (array_column($row['seasons'] ?? [], 'season_id')) return true;
+        foreach ($row['occupancy_tiers'] ?? [] as $tier) {
+            if (array_column($tier['seasons'] ?? [], 'season_id')) return true;
+        }
+        return false;
+    });
     if ($linked) {
         require_once __DIR__ . '/place-report/season-definitions.php';
         $active = array_column(llama_seasons_for_place($db, (int) $place['id']), null, 'id');
@@ -729,6 +735,15 @@ function llama_pricing_public_place_overview(PDO $db, array $place, array $doc):
                 $row['seasons'] ?? [],
                 static fn ($period) => !isset($period['season_id']) || isset($active[$period['season_id']])
             ));
+            if (!empty($row['occupancy_tiers'])) {
+                foreach ($row['occupancy_tiers'] as &$tier) {
+                    $tier['seasons'] = array_values(array_filter(
+                        $tier['seasons'] ?? [],
+                        static fn ($period) => !isset($period['season_id']) || isset($active[$period['season_id']])
+                    ));
+                }
+                unset($tier);
+            }
         }
         unset($row);
     }
