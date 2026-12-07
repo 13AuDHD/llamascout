@@ -919,7 +919,7 @@ function llama_pricing_effective_site_contexts(
     return $contexts;
 }
 
-function llama_pricing_enrich_sites(PDO $db, array $place, array $sites, ?array $doc = null, ?string $date = null): array
+function llama_pricing_enrich_sites(PDO $db, array $place, array $sites, ?array $doc = null, ?string $date = null, bool $includeFeeAmount = false): array
 {
     $doc ??= llama_pricing_document($db, $place);
     if (($doc['profile']['mode'] ?? 'detailed') !== 'detailed') {
@@ -950,6 +950,7 @@ function llama_pricing_enrich_sites(PDO $db, array $place, array $sites, ?array 
         foreach (['week','month','stay','season','person_night','vehicle_night'] as $unit) {
             $other = llama_pricing_for_site($doc, $context, $date, $unit);
             if ($other['state'] === 'priced') $priceLabels[] = $other['label'];
+            if ($includeFeeAmount && $unit==='vehicle_night' && $other['state']==='priced' && isset($other['amount'])) $site['_fee_vehicle_amount']=(float)$other['amount'];
         }
         $site['pricing_summary'] = implode(' · ', $priceLabels);
         $site['summary'] = array_values(array_unique([...$priceLabels, ...($site['summary'] ?? [])]));
