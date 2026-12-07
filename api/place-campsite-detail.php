@@ -370,6 +370,11 @@ try {
         llama_public_fee_site_values($currentAnswers,$effectiveValues),
         $campsiteId, $rateDoc['_season_id'] ?? null, $site['_fee_vehicle_amount'] ?? null);
     unset($site['_fee_vehicle_amount']);
+    // Capability describes the supported estimator scope, not availability.
+    // Closed overnight Sites can still be evaluated for future dates.
+    $site['stay_estimate_available'] = llama_pricing_site_unit(
+        array_replace($site, ['place_type' => $place['type'] ?? ''])
+    ) === 'night';
 
     llama_place_campsite_detail_json([
         'ok' => true,
