@@ -298,3 +298,77 @@ function llama_reservation_public_requirements(array $doc, array $seasons, ?int 
     }
     return $rows;
 }
+
+
+/** Return the actual inclusive occurrence of a date window containing a
+ * triggering night. Recurring windows can cross New Year; Feb 29 boundaries
+ * use the existing month/day matching contract in non-leap years. */
+function llama_reservation_period_occurrence(array $period, string $night): array
+{
+    if (!llama_pricing_in_period($period, $night)) {
+        throw new InvalidArgumentException('Night is outside the required date block.');
+    }
+    if (empty($period['recurring'])) return [$period['start'], $period['end']];
+    $year = (int) substr($night, 0, 4);
+    $wrap = $period['start'] > $period['end'];
+    $startYear = $wrap && substr($night, 5) <= $period['end'] ? $year - 1 : $year;
+    $endYear = $startYear + ($wrap ? 1 : 0);
+    $start = sprintf('%04d-%s', $startYear, $period['start']);
+    $end = sprintf('%04d-%s', $endYear, $period['end']);
+    // The only allowed recurring date invalid in a particular year is Feb 29.
+    // Its lower bound becomes March 1; its upper bound becomes February 28.
+    $startDate = new DateTimeImmutable($start);
+    $endDate = new DateTimeImmutable($end);
+    if ($endDate->format('Y-m-d') !== $end) $endDate = $endDate->modify('-1 day');
+    return [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')];
+}
+
+/** An active trigger requires its entire occurrence, independent of weekend
+ * pricing. Arrival triggers are evaluated only on arrival by the resolver.
+ * The all-seven-days case uses Monday through Sunday as displayed by the editor.
+ * Explicit overrides suppress a rule only on its matching trigger night. */
+function llama_reservation_required_blocks(array $rule, array $holidays, string $night): array
+{
+    if (empty($rule['require_together'])) return [];
+    if ($rule['when'] === 'weekdays') {
+        $days = $rule['weekdays'];
+        $first = $days[0];
+        foreach ($days as $day) {
+            if (!in_array($day === 1 ? 7 : $day - 1, $days, true)) {
+                $first = $day;
+                break;
+            }
+        }
+        $date = new DateTimeImmutable($night);
+        $offset = ((int)$date->format('N') - $first + 7) % 7;
+        $start = $date->modify('-' . $offset . ' days');
+        $end = $start->modify('+' . (count($days) - 1) . ' days');
+        return [[$start->format('Y-m-d'), $end->format('Y-m-d')]];
+    }
+    $periods = $rule['when'] === 'dates' ? [$rule['period']] : array_filter(
+        $holidays, static fn(array $h): bool => in_array($h['id'], $rule['holiday_ids'], true));
+    $blocks = [];
+    foreach ($periods as $period) {
+        if (llama_pricing_in_period($period, $night)) {
+            $blocks[] = llama_reservation_period_occurrence($period, $night);
+        }
+    }
+    return $blocks;
+}
+
+/** Check a single resolved trigger against the checkout-exclusive stay.
+ * Return human-readable missing block dates without internal rule selectors. */
+function llama_reservation_missing_blocks(array $active, array $holidays, string $night,
+    string $arrival, string $departure): array
+{
+    $missing = [];
+    foreach ($active as $rule) {
+        foreach (llama_reservation_required_blocks($rule, $holidays, $night) as [$first, $last]) {
+            if ($arrival > $first || $departure <= $last) {
+                $key = $rule['id'] . ':' . $first . ':' . $last;
+                $missing[$key] = $rule['name'] . ': nights ' . $first . ' through ' . $last . ' must be reserved together.';
+            }
+        }
+    }
+    return $missing;
+}

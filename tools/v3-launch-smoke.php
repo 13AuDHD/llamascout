@@ -90,6 +90,50 @@ $check('Authorized stay context validates inputs and resolves dates with cached 
     $assert(str_contains($api,"'Cache-Control: private, no-store'"),'Estimate response is private and not cacheable');
 });
 
+$check('Stay restrictions resolve complete weekday and holiday blocks and existing stay limits', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/stay-estimator.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'night','unit'=>'night','price'=>20]];
+    $doc['holidays']=[['id'=>'memorial','name'=>'Memorial weekend','start'=>'2027-05-28','end'=>'2027-05-30','recurring'=>false]];
+    $doc['reservation_rules']=[
+        ['id'=>'weekend','name'=>'Weekend','when'=>'weekdays','weekdays'=>[5,6],'require_together'=>true],
+        ['id'=>'holiday','name'=>'Holiday block','when'=>'holiday','holiday_ids'=>['memorial'],'require_together'=>true,'minimum_nights'=>3,'overrides'=>['weekend']],
+        ['id'=>'waiver','name'=>'Site exception','site_ids'=>[13],'when'=>'weekdays','weekdays'=>[5,6],'overrides'=>['weekend']],
+        ['id'=>'other','name'=>'Unrelated Site rule','site_ids'=>[99],'minimum_nights'=>30],
+        ['id'=>'cross','name'=>'Sunday Monday','site_ids'=>[14],'when'=>'weekdays','weekdays'=>[7,1],'require_together'=>true,'trigger'=>'arrival'],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $estimate=static function (string $a,string $b,int $site=11,array $values=[]) use ($doc): array {
+        $nights=[];
+        for ($d=new DateTimeImmutable($a);$d<new DateTimeImmutable($b);$d=$d->modify('+1 day')) {
+            $nights[]=['date'=>$d->format('Y-m-d'),'season_id'=>null,'operating_status'=>'open','values'=>$values];
+        }
+        return llama_stay_estimate($doc,['id'=>$site],$a,$b,2,1,$nights);
+    };
+    $one=$estimate('2027-05-21','2027-05-22');
+    $assert(count($one['restrictions'])===1 && str_contains($one['restrictions'][0],'2027-05-22'),'Friday requires Saturday night, not Saturday checkout');
+    $assert(!$estimate('2027-05-21','2027-05-23')['restrictions'],'Full Friday/Saturday block passes');
+    $assert(count($estimate('2027-05-22','2027-05-23')['restrictions'])===1,'Saturday-only arrival cannot omit Friday');
+    $assert(!$estimate('2027-05-21','2027-05-22',13)['restrictions'],'Site waiver suppresses the entire weekend trigger');
+    $holiday=$estimate('2027-05-28','2027-05-30');
+    $assert(count($holiday['restrictions'])===2 && !str_contains(implode(' ',$holiday['restrictions']),'Weekend:'),'Holiday replacement applies both minimum and full block without redundant weekend warning');
+    $assert(!$estimate('2027-05-28','2027-05-31')['restrictions'],'Full holiday block passes');
+    $assert(count($estimate('2027-05-28','2027-06-05')['restrictions'])===1,'Holiday exception does not waive next weekend');
+    $assert(!$estimate('2027-06-06','2027-06-08',14)['restrictions'],'Cross-week Sunday/Monday block passes');
+    $assert(count($estimate('2027-06-06','2027-06-07',14)['restrictions'])===1,'Arrival-trigger Sunday requires Monday night');
+    $assert(!$estimate('2027-06-05','2027-06-07',13)['restrictions'],'Unrelated Site rule is never disclosed');
+    $assert(!$estimate('2027-06-08','2027-06-10',14)['restrictions'],'Arrival trigger does not apply outside the block');
+    $limit=$estimate('2027-06-07','2027-06-11',11,['stay_limit_days'=>'3']);
+    $assert(count($limit['restrictions'])===1 && str_contains($limit['restrictions'][0],'3-day'),'Existing numeric limit is enforced');
+    $permit=$estimate('2027-06-07','2027-06-11',11,['stay_limit_days'=>'permit-limit']);
+    $assert(!$permit['restrictions'] && str_contains(implode(' ',$permit['warnings']),'depends on the permit'),'Permit limit is unresolved, not guessed');
+    $assert(str_contains(implode(' ',$limit['warnings']),'rolling'),'Prior visits and rolling limits remain explicitly unverified');
+    $assert(llama_reservation_period_occurrence(['start'=>'12-31','end'=>'01-02','recurring'=>true],'2028-01-01')===['2027-12-31','2028-01-02'],'Recurring New Year block resolves actual years');
+    $assert(llama_reservation_period_occurrence(['start'=>'02-27','end'=>'02-29','recurring'=>true],'2027-02-28')===['2027-02-27','2027-02-28'],'Non-leap end uses last real February night');
+    $assert(llama_reservation_period_occurrence(['start'=>'02-29','end'=>'03-02','recurring'=>true],'2027-03-01')===['2027-03-01','2027-03-02'],'Non-leap start uses first real matching night');
+    $assert(llama_reservation_period_occurrence(['start'=>'02-27','end'=>'02-29','recurring'=>true],'2028-02-29')===['2028-02-27','2028-02-29'],'Leap day retained');
+});
+
 $check('Stay estimator itemizes known costs and leaves uncertainty explicit', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/stay-estimator.php';
     $doc=llama_pricing_empty();

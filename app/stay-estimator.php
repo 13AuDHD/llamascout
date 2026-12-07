@@ -41,6 +41,19 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         $season=$night['season_id'] ?? null;
         if ($season!==null && (!is_int($season)||$season<1)) throw new InvalidArgumentException('Invalid canonical season.');
         $values=$night['values'];
+        $stayLimit=$values['stay_limit_days']??null;
+        // The existing question expresses a limit in days, not a billing unit.
+        // More nights than the reported days necessarily exceeds that limit;
+        // an equal or shorter stay is not proof of compliance (day counting,
+        // previous visits and rolling windows may differ by provider).
+        if ((is_int($stayLimit)||is_string($stayLimit))
+            && preg_match('/^[1-9][0-9]{0,3}$/D',(string)$stayLimit)) {
+            $limit=(int)$stayLimit;
+            if ($count>$limit) $blocked['stay-limit-'.$limit]='The stay exceeds a reported '.$limit.'-day stay limit.';
+            $warnings['stay-limit-history']='Confirm how the provider counts stay days and any rolling limits or previous visits.';
+        } elseif ($stayLimit==='permit-limit' || $stayLimit==='varies-by-season') {
+            $warnings['stay-limit-terms']='The published stay limit depends on the permit or season; confirm the applicable limit.';
+        }
         $status=$night['operating_status'] ?? 'unknown';
         if ($status==='closed') $blocked['closure']='One or more requested nights are reported closed.';
         elseif ($status!=='open') $warnings['operation']='Operating status is not confirmed for every night.';
@@ -58,9 +71,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         if (empty($doc['invalid']) && !empty($doc['reservation_rules'])) {
             $rules=llama_reservation_rules_for_night($doc,$siteId,$season,$date,$arrival);
             if (($rules['minimum_nights']??0)>$count) $blocked['minimum']='The stay is shorter than a published minimum stay requirement.';
-            foreach ($rules['active'] as $rule) {
-                if (!empty($rule['require_together'])) $warnings['blocks']='Required consecutive-night blocks must still be confirmed with the reservation provider.';
-            }
+            $blocked += llama_reservation_missing_blocks($rules['active'],$doc['holidays']??[],$date,$arrival,$departure);
         }
         $approved=$values['discounts_available']??[];
         if (is_string($approved)) $approved=json_decode($approved,true);
@@ -190,6 +201,7 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
     if ($blocked) $warnings['blocked']='Published restrictions conflict with this stay; the estimate is not a booking recommendation.';
     $warnings['coverage']='Only documented, calculable charges are included. Unreported fees, taxes and discounts may change the total.';
     $warnings['availability']='Not a reservation or live availability check.';
+    $warnings['stay-history']='Prior stays, permit eligibility and cumulative or rolling stay allowances are not verified.';
     return ['currency'=>'USD','nights'=>$count,'unit'=>$unit,'known_subtotal'=>$known/100,
         'lodging_complete'=>$lodgingComplete,'lines'=>$lines,'unresolved'=>array_values($pending),
         'deposits'=>$deposits,'potential_discounts'=>array_values($discounts),'restrictions'=>array_values($blocked),
