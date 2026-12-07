@@ -44,6 +44,35 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Temporary Resource quick archive reuses the protected reversible action', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    $page=file_get_contents($root.'/resource.php');
+    $handler=strpos($page,"=== 'quick_archive'");
+    $guard=strpos($page,'if (!$canQuickArchive)', $handler);
+    $csrf=strpos($page,'moderation_verify_csrf($token)', $handler);
+    $archive=strpos($page,'admin_resource_deactivate(db(), $quickArchiveActorId, $resourceId)', $handler);
+    $redirect=strpos($page,"header('Location: /map.php', true, 303)",$handler);
+    $assert($handler!==false && $guard!==false && $csrf!==false && $archive!==false && $redirect!==false
+        && $handler<$guard && $guard<$csrf && $csrf<$archive && $archive<$redirect,
+        'Role and CSRF checks precede the canonical archive and fixed local redirect');
+    $assert(str_contains($page,"user_has_role('admin', \$quickArchiveActorId)")
+        && str_contains($page,'$canQuickArchive = !$isFacility && !$inline')
+        && str_contains($page,"(\$_SERVER['REQUEST_METHOD'] ?? '') === 'POST'"),
+        'Only authenticated platform Admin/Owner on standalone Resources may submit');
+    $form=strpos($page,'name="resource_action" value="quick_archive"');
+    $assert($form!==false && strrpos(substr($page,0,$form),'if ($canQuickArchive):')!==false,
+        'Archive form is conditionally rendered');
+    $assert(str_contains($page,'moderation_csrf_token()') && str_contains($page,'onsubmit="return confirm('),
+        'Form uses existing token and confirmation');
+    $assert(!str_contains($page,"\$_POST['resource_id']"),'No independently posted archive target');
+    $resources=file_get_contents($root.'/app/admin-resources.php');
+    $start=strpos($resources,'function admin_resource_deactivate(');
+    $end=strpos($resources,'function admin_resource_attach_staged_photos(',$start);
+    $action=substr($resources,$start,$end-$start);
+    $assert(str_contains($action,'SET is_active = 0') && !str_contains($action,'DELETE FROM'),
+        'Existing archive preserves Resource data');
+});
+
 $check('Authorized stay context validates inputs and resolves dates with cached seasonal facts', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/public-stay-estimate.php';
     $request=['arrival'=>'2027-06-29','departure'=>'2027-07-05','people'=>'2','vehicles'=>'1'];
