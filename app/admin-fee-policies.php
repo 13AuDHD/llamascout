@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/place-pricing.php';
 require_once __DIR__ . '/admin-users.php';
+require_once __DIR__ . '/place-report/season-definitions.php';
 
 function admin_cpr_fee_snapshot(array $doc): array
 {
     $rows=$doc['fee_policies'] ?? [];
     return ['rows'=>$rows,'catalog'=>llama_fee_policy_catalog(),
+        'discount_categories'=>llama_discount_policy_categories(),'discount_targets'=>llama_discount_policy_targets(),
         'editable'=>empty($doc['invalid']),
         'version'=>hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR))];
 }
@@ -55,6 +57,10 @@ function admin_cpr_save_fee_policy(PDO $db,int $placeId,int $actorId,string $ver
                 $q->execute([$placeId,...$ids]);
                 if ((int)$q->fetchColumn()!==count($ids)) throw new InvalidArgumentException('All selected Sites must belong to this Place.');
             }
+        }
+        if ($change['operation']==='save' && !empty($change['policy']['season_ids'])) {
+            $seasonIds=array_map('intval',array_column(llama_seasons_for_place($db,$placeId,true),'id'));
+            if (array_diff($change['policy']['season_ids'],$seasonIds)) throw new InvalidArgumentException('All selected seasons must belong to this Place.');
         }
         $json=json_encode($next,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
         $exists=$db->prepare('SELECT place_id FROM place_rules WHERE place_id=? FOR UPDATE');

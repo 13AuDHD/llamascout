@@ -44,6 +44,47 @@ $assertNoAnswerDependencies = static function (
     }
 };
 
+$check('Seasonal fees and discount terms retain scope and do not become automatic charges', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/admin-fee-policies.php';
+    $doc=llama_pricing_empty();
+    $doc['fee_policies']=[
+        ['id'=>'base','kind'=>'electricity','status'=>'required','basis'=>'night','amount'=>8],
+        ['id'=>'summer','kind'=>'electricity','season_ids'=>[3],'status'=>'required','basis'=>'night','amount'=>12],
+        ['id'=>'winter','kind'=>'electricity','season_ids'=>[4],'status'=>'included','basis'=>'night'],
+        ['id'=>'site','kind'=>'electricity','site_ids'=>[10],'status'=>'included','basis'=>'night'],
+        ['id'=>'site-summer','kind'=>'electricity','site_ids'=>[10],'season_ids'=>[3],'status'=>'required','basis'=>'night','amount'=>5],
+        ['id'=>'pass','kind'=>'discount','name'=>'Access pass discount','discount_category'=>'disability_access','discount_target'=>'lodging',
+            'status'=>'conditional','condition'=>'Qualifying pass and eligible Site','basis'=>'percent','amount'=>50],
+        ['id'=>'annual','kind'=>'discount','name'=>'Annual pass entrance','discount_category'=>'annual_pass','discount_target'=>'entrance',
+            'status'=>'conditional','condition'=>'Valid annual pass','basis'=>'percent','amount'=>100,'season_ids'=>[3]],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $assert(llama_fee_policies_for_target($doc)[0]['id']==='base','Normal Place fee remains the default');
+    $assert(llama_fee_policies_for_target($doc,null,3)[0]['id']==='summer','Matching seasonal Place fee replaces normal fee');
+    $assert(llama_fee_policies_for_target($doc,null,4)[0]['status']==='included','Seasonal included charge is not an extra amount');
+    $assert(llama_fee_policies_for_target($doc,10,4)[0]['id']==='site','Site normal fee wins over Place seasonal fee');
+    $assert(llama_fee_policies_for_target($doc,10,3)[0]['id']==='site-summer','Site-season override wins');
+    $assert(count(llama_fee_policies_for_target($doc,11,3))===1,'Discount terms never enter charge list or unrelated Site');
+    $assert(llama_discount_policies_for_target($doc,[])===[],'Unreported discount eligibility does not imply availability');
+    $assert(llama_discount_policies_for_target($doc,['none','disability_access'])===[],'Explicit none is not a discount');
+    $assert(count(llama_discount_policies_for_target($doc,['disability_access','annual_pass'],null,3))===2,'Approved categories expose matching discount terms only');
+    $assert(count(llama_discount_policies_for_target($doc,['disability_access','annual_pass'],null,4))===1,'Seasonal discount not exposed outside its season');
+    $assert(llama_pricing_decode(json_encode($doc,JSON_THROW_ON_ERROR))===$doc,'Seasonal fees and discount terms round trip');
+    $question=llama_report_question('discounts_available');
+    $assert(!array_diff(array_keys(llama_discount_policy_categories()),array_keys($question['options'])),'Discount category references must remain in canonical question');
+    foreach ([
+        ['kind'=>'electricity','season_ids'=>[3],'amount'=>15],
+        ['kind'=>'discount','discount_category'=>'none','discount_target'=>'lodging','basis'=>'percent','amount'=>50],
+        ['kind'=>'discount','discount_category'=>'senior','discount_target'=>'lodging','status'=>'required','basis'=>'percent','amount'=>50],
+        ['kind'=>'discount','discount_category'=>'senior','discount_target'=>'lodging','basis'=>'percent','amount'=>101],
+        ['kind'=>'electricity','season_ids'=>[-1]],
+    ] as $bad) {
+        $invalid=$doc;$invalid['fee_policies'][]=$bad;
+        $rejected=false;try {llama_pricing_validate($invalid);} catch (InvalidArgumentException) {$rejected=true;}
+        $assert($rejected,'Invalid or overlapping seasonal and discount policy must fail');
+    }
+});
+
 $check('Fee policy editor preserves pricing and rejects ambiguous changes', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/admin-fee-policies.php';
     $doc=llama_pricing_empty();

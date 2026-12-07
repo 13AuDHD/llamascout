@@ -651,6 +651,13 @@ require __DIR__ . '/_header.php';
         <label>Fee name<input id="cpr-fee-name" maxlength="120" required></label>
         <label>Applies to<select id="cpr-fee-scope"><option value="place">Entire Place</option><option value="selected">Selected Sites</option></select></label>
         <p id="cpr-fee-sites"></p>
+        <label>Operating seasons<select id="cpr-fee-seasons" multiple size="4"></select></label>
+        <small>No selection applies to all seasons. A Site-specific policy takes precedence over a Place policy; a seasonal policy replaces the normal policy at the same scope.</small>
+        <div id="cpr-fee-discount-wrap" hidden>
+            <label>Discount category<select id="cpr-fee-discount-category"></select></label>
+            <label>Applies to charge<select id="cpr-fee-discount-target"></select></label>
+            <small>Uses Discounts Available in the existing Scout Report. Document eligibility and exclusions; do not assume every visitor qualifies or discounts can be combined.</small>
+        </div>
         <button type="button" class="cpr-ghost" id="cpr-fee-use-selection" hidden>Use current Site selection</button>
         <label>Applicability<select id="cpr-fee-applicability"><option value="unknown">Not reported</option><option value="required">Required</option><option value="conditional">Conditional</option><option value="optional">Optional</option><option value="included">Included in rate</option><option value="not_charged">Not charged</option></select></label>
         <label>Billing basis<select id="cpr-fee-basis"></select></label>
