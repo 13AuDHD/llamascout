@@ -1,5 +1,5 @@
 <?php
-// Only explicit seasonal methods of publicly visible overnight Sites.
+// Effective seasonal methods of publicly visible overnight Sites.
 // No live inventory, no inferred reservation requirements, no hidden counts.
 if (empty($publicReportSeason['id'])) return;
 require_once dirname(__DIR__, 2) . '/app/place-campsites.php';
@@ -16,6 +16,17 @@ try {
         }
     }
     $methodSnapshot = llama_season_site_reservation_snapshot(db(), $methodPlaceId, (int) $publicReportSeason['id'], $methodIds);
+    $methodFacts = llama_operating_calendar_facts(db(), $methodPlaceId);
+    foreach ($methodSnapshot as &$methodRow) {
+        $status = llama_season_effective_site_status($publicReportSeason, true,
+            $methodRow['operating'], !empty($methodFacts[(int) $publicReportSeason['id']]['closed']));
+        if ($status === 'closed') {
+            $methodRow['status'] = 'unavailable';
+        } elseif (llama_season_operating_type($publicReportSeason) === 'fcfs') {
+            $methodRow['status'] = 'fcfs';
+        }
+    }
+    unset($methodRow);
 } catch (Throwable $error) {
     if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($error, 'scout-report.reservation-methods');
     return;
@@ -40,5 +51,5 @@ $methodLabels = ['reservable'=>'Reservable', 'fcfs'=>'First-come, first-served',
             </tbody>
         </table>
     </div>
-    <p class="pricing-caption">Reported seasonal methods, not live availability. Verified closures still apply.</p>
+    <p class="pricing-caption">Normal seasonal methods, not live availability. Verified closures still apply.</p>
 </div>
