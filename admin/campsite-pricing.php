@@ -740,9 +740,13 @@ require __DIR__ . '/_header.php';
             </select>
         </label>
         <label class="cpr-season-dialog-label">
-            <span>Season name</span>
-            <input type="text" id="cpr-season-name" maxlength="100" required
-                   placeholder="Peak Season">
+            <span>Season type</span>
+            <select id="cpr-season-name" required>
+                <option value="" disabled selected>Choose a season type</option>
+                <?php foreach (llama_season_type_names() as $seasonTypeName): ?>
+                    <option value="<?= htmlspecialchars($seasonTypeName, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($seasonTypeName, ENT_QUOTES, 'UTF-8') ?></option>
+                <?php endforeach; ?>
+            </select>
         </label>
         <label class="cpr-season-repeat-label">
             <input type="checkbox" id="cpr-season-repeat">
@@ -764,8 +768,9 @@ require __DIR__ . '/_header.php';
         </div>
         <p class="cpr-muted">A specific-year season applies only during those exact
            dates. Check Repeat annually for recurring MM-DD dates.
-           Outside every active season, Sites are seasonally unavailable.
-           Existing Site rates stay attached when dates change.</p>
+           The same season type can be used for separate, non-overlapping dates.
+           Off Season and dates outside all operating seasons are closed.
+           Existing Site rates stay attached when dates or season types change.</p>
         <div class="cpr-holiday-actions">
             <button type="button" class="cpr-ghost" id="cpr-season-cancel">Cancel</button>
             <button type="submit" class="cpr-save" id="cpr-season-save">Save Season</button>
