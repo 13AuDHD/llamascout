@@ -4,6 +4,26 @@ declare(strict_types=1);
 require_once __DIR__ . '/place-report/season-definitions.php';
 require_once __DIR__ . '/operating-closures.php';
 
+/** Shared normal Place schedule rule. Missing an entire schedule is not closure. */
+function llama_season_place_closed(?array $season, bool $hasDatedSeasons, bool $reportedClosed = false): bool
+{
+    return $reportedClosed || ($season === null ? $hasDatedSeasons
+        : llama_season_operating_type($season) === 'off');
+}
+
+/** Normal operating status only; verified closures and live occupancy are separate. */
+function llama_season_effective_site_status(?array $season, bool $hasDatedSeasons,
+    ?string $siteStatus, bool $reportedClosed = false): ?string
+{
+    if (llama_season_place_closed($season, $hasDatedSeasons, $reportedClosed)
+        || $siteStatus === 'closed') {
+        return 'closed';
+    }
+    if ($siteStatus === 'open') return 'open';
+    // A campground's open season does not prove each individual Site is open.
+    return null;
+}
+
 /**
  * A Place's annual operating calendar, not a booking availability search.
  * Only canonical Place seasons and verified Place closures participate.
@@ -31,7 +51,7 @@ function llama_operating_calendar_year(array $seasons, array $seasonFacts, ?arra
         $id = (int) ($season['id'] ?? 0);
         $facts = $seasonFacts[$id] ?? [];
         $type = $season ? llama_season_operating_type($season) : null;
-        $normallyClosed = $type === 'off' || ($facts['closed'] ?? false) === true;
+        $normallyClosed = llama_season_place_closed($season, $managed, ($facts['closed'] ?? false) === true);
         $state = $season ? ($normallyClosed ? 'season_closed' : 'scheduled')
             : ($managed ? 'season_closed' : 'unreported');
         $name = $season ? (string) $season['name'] : 'No published season';
