@@ -24,9 +24,11 @@ try {
 $placeManagedOperatingCalendar = llama_operating_calendar_has_dated_seasons($calendarSeasons);
 $calendarLabels = ['scheduled' => 'Scheduled season', 'reservable' => 'Reservable by default',
     'first_come' => 'FCFS by default', 'verified_closed' => 'Verified closure',
-    'season_closed' => 'Seasonal closure', 'unreported' => 'No published season'];
+    'season_closed' => 'Closed', 'unreported' => 'No published season',
+    'peak' => 'Peak Season', 'fcfs' => 'FCFS Season'];
 $calendarState = static fn(array $segment): string => $segment['state'] === 'scheduled'
-    ? ($segment['method'] ?? 'scheduled') : $segment['state'];
+    ? (in_array($segment['type'], ['peak', 'fcfs'], true)
+        ? $segment['type'] : ($segment['method'] ?? 'scheduled')) : $segment['state'];
 $calendarDateLabel = static fn(string $date): string => (new DateTimeImmutable($date))->format('M j');
 $calendarHref = static function (int $year) use ($place): string {
     $query = ['slug' => $place['slug'], 'calendar_year' => $year];
@@ -50,8 +52,14 @@ $calendarHref = static function (int $year) use ($place): string {
     <div class="oc-summary">
         <?php if ($calendar['first'] !== null): ?>
             <span>Scheduled operating period</span>
-            <strong><?= place_h($calendarDateLabel($calendar['first'])) ?> to <?= place_h($calendarDateLabel($calendar['last'])) ?></strong>
-            <small><?= (int) $calendar['scheduled_days'] ?> scheduled days before temporary closures</small>
+            <?php if ($calendar['scheduled_days'] === $calendar['days']): ?>
+                <strong>Scheduled year-round</strong>
+            <?php else: ?>
+                <strong><?= place_h($calendarDateLabel($calendar['first'])) ?> to <?= place_h($calendarDateLabel($calendar['last'])) ?></strong>
+                <small><?= (int) $calendar['scheduled_days'] ?> scheduled operating days</small>
+            <?php endif; ?>
+        <?php elseif ($calendar['managed']): ?>
+            <strong>No scheduled operating days in <?= $calendarYear ?></strong>
         <?php else: ?>
             <strong>No scheduled opening dates published for <?= $calendarYear ?></strong>
         <?php endif; ?>
@@ -68,7 +76,7 @@ $calendarHref = static function (int $year) use ($place): string {
             <line x1="<?= $x ?>" x2="<?= $x ?>" y1="22" y2="53"/>
         <?php endfor; ?>
         <?php foreach ($calendar['segments'] as $segment): if ($segment['state'] === 'unreported') continue; ?>
-            <rect class="oc-<?= place_h($calendarState($segment)) ?>" x="<?= $segment['offset'] ?>" y="25" width="<?= $segment['days'] ?>" height="20" rx="2"/>
+            <rect class="oc-<?= place_h($calendarState($segment)) ?>" x="<?= $segment['offset'] ?>" y="25" width="<?= $segment['days'] ?>" height="20"/>
         <?php endforeach; ?>
     </svg>
     <div class="oc-legend">
@@ -84,7 +92,7 @@ $calendarHref = static function (int $year) use ($place): string {
                     <strong><?= place_h($segment['name']) ?></strong>
                     <small><?= place_h($calendarDateLabel($segment['start'])) ?><?= $segment['start'] !== $segment['end'] ? ' to ' . place_h($calendarDateLabel($segment['end'])) : '' ?></small>
                 </div>
-                <span><?= place_h($calendarLabels[$state]) ?></span>
+                <?php if ($segment['name'] !== $calendarLabels[$state]): ?><span><?= place_h($calendarLabels[$state]) ?></span><?php endif; ?>
             </div>
         <?php endforeach; ?>
     </div>
