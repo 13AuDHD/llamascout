@@ -695,6 +695,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>Public Lands Importer</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('state-park-probe', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/state-park-probe.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('database') ?></i>
+            <span>State Park Source Test</span>
+        </a>
+
         <a class="<?= admin_shell_nav_class('research-scout', $adminActiveNav) ?>"
            href="<?= moderation_e($adminUrl . '/research-scout.php') ?>">
             <i aria-hidden="true"><?= llama_icon('database') ?></i>
