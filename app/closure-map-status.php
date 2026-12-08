@@ -14,6 +14,37 @@ function llama_closure_map_schedule_status(array $seasons, array $facts, string 
         ? 'seasonal' : 'open';
 }
 
+/** Find the next published open date, not a promise of actual reopening.
+ * During a managed closure an open interval can only begin at a season start.
+ * Check dated starts and recurring starts (including the next leap year).
+ */
+function llama_closure_map_next_scheduled_open(array $seasons, array $facts, string $today): ?string
+{
+    if (llama_closure_map_schedule_status($seasons,$facts,$today)!=='seasonal') return null;
+    $year=(int)substr($today,0,4);
+    $candidates=[];
+    foreach ($seasons as $season) {
+        if ((int)($season['is_active']??1)!==1) continue;
+        if (!llama_season_calendar_repeats($season)) {
+            $date=llama_season_absolute_date($season['starts_on']??null);
+            if ($date!==null && $date>$today) $candidates[$date]=true;
+            continue;
+        }
+        $start=(string)($season['start_mmdd']??'');
+        if (!preg_match('/^(\d{2})-(\d{2})$/D',$start,$parts)) continue;
+        for ($y=$year;$y<=$year+4;++$y) {
+            if (!checkdate((int)$parts[1],(int)$parts[2],$y)) continue;
+            $date=sprintf('%04d-%s',$y,$start);
+            if ($date>$today) $candidates[$date]=true;
+        }
+    }
+    ksort($candidates);
+    foreach (array_keys($candidates) as $date) {
+        if (llama_closure_map_schedule_status($seasons,$facts,$date)==='open') return $date;
+    }
+    return null;
+}
+
 /** Read only managed calendar data in one bounded query per source family. */
 function llama_closure_map_schedules(PDO $db, array $batch): array
 {
@@ -52,6 +83,32 @@ function llama_closure_map_schedules(PDO $db, array $batch): array
         if (!in_array((string)($e->errorInfo[1]??''), ['1146','1054'], true)) throw $e;
     }
     return $groups;
+}
+
+/** Admin listing uses the same normal calendar projection as the map.
+ * No synthetic verified closure records, no individual Site closure inference.
+ */
+function llama_closure_admin_calendar_list(PDO $db, array $places, array $verifiedPlaceIds): array
+{
+    $byId=array_column($places,null,'id');
+    unset($byId[0]);
+    $closed=[];
+    foreach (array_chunk(array_keys($byId),400) as $batch) {
+        foreach (llama_closure_map_schedules($db,$batch) as $id=>$group) {
+            $today=llama_closure_local_today((string)$group['state']);
+            $facts=$group['facts']??[];
+            if (llama_closure_map_schedule_status($group['seasons'],$facts,$today)!=='seasonal') continue;
+            $closed[]=[
+                'place_id'=>$id,
+                'place_name'=>(string)$byId[$id]['name'],
+                'state'=>(string)$group['state'],
+                'next_open'=>llama_closure_map_next_scheduled_open($group['seasons'],$facts,$today),
+                'verified_override'=>isset($verifiedPlaceIds[$id]),
+            ];
+        }
+    }
+    usort($closed,static fn(array $a,array $b): int=>strcasecmp($a['place_name'],$b['place_name']) ?: ($a['place_id']<=>$b['place_id']));
+    return $closed;
 }
 
 /**
