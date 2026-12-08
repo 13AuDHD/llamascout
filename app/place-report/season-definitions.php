@@ -12,6 +12,18 @@ require_once __DIR__ . '/season-calendar.php';
  * Until M4-002/M4-003, no public or admin reader consumes these records.
  */
 
+/** Canonical operating types; legacy/imported names remain unclassified. */
+function llama_season_operating_type(array $season): ?string
+{
+    $name = preg_replace('/\s+/', ' ', strtolower(trim((string) ($season['name'] ?? ''))));
+    return match ($name) {
+        'peak season' => 'peak',
+        'fcfs season' => 'fcfs',
+        'off season' => 'off',
+        default => null,
+    };
+}
+
 /** Parse a recurring MM-DD date in a leap-year calendar. */
 function llama_season_mmdd(mixed $value): ?string
 {

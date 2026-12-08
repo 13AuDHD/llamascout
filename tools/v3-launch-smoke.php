@@ -703,7 +703,7 @@ $check('Operating calendar palette distinguishes reported booking methods and cl
     $root=dirname(__DIR__);
     $css=file_get_contents($root.'/css/site/features/operating-calendar.css');
     foreach (['.oc-scheduled, .oc-reservable'=>'#4E8B68','.oc-first_come'=>'#C68A2B',
-        '.oc-verified_closed'=>'#C65454','.oc-season_closed'=>'#5B616E'] as $selector=>$color) {
+        '.oc-verified_closed'=>'#C65454','.oc-season_closed'=>'#5B616E', '.oc-peak'=>'#4E8B68', '.oc-fcfs'=>'#C68A2B'] as $selector=>$color) {
         $assert(str_contains($css,$selector.' { fill:'.$color.'; background:'.$color.'; }'),
             'Calendar timeline and legend must share the approved color for '.$selector);
     }
@@ -713,12 +713,18 @@ $check('Operating calendar palette distinguishes reported booking methods and cl
         ['id'=>2,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-04-30','ends_on'=>'2027-10-10'],
     ];
     $calendar=llama_operating_calendar_year($seasons,[1=>['method'=>'first_come'],2=>['method'=>'reservable']],null,2027,'2027-01-01');
-    $assert($calendar['segments'][0]['state']==='scheduled' && $calendar['segments'][0]['method']==='first_come',
-        'An open off-season with published FCFS method is amber, not a closure');
-    $assert($calendar['segments'][1]['method']==='reservable','Reservable season retains its own label');
-    $unknown=llama_operating_calendar_year($seasons,[],null,2027,'2027-01-01');
-    $assert($unknown['segments'][0]['method']===null && $unknown['segments'][0]['state']==='scheduled',
-        'Never infer FCFS from a season name or missing booking method');
+    $assert($calendar['segments'][0]['state']==='season_closed' && $calendar['segments'][0]['method']===null,
+        'Off Season closes even when an old booking method exists');
+    $assert($calendar['segments'][1]['type']==='peak' && $calendar['segments'][1]['method']==='reservable','Peak season keeps explicit booking facts');
+    $plain=llama_operating_calendar_year($seasons,[],null,2027,'2027-01-01');
+    $assert($plain['first']==='2027-04-30' && $plain['scheduled_days']===164, 'Only open days are counted');
+    $assert($plain['segments'][2]['state']==='season_closed' && $plain['segments'][2]['name']==='No published season', 'Managed gaps are closed');
+    $fcfs=$seasons;
+    $fcfs[1]['name']='FCFS Season';
+    $result=llama_operating_calendar_year($fcfs,[],null,2027,'2027-01-01');
+    $assert($result['segments'][1]['type']==='fcfs' && $result['segments'][1]['method']==='first_come','Canonical FCFS needs no extra booking answer');
+    $assert(llama_season_operating_type(['name'=>'Operating season'])===null,'Legacy imports must not invent a booking method');
+    $assert(llama_season_operating_type(['name'=>'  OFF   SEASON  '])==='off','Normalize existing case and whitespace');
 });
 
 $check('Operating calendar preserves gaps, verified closure precedence, and Place scope', static function () use ($assert): void {
@@ -735,7 +741,7 @@ $check('Operating calendar preserves gaps, verified closure precedence, and Plac
     $assert($calendar['scheduled_days']===190,'Scheduled count must exclude gaps and normally closed seasons');
     $segments=$calendar['segments'];
     $gap=array_values(array_filter($segments,static fn($s)=>$s['start']==='2027-05-07'));
-    $assert(count($gap)===1 && $gap[0]['state']==='unreported' && $gap[0]['days']===2,'Missing operating dates are not assumed open or closed');
+    $assert(count($gap)===1 && $gap[0]['state']==='season_closed' && $gap[0]['days']===2,'Gaps in a managed operating calendar are closed');
     $verified=array_values(array_filter($segments,static fn($s)=>$s['state']==='verified_closed'));
     $assert(count($verified)===1 && $verified[0]['days']===3 && $verified[0]['end']==='2027-07-03','Verified closure overrides normal operations; reopening day excluded');
     $assert(array_sum(array_column($segments,'days'))===365,'No missing calendar days');

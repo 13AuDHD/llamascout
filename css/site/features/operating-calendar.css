@@ -13,10 +13,12 @@
 .oc-timeline text { fill:currentColor; font-size:10px; opacity:.78; }
 .oc-timeline line { stroke:currentColor; stroke-opacity:.12; stroke-width:.7px; }
 /* Same colors for the timeline, legend and period markers.
-   Named off-seasons are not closures unless explicitly reported closed. */
+   Canonical Off Season and managed gaps share the seasonal closure color. */
 .oc-unreported { fill:#999; background:#999; opacity:.38; }
 .oc-scheduled, .oc-reservable { fill:#4E8B68; background:#4E8B68; }
 .oc-first_come { fill:#C68A2B; background:#C68A2B; }
+.oc-peak { fill:#4E8B68; background:#4E8B68; }
+.oc-fcfs { fill:#C68A2B; background:#C68A2B; }
 .oc-verified_closed { fill:#C65454; background:#C65454; }
 .oc-season_closed { fill:#5B616E; background:#5B616E; }
 .oc-legend { display:flex; flex-wrap:wrap; gap:8px 16px; margin-bottom:14px; font-size:.8rem; }
