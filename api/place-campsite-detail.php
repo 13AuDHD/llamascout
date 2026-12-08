@@ -301,7 +301,7 @@ try {
     $schedule = llama_public_effective_site_schedule($db, $placeId, $seasonState, [$campsiteId], $today);
     $site['seasonal_operating_status'] = $schedule['statuses'][$campsiteId] ?? null;
     $booking = llama_public_site_booking_methods($db, $placeId,
-        isset($activeSeason['id']) ? (int) $activeSeason['id'] : null, [$campsiteId]);
+        isset($schedule['season']['id']) ? (int) $schedule['season']['id'] : null, [$campsiteId]);
     $site['reservation_method'] = llama_season_effective_booking_method(
         $schedule['season'], $site['seasonal_operating_status'], $booking[$campsiteId] ?? null,
         !empty($site['is_closed'])
