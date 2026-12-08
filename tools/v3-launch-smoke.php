@@ -110,6 +110,26 @@ $check('Authorized stay context validates inputs and resolves dates with cached 
         'Place-level seasonal closure overrides Site schedule');
     $assert(llama_stay_night_status([['status'=>'temporary']], '2027-05-01','2027-06-01',false,null,null,false)==='unknown',
         'Undated closure is not retroactive');
+    $typed = [
+        ['id'=>11,'name'=>'Off Season','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'06-01','end_mmdd'=>'06-30'],
+        ['id'=>12,'name'=>'FCFS Season','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'07-01','end_mmdd'=>'07-03'],
+    ];
+    $typedNights=llama_stay_nights($parsed,$typed,$closures,'2027-06-01',
+        static fn (?int $id): array => ['values'=>[],'site_status'=>'open']);
+    $assert(array_column($typedNights,'operating_status')===['closed','closed','closed','open','open','closed'],
+        'Off Season and gaps override stale Site-open facts; verified closure and reopening still apply');
+    $assert(llama_season_effective_site_status($typed[0],true,'open')==='closed','Off Season closes every Site');
+    $assert(llama_season_effective_site_status($typed[1],true,'closed')==='closed','FCFS does not reopen a closed Site');
+    $assert(llama_season_effective_site_status($typed[1],true,null)===null,'Open Place season is not proof of individual Site status');
+    $assert(llama_season_effective_site_status($typed[1],true,'open',true)==='closed','Explicit Place closure wins');
+    $assert(llama_season_effective_site_status(null,false,null)===null,'Missing entire schedule stays unknown');
+    $assert(llama_season_effective_site_status(null,true,'open')==='closed','Managed gap closes Site');
+    $assert(llama_season_effective_booking_method($typed[1],null,'reservable')==='first_come','FCFS overrides stale booking label');
+    $assert(llama_season_effective_booking_method($typed[1],'closed','reservable')===null,'Closed Site has no booking label');
+    $assert(llama_season_effective_booking_method($typed[1],'open','reservable',true)===null,'Verified closure hides booking label');
+    $peak=['name'=>'Peak Season'];
+    $assert(llama_season_effective_booking_method($peak,'open','first_come')==='first_come','Peak retains mixed Site methods');
+    $assert(llama_season_effective_booking_method($peak,'open','reservable')==='reservable','Peak retains reservable Sites');
     $api=file_get_contents(dirname(__DIR__).'/api/place-campsite-detail.php');
     $estimate=strpos($api,"if (\$mode === 'estimate') {");
     $assert($estimate!==false && strpos($api,'if (!$canRead)')<$estimate
@@ -4978,7 +4998,7 @@ $check('Season selector uses authorized existing Place and Site APIs', static fu
         && strpos($index, 'llama_public_season_project_place(') !== false,
         'Place report season dropdown or projection missing');
     $assert(strpos($catalog, 'llama_site_can_read(') !== false
-        && strpos($catalog, 'llama_public_season_site_statuses(') !== false,
+        && strpos($catalog, 'llama_public_effective_site_schedule(') !== false,
         'Site catalog must apply visibility before seasonal status');
     $assert(strpos($detail, 'if (!$canRead)') !== false
         && strpos($detail, 'llama_public_season_site_answers(') !== false,
