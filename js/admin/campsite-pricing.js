@@ -1279,6 +1279,9 @@
     const seasonForm = $('season-form');
     const seasonChoice = $('season-choose');
     const seasonNotice = text => { $('season-status').textContent = text; };
+    const seasonTypeSelect = $('season-name');
+    const seasonTypeNames = Array.from(seasonTypeSelect.options, option => option.value).filter(Boolean);
+    const normalizeSeasonName = name => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
     const setSeasonDateMode = (clear = false) => {
         const repeating = $('season-repeat').checked;
@@ -1301,7 +1304,10 @@
         const data = state.allSeasons.find(s => String(s.id) === String(id));
         seasonChoice.value = data ? String(data.id) : '';
         $('season-dialog-title').textContent = data ? 'Edit Season' : 'Add Season';
-        $('season-name').value = data?.name || '';
+        const matchedType = seasonTypeNames.find(name => normalizeSeasonName(name) === normalizeSeasonName(data?.name));
+        seasonTypeSelect.value = matchedType || '';
+        seasonTypeSelect.options[0].textContent = data && !matchedType
+            ? 'Classify existing season: ' + data.name : 'Choose a season type';
         $('season-repeat').checked = data ? Boolean(data.recurring) : false;
         setSeasonDateMode(true);
         $('season-start').value = data ? (data.recurring ? data.start : data.starts_on) || '' : '';
@@ -1309,9 +1315,11 @@
         $('season-active').checked = data ? Boolean(data.active) : true;
         $('season-default').checked = data
             ? Boolean(data.default) : state.seasons.length === 0;
-        seasonNotice(state.calendarReady
-            ? 'Use full calendar dates for published seasons, or Repeat annually for year-independent dates.'
-            : 'Year-specific seasons require the new SQL migration. Recurring MM-DD seasons can still be edited.');
+        seasonNotice(data && !matchedType
+            ? 'Choose a season type for this existing record. Its dates, rates and Site assignments are retained until you change them.'
+            : (state.calendarReady
+                ? 'Use full calendar dates for published seasons, or Repeat annually for year-independent dates.'
+                : 'Year-specific seasons require the new SQL migration. Recurring MM-DD seasons can still be edited.'));
     };
     const openSeasonDialog = (id = '') => {
         if (!state.place || !state.seasonVersion || state.saving) return;
@@ -1327,7 +1335,7 @@
         for (const season of state.allSeasons) {
             const option = document.createElement('option');
             option.value = String(season.id);
-            option.textContent = season.name + (season.active ? '' : ' (inactive)');
+            option.textContent = season.name + ' · ' + formatRange(season) + (season.active ? '' : ' (inactive)');
             seasonChoice.append(option);
         }
         fillSeasonForm(id);
@@ -1359,8 +1367,8 @@
             return date.getUTCFullYear() === year
                 && date.getUTCMonth() + 1 === month && date.getUTCDate() === day;
         };
-        if (!name || name.length > 100) {
-            seasonNotice('Enter a season name.');
+        if (!seasonTypeNames.includes(name)) {
+            seasonNotice('Choose a season type.');
             return;
         }
         if ((!repeating && (!start || !end || end < start))

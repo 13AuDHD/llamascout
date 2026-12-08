@@ -14,6 +14,12 @@ const has = (source, text, message) =>
 const controller = read('admin/campsite-pricing.php');
 const service = read('app/admin-campsite-pricing.php');
 const browser = read('js/admin/campsite-pricing.js');
+has(controller, '<select id="cpr-season-name" required>', 'Season type is a fixed dropdown');
+has(controller, 'llama_season_type_names()','Use the canonical season choices');
+has(service, "llama_season_editor_name($rawSeason['name'] ?? null)", 'Validate the selected type on the server');
+has(browser, "season.name + ' · ' + formatRange(season) + (season.active", 'Existing seasons are distinguishable by dates');
+has(browser, "Classify existing season: ", 'Preserve and explicitly classify legacy season names');
+has(browser, "seasonTypeNames.includes(name)", 'Reject missing or invalid editor choices');
 const summary = read('admin/partials/place-summary-report.php');
 const actions = read('app/admin-place-actions.php');
 const approved = read('app/place-report/approved-questions.php');
