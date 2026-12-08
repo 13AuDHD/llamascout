@@ -24,6 +24,15 @@ function llama_season_effective_site_status(?array $season, bool $hasDatedSeason
     return null;
 }
 
+/** Project the season's booking policy without altering recorded Site facts. */
+function llama_season_effective_booking_method(?array $season, ?string $siteStatus,
+    ?string $reportedMethod, bool $verifiedClosed = false): ?string
+{
+    if ($verifiedClosed || $siteStatus === 'closed') return null;
+    if ($season && llama_season_operating_type($season) === 'fcfs') return 'first_come';
+    return $reportedMethod;
+}
+
 /**
  * A Place's annual operating calendar, not a booking availability search.
  * Only canonical Place seasons and verified Place closures participate.
