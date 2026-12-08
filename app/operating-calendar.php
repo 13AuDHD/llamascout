@@ -18,6 +18,7 @@ function llama_operating_calendar_year(array $seasons, array $seasonFacts, ?arra
     $end = $start->modify('+1 year');
     $days = (int) $start->diff($end)->days;
     $segments = [];
+    $managed = llama_operating_calendar_has_dated_seasons($seasons);
     $scheduled = 0;
     $first = null;
     $last = null;
@@ -29,10 +30,13 @@ function llama_operating_calendar_year(array $seasons, array $seasonFacts, ?arra
         $season = llama_season_for_date($seasons, $date);
         $id = (int) ($season['id'] ?? 0);
         $facts = $seasonFacts[$id] ?? [];
-        $normallyClosed = ($facts['closed'] ?? false) === true;
-        $state = $season ? ($normallyClosed ? 'season_closed' : 'scheduled') : 'unreported';
+        $type = $season ? llama_season_operating_type($season) : null;
+        $normallyClosed = $type === 'off' || ($facts['closed'] ?? false) === true;
+        $state = $season ? ($normallyClosed ? 'season_closed' : 'scheduled')
+            : ($managed ? 'season_closed' : 'unreported');
         $name = $season ? (string) $season['name'] : 'No published season';
-        $method = $normallyClosed ? null : ($facts['method'] ?? null);
+        $method = $normallyClosed || !$season ? null
+            : ($type === 'fcfs' ? 'first_come' : ($facts['method'] ?? null));
         if ($season && !$normallyClosed) {
             ++$scheduled;
             $first ??= $date;
@@ -47,21 +51,21 @@ function llama_operating_calendar_year(array $seasons, array $seasonFacts, ?arra
                 $method = null;
             }
         }
-        $key = [$id, $state, $name, $method];
+        $key = [$id, $state, $name, $method, $type];
         $previous = count($segments) - 1;
         if ($previous >= 0 && $segments[$previous]['key'] === $key) {
             $segments[$previous]['end'] = $date;
             ++$segments[$previous]['days'];
         } else {
             $segments[] = ['key' => $key, 'season_id' => $id, 'state' => $state,
-                'name' => $name, 'method' => $method, 'start' => $date,
+                'name' => $name, 'method' => $method, 'type' => $type, 'start' => $date,
                 'end' => $date, 'offset' => $offset, 'days' => 1];
         }
     }
     foreach ($segments as &$segment) unset($segment['key']);
     unset($segment);
     return ['year' => $year, 'days' => $days, 'segments' => $segments,
-        'scheduled_days' => $scheduled, 'first' => $first, 'last' => $last];
+        'scheduled_days' => $scheduled, 'first' => $first, 'last' => $last, 'managed' => $managed];
 }
 
 /** One batch of Place-level facts, never a query per Site or season. */
