@@ -255,3 +255,39 @@ assert.doesNotMatch(compactPricingCSS,/\.cpr-review-/);
 assert.ok(controller.indexOf('id="cpr-report-facts"') > controller.indexOf('class="cpr-footer"'), 'Reservations is the final page section, below the pricing save controls');
 assert.ok(controller.indexOf('id="cpr-report-facts"') < controller.indexOf('id="cpr-season-dialog"'));
 console.log('PASS: retired paid Site review queue and bottom Reservations section');
+
+// New season date defaults and native end-picker anchor.
+const defaultsStart = browser.indexOf('    const nextSeasonDay = ');
+const defaultsEnd = browser.indexOf('    const setSeasonDateMode = ',defaultsStart);
+assert.ok(defaultsStart>=0 && defaultsEnd>defaultsStart);
+const dateHelpers = vm.runInNewContext(browser.slice(defaultsStart,defaultsEnd)+'; ({nextSeasonDay,newSeasonDefaults,syncSeasonEndDate})');
+const {nextSeasonDay,newSeasonDefaults,syncSeasonEndDate}=dateHelpers;
+assert.equal(nextSeasonDay('2027-04-30'),'2027-05-01');
+assert.equal(nextSeasonDay('2027-12-31'),'2028-01-01');
+assert.equal(nextSeasonDay('2028-02-28'),'2028-02-29');
+assert.equal(nextSeasonDay('2027-04-31'),'');
+assert.equal(newSeasonDefaults([
+    {active:true,recurring:false,ends_on:'2027-04-30'},
+    {active:false,recurring:false,ends_on:'2028-01-01'},
+    {active:true,recurring:false,ends_on:'2027-03-31'},
+],true).start,'2027-05-01');
+assert.equal(newSeasonDefaults([],true).start,'');
+assert.equal(newSeasonDefaults([{active:true,recurring:true,start:'04-01',end:'04-30'}],true).start,'05-01');
+assert.equal(newSeasonDefaults([{active:true,recurring:true,start:'01-01',end:'12-31'}],true).start,'');
+const startControl={type:'date',value:'2027-03-14'};
+const endControl={value:'',min:'',removeAttribute(key){this[key]='';}};
+syncSeasonEndDate(startControl,endControl,true);
+assert.equal(endControl.min,'2027-03-14');
+assert.equal(endControl.value,'2027-03-14');
+endControl.value='2027-03-28';
+syncSeasonEndDate(startControl,endControl,true);
+assert.equal(endControl.value,'2027-03-28');
+startControl.value='2027-04-01';
+syncSeasonEndDate(startControl,endControl,true);
+assert.equal(endControl.value,'2027-04-01');
+startControl.type='text';
+syncSeasonEndDate(startControl,endControl,true);
+assert.equal(endControl.min,'');
+has(browser,"newSeasonDefaults(state.allSeasons,state.calendarReady)",'New season uses saved calendar defaults');
+has(browser,"$('season-start').addEventListener('change'",'Changing start anchors end picker');
+console.log('PASS: next season date defaults and end date picker anchor');

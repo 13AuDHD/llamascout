@@ -1284,6 +1284,44 @@
     const seasonTypeNames = Array.from(seasonTypeSelect.options, option => option.value).filter(Boolean);
     const normalizeSeasonName = name => String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+    // Use calendar arithmetic in UTC, independent of browser time zone/DST.
+    const nextSeasonDay = value => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return '';
+        const date = new Date(value + 'T00:00:00Z');
+        if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== value) return '';
+        date.setUTCDate(date.getUTCDate() + 1);
+        return date.toISOString().slice(0,10);
+    };
+    const newSeasonDefaults = (seasons, calendarReady) => {
+        const active = seasons.filter(s => s.active);
+        const dated = active.filter(s => !s.recurring && nextSeasonDay(s.ends_on))
+            .map(s => s.ends_on).sort();
+        if (calendarReady && dated.length) return {repeat:false,start:nextSeasonDay(dated[dated.length-1])};
+        const annual = active.filter(s => s.recurring
+            && /^\d{2}-\d{2}$/.test(s.start || '') && nextSeasonDay('2000-' + s.start)
+            && /^\d{2}-\d{2}$/.test(s.end || '') && nextSeasonDay('2000-' + s.end));
+        if (annual.length && !dated.length) {
+            const ends = annual.map(s => s.end).sort();
+            const start = nextSeasonDay('2000-' + ends[ends.length-1]).slice(5);
+            // A complete annual calendar or cross-year interval may already
+            // cover the next date. Do not suggest an overlapping season.
+            const occupied = annual.some(s => s.start <= s.end
+                ? start >= s.start && start <= s.end : start >= s.start || start <= s.end);
+            return {repeat:true,start:occupied?'':start};
+        }
+        return {repeat:!calendarReady,start:''};
+    };
+    const syncSeasonEndDate = (start, end, seed = false) => {
+        if (start.type !== 'date') {
+            end.removeAttribute('min');
+            return;
+        }
+        if (start.value) end.min = start.value;
+        else end.removeAttribute('min');
+        // Native date pickers open on their populated date, not today's month.
+        // Retain any already valid end; seed only blank/earlier values.
+        if (seed && start.value && (!end.value || end.value < start.value)) end.value = start.value;
+    };
     const setSeasonDateMode = (clear = false) => {
         const repeating = $('season-repeat').checked;
         $('season-start-label').textContent = repeating
@@ -1299,8 +1337,11 @@
             if (clear) el.value = '';
             else el.value = old;
         }
+        syncSeasonEndDate($('season-start'),$('season-end'));
     };
     $('season-repeat').addEventListener('change', () => setSeasonDateMode(true));
+    $('season-start').addEventListener('input', () => syncSeasonEndDate($('season-start'),$('season-end'),true));
+    $('season-start').addEventListener('change', () => syncSeasonEndDate($('season-start'),$('season-end'),true));
     const fillSeasonForm = id => {
         const data = state.allSeasons.find(s => String(s.id) === String(id));
         seasonChoice.value = data ? String(data.id) : '';
@@ -1309,10 +1350,12 @@
         seasonTypeSelect.value = matchedType || '';
         seasonTypeSelect.options[0].textContent = data && !matchedType
             ? 'Classify existing season: ' + data.name : 'Choose a season type';
-        $('season-repeat').checked = data ? Boolean(data.recurring) : false;
+        const defaults = data ? null : newSeasonDefaults(state.allSeasons,state.calendarReady);
+        $('season-repeat').checked = data ? Boolean(data.recurring) : defaults.repeat;
         setSeasonDateMode(true);
-        $('season-start').value = data ? (data.recurring ? data.start : data.starts_on) || '' : '';
+        $('season-start').value = data ? (data.recurring ? data.start : data.starts_on) || '' : defaults.start;
         $('season-end').value = data ? (data.recurring ? data.end : data.ends_on) || '' : '';
+        syncSeasonEndDate($('season-start'),$('season-end'),!data);
         $('season-active').checked = data ? Boolean(data.active) : true;
         $('season-default').checked = data
             ? Boolean(data.default) : state.seasons.length === 0;
