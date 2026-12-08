@@ -56,13 +56,14 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         $rv=(string)($_POST['inventory_rv']??'');
         $tent=(string)($_POST['inventory_tent']??'');
         $url=(string)($_POST['inventory_url']??'');
-        $inventory=['rv'=>$rv,'tent'=>$tent,'url'=>$url,'plan'=>null];
+        $unspecified=(string)($_POST['inventory_unspecified']??'');
+        $inventory=['rv'=>$rv,'tent'=>$tent,'unspecified'=>$unspecified,'url'=>$url,'plan'=>null];
         try {
             if ($action==='preview-site-inventory') {
-                $inventory['plan']=llama_site_inventory_plan($db,$placeId,$rv,$tent,$url);
+                $inventory['plan']=llama_site_inventory_plan($db,$placeId,$rv,$tent,$url,$unspecified);
             } else {
                 $result=llama_site_inventory_import($db,$placeId,$actorUserId,$rv,$tent,$url,
-                    (string)($_POST['inventory_signature']??''),($_POST['inventory_confirm']??'')==='1');
+                    (string)($_POST['inventory_signature']??''),($_POST['inventory_confirm']??'')==='1',$unspecified);
                 $notice=$result['added'].' Sites imported; '.$result['held'].' possible existing Sites left unchanged.';
                 $inventory=null;
             }
