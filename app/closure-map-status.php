@@ -3,11 +3,61 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/operating-closures.php';
+require_once __DIR__ . '/operating-calendar.php';
+
+/** Normal schedule status, never live vacancy or a verified closure record. */
+function llama_closure_map_schedule_status(array $seasons, array $facts, string $today): string
+{
+    if (!llama_operating_calendar_has_dated_seasons($seasons)) return 'unknown';
+    $season = llama_season_for_date($seasons, $today);
+    return llama_season_place_closed($season, true, ($facts[(int)($season['id'] ?? 0)]['closed'] ?? false) === true)
+        ? 'seasonal' : 'open';
+}
+
+/** Read only managed calendar data in one bounded query per source family. */
+function llama_closure_map_schedules(PDO $db, array $batch): array
+{
+    $marks = implode(',', array_fill(0, count($batch), '?'));
+    $columns = llama_season_year_columns_ready($db)
+        ? ', s.is_recurring, s.starts_on, s.ends_on'
+        : ', 1 AS is_recurring, NULL AS starts_on, NULL AS ends_on';
+    $groups = [];
+    try {
+        $q = $db->prepare('SELECT s.id, s.place_id, s.name, s.start_mmdd, s.end_mmdd, s.is_active, p.state'
+            . $columns . ' FROM place_seasons s JOIN places p ON p.id=s.place_id'
+            . ' WHERE s.is_active=1 AND s.place_id IN (' . $marks . ') ORDER BY s.sort_order,s.id');
+        $q->execute($batch);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id=(int)$row['place_id'];
+            $groups[$id]['state']=$row['state'];
+            $groups[$id]['seasons'][]=$row;
+        }
+    } catch (PDOException $e) {
+        if (!in_array((string)($e->errorInfo[1]??''), ['1146','1054'], true)) throw $e;
+        return [];
+    }
+    if (!$groups) return [];
+    try {
+        $q=$db->prepare("SELECT place_id,season_id,value_json FROM place_season_answers
+            WHERE target_scope='place' AND target_source='place' AND target_id=place_id
+            AND answer_state='answered' AND question_key='seasonal_place_closed'
+            AND place_id IN (" . $marks . ")");
+        $q->execute($batch);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id=(int)$row['place_id'];
+            if (isset($groups[$id]) && json_decode((string)$row['value_json'],true)===true)
+                $groups[$id]['facts'][(int)$row['season_id']]['closed']=true;
+        }
+    } catch (PDOException $e) {
+        if (!in_array((string)($e->errorInfo[1]??''), ['1146','1054'], true)) throw $e;
+    }
+    return $groups;
+}
 
 /**
- * Attach verified operating status to already-authorized map records.
- * This reads only Place-level closures: a closed campsite does not close
- * the campground. Unknown and non-closed records remain visible by default.
+ * Attach managed operating schedules and verified closures to already-authorized
+ * map records. A closed Site never closes its Place; verified closures win.
+ * Unknown and non-closed records remain visible by default.
  */
 function llama_closure_enrich_map_places(PDO $db, array $places): array
 {
@@ -24,7 +74,7 @@ function llama_closure_enrich_map_places(PDO $db, array $places): array
         if ($id > 0) {
             $indices[$id][] = $index;
         }
-        $places[$index]['operating_status'] = 'open';
+        $places[$index]['operating_status'] = 'unknown';
         $places[$index]['is_closed'] = false;
         $places[$index]['closure_reason'] = null;
         $places[$index]['expected_reopening'] = null;
@@ -38,6 +88,15 @@ function llama_closure_enrich_map_places(PDO $db, array $places): array
     // A bounded batch prevents placeholders and query sizes from growing
     // excessively for the full national map.
     foreach (array_chunk($ids, 400) as $batch) {
+        foreach (llama_closure_map_schedules($db,$batch) as $id=>$group) {
+            $status=llama_closure_map_schedule_status($group['seasons'],$group['facts']??[],
+                llama_closure_local_today((string)$group['state']));
+            foreach ($indices[$id]??[] as $index) {
+                $places[$index]['operating_status']=$status;
+                $places[$index]['is_closed']=$status==='seasonal';
+                if ($status==='seasonal') $places[$index]['closure_reason']='Outside the published operating schedule';
+            }
+        }
         $placeholder = implode(',', array_fill(0, count($batch), '?'));
         $stmt = $db->prepare(
             'SELECT c.place_id, c.status, c.reason, c.closure_began, '
