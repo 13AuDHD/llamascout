@@ -825,6 +825,25 @@ $check('Map operating status follows the same Place calendar as Rates & Closures
     $assert(strpos($src,'foreach (llama_closure_map_schedules')<strpos($src,'SELECT c.place_id'),'Verified closure overlay comes after schedule');
 });
 
+$check('Closed Places uses managed calendars and next published opening', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/closure-map-status.php';
+    $seasons=[
+        ['id'=>1,'name'=>'FCFS Season','is_active'=>1,'start_mmdd'=>'04-01','end_mmdd'=>'04-30'],
+        ['id'=>2,'name'=>'Peak Season','is_active'=>1,'start_mmdd'=>'05-01','end_mmdd'=>'09-30'],
+        ['id'=>3,'name'=>'Off Season','is_active'=>1,'start_mmdd'=>'10-01','end_mmdd'=>'03-31'],
+    ];
+    $assert(llama_closure_map_next_scheduled_open($seasons,[],'2026-12-08')==='2027-04-01','Winter gap leads to next FCFS season');
+    $assert(llama_closure_map_next_scheduled_open($seasons,[1=>['closed'=>true]],'2026-12-08')==='2027-05-01','Skip explicitly closed shoulder season');
+    $assert(llama_closure_map_next_scheduled_open($seasons,[],'2027-04-01')===null,'Open schedule not a closure');
+    $assert(llama_closure_map_next_scheduled_open([],[],'2026-12-08')===null,'Unknown schedule does not invent reopening');
+    $dated=[['id'=>4,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2028-06-01','ends_on'=>'2028-08-31']];
+    $assert(llama_closure_map_next_scheduled_open($dated,[],'2026-12-08')==='2028-06-01','Future dated season');
+    $assert(llama_closure_map_next_scheduled_open($dated,[],'2028-09-01')===null,'Do not turn a single published year into a repeating schedule');
+    $page=file_get_contents(dirname(__DIR__).'/admin/closed-places.php');
+    $assert(str_contains($page,'llama_closure_admin_calendar_list') && str_contains($page,'Next scheduled opening'),'Admin page uses shared calendar');
+    $assert(str_contains($page,'Verified closure windows ended'),'Ending an exception does not promise reopening');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
