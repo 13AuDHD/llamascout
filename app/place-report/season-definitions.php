@@ -12,6 +12,21 @@ require_once __DIR__ . '/season-calendar.php';
  * Until M4-002/M4-003, no public or admin reader consumes these records.
  */
 
+/** Fixed choices for the human-authored operating season editor. */
+function llama_season_type_names(): array
+{
+    return ['peak' => 'Peak Season', 'fcfs' => 'FCFS Season', 'off' => 'Off Season'];
+}
+
+/** Only explicit classifications can be saved through Manage Seasons. */
+function llama_season_editor_name(mixed $value): string
+{
+    if (!is_string($value) || !in_array($value, llama_season_type_names(), true)) {
+        throw new InvalidArgumentException('Choose Peak Season, FCFS Season or Off Season.');
+    }
+    return $value;
+}
+
 /** Canonical operating types; legacy/imported names remain unclassified. */
 function llama_season_operating_type(array $season): ?string
 {
@@ -187,7 +202,6 @@ function llama_season_definition(array $input): array
 /** Validates the entire active Place schedule. Never silently chooses a winner. */
 function llama_seasons_validate_schedule(array $seasons): void
 {
-    $names = [];
     $active = [];
     $defaults = 0;
     foreach ($seasons as $season) {
@@ -195,15 +209,7 @@ function llama_seasons_validate_schedule(array $seasons): void
         if (!$item['is_active']) {
             continue;
         }
-        $key = mb_strtolower($item['name'], 'UTF-8');
-        if (isset($names[$key])
-            && llama_season_calendar_repeats($names[$key])
-            && llama_season_calendar_repeats($item)) {
-            throw new InvalidArgumentException(
-                'Duplicate annually recurring season name: ' . $item['name']
-            );
-        }
-        $names[$key] = $item;
+        // Season IDs identify records; names identify types and may repeat.
         $defaults += $item['is_default'];
         $active[] = $item;
     }
