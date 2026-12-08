@@ -893,6 +893,7 @@
             state.feePolicies = data.fee_policies || null;
             state.occupancyPricing = data.occupancy_pricing || null;
             $('closure-link').href = '/closed-places.php?place_id=' + encodeURIComponent(data.place.id);
+            if ($('place-link')) $('place-link').href = '/place.php?id=' + encodeURIComponent(data.place.id);
             $('closure-link-wrap').hidden = false;
             state.profile = data.pricing_profile || null;
             renderProfile();
