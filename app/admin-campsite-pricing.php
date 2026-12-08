@@ -1023,7 +1023,7 @@ function admin_cpr_save_season(
         }
         $seasonId = llama_season_save($db, $placeId, $actorId, [
             'id' => (int) ($rawSeason['id'] ?? 0),
-            'name' => (string) ($rawSeason['name'] ?? ''),
+            'name' => llama_season_editor_name($rawSeason['name'] ?? null),
             'is_recurring' => !empty($rawSeason['recurring']) ? 1 : 0,
             'start_mmdd' => !empty($rawSeason['recurring'])
                 ? (string) ($rawSeason['start'] ?? '') : '',
