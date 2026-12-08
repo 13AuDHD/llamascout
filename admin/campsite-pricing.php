@@ -488,7 +488,7 @@ require __DIR__ . '/_header.php';
                     <?= llama_icon('calendar') ?> Manage Holidays
                 </button>
             </div>
-            <p id="cpr-closure-link-wrap" hidden><a id="cpr-closure-link" class="cpr-ghost" href="/closed-places.php">Manage verified closures</a></p>
+            <p id="cpr-closure-link-wrap" hidden><a id="cpr-place-link" class="cpr-ghost" href="/places.php">Manage Place</a> <a id="cpr-closure-link" class="cpr-ghost" href="/closed-places.php">Manage verified closures</a></p>
             <div id="cpr-seasons-list" class="cpr-seasons-list" aria-label="Seasons and holidays">
                 <p class="cpr-muted">Select a Place to load its seasons and holidays.</p>
             </div>
