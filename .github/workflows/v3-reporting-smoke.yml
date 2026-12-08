@@ -99,6 +99,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'js/admin/campsite-pricing.js'
+      - 'tools/tests/campsite-pricing-contract.cjs'
       - '.github/workflows/v3-reporting-smoke.yml'
       - 'js/admin/place-report-save.js'
       - 'js/admin/place-report-photos.js'
