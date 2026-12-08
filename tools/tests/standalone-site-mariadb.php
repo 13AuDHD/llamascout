@@ -691,7 +691,7 @@ $check(llama_site_occupancy_ids($db,1,[56])===[],'Early checkout');
 echo "PASS: anonymous Site occupancy MariaDB migration, storage, scope, expiry and checkout.\n";
 
 
-// Official map inventory: canonical Sites, no GPS, no duplicates, no invented ranges.
+// Official inventory: canonical Sites, no GPS, no duplicates, no inferred ranges from counts.
 require_once dirname(__DIR__,2).'/app/site-inventory-import.php';
 $db->exec("INSERT INTO places (id,name,status,type) VALUES (901,'Inventory fixture','active','developed-campground')");
 $db->exec("INSERT INTO place_campsites (place_id,site_code,site_name,is_active) VALUES (901,'A1','Curated archived',0)");
@@ -713,4 +713,17 @@ $failure(static fn()=>llama_site_inventory_import($db,901,9,$rv,$tent,$url,$plan
 $again=llama_site_inventory_plan($db,901,$rv,$tent,$url);
 $check(llama_site_inventory_import($db,901,9,$rv,$tent,$url,$again['signature'],true)===['added'=>0,'held'=>5],'Repeated review creates no duplicates.');
 $check($db->query("SELECT site_name FROM place_campsites WHERE place_id=901 AND site_code='A1'")->fetchColumn()==='Curated archived','Archived curated record unchanged.');
+$db->exec("INSERT INTO places (id,name,status,type) VALUES (902,'Sinkhole-style inventory fixture','active','developed-campground')");
+$db->exec("INSERT INTO place_campsites (place_id,site_code,site_name,is_active) VALUES (902,'001','Curated archived',0)");
+$range='001-013';
+$rangePlan=llama_site_inventory_plan($db,902,'','',$url,$range);
+$check(count($rangePlan['rows'])===13 && $rangePlan['rows'][12]['code']==='013' && $rangePlan['rows'][0]['type']===null,'Explicit numeric range preserves identifiers and unspecified type.');
+$failure(static fn()=>llama_site_inventory_parse('001','',$url,'1-13'),'Overlapping numeric identifiers rejected.');
+$failure(static fn()=>llama_site_inventory_parse('','',$url,'1-101'),'Oversized range rejected.');
+$failure(static fn()=>llama_site_inventory_parse('','',$url,'013-001'),'Descending range rejected.');
+$failure(static fn()=>llama_site_inventory_parse('','',$url,'001-13'),'Inconsistent padding rejected.');
+$check(llama_site_inventory_import($db,902,9,'','',$url,$rangePlan['signature'],true,$range)===['added'=>12,'held'=>1],'Missing range adds only absent identities.');
+$check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=902 AND is_active=1 AND site_type IS NULL AND raw_site_type IS NULL AND latitude IS NULL AND longitude IS NULL")->fetchColumn()===12,'No guessed accommodation type or GPS.');
+$againRange=llama_site_inventory_plan($db,902,'','',$url,$range);
+$check(llama_site_inventory_import($db,902,9,'','',$url,$againRange['signature'],true,$range)===['added'=>0,'held'=>13],'Repeat range import creates no duplicates.');
 echo "PASS: reviewed official Site inventory import and duplicate protection.\n";
