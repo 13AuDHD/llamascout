@@ -104,7 +104,7 @@ try {
     $bookingMethods = llama_public_site_booking_methods(
         $db,
         $placeId,
-        is_array($season) ? (int) $season['id'] : null,
+        isset($schedule['season']['id']) ? (int) $schedule['season']['id'] : null,
         array_column($sites, 'id')
     );
     foreach ($sites as &$site) {
