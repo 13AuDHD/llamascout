@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/admin-users.php';
 require_once dirname(__DIR__) . '/app/operating-closures.php';
+require_once dirname(__DIR__) . '/app/closure-map-status.php';
 require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
@@ -95,16 +96,27 @@ $activeCount = 0;
 $scheduledCount = 0;
 $endedCount = 0;
 $overdueCount = 0;
+$verifiedPlaceIds = [];
 foreach ($closed as $item) {
     $today = llama_closure_local_today((string) ($item['state'] ?? ''));
     $phase = llama_closure_phase($item, $today);
-    if ($phase === 'active') ++$activeCount;
+    if ($phase === 'active') {
+        ++$activeCount;
+        if ($item['campsite_id'] === null) $verifiedPlaceIds[(int)$item['place_id']]=true;
+    }
     if ($phase === 'scheduled') ++$scheduledCount;
     if ($phase === 'ended') ++$endedCount;
     $reviewDate = (string) ($item['review_date'] ?? '');
     if ($reviewDate !== '' && $reviewDate <= $today) {
         ++$overdueCount;
     }
+}
+
+$calendarClosed=[];
+try {
+    $calendarClosed=llama_closure_admin_calendar_list($db,$placeChoices,$verifiedPlaceIds);
+} catch (PDOException $exception) {
+    $error='Unable to load seasonal operating schedules.';
 }
 
 $stats = admin_dashboard_stats($db);
@@ -146,7 +158,7 @@ require __DIR__ . '/_header.php';
 
     <section class="closure-summary-grid" aria-label="Closure overview">
         <article class="closure-summary-card is-confirmed">
-            <span class="closure-summary-label">Currently closed</span>
+            <span class="closure-summary-label">Verified active closures</span>
             <strong><?= $activeCount ?></strong>
             <small>Active on today's local date</small>
         </article>
@@ -161,10 +173,58 @@ require __DIR__ . '/_header.php';
             <small>Review date reached or overdue</small>
         </article>
         <article class="closure-summary-card is-ended">
-            <span class="closure-summary-label">Automatically reopened</span>
+            <span class="closure-summary-label">Verified closure windows ended</span>
             <strong><?= $endedCount ?></strong>
-            <small>Closure window has ended</small>
+            <small>Normal operating seasons still apply</small>
         </article>
+    </section>
+
+    <section class="admin-panel closure-review-panel" aria-labelledby="calendar-closed-title">
+        <header class="admin-panel-header closure-review-header">
+            <div>
+                <h2 id="calendar-closed-title">Seasonally closed Places</h2>
+                <p>From Rates &amp; Closures. No separate verified record is needed for a normal winter closure.</p>
+            </div>
+            <span class="closure-count"><?= count($calendarClosed) ?> Places</span>
+        </header>
+        <div class="admin-panel-body closure-review-body">
+            <?php if (!$calendarClosed): ?>
+                <p>No seasonal closures found in the saved operating calendars.</p>
+            <?php else: ?>
+                <div class="closure-review-list">
+                    <?php foreach ($calendarClosed as $row): ?>
+                        <article class="closure-review-card is-active">
+                            <div class="closure-review-main">
+                                <div class="closure-review-title-row">
+                                    <div>
+                                        <div class="closure-review-pills">
+                                            <span class="closure-status-pill">Seasonally closed</span>
+                                            <?php if ($row['verified_override']): ?>
+                                                <span class="closure-review-pill">Also has a verified closure</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <h3><?= moderation_e($row['place_name']) ?></h3>
+                                        <p><?= moderation_e($row['state']) ?></p>
+                                    </div>
+                                    <div class="closure-review-actions">
+                                        <a class="admin-button is-muted" href="/campsite-pricing.php?place_id=<?= (int)$row['place_id'] ?>">Rates &amp; Closures</a>
+                                        <a class="admin-button is-muted" href="/place.php?id=<?= (int)$row['place_id'] ?>">Manage Place</a>
+                                    </div>
+                                </div>
+                                <div class="closure-review-facts">
+                                    <div><span>Next scheduled opening</span>
+                                        <strong><?= moderation_e($row['next_open']??'Not published') ?></strong>
+                                    </div>
+                                </div>
+                                <?php if ($row['verified_override']): ?>
+                                    <p>The verified closure takes precedence over the normal season.</p>
+                                <?php endif; ?>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
     </section>
 
     <section class="admin-panel closure-editor-panel" aria-labelledby="closure-editor-title">
@@ -226,7 +286,7 @@ require __DIR__ . '/_header.php';
                     </label>
 
                     <label class="closure-field closure-span-4">
-                        <span>Closure ends / automatically reopens</span>
+                        <span>Verified closure ends</span>
                         <input type="date" name="expected_reopening" value="<?= moderation_e($fieldValue('expected_reopening')) ?>">
                     </label>
 
@@ -261,7 +321,7 @@ require __DIR__ . '/_header.php';
         <header class="admin-panel-header closure-review-header">
             <div>
                 <p>Operating status calendar</p>
-                <h2 id="closure-review-title">Active, scheduled and finished closures</h2>
+                <h2 id="closure-review-title">Verified active, scheduled and finished closures</h2>
             </div>
             <span class="closure-count"><?= count($closed) ?> <?= count($closed) === 1 ? 'location' : 'locations' ?></span>
         </header>
@@ -285,7 +345,7 @@ require __DIR__ . '/_header.php';
                         $phaseLabel = [
                             'active' => 'Currently closed',
                             'scheduled' => 'Scheduled to close',
-                            'ended' => 'Automatically reopened',
+                            'ended' => 'Closure window ended',
                         ][$phase] ?? 'Open';
                         $statusLabel = ['temporary' => 'Temporary', 'seasonal' => 'Seasonal', 'permanent' => 'Permanent'][(string) $row['status']] ?? 'Closure';
                         ?>
@@ -312,6 +372,7 @@ require __DIR__ . '/_header.php';
                                         <a class="admin-button is-muted"
                                             href="/closed-places.php?edit=<?= (int) $row['id'] ?><?= $scopePlace ? '&amp;place_id=' . $scopePlaceId : '' ?>#closure-editor-title">Edit / verify</a>
                                         <a class="admin-button is-muted" href="/place.php?id=<?= (int) $row['place_id'] ?>">View Place</a>
+                                        <a class="admin-button is-muted" href="/campsite-pricing.php?place_id=<?= (int) $row['place_id'] ?>">Rates &amp; Closures</a>
                                     </div>
                                 </div>
 
@@ -321,7 +382,7 @@ require __DIR__ . '/_header.php';
                                         <strong><?= moderation_e((string) ($row['closure_began'] ?: 'Immediately')) ?></strong>
                                     </div>
                                     <div>
-                                        <span>Automatically reopens</span>
+                                        <span>Verified closure ends</span>
                                         <strong><?= moderation_e((string) ($row['expected_reopening'] ?: 'Not known')) ?></strong>
                                     </div>
                                     <div>

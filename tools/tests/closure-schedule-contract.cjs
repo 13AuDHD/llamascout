@@ -57,7 +57,16 @@ assert.match(admin, /\$fieldValue\('review_date'\)/,
     'Edit must populate review reminder separately');
 assert.match(admin, /js\/admin-closed-places\.js\?v=/,
     'The optional admin script must load from the main site with cache versioning');
-assert.match(admin, /Automatically reopened/);
+assert.match(admin, /Verified closure windows ended/,
+    'Ending a verified closure window must not claim that the operating season is open');
+assert.match(admin, /'ended' => 'Closure window ended'/);
+assert.doesNotMatch(admin, /Automatically reopened/);
+assert.match(admin, /llama_closure_admin_calendar_list\(/,
+    'Closed Places must read the managed calendar without writing duplicate closure records');
+assert.match(admin, /Next scheduled opening/);
+assert.match(admin, /The verified closure takes precedence over the normal season/);
+assert.match(map, /llama_closure_map_schedule_status\(/,
+    'Seasonal status must be shared by the map and Closed Places');
 assert.match(css, /\.closure-review-card\.is-ended/);
 assert.match(css, /\.closure-review-card\.is-scheduled/);
 
