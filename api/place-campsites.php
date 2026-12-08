@@ -83,29 +83,18 @@ try {
     // Only use IDs that survived the existing visibility restrictions.
     // Seasonal open/closed describes the normal schedule; verified closures
     // remain on the original is_closed / operating_status fields.
+    $today = llama_closure_local_today((string) ($place['state'] ?? ''));
     $seasonSelection = llama_public_season_selection(
-        $db, $placeId, $_GET['season'] ?? null
+        $db, $placeId, $_GET['season'] ?? null, $today
     );
     $season = $seasonSelection['selected'] ?? null;
-    if (is_array($season)) {
-        $siteStatuses = llama_public_season_site_statuses(
-            $db, $placeId, (int) $season['id'],
-            array_column($sites, 'id')
-        );
-        foreach ($sites as &$site) {
-            $site['seasonal_operating_status'] =
-                $siteStatuses[(int) ($site['id'] ?? 0)] ?? null;
-        }
-        unset($site);
-    } elseif (!empty($seasonSelection['seasons'])
-        && (string) ($_GET['season'] ?? '') !== '0') {
-        // A configured campground has no current operating season.
-        // This is seasonal unavailability, not a verified safety closure.
-        foreach ($sites as &$site) {
-            $site['seasonal_operating_status'] = 'closed';
-        }
-        unset($site);
+    $schedule = llama_public_effective_site_schedule(
+        $db, $placeId, $seasonSelection, array_column($sites, 'id'), $today
+    );
+    foreach ($sites as &$site) {
+        $site['seasonal_operating_status'] = $schedule['statuses'][(int) $site['id']] ?? null;
     }
+    unset($site);
 
     [$rateDoc, $rateDate] = llama_pricing_public_night(
         llama_pricing_document($db, $place), $season, $_GET['season'] ?? null
@@ -119,8 +108,11 @@ try {
         array_column($sites, 'id')
     );
     foreach ($sites as &$site) {
-        $site['reservation_method'] =
-            $bookingMethods[(int) ($site['id'] ?? 0)] ?? null;
+        $site['reservation_method'] = llama_season_effective_booking_method(
+            $schedule['season'], $site['seasonal_operating_status'] ?? null,
+            $bookingMethods[(int) ($site['id'] ?? 0)] ?? null,
+            !empty($site['is_closed'])
+        );
     }
     unset($site);
 
