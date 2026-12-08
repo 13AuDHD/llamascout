@@ -4720,13 +4720,30 @@ $check('M4-001 recurring Place seasons and overlap protection', static function 
     }
     $assert($rejectedInvalidDate, 'Impossible season dates must be rejected');
 
-    $rejectedDuplicate = false;
+    $spring = llama_season_definition(['id'=>11, 'name'=>'FCFS Season', 'start_mmdd'=>'04-01', 'end_mmdd'=>'05-14']);
+    $autumn = llama_season_definition(['id'=>12, 'name'=>'FCFS Season', 'start_mmdd'=>'10-01', 'end_mmdd'=>'10-31']);
+    $peak = llama_season_definition(['id'=>13, 'name'=>'Peak Season', 'start_mmdd'=>'05-15', 'end_mmdd'=>'09-30']);
+    llama_seasons_validate_schedule([$spring, $peak, $autumn]);
+    $assert(llama_season_for_date([$spring, $peak, $autumn], '2027-04-10')['id'] === 11, 'Spring FCFS keeps its own record');
+    $assert(llama_season_for_date([$spring, $peak, $autumn], '2027-10-10')['id'] === 12, 'Autumn FCFS keeps its own record');
+    $rejectedDuplicateOverlap = false;
     try {
-        llama_seasons_validate_schedule([$regular, llama_season_definition(['name' => 'regular season'])]);
+        llama_seasons_validate_schedule([$spring, array_replace($autumn, ['start_mmdd'=>'05-14'])]);
     } catch (InvalidArgumentException) {
-        $rejectedDuplicate = true;
+        $rejectedDuplicateOverlap = true;
     }
-    $assert($rejectedDuplicate, 'Duplicate names must be rejected');
+    $assert($rejectedDuplicateOverlap, 'Same-name overlapping dates must still be rejected');
+    $assert(llama_season_type_names() === ['peak'=>'Peak Season','fcfs'=>'FCFS Season','off'=>'Off Season'], 'Exactly three editor choices');
+    foreach (llama_season_type_names() as $name) {
+        $assert(llama_season_editor_name($name) === $name, 'Canonical name is accepted');
+    }
+    foreach (['', 'Operating season', 'Peak Seaseon', null, ['Peak Season']] as $badName) {
+        $rejected = false;
+        try { llama_season_editor_name($badName); } catch (InvalidArgumentException) { $rejected = true; }
+        $assert($rejected, 'Invalid editor season type is rejected');
+    }
+    $assert(llama_season_definition(['name'=>'Operating season'])['name']==='Operating season',
+        'Legacy and evidence-backed import definitions remain readable');
 });
 
 $check('Seasonal overrides cannot change permanent Site facts', static function () use ($assert): void {
