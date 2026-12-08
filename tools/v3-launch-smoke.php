@@ -804,6 +804,27 @@ $check('Operating calendar preserves gaps, verified closure precedence, and Plac
     $assert($undated['segments'][0]['state']==='unreported' && $undated['segments'][1]['start']==='2027-07-01','Undated closure must not invent historical start');
 });
 
+$check('Map operating status follows the same Place calendar as Rates & Closures', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/closure-map-status.php';
+    $seasons=[
+        ['id'=>1,'name'=>'FCFS Season','is_active'=>1,'start_mmdd'=>'05-01','end_mmdd'=>'05-14'],
+        ['id'=>2,'name'=>'Peak Season','is_active'=>1,'start_mmdd'=>'05-15','end_mmdd'=>'09-15'],
+        ['id'=>3,'name'=>'FCFS Season','is_active'=>1,'start_mmdd'=>'09-16','end_mmdd'=>'10-31'],
+        ['id'=>4,'name'=>'Off Season','is_active'=>1,'start_mmdd'=>'11-01','end_mmdd'=>'12-31'],
+    ];
+    $assert(llama_closure_map_schedule_status($seasons,[],'2026-12-08')==='seasonal','Off Season closes map Place');
+    $assert(llama_closure_map_schedule_status($seasons,[],'2027-04-30')==='seasonal','Managed gap closes map Place');
+    $assert(llama_closure_map_schedule_status($seasons,[],'2027-05-01')==='open','FCFS operating season opens schedule, not vacancy');
+    $assert(llama_closure_map_schedule_status($seasons,[],'2027-09-16')==='open','Second FCFS period');
+    $assert(llama_closure_map_schedule_status($seasons,[2=>['closed'=>true]],'2027-07-01')==='seasonal','Explicit seasonal Place closure');
+    $assert(llama_closure_map_schedule_status([],[],'2026-12-08')==='unknown','No schedule is unknown, not open or closed');
+    $assert(llama_closure_map_schedule_status([['id'=>5,'name'=>'Peak Season','is_active'=>1]],[],'2026-12-08')==='unknown','Undated report view does not establish closure');
+    $dated=[['id'=>6,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-06-01','ends_on'=>'2027-08-31']];
+    $assert(llama_closure_map_schedule_status($dated,[],'2027-06-01')==='open' && llama_closure_map_schedule_status($dated,[],'2027-09-01')==='seasonal','Year-specific dates');
+    $src=file_get_contents(dirname(__DIR__).'/app/closure-map-status.php');
+    $assert(strpos($src,'foreach (llama_closure_map_schedules')<strpos($src,'SELECT c.place_id'),'Verified closure overlay comes after schedule');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
