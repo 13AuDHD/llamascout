@@ -18,6 +18,36 @@ $assert = static function (bool $condition, string $why): void {
     if (!$condition) throw new RuntimeException($why);
 };
 
+$check('Arizona State Park diagnostic is bounded and read-only', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    require_once $root.'/app/state-park-probe.php';
+    $date=(new DateTimeImmutable('today',new DateTimeZone('America/Phoenix')))->format('Y-m-d');
+    $r=llama_az_probe_request('units',null,123,$date);
+    $assert($r['url']==='https://azrdr.usedirect.com/azrdr/rdr/search/grid' && $r['method']==='POST','Fixed public grid endpoint');
+    $assert($r['body']['FacilityId']===123 && $r['body']['WebOnly']===false
+        && $r['body']['InSeasonOnly']===false && $r['body']['AvailableUnitsOnly']===false,'No availability-only filter');
+    $photo=llama_az_probe_request('park_photo',7);
+    $assert($photo['method']==='HEAD' && $photo['url']==='https://azstateparks.com/reserve/images/Arizona/ParkImages/Place/7.jpg','Photo probe does not download');
+    foreach (['https://evil.example', '0','1/../../',[]] as $bad) {
+        $rejected=false;
+        try { llama_az_probe_request('details',$bad); } catch (InvalidArgumentException $e) { $rejected=true; }
+        $assert($rejected,'Arbitrary upstream URL and malformed IDs rejected');
+    }
+    $catalog=[['PlaceId'=>7,'FacilityId'=>2,'Name'=>'Cabins'],['PlaceId'=>8,'FacilityId'=>3,'Name'=>'Other park']];
+    $assert(count(llama_az_probe_rows($catalog,'facilities','',7))===1,'Only facilities under selected park');
+    $units=['Facility'=>['Units'=>['4'=>['UnitId'=>4,'Name'=>'Cabin 4','IsAda'=>false,'Slices'=>['booking'],'VehicleLength'=>0],
+        '5'=>['UnitId'=>5,'Name'=>'Site 5','AvailableCount'=>0]]]];
+    $rows=llama_az_probe_rows($units,'units','',7);
+    $assert(count($rows)===2 && $rows[0]['IsAda']===false && $rows[0]['VehicleLength']===0
+        && !isset($rows[0]['Slices'],$rows[1]['AvailableCount']), 'Retain metadata including zero/false and nonavailable units; exclude booking slices');
+    $page=file_get_contents($root.'/admin/state-park-probe.php');
+    $assert(strpos($page,'moderation_require_admin()')<strpos($page,'llama_az_probe_fetch(')
+        && strpos($page,'moderation_verify_csrf(')<strpos($page,'llama_az_probe_fetch('),'Admin and CSRF precede outbound request');
+    $client=file_get_contents($root.'/app/state-park-probe.php');
+    $assert(str_contains($client,'CURLOPT_FOLLOWLOCATION=>false') && str_contains($client,'CURLOPT_TIMEOUT=>10')
+        && str_contains($client,'2 * 1024 * 1024'),'No redirects; bounded time and response size');
+});
+
 $ruleUsesOnlyType = null;
 $ruleUsesOnlyType = static function (array $rule) use (&$ruleUsesOnlyType): bool {
     if (isset($rule['rules'])) {
