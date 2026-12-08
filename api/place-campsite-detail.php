@@ -283,8 +283,9 @@ try {
 
 
     $seasonSpecificSources = [];
+    $today = llama_closure_local_today((string) ($place['state'] ?? ''));
     $seasonState = llama_public_season_selection(
-        $db, $placeId, $_GET['season'] ?? null
+        $db, $placeId, $_GET['season'] ?? null, $today
     );
     $activeSeason = $seasonState['selected'] ?? null;
     if (is_array($activeSeason)) {
@@ -296,16 +297,15 @@ try {
         );
         $currentAnswers = $seasonalSite['answers'];
         $seasonSpecificSources = (array) ($seasonalSite['sources'] ?? []);
-        $seasonSiteStatuses = llama_public_season_site_statuses(
-            $db, $placeId, $seasonId, [$campsiteId]
-        );
-        $site['seasonal_operating_status'] =
-            $seasonSiteStatuses[$campsiteId] ?? null;
-    } elseif (!empty($seasonState['seasons'])
-        && (string) ($_GET['season'] ?? '') !== '0') {
-        // No active season: do not show this Site as currently open.
-        $site['seasonal_operating_status'] = 'closed';
     }
+    $schedule = llama_public_effective_site_schedule($db, $placeId, $seasonState, [$campsiteId], $today);
+    $site['seasonal_operating_status'] = $schedule['statuses'][$campsiteId] ?? null;
+    $booking = llama_public_site_booking_methods($db, $placeId,
+        isset($schedule['season']['id']) ? (int) $schedule['season']['id'] : null, [$campsiteId]);
+    $site['reservation_method'] = llama_season_effective_booking_method(
+        $schedule['season'], $site['seasonal_operating_status'], $booking[$campsiteId] ?? null,
+        !empty($site['is_closed'])
+    );
 
 
 

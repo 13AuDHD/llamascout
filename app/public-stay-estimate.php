@@ -84,7 +84,8 @@ function llama_stay_nights(array $request, array $seasons, array $closures,
             'season_id' => $seasonId,
             'values' => $facts['values'],
             'operating_status' => llama_stay_night_status($closures, $date, $today, $dated,
-                $seasonId, $facts['site_status'] ?? null, !empty($facts['place_closed'])),
+                $seasonId, $facts['site_status'] ?? null,
+                llama_season_place_closed($selected, $dated, !empty($facts['place_closed']))),
         ];
     }
     return $nights;
