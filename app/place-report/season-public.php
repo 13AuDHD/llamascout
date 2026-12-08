@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/place-report.php';
 require_once __DIR__ . '/current-answers.php';
 require_once __DIR__ . '/season-answers.php';
+require_once dirname(__DIR__) . '/operating-calendar.php';
 
 /**
  * A selection changes the presentation of a canonical Scout Report.
@@ -198,6 +199,30 @@ function llama_public_season_site_statuses(
     return $statuses;
 }
 
+
+/** Resolve normal schedule for visible Site IDs in a single batch.
+ * Normal report selection changes report content, not the current schedule.
+ */
+function llama_public_effective_site_schedule(PDO $db, int $placeId, array $selection,
+    array $visibleSiteIds, string $today): array
+{
+    $seasons = $selection['seasons'] ?? [];
+    $season = $selection['selected'] ?? llama_season_for_date($seasons, $today);
+    $dated = llama_operating_calendar_has_dated_seasons($seasons);
+    $facts = $season ? llama_operating_calendar_facts($db, $placeId) : [];
+    $reportedClosed = $season && !empty($facts[(int) $season['id']]['closed']);
+    $raw = $season ? llama_public_season_site_statuses($db, $placeId,
+        (int) $season['id'], $visibleSiteIds) : [];
+    $statuses = [];
+    foreach ($visibleSiteIds as $id) {
+        $id = (int) $id;
+        if ($id > 0) {
+            $statuses[$id] = llama_season_effective_site_status($season, $dated,
+                $raw[$id] ?? null, $reportedClosed);
+        }
+    }
+    return ['season' => $season, 'statuses' => $statuses];
+}
 
 /**
  * Explicit seasonal reservation methods for the supplied, already-authorized
