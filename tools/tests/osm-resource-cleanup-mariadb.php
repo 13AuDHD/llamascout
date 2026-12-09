@@ -48,7 +48,7 @@ $db->prepare('UPDATE resources SET is_active=0 WHERE id=?')->execute([$archived]
 $db->prepare("UPDATE resource_services SET fee_description='Manual fee' WHERE resource_id=?")->execute([$manualService]);
 for ($i=5014;$i<=5113;$i++) $fixture($i,'potable_water',['potable_water']);
 $assert(llama_osm_cleanup_status($db,$region)['ready'],'Completed classified snapshot ready');
-$assert(llama_osm_cleanup_status($db,'alaska')['status']==='missing','Missing state reported');
+$assert(llama_osm_cleanup_status($db,'hawaii')['status']==='missing','Missing state reported');
 $db->prepare("UPDATE osm_resource_import_jobs SET status='error',message='State exceeds the configured 50,000 point-record limit.' WHERE region=?")->execute([$region]);
 $blocked=llama_osm_cleanup_status($db,$region);
 $assert(!$blocked['ready'] && $blocked['status']==='error' && str_contains($blocked['message'],'50,000'),'Actual refresh failure reported');
