@@ -11,14 +11,14 @@
     const save = form.querySelector('[data-season-bulk-save]');
     const selectVisible = form.querySelector('[data-season-bulk-select-visible]');
     const clear = form.querySelector('[data-season-bulk-clear]');
-    const limit = 250;
+    const limit = 500;
     const boxes = items.map(item => item.querySelector('input[type="checkbox"]'))
         .filter(Boolean);
 
     const selected = () => boxes.filter(box => box.checked);
     const updateCount = () => {
         const n = selected().length;
-        count.textContent = n + ' selected' + (n >= limit ? ' (maximum 250)' : '');
+        count.textContent = n + ' selected' + (n >= limit ? ' (maximum 500)' : '');
         save.disabled = n === 0 || n > limit;
     };
     const applySearch = () => {
