@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/place-report.php';
 require_once __DIR__ . '/current-answers.php';
 require_once __DIR__ . '/season-answers.php';
 require_once dirname(__DIR__) . '/operating-calendar.php';
+require_once __DIR__ . '/site-booking.php';
 
 /**
  * A selection changes the presentation of a canonical Scout Report.
@@ -224,16 +225,36 @@ function llama_public_effective_site_schedule(PDO $db, int $placeId, array $sele
     return ['season' => $season, 'statuses' => $statuses];
 }
 
+/** Effective editor/public summary method. Normal booking facts are inherited
+ * only when no seasonal Site answer exists; explicit unknown blocks fallback.
+ * An operating status of open alone says nothing about booking or vacancy.
+ */
+function llama_season_booking_status(array $season, ?string $operating, ?array $answer,
+    ?string $normalMethod, array $facts=[]): string
+{
+    if (llama_season_place_closed($season,false,($facts['closed']??false)===true) || $operating==='closed') return 'unavailable';
+    if (llama_season_operating_type($season)==='fcfs') return 'fcfs';
+    $value=$answer===null ? ($facts['method']??$normalMethod)
+        : (($answer['state']??'')==='answered' ? ($answer['value']??null) : null);
+    return match ($value) {
+        'reservable'=>'reservable', 'first_come'=>'fcfs', 'not_reservable'=>'available',
+        default=>'unknown',
+    };
+}
+
 /**
- * Explicit seasonal reservation methods for the supplied, already-authorized
- * overnight Site IDs. No inference from a blank, inherited or Unknown answer.
- * This describes normal operating policies, not real-time availability.
+ * Effective seasonal reservation methods for supplied, already-authorized
+ * Site IDs. This describes normal operating policies, not real-time availability.
  */
 function llama_season_site_reservation_snapshot(PDO $db, int $placeId, int $seasonId, array $siteIds): array
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $siteIds),
         static fn (int $id): bool => $id > 0)));
     sort($ids, SORT_NUMERIC);
+    if (!$ids) return [];
+    $season=llama_season_verified_place($db,$placeId,$seasonId);
+    $facts=llama_operating_calendar_facts($db,$placeId)[$seasonId]??[];
+    $normal=llama_public_site_booking_methods($db,$placeId,null,$ids);
     $operating = llama_public_season_site_statuses($db, $placeId, $seasonId, $ids);
     $methods = [];
     foreach (array_chunk($ids, 400) as $batch) {
@@ -253,12 +274,9 @@ function llama_season_site_reservation_snapshot(PDO $db, int $placeId, int $seas
     $result = [];
     foreach ($ids as $id) {
         $answer = $methods[$id] ?? null;
-        $value = ($answer['state'] ?? '') === 'answered' ? $answer['value'] : null;
-        $status = ($operating[$id] ?? '') === 'closed' ? 'unavailable' : match ($value) {
-            'reservable' => 'reservable', 'first_come' => 'fcfs',
-            'not_reservable' => 'available', default => 'unknown',
-        };
-        $result[$id] = ['status' => $status, 'operating' => $operating[$id] ?? null, 'answer' => $answer];
+        $status=llama_season_booking_status($season,$operating[$id]??null,$answer,$normal[$id]??null,$facts);
+        $result[$id] = ['status' => $status, 'operating' => $operating[$id] ?? null, 'answer' => $answer,
+            'normal_method'=>$normal[$id]??null];
     }
     return $result;
 }
