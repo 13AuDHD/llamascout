@@ -360,6 +360,18 @@ function llama_place_report_approved_compound_questions(): array
                 'place_closing_time' => ['role'=>'end','label'=>'Closes'],
             ],
         ],
+        'place_gate_access' => [
+            'label' => 'Place Gate Access',
+            'group' => 'operating',
+            'page' => 'place',
+            'accent_role' => 'place',
+            'components' => [
+                'place_entrance_gate' => ['role'=>'presence','label'=>'Gated'],
+                'place_gate_access_type' => ['role'=>'mode','label'=>'Access type'],
+                'place_gate_opening_time' => ['role'=>'start','label'=>'Opens'],
+                'place_gate_closing_time' => ['role'=>'end','label'=>'Closes'],
+            ],
+        ],
     ];
 }
 
