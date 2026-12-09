@@ -3631,7 +3631,6 @@ $check('Place Fees and Reservations dependencies match owner review', static fun
     llama_place_report_add_rules_service_fields($add, ['0' => 'On site']);
 
     foreach ([
-        'reservation_url' => 'reservation_required',
         'reservation_fee' => 'reservation_required',
         'membership_url' => 'membership_required',
         'membership_fee' => 'membership_required',
@@ -4530,9 +4529,13 @@ $check('Fees and Reservations renders on Site with reviewed ownership preserved'
             'Fees & Reservations question left the shared pricing layout group: ' . $key);
     }
 
+    foreach (['reservation_url','extra_vehicle_fee'] as $retired) {
+        $assert(!isset($fields[$retired]) && llama_report_question($retired)===null,'Retired duplicate is not an active question: '.$retired);
+    }
+    $assert(isset($fields['contact_reservations_url']),'Basic reservations link remains available');
     $assert(($fields['fee']['report_scope_group'] ?? '') === 'place',
         'Base Camping Fee should remain Place-only');
-    foreach (['extra_vehicle_fee', 'discounts_available', 'membership_required',
+    foreach (['discounts_available', 'membership_required',
         'membership_fee', 'membership_url', 'parking_entrance_required', 'parking_entrance_fee'] as $key) {
         $assert(($fields[$key]['report_scopes'] ?? []) === ['site']
             && ($fields[$key]['scope_inheritance'] ?? '') === 'none',
@@ -4541,7 +4544,6 @@ $check('Fees and Reservations renders on Site with reviewed ownership preserved'
     foreach ([
         'reservation_required',
         'reservation_fee',
-        'reservation_url',
         'check_in_required',
         'check_in_begins',
         'check_out_required',
@@ -5280,7 +5282,7 @@ $check('Rates & Closures keeps Site discounts out of the Place writer', static f
         'parking_entrance_required','parking_entrance_fee'] as $key) {
         $assert(!isset($fields[$key]), 'Site-only fee must not be editable through Place pricing facts: '.$key);
     }
-    foreach (['reservation_required','reservation_url','reservation_fee'] as $key) {
+    foreach (['reservation_required','reservation_fee'] as $key) {
         $assert(isset($fields[$key]), 'Expected approved Place fact missing: ' . $key);
     }
     $input = admin_cpr_report_input(['reservation_required' => ['state'=>'answered','value'=>false]]);
@@ -5963,11 +5965,8 @@ $check('Owner matrix Fees and Reservations and Rules and Restrictions', static f
     ];
     $assert($types === array_keys(llama_place_report_place_types()), 'Matrix column order changed');
     $groups = [
-        ['011111011110000000101111', [
-            'extra_vehicle_fee',
-        ]],
         ['111100011110000000101111', [
-            'reservation_required', 'reservation_fee', 'reservation_url',
+            'reservation_required', 'reservation_fee',
         ]],
         ['011100011010000000100101', [
             'membership_required', 'membership_fee', 'membership_url',
@@ -6048,7 +6047,7 @@ $check('Owner matrix Fees and Reservations and Rules and Restrictions', static f
     }
     $base = ['type' => 'developed-campground'] + $parents;
     $cases = [
-        ['reservation_required', '0', ['reservation_fee', 'reservation_url']],
+        ['reservation_required', '0', ['reservation_fee']],
         ['membership_required', '0', ['membership_fee', 'membership_url']],
         ['parking_entrance_required', '0', ['parking_entrance_fee']],
         ['check_in_required', '0', ['check_in_begins']],
