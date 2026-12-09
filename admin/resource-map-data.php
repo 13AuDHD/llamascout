@@ -176,6 +176,7 @@ require __DIR__ . '/_header.php';
         <p>Run <code>20261127_osm_resource_publication.sql</code> in the primary database to enable publication. Existing imports are preserved.</p>
     <?php else: ?>
         <p><strong><?= number_format($publicationCounts['published']) ?> Resources published</strong> · <?= number_format($publicationCounts['review']) ?> held for review.</p>
+        <p>Standalone OSM drinking-water points stay in reference data; they are not confirmed water-fill stations. Explicit potable water on other eligible features remains a secondary service.</p>
         <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and Places are never overwritten. Choose Previously held · nationwide to recheck old proximity holds against the current imported snapshots. Previously published identities and archived Resources are not republished.</p>
         <form method="post" action="/resource-map-data.php#resource-publication" data-publication-preview>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
@@ -183,14 +184,14 @@ require __DIR__ . '/_header.php';
             <label>Scope <select name="publication_region"><?php foreach ($publicationRegions as $slug=>$name): ?>
                 <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
             <?php endforeach; ?></select></label>
-            <label>Service <select name="publication_category"><option value="" <?= $publicationCategory===''?'selected':'' ?>>All seven priority services</option>
+            <label>Service <select name="publication_category"><option value="" <?= $publicationCategory===''?'selected':'' ?>>All publishable services</option>
                 <?php foreach (llama_osm_publication_categories() as $key=>$type): ?>
-                    <option value="<?= $e($key) ?>" <?= $publicationCategory===$key?'selected':'' ?>><?= $e($priorities[$key]) ?></option>
+                    <option value="<?= $e($key) ?>" <?= $publicationCategory===$key?'selected':'' ?>><?= $e($key==='potable_water'?'Potable water (attached to another service)':$priorities[$key]) ?></option>
                 <?php endforeach; ?>
             </select></label>
             <button class="admin-button">Preview candidates</button>
         </form>
-        <p>Showing <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all seven priority services') ?>.</p>
+        <p>Showing <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all publishable services') ?>.</p>
         <?php if ($publicationRows): ?>
         <form method="post" action="/resource-map-data.php#resource-publication">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
@@ -211,7 +212,7 @@ require __DIR__ . '/_header.php';
             <button class="admin-button is-primary" name="action" value="publish_resources">Publish selected eligible Resources</button>
         </form>
         <?php else: ?>
-            <p>No undecided candidates match <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all seven priority services') ?>.</p>
+            <p>No undecided candidates match <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all publishable services') ?>.</p>
         <?php endif; ?>
         <?php if ($publicationRows): ?>
             <div data-resource-bulk-publication data-region="<?= $e($publicationRegion) ?>" data-category="<?= $e($publicationCategory) ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
