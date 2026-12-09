@@ -773,7 +773,7 @@ require __DIR__ . '/_header.php';
         <p class="cpr-muted">A specific-year season applies only during those exact
            dates. Check Repeat annually for recurring MM-DD dates.
            The same season type can be used for separate, non-overlapping dates.
-           Off Season and dates outside all operating seasons are closed.
+           Closed seasons and dates outside all operating seasons are closed.
            Existing Site rates stay attached when dates or season types change.</p>
         <div class="cpr-holiday-actions">
             <button type="button" class="cpr-ghost" id="cpr-season-cancel">Cancel</button>

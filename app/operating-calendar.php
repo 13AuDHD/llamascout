@@ -8,7 +8,7 @@ require_once __DIR__ . '/operating-closures.php';
 function llama_season_place_closed(?array $season, bool $hasDatedSeasons, bool $reportedClosed = false): bool
 {
     return $reportedClosed || ($season === null ? $hasDatedSeasons
-        : llama_season_operating_type($season) === 'off');
+        : llama_season_operating_type($season) === 'closed');
 }
 
 /** Normal operating status only; verified closures and live occupancy are separate. */

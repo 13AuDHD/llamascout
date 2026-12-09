@@ -185,7 +185,7 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
 {
     // Select the effective weekday/weekend/holiday row separately for each
     // Place season. A Site-only row for Peak must not hide an inherited
-    // general rate in Off-Season.
+    // general rate during a Closed season.
     $rateConflict = false;
     $ratesBySeason = [];
     foreach ($seasons as $season) {
