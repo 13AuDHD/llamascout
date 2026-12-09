@@ -176,7 +176,7 @@ require __DIR__ . '/_header.php';
         <p>Run <code>20261127_osm_resource_publication.sql</code> in the primary database to enable publication. Existing imports are preserved.</p>
     <?php else: ?>
         <p><strong><?= number_format($publicationCounts['published']) ?> Resources published</strong> · <?= number_format($publicationCounts['review']) ?> held for review.</p>
-        <p>Standalone OSM drinking-water points stay in reference data; they are not confirmed water-fill stations. Explicit potable water on other eligible features remains a secondary service.</p>
+        <p>Standalone OSM drinking-water points and unspecified-access waste stay in reference data. Refresh source snapshots to discover mapped Water Fill, Bottle Refill and explicitly public waste disposal. Existing published Resources are unchanged.</p>
         <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and Places are never overwritten. Choose Previously held · nationwide to recheck old proximity holds against the current imported snapshots. Previously published identities and archived Resources are not republished.</p>
         <form method="post" action="/resource-map-data.php#resource-publication" data-publication-preview>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
