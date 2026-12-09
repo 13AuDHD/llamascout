@@ -154,6 +154,8 @@ assert.doesNotMatch(availabilityBranch, /(?:UPDATE|INSERT INTO|DELETE FROM)\s+pl
 assert.doesNotMatch(pricingBranch, /llama_season_save_target_answers\(/);
 has(availabilityBranch, 'llama_season_save_target_answers(', 'Only nonblank availability updates reservation methods');
 has(seasonPublic, "'first_come' => 'fcfs'", 'Read canonical reservation method');
+has(seasonPublic, 'llama_public_site_booking_methods($db,$placeId,null,$ids)', 'Reuse approved normal Site booking methods');
+has(service, 'llama_season_booking_status(', 'Single editor shares booking precedence with bulk picker');
 has(publicReport, "'/place/reservation-methods.php'", 'Show breakdown in Fees and Reservations');
 has(reservationMethods, 'llama_site_is_public(', 'No restricted Site counts');
 has(reservationMethods, 'llama_season_site_reservation_snapshot(', 'Shared seasonal method read model');
