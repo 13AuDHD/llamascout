@@ -10,18 +10,42 @@ const LLAMA_OSM_CLEANUP_BATCH=100;
  * new classifier row distinguishes these snapshots from pre-classification
  * imports. Old area records retained by the browser importer are not eligible.
  */
-function llama_osm_cleanup_snapshot(PDO $db,string $region): array
+function llama_osm_cleanup_status(PDO $db,string $region): array
 {
-    if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a state.');
-    $stmt=$db->prepare("SELECT batch_id,snapshot_date FROM osm_resource_import_jobs WHERE region=? AND status='complete'");
+    $name=llama_osm_resource_states()[$region] ?? null;
+    if (!$name) throw new InvalidArgumentException('Select a state.');
+    $stmt=$db->prepare('SELECT * FROM osm_resource_import_jobs WHERE region=?');
     $stmt->execute([$region]);
     $job=$stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$job || !$job['snapshot_date']) throw new RuntimeException('Complete a state source refresh before cleanup.');
-    $stmt=$db->prepare("SELECT 1 FROM osm_nearest_services WHERE region=? AND osm_type='node' AND snapshot_date=?
-        AND service_type IN ('water_fill','bottle_refill','public_trash') LIMIT 1");
-    $stmt->execute([$region,$job['snapshot_date']]);
-    if (!$stmt->fetchColumn()) throw new RuntimeException('No newly classified point data found. Refresh this state first.');
-    return $job;
+    $status=$job['status'] ?? 'missing';
+    $ready=false;
+    if ($status==='complete' && !empty($job['snapshot_date'])) {
+        $stmt=$db->prepare("SELECT 1 FROM osm_nearest_services WHERE region=? AND osm_type='node' AND snapshot_date=?
+            AND service_type IN ('water_fill','bottle_refill','public_trash') LIMIT 1");
+        $stmt->execute([$region,$job['snapshot_date']]);
+        $ready=(bool)$stmt->fetchColumn();
+    }
+    $local=$status==='importing' && ($job['import_mode'] ?? 'local')!=='browser';
+    $message=match (true) {
+        $ready => $name.' ready for cleanup.',
+        $status==='error' => $name.': '.($job['message'] ?: 'Refresh failed.'),
+        $status==='queued' => $name.' refresh queued.',
+        $local => $name.' is being imported by the local worker.',
+        $status==='importing' => $name.' refresh in progress.',
+        $status==='complete' => $name.' snapshot lacks the new water/trash classifications.',
+        default => $name.' needs a source refresh.',
+    };
+    return ['ready'=>$ready,'status'=>$status,'message'=>$message,'local'=>$local,
+        'batch_id'=>$job['batch_id'] ?? '', 'snapshot_date'=>$job['snapshot_date'] ?? null,
+        'rows'=>(int)($job['received_rows'] ?? 0),
+        'percent'=>!empty($job['source_bytes']) ? min(100,(int)floor(100*(int)$job['source_offset']/(int)$job['source_bytes'])) : 0];
+}
+
+function llama_osm_cleanup_snapshot(PDO $db,string $region): array
+{
+    $state=llama_osm_cleanup_status($db,$region);
+    if (!$state['ready']) throw new RuntimeException($state['message']);
+    return $state;
 }
 
 /** Conservative protection: no edits to Resource, services, or submitted/attached content. */
