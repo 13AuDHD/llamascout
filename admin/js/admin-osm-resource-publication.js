@@ -65,17 +65,20 @@
     const root=document.querySelector('[data-osm-cleanup]');
     if (!root) return;
     const region=root.querySelector('[data-cleanup-region]');
+    const refresh=root.querySelector('[data-cleanup-refresh]');
     const preview=root.querySelector('[data-cleanup-preview]');
     const apply=root.querySelector('[data-cleanup-apply]');
     const pause=root.querySelector('[data-cleanup-pause]');
     const status=root.querySelector('[data-cleanup-status]');
-    let running=false,pending=false,timer=null,ready=false,mode='',cursor=0,batch='',scope='';
+    let running=false,pending=false,timer=null,ready=false,mode='',cursor=0,batch='',scope='',state=null,retries=0;
     let totals={archived:0,reclassified:0,kept:0,preserved:0};
     function controls() {
         const busy=running||pending;
         region.disabled=busy;
-        preview.disabled=busy;
-        apply.disabled=busy||!ready||scope!==region.value;
+        refresh.disabled=busy||!state||state.ready||state.local;
+        refresh.textContent=state&&['queued','importing'].includes(state.status)?'Resume '+region.options[region.selectedIndex].text:'Refresh '+region.options[region.selectedIndex].text;
+        preview.disabled=busy||!state?.ready;
+        apply.disabled=busy||!ready||!state?.ready||scope!==region.value;
         pause.disabled=!running;
     }
     function summary() {
@@ -88,18 +91,55 @@
         status.textContent=message;
         controls();
     }
+    async function request(action,extra={}) {
+        const response=await fetch('/resource-publication-step.php',{
+            method:'POST',credentials:'same-origin',cache:'no-store',
+            headers:{Accept:'application/json'},
+            body:new URLSearchParams({region:scope,csrf_token:root.dataset.csrf,cleanup_mode:action,...extra})
+        });
+        const data=await response.json();
+        if (!response.ok||!data.ok) {
+            const error=new Error(data.error||'Request failed.');
+            error.retry=!!data.retry;
+            throw error;
+        }
+        return data;
+    }
+    function stateMessage(data) {
+        return data.status==='importing'&&!data.local
+            ? data.message+' '+data.percent+'% · '+data.rows.toLocaleString()+' records.'
+            : data.message;
+    }
+    async function checkStatus() {
+        scope=region.value;
+        ready=false;batch='';state=null;pending=true;
+        status.textContent='Checking '+region.options[region.selectedIndex].text+'…';
+        controls();
+        try {
+            state=await request('status');
+            status.textContent=stateMessage(state);
+        } catch(error) {
+            status.textContent=error.message;
+        } finally { pending=false;controls(); }
+    }
     async function step() {
         if (!running||pending) return;
         pending=true;
         controls();
         try {
-            const response=await fetch('/resource-publication-step.php',{
-                method:'POST',credentials:'same-origin',cache:'no-store',
-                headers:{Accept:'application/json'},
-                body:new URLSearchParams({region:scope,csrf_token:root.dataset.csrf,cleanup_mode:mode,cursor:String(cursor),batch})
-            });
-            const data=await response.json();
-            if (!response.ok||!data.ok) throw new Error(data.error||'Cleanup failed.');
+            if (mode==='refresh') {
+                state=await request('refresh_step');
+                retries=0;
+                if (state.ready||!['queued','importing'].includes(state.status)||state.local) {
+                    stop(stateMessage(state));
+                    return;
+                }
+                if (!running) { stop('Paused. '+stateMessage(state)); return; }
+                status.textContent=stateMessage(state);
+                timer=setTimeout(step,1250);
+                return;
+            }
+            const data=await request(mode,{cursor:String(cursor),batch});
             batch=data.batch;
             cursor=Number(data.cursor);
             for (const key of Object.keys(totals)) totals[key]+=Number(data[key])||0;
@@ -108,21 +148,41 @@
                 stop((mode==='preview'?'Preview complete. Would be: ':'Cleanup complete. ')+summary());
                 return;
             }
-            if (!running) { stop('Paused. '+summary()+' Preview again to resume.'); return; }
+            if (!running) { stop('Paused. '+summary()); return; }
             status.textContent=(mode==='preview'?'Preview: ':'Cleanup: ')+summary();
             timer=setTimeout(step,1000);
         } catch (error) {
+            if (mode==='refresh'&&error.retry&&running&&retries<4) {
+                retries++;
+                status.textContent=error.message;
+                timer=setTimeout(step,5000*retries);
+                return;
+            }
             ready=false;
-            stop(error.message+' Earlier committed changes are saved. Preview again.');
-        } finally {
-            pending=false;
-            controls();
-        }
+            try { state=await request('status'); } catch (_) { state=null; }
+            stop(error.message+(mode==='apply'?' Earlier committed changes are saved.':''));
+        } finally { pending=false;controls(); }
+    }
+    async function startRefresh() {
+        if (running||pending||!state||state.ready||state.local) return;
+        mode='refresh';ready=false;scope=region.value;retries=0;running=true;pending=true;
+        controls();
+        try {
+            state=await request('refresh');
+            status.textContent=stateMessage(state);
+            if (!running||state.ready||!['queued','importing'].includes(state.status)||state.local) {
+                stop(stateMessage(state));
+                return;
+            }
+            timer=setTimeout(step,1250);
+        } catch (error) {
+            stop(error.message);
+        } finally { pending=false;controls(); }
     }
     function start(nextMode) {
-        if (running||pending) return;
+        if (running||pending||!state?.ready) return;
         if (nextMode==='apply'&&(!ready||scope!==region.value)) return;
-        if (nextMode==='apply'&&!window.confirm('Apply the previewed cleanup to '+region.options[region.selectedIndex].text+'? Archived records are retained.')) return;
+        if (nextMode==='apply'&&!window.confirm('Apply cleanup to '+region.options[region.selectedIndex].text+'?')) return;
         mode=nextMode;
         if (mode==='preview') { batch=''; scope=region.value; }
         ready=false;cursor=0;
@@ -132,9 +192,10 @@
         controls();
         step();
     }
-    region.addEventListener('change',()=>{ ready=false;batch='';status.textContent='';controls(); });
+    region.addEventListener('change',checkStatus);
+    refresh.addEventListener('click',startRefresh);
     preview.addEventListener('click',()=>start('preview'));
     apply.addEventListener('click',()=>start('apply'));
-    pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+summary()+' Preview again to resume.');});
-    controls();
+    pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+(mode==='refresh'?'Resume the state refresh.':summary()));});
+    checkStatus();
 })();
