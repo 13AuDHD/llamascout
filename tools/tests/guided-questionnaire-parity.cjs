@@ -26,6 +26,12 @@ const fixtures = {place:renderFixture('place'),site:renderFixture('site')};
         input.value='27.5';
         assert.equal(input.valueAsNumber,27.5);
         assert.ok(input.checkValidity(), 'Decimal length must remain valid');
+        input.value='27.54';
+        assert.ok(input.checkValidity(), 'Two decimals accepted');
+        input.value='27.54321987654321';
+        assert.equal(input.validity.stepMismatch,true,'Excess decimal precision rejected');
+        input.value='1000.01';
+        assert.equal(input.validity.rangeOverflow,true,'Maximum length enforced');
     }
 }
 
