@@ -953,11 +953,21 @@ $check('Place Gate Access combines normal access policy and scheduled hours', st
         'place_gate_opening_time'=>'07:00','place_gate_closing_time'=>'22:00']];
     $summary=llama_place_report_gate_access_card($data,$fields);
     $assert($summary['value']==='7 AM to 10 PM' && $summary['state']==='answered' && $summary['keys']===$keys,'Scheduled gate range');
-    foreach (['always_open'=>'Normally left open','closed'=>'Gate closed','code_key'=>'Code or key required','staff'=>'Staff-controlled'] as $mode=>$label) {
+    foreach (['always_open'=>'Normally left open','seasonally_closed'=>'Seasonally closed','unlocked'=>'Gate unlocked','code_key'=>'Code or key required','staff'=>'Staff-controlled'] as $mode=>$label) {
         $data['rules']['place_gate_access_type']=$mode;
         $summary=llama_place_report_gate_access_card($data,$fields);
         $assert($summary['value']===$label && $summary['keys']===array_slice($keys,0,2),'Non-scheduled policy hides dormant times: '.$mode);
     }
+    $gateField=$fields['place_gate_access_type'];
+    $assert(!isset($gateField['options']['closed'],$gateField['options']['locked']) && !array_key_exists('closed',$gateField['options']) && !array_key_exists('locked',$gateField['options']),'Remove ambiguous and redundant gate options');
+    foreach (['seasonally_closed','unlocked'] as $mode) {
+        $assert(llama_place_report_parse_answer($gateField,$mode)['value']===$mode,
+            'New access type is a valid canonical answer: '.$mode);
+    }
+    $data['rules']['place_gate_access_type']='closed';
+    $summary=llama_place_report_gate_access_card($data,$fields);
+    $assert($summary['state']==='unanswered' && $summary['value']==='Gated; access type not provided',
+        'Do not infer an unlocked gate from the obsolete ambiguous answer');
     $data['rules']['place_entrance_gate']=false;
     $summary=llama_place_report_gate_access_card($data,$fields);
     $assert($summary['value']==='No entrance gate' && $summary['keys']===[$keys[0]],'No gate suppresses stale access and hours');
