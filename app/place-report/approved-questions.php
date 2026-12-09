@@ -386,6 +386,19 @@ function llama_place_report_approved_compound_questions(): array
                 'approach_gate_closes' => ['role'=>'end','label'=>'Closes'],
             ],
         ],
+        'quiet_hours' => [
+            'label' => 'Quiet Hours',
+            'group' => 'rules_public',
+            'page' => 'site',
+            'accent_role' => 'site',
+            'summary' => 'quiet_hours',
+            'no_hours_label' => 'No quiet hours',
+            'components' => [
+                'place_quiet_hours' => ['role'=>'mode','label'=>'Quiet hours'],
+                'place_quiet_hours_begin' => ['role'=>'start','label'=>'Begins'],
+                'place_quiet_hours_end' => ['role'=>'end','label'=>'Ends'],
+            ],
+        ],
     ];
 }
 

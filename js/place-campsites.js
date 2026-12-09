@@ -1372,8 +1372,11 @@
                     }
 
                     const conditional = card.dataset.campsiteReportConditional === '1';
+                    const compoundKey = card.dataset.reportCompoundQuestion;
+                    const compound = compoundKey ? site.report_compound_cards?.[compoundKey] : null;
                     if (site.report_pending === true || inapplicable.has(key)
-                        || (conditional && !hasSiteApplicability)) {
+                        || (conditional && !hasSiteApplicability)
+                        || (compoundKey && (!hasSiteApplicability || !compound))) {
                         card.hidden = true;
                         card.classList.add('is-applicability-hidden');
                         return;
@@ -1395,7 +1398,7 @@
                             key
                         );
 
-                    const value =
+                    const value = compound ? compound.value :
                         Object.prototype.hasOwnProperty.call(
                             values,
                             key
@@ -1405,10 +1408,10 @@
 
                     // Reconciliation mode keeps unreported Site questions
                     // visible rather than removing them from the report.
-                    const isUnanswered = value === '';
-                    const displayValue = isUnanswered
+                    const isUnanswered = compound ? compound.state === 'unanswered' : value === '';
+                    const displayValue = compound ? compound.value : (isUnanswered
                         ? 'Not provided'
-                        : value;
+                        : value);
 
                     const ratingStrong =
                         card.querySelector(
@@ -1478,7 +1481,7 @@
                         );
                     }
 
-                    const isUnknown =
+                    const isUnknown = compound ? compound.state === 'unknown' :
                         clean(value)
                             .toLowerCase()
                         === 'unknown';
@@ -1535,7 +1538,20 @@
                     const source =
                         site.report_answer_sources?.[key]
                         || site.public_report_sources?.[key];
-                    if (source && !isUnanswered) {
+                    if (compound) {
+                        // Only sources used by the selected target's summary.
+                        const labels = [...new Set((compound.keys || []).map(componentKey => {
+                            const item = site.report_answer_sources?.[componentKey];
+                            return item ? [clean(item.dateLabel),clean(item.label)].filter(Boolean).join(' · ') : '';
+                        }).filter(Boolean))];
+                        card.querySelectorAll('.scout-report-answer-source').forEach(line => line.remove());
+                        if (labels.length) {
+                            sourceLine = document.createElement('small');
+                            sourceLine.className = 'scout-report-answer-source';
+                            sourceLine.textContent = labels.join(' · ');
+                            card.querySelector('.scout-report-value-content')?.append(sourceLine);
+                        }
+                    } else if (source && !isUnanswered) {
                         if (!sourceLine) {
                             sourceLine = document.createElement('small');
                             sourceLine.className = 'scout-report-answer-source';
@@ -1695,6 +1711,7 @@
                 hidden: card.hidden,
                 content: valueContent,
                 markup: valueContent?.innerHTML ?? '',
+                compoundMarkup: card.dataset.reportCompoundQuestion ? card.innerHTML : null,
             }];
         })
     );
@@ -1708,7 +1725,8 @@
         for (const [card, saved] of originalPlaceCards) {
             card.className = saved.className;
             card.hidden = saved.hidden;
-            if (saved.content) saved.content.innerHTML = saved.markup;
+            if (saved.compoundMarkup !== null) card.innerHTML = saved.compoundMarkup;
+            else if (saved.content) saved.content.innerHTML = saved.markup;
         }
         restorePlaceScope();
         updateCommunityActivity(null);

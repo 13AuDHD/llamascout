@@ -1237,6 +1237,15 @@ function llama_place_report_hours_range_card(array $data, array $componentFields
 {
     $start=isset($componentFields[$startKey])?llama_place_report_display_value($data,$startKey):null;
     $end=isset($componentFields[$endKey])?llama_place_report_display_value($data,$endKey):null;
+    return llama_place_report_hours_range_summary($start,$end,$startKey,$endKey,$keys,$emptyLabel);
+}
+
+/** The same range formatter accepts already authorized, formatted Site values. */
+function llama_place_report_hours_range_summary(?string $start, ?string $end,
+    string $startKey, string $endKey, array $keys, string $emptyLabel,
+    string $startLabel='Opening time', string $endLabel='Closing time',
+    string $startVerb='Opens', string $endVerb='Closes'): array
+{
     if ($start!==null) $keys[]=$startKey;
     if ($end!==null) $keys[]=$endKey;
     $knownStart=$start!==null && $start!=='' && $start!=='Unknown';
@@ -1246,13 +1255,28 @@ function llama_place_report_hours_range_card(array $data, array $componentFields
     }
     $state=($start==='Unknown'||$end==='Unknown')?'unknown':'unanswered';
     $parts=[];
-    if ($knownStart) $parts[]='Opens '.$start;
-    elseif ($start==='Unknown') $parts[]='Opening time unknown';
-    if ($knownEnd) $parts[]='Closes '.$end;
-    elseif ($end==='Unknown') $parts[]='Closing time unknown';
-    if ($knownStart && $end===null) $parts[]='Closing time not provided';
-    if ($knownEnd && $start===null) array_unshift($parts,'Opening time not provided');
+    if ($knownStart) $parts[]=$startVerb.' '.$start;
+    elseif ($start==='Unknown') $parts[]=$startLabel.' unknown';
+    if ($knownEnd) $parts[]=$endVerb.' '.$end;
+    elseif ($end==='Unknown') $parts[]=$endLabel.' unknown';
+    if ($knownStart && $end===null) $parts[]=$endLabel.' not provided';
+    if ($knownEnd && $start===null) array_unshift($parts,$startLabel.' not provided');
     return ['state'=>$state,'value'=>$parts?implode(' · ',$parts):$emptyLabel,'keys'=>$keys];
+}
+
+/** Posted quiet hours: same summary for Place and selected Site. */
+function llama_place_report_quiet_hours_card(array $values, array $definition): array
+{
+    $roles=[];
+    foreach ($definition['components'] as $key=>$component) $roles[$component['role']]=$key;
+    $modeKey=$roles['mode'];
+    $mode=$values[$modeKey]??null;
+    if ($mode==='No') return ['state'=>'answered','value'=>$definition['no_hours_label'],'keys'=>[$modeKey]];
+    if ($mode!=='Yes') return ['state'=>$mode==='Unknown'?'unknown':'unanswered',
+        'value'=>$mode==='Unknown'?'Unknown':'Not provided','keys'=>$mode==='Unknown'?[$modeKey]:[]];
+    return llama_place_report_hours_range_summary($values[$roles['start']]??null,$values[$roles['end']]??null,
+        $roles['start'],$roles['end'],[$modeKey],'Quiet hours apply; times not provided',
+        'Start time','End time','Begins','Ends');
 }
 
 /** Documented gate access at the Place or on its approach road, not live gate status. */
