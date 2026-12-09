@@ -951,11 +951,11 @@ $check('Place Gate Access combines normal access policy and scheduled hours', st
     }
     $data=['rules'=>['place_entrance_gate'=>true,'place_gate_access_type'=>'scheduled',
         'place_gate_opening_time'=>'07:00','place_gate_closing_time'=>'22:00']];
-    $summary=llama_place_report_gate_access_card($data,$fields);
+    $summary=llama_place_report_gate_access_card($data,$fields,$def);
     $assert($summary['value']==='7 AM to 10 PM' && $summary['state']==='answered' && $summary['keys']===$keys,'Scheduled gate range');
     foreach (['always_open'=>'Normally left open','seasonally_closed'=>'Seasonally closed','unlocked'=>'Gate unlocked','code_key'=>'Code or key required','staff'=>'Staff-controlled'] as $mode=>$label) {
         $data['rules']['place_gate_access_type']=$mode;
-        $summary=llama_place_report_gate_access_card($data,$fields);
+        $summary=llama_place_report_gate_access_card($data,$fields,$def);
         $assert($summary['value']===$label && $summary['keys']===array_slice($keys,0,2),'Non-scheduled policy hides dormant times: '.$mode);
     }
     $gateField=$fields['place_gate_access_type'];
@@ -965,24 +965,65 @@ $check('Place Gate Access combines normal access policy and scheduled hours', st
             'New access type is a valid canonical answer: '.$mode);
     }
     $data['rules']['place_gate_access_type']='closed';
-    $summary=llama_place_report_gate_access_card($data,$fields);
+    $summary=llama_place_report_gate_access_card($data,$fields,$def);
     $assert($summary['state']==='unanswered' && $summary['value']==='Gated; access type not provided',
         'Do not infer an unlocked gate from the obsolete ambiguous answer');
     $data['rules']['place_entrance_gate']=false;
-    $summary=llama_place_report_gate_access_card($data,$fields);
+    $summary=llama_place_report_gate_access_card($data,$fields,$def);
     $assert($summary['value']==='No entrance gate' && $summary['keys']===[$keys[0]],'No gate suppresses stale access and hours');
     unset($data['rules']['place_entrance_gate']);
-    $assert(llama_place_report_gate_access_card($data,$fields)['value']==='Not provided','Unreported gate does not imply no gate');
+    $assert(llama_place_report_gate_access_card($data,$fields,$def)['value']==='Not provided','Unreported gate does not imply no gate');
     $data['rules']['place_entrance_gate']=true;
     $data['rules']['place_gate_access_type']='scheduled';
     unset($data['rules']['place_gate_closing_time']);
-    $summary=llama_place_report_gate_access_card($data,$fields);
+    $summary=llama_place_report_gate_access_card($data,$fields,$def);
     $assert($summary['value']==='Opens 7 AM · Closing time not provided' && $summary['state']==='unanswered','Partial range preserves known hours');
     unset($data['rules']['place_gate_access_type']);
-    $assert(llama_place_report_gate_access_card($data,$fields)['value']==='Gated; access type not provided','Missing access type');
+    $assert(llama_place_report_gate_access_card($data,$fields,$def)['value']==='Gated; access type not provided','Missing access type');
     $view=file_get_contents(dirname(__DIR__).'/partials/place-report/read-only.php');
     $assert(str_contains($view,'llama_place_report_gate_access_card('),'Reuse existing card and provenance renderer');
-    $assert(!isset(llama_place_report_approved_compound_component_lookup()['approach_gate_present']),'Approach road gate remains a separate fact');
+    $assert(llama_place_report_approved_compound_component_lookup()['approach_gate_present']['compound_key']==='approach_road_gate_access','Approach road gate remains separate from entrance gate');
+});
+
+$check('Approach Road Gate Access reuses the gate card without merging Place gate facts', static function () use ($assert): void {
+    $def=llama_place_report_approved_compound_questions()['approach_road_gate_access'];
+    $keys=array_keys($def['components']);
+    $fields=array_intersect_key(llama_report_questions(),array_flip($keys));
+    $assert(count($fields)===4,'All four approach gate components exist');
+    foreach ($fields as $field) {
+        $assert(($field['report_scopes']??[])===['place'] && $field['approved_visibility']==='community',
+            'Road gate retains its existing ownership and member visibility');
+    }
+    $data=['details'=>['approach_gate_present'=>true,'approach_gate_access_type'=>'scheduled',
+        'approach_gate_opens'=>'7','approach_gate_closes'=>'22'],
+        'rules'=>['place_entrance_gate'=>false]];
+    $summary=llama_place_report_gate_access_card($data,$fields,$def);
+    $assert($summary['value']==='7 AM to 10 PM' && $summary['state']==='answered' && $summary['keys']===$keys,'Use road clock options and road facts only');
+    $gate=$fields['approach_gate_access_type'];
+    $assert(count($gate['options'])===6 && !isset($gate['options']['locked']) && !isset($gate['options']['closed']),
+        'Six distinct gate options; no redundant or ambiguous answer');
+    $assert(llama_place_report_parse_answer($gate,'unlocked')['value']==='unlocked','Unlocked is a valid road gate answer');
+    foreach (['always_open'=>'Always open','seasonally_closed'=>'Seasonally Closed','unlocked'=>'Gate unlocked',
+        'code_key'=>'Code or key required','staff'=>'Staff-controlled'] as $mode=>$label) {
+        $data['details']['approach_gate_access_type']=$mode;
+        $summary=llama_place_report_gate_access_card($data,$fields,$def);
+        $assert($summary['value']===$label && $summary['keys']===array_slice($keys,0,2),'Dormant scheduled hours omitted: '.$mode);
+    }
+    $data['details']['approach_gate_present']=false;
+    $summary=llama_place_report_gate_access_card($data,$fields,$def);
+    $assert($summary['value']==='No road gate' && $summary['keys']===[$keys[0]],'No road gate suppresses child answers');
+    unset($data['details']['approach_gate_present']);
+    $assert(llama_place_report_gate_access_card($data,$fields,$def)['value']==='Not provided','Missing gate presence does not imply no gate');
+    $data['details']['approach_gate_present']=true;
+    $data['details']['approach_gate_access_type']='scheduled';
+    unset($data['details']['approach_gate_closes']);
+    $assert(llama_place_report_gate_access_card($data,$fields,$def)['value']==='Opens 7 AM · Closing time not provided','Incomplete road hours are not invented');
+    $data['details']['approach_gate_opens']='0';
+    $data['details']['approach_gate_closes']='6';
+    $assert(llama_place_report_gate_access_card($data,$fields,$def)['value']==='12 AM to 6 AM','Midnight is an answered time, not a blank');
+    $view=file_get_contents(dirname(__DIR__).'/partials/place-report/read-only.php');
+    $assert(str_contains($view,"'place_gate_access', 'approach_road_gate_access'") && str_contains($view,'$compoundLocked'),
+        'One shared renderer with existing membership access checks');
 });
 
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
