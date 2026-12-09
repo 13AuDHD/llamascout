@@ -1264,7 +1264,7 @@ function llama_place_report_hours_range_summary(?string $start, ?string $end,
     return ['state'=>$state,'value'=>$parts?implode(' · ',$parts):$emptyLabel,'keys'=>$keys];
 }
 
-/** Posted quiet hours: same summary for Place and selected Site. */
+/** Posted quiet hours and generator quiet hours share a range summary. */
 function llama_place_report_quiet_hours_card(array $values, array $definition): array
 {
     $roles=[];
@@ -1277,6 +1277,36 @@ function llama_place_report_quiet_hours_card(array $values, array $definition): 
     return llama_place_report_hours_range_summary($values[$roles['start']]??null,$values[$roles['end']]??null,
         $roles['start'],$roles['end'],[$modeKey],'Quiet hours apply; times not provided',
         'Start time','End time','Begins','Ends');
+}
+
+/** Summarize a documented arrival/departure requirement, not a Scout check-in. */
+function llama_place_report_required_time_card(array $values, array $definition): array
+{
+    $roles=[];
+    foreach ($definition['components'] as $key=>$component) $roles[$component['role']]=$key;
+    $modeKey=$roles['mode'];
+    $timeKey=$roles['time'];
+    $mode=$values[$modeKey]??null;
+    if ($mode==='No') return ['state'=>'answered','value'=>'Not required','keys'=>[$modeKey]];
+    if ($mode!=='Yes') return ['state'=>$mode==='Unknown'?'unknown':'unanswered',
+        'value'=>$mode==='Unknown'?'Unknown':'Not provided','keys'=>$mode==='Unknown'?[$modeKey]:[]];
+    $time=$values[$timeKey]??null;
+    if ($time===null || $time==='') return ['state'=>'unanswered',
+        'value'=>'Required; '.$definition['time_label'].' not provided','keys'=>[$modeKey]];
+    if ($time==='Unknown') return ['state'=>'unknown',
+        'value'=>'Required; '.$definition['time_label'].' unknown','keys'=>[$modeKey,$timeKey]];
+    return ['state'=>'answered','value'=>'Required · '.($time==='Anytime'?$time:$definition['time_prefix'].$time),
+        'keys'=>[$modeKey,$timeKey]];
+}
+
+/** Shared scoped summaries consume only applicable, formatted answers. */
+function llama_place_report_scoped_compound_card(array $values, array $definition): ?array
+{
+    return match ($definition['summary']??'') {
+        'quiet_hours' => llama_place_report_quiet_hours_card($values,$definition),
+        'required_time' => llama_place_report_required_time_card($values,$definition),
+        default => null,
+    };
 }
 
 /** Documented gate access at the Place or on its approach road, not live gate status. */

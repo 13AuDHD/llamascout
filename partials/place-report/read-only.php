@@ -442,7 +442,7 @@ $renderValue =
         $compoundKeys=[];
         if (!$isAccessLocked && $compoundDefinition!==null) {
             $componentValues=[];
-            if (($compoundDefinition['summary']??'')==='quiet_hours') {
+            if (isset($compoundDefinition['summary'])) {
                 foreach ($componentFields as $componentKey=>$componentField) {
                     if (llama_place_report_question_applicable($placeReportApplicabilityInput,$componentKey,true)) {
                         $componentValues[$componentKey]=llama_place_report_display_value($placeReportData,$componentKey);
@@ -451,9 +451,9 @@ $renderValue =
             }
             $summary=match ($compoundKey) {
                 'daily_operating_hours' => llama_place_report_daily_hours_card($placeReportData,$componentFields),
-                'quiet_hours' => llama_place_report_quiet_hours_card($componentValues,$compoundDefinition),
                 'place_gate_access', 'approach_road_gate_access' =>
                     llama_place_report_gate_access_card($placeReportData,$componentFields,$compoundDefinition),
+                default => llama_place_report_scoped_compound_card($componentValues,$compoundDefinition),
             };
             $state=$summary['state'];
             $value=$summary['value'];

@@ -1059,7 +1059,58 @@ $check('Quiet Hours is one card with selected Site overrides and conditional sou
     $assert(!isset($projection['report_effective_values'][$keys[1]],$projection['report_effective_values'][$keys[2]]),'Inapplicable times remain hidden');
     $browser=file_get_contents(dirname(__DIR__).'/js/place-campsites.js');
     $assert(str_contains($browser,'site.report_compound_cards?.[compoundKey]') && str_contains($browser,'saved.compoundMarkup'),'Site selection and return-to-Place share the card');
-    $assert(!isset(llama_place_report_approved_compound_component_lookup()['generator_quiet_hours']),'Generator quiet hours remains separate');
+    $assert(llama_place_report_approved_compound_component_lookup()['generator_quiet_hours']['compound_key']==='generator_quiet_hours','Generator quiet hours has its own independent card');
+});
+
+$check('Remaining hours cards preserve independent arrival and generator rules', static function () use ($assert): void {
+    $defs=llama_place_report_approved_compound_questions();
+    foreach (['generator_quiet_hours','check_in','check_out'] as $id) {
+        $def=$defs[$id];
+        $keys=array_keys($def['components']);
+        foreach ($keys as $key) {
+            $field=llama_report_question($key);
+            $assert($field!==null && in_array('place',$field['report_scopes'],true)
+                && in_array('site',$field['report_scopes'],true)
+                && $field['approved_visibility']==='public','Preserve scopes and visibility: '.$key);
+            $assert(llama_place_report_approved_compound_component_lookup()[$key]['compound_key']===$id,'One card owner: '.$key);
+        }
+    }
+    $generator=$defs['generator_quiet_hours'];
+    $keys=array_keys($generator['components']);
+    $values=array_combine($keys,['Yes','Sunset','Sunrise']);
+    $assert(llama_place_report_scoped_compound_card($values,$generator)['value']==='Sunset to Sunrise','Generator solar hours');
+    $values[$keys[0]]='No';
+    $assert(llama_place_report_scoped_compound_card($values,$generator)===['state'=>'answered','value'=>'No generator quiet hours','keys'=>[$keys[0]]],'Suppress inactive generator times');
+    foreach (['check_in'=>'From 3 PM','check_out'=>'By 11 AM'] as $id=>$label) {
+        $def=$defs[$id];
+        [$mode,$time]=array_keys($def['components']);
+        $clock=$id==='check_in'?'3 PM':'11 AM';
+        $assert(llama_place_report_scoped_compound_card([$mode=>'Yes',$time=>$clock],$def)===['state'=>'answered','value'=>'Required · '.$label,'keys'=>[$mode,$time]],'Required time: '.$id);
+        $assert(llama_place_report_scoped_compound_card([$mode=>'Yes',$time=>'Anytime'],$def)['value']==='Required · Anytime','Anytime is not optional');
+        $assert(llama_place_report_scoped_compound_card([$mode=>'No',$time=>$clock],$def)===['state'=>'answered','value'=>'Not required','keys'=>[$mode]],'Ignore dormant time');
+        $assert(llama_place_report_scoped_compound_card([$mode=>'Yes'],$def)['state']==='unanswered','Missing time stays missing');
+        $assert(llama_place_report_scoped_compound_card([$mode=>'Yes',$time=>'Unknown'],$def)['state']==='unknown','Unknown time stays unknown');
+        $assert(llama_place_report_scoped_compound_card([],$def)['value']==='Not provided','No invented requirement');
+    }
+    $answer=static fn($value,$inherited=false)=>['recorded'=>true,'state'=>'answered','value'=>$value,'inherited'=>$inherited,'origin'=>['origin_type'=>'scoped_override']];
+    $target=['scope'=>'site','source'=>'campsite_record','id'=>12];
+    $answers=['generator_restrictions'=>$answer(true,true),'generator_prohibited'=>$answer(false,true),
+        'generator_quiet_hours'=>$answer(true,true),
+        'generator_quiet_hours_begin'=>$answer('sunset',true),'generator_quiet_hours_end'=>$answer('07:00'),
+        'check_in_required'=>$answer(true,true),'check_in_begins'=>$answer('15:00'),
+        'check_out_required'=>$answer(false),'checkout_ends'=>$answer('11:00',true)];
+    $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
+    $cards=(array)$projection['report_compound_cards'];
+    $assert(($cards['generator_quiet_hours']['value']??null)==='Sunset to 7 AM','Generator Site override');
+    $assert(($cards['check_in']['value']??null)==='Required · From 3 PM','Check-in Site override');
+    $assert(($cards['check_out']['value']??null)==='Not required','Check-out independent of check-in');
+    $answers['generator_prohibited']=$answer(true);
+    $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
+    $assert(!isset(((array)$projection['report_compound_cards'])['generator_quiet_hours']),'Prohibited generators have no quiet-hours card');
+    $answers['generator_prohibited']=$answer(false);
+    $answers['generator_restrictions']=$answer(false);
+    $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
+    $assert(!isset(((array)$projection['report_compound_cards'])['generator_quiet_hours']),'Inapplicable generator rule omitted');
 });
 
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
