@@ -348,6 +348,9 @@ echo "PASS: selected Site partial bulk rate patch, explicit zero, preserved indi
 // Reproduce the owner's 132-Site save, plus the advertised 500-Site limit.
 foreach ([132,275,500] as $siteCount) {
     $large=llama_pricing_empty();
+    $otherId=$siteCount+2;
+    $large=admin_cpr_merge_rates($large,$otherId,['id'=>$otherId,'site_name'=>'Other Site'],
+        [['season_id'=>7,'rates'=>['weekday'=>19.0,'weekend'=>19.0,'holiday'=>19.0]]]);
     for ($id=1;$id<=$siteCount;$id++) {
         $site=['id'=>$id,'site_name'=>'Site '.$id];
         $large=admin_cpr_merge_rates($large,$id,$site,
@@ -358,9 +361,10 @@ foreach ([132,275,500] as $siteCount) {
             [['season_id'=>7,'vehicle'=>8.0]],true);
     }
     $compact=admin_cpr_compact_site_rates($large);
-    check(count($compact['rows'])===2 && strlen(json_encode($compact))<10000,'Large identical rate and surcharge schedules compact into two rules');
+    check(count($compact['rows'])===3 && strlen(json_encode($compact))<10000,'Large identical rate and surcharge schedules compact while retaining an existing unrelated rule');
     check(llama_pricing_validate(json_encode($compact))===$compact,'Compact document survives canonical roundtrip');
     $dateDoc=$compact;$dateDoc['_season_id']=7;
+    check(llama_pricing_for_site($dateDoc,['id'=>$otherId],'2027-05-01')['amount']===19.0,'Existing nonselected rate survives large batch');
     foreach ([1,15,$siteCount] as $id) {
         $site=['id'=>$id];
         check(llama_pricing_for_site($dateDoc,$site,'2027-05-01')['amount']===37.0,'Selected Site resolves its seasonal amount');
