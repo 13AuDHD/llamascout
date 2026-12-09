@@ -441,8 +441,17 @@ $renderValue =
 
         $compoundKeys=[];
         if (!$isAccessLocked && $compoundDefinition!==null) {
+            $componentValues=[];
+            if (($compoundDefinition['summary']??'')==='quiet_hours') {
+                foreach ($componentFields as $componentKey=>$componentField) {
+                    if (llama_place_report_question_applicable($placeReportApplicabilityInput,$componentKey,true)) {
+                        $componentValues[$componentKey]=llama_place_report_display_value($placeReportData,$componentKey);
+                    }
+                }
+            }
             $summary=match ($compoundKey) {
                 'daily_operating_hours' => llama_place_report_daily_hours_card($placeReportData,$componentFields),
+                'quiet_hours' => llama_place_report_quiet_hours_card($componentValues,$compoundDefinition),
                 'place_gate_access', 'approach_road_gate_access' =>
                     llama_place_report_gate_access_card($placeReportData,$componentFields,$compoundDefinition),
             };
@@ -1331,8 +1340,8 @@ foreach (
                             }
                         }
 
-                        // These compound components are Place-owned; reuse
-                        // the existing card renderer, access rules and sources.
+                        // Reuse the existing card renderer, scope rules and sources.
+                        // Shared rules also receive the selected Site's summary.
                         $renderValue((string)$key,$field,null,$compoundKey,$componentFields);
 
                         continue;
