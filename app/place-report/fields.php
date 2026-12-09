@@ -30,6 +30,10 @@ function llama_place_report_retired_question_keys(): array
     return [
         'max_trailer_length_feet',
 
+        // Reservations link belongs to Basic; extra vehicles to Rates & Closures.
+        'reservation_url',
+        'extra_vehicle_fee',
+
         // Retired Getting There questions. Historical values remain readable
         // in old reports/storage, but these definitions are no longer active.
         'approach_width_restricted',
