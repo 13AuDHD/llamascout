@@ -192,6 +192,9 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
         if (($field['step'] ?? '') === '1' && floor($value) !== $value) {
             $invalid('Enter a whole number.');
         }
+        if (isset($field['decimal_places']) && round($value, (int) $field['decimal_places']) !== $value) {
+            $invalid('Enter no more than ' . (int) $field['decimal_places'] . ' decimal places.');
+        }
         if (floor($value) === $value && abs($value) < PHP_INT_MAX) {
             $value = (int) $value;
         }
