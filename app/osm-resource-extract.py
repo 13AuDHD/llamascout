@@ -15,6 +15,7 @@ LABELS = {
     "toilet": "Public toilet", "hospital": "Hospital",
     "dump_station": "RV dump station", "shower": "Public shower",
     "laundry": "Laundry", "trash": "Waste disposal",
+    "water_fill": "Water fill", "bottle_refill": "Bottle refill", "public_trash": "Public waste disposal",
 }
 
 def services(tags):
@@ -44,6 +45,16 @@ def services(tags):
         amenity == "drinking_water" or tags.get("drinking_water") == "yes"
     ):
         result.add("potable_water")
+    tank = amenity == "water_point" or tags.get("water_point") == "yes" or tags.get("waterway") == "water_point"
+    bottle = (tags.get("fountain") == "bottle_refill" or tags.get("drinking_water:refill") == "yes"
+              or (tags.get("bottle") == "yes" and amenity == "drinking_water"))
+    tap = tags.get("man_made") == "water_tap"
+    if tank or (tap and not bottle):
+        result.add("water_fill")
+    if bottle and tags.get("drinking_water") != "no":
+        result.add("bottle_refill")
+    if (tank or bottle) and tags.get("drinking_water") != "no":
+        result.add("potable_water")
     if amenity == "toilets":
         result.add("toilet")
     if amenity == "sanitary_dump_station":
@@ -52,8 +63,14 @@ def services(tags):
         result.add("shower")
     if shop == "laundry" and tags.get("self_service") != "no":
         result.add("laundry")
-    if amenity == "waste_disposal":
+    if amenity in {"waste_disposal", "waste_transfer_station"} or tags.get("landuse") == "landfill":
         result.add("trash")
+        waste = tags.get("waste", tags.get("landfill:waste", "")).split(";")
+        household = tags.get("waste:household") == "yes" or "household" in waste or "trash" in waste
+        if (tags.get("access") in {"yes", "permissive"} and household
+                and tags.get("waste:household") != "no" and "household" not in tags.get("not:waste", "").split(";")
+                and not tags.get("access:conditional")):
+            result.add("public_trash")
     if amenity == "hospital" or tags.get("healthcare") == "hospital":
         result.add("hospital")
     return result
