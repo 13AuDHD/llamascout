@@ -109,3 +109,21 @@ for (const el of resourceDom.window.document.querySelectorAll('[hidden]')) {
 }
 resourceDom.window.close();
 console.log('PASS: Resource tab, pin controls, draggable marker, scoped canonical storage and hidden controls.');
+
+
+// Nearby records are not part of the saved Place geometry, and only owners
+// and admins can change Resource ownership or archive them.
+for (const selector of ['data-nearby-resources','data-nearby-toggle','data-nearby-attach-selected','data-resource-detach']) {
+    assert.ok(page.includes(selector),'Missing nearby Resource control: '+selector);
+}
+assert.match(endpoint, /if \(!\$canManageNearbyResources\)/);
+assert.match(endpoint, /\$canManageNearbyResources = \$canEdit && \(user_is_admin\(\$userId\) \|\| user_is_owner\(\$userId\)\)/);
+assert.match(endpoint, /admin_resource_set_parent\(\$db,\$userId,\$id,0,\$placeId\)/);
+assert.match(endpoint, /admin_resource_deactivate\(\$db,\$userId,\$id,0\)/);
+assert.match(resourcePins, /admin_resource_set_parent\(\$db,\$actorId,\$id,\$placeId,0\)/);
+assert.match(editor, /sharedMarkers\.icon\(L,'resource',row\)/);
+assert.match(editor, /getAdditionalPoints: \(\) => \[\.\.\.resourcePoints,\.\.\.campsites\]/);
+assert.match(editor, /if \(version!==nearbyVersion\) return;/);
+assert.match(editor, /if \(dirty\) \{\s*nearbyStatus\.textContent='Save or discard/);
+assert.match(editor, /L\.popup\(\)\.setLatLng\(marker\.getLatLng\(\)\)\.setContent\(makeNearbyPopup\(row\)\)\.openOn\(map\)/);
+console.log('PASS: Nearby layer, ownership authorization, stale request protection, geometry isolation and popup lifecycle.');

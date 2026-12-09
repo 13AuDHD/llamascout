@@ -149,3 +149,33 @@ foreach (['id','latitude','longitude','notes','experience_json','source_provider
 $assert((int)$db->query('SELECT COUNT(*) FROM resource_services WHERE resource_id='.$laundryId.' AND is_active=1')->fetchColumn()===3,'Services retained across reassignment and detach');
 $assert((int)$db->query('SELECT COUNT(*) FROM resource_images WHERE resource_id='.$laundryId)->fetchColumn()===1,'Gallery retained across reassignment and detach');
 echo "PASS: Unified Resource inventory, reparenting, stale and duplicate guards, linked archive restore and detach.\n";
+
+
+// Nearby editor uses a separate bounded, all-service query and canonical
+// relationship writes. Existing attached/inactive records never appear teal.
+require_once dirname(__DIR__,2).'/app/place-map-resources.php';
+$viewport=['south'=>36.99,'north'=>37.005,'west'=>-107.01,'east'=>-106.99,'zoom'=>15];
+$near=llama_place_map_nearby_resources($db,$viewport);
+$assert(count($near['resources'])>0 && count($near['resources'])<=100,'Editor nearby query is bounded');
+$nearIds=array_column($near['resources'],'id');
+$assert(in_array($laundryId,$nearIds,true) && in_array($stationId,$nearIds,true),'All standalone service types visible');
+$assert(!in_array($poolId,$nearIds,true),'Offscreen Resource excluded');
+$hidden=llama_place_map_nearby_resources($db,array_replace($viewport,['zoom'=>12]));
+$assert($hidden['zoom_required'] && !$hidden['resources'],'Low zoom does not load nearby Resources');
+$batch=llama_place_map_attach_resources($db,1,9,[$laundryId,$stationId]);
+$assert(count($batch)===2 && $batch[0]['ok'] && $batch[1]['ok'],'Batch attaches both existing records');
+$near=llama_place_map_nearby_resources($db,$viewport);
+$assert(!in_array($laundryId,array_column($near['resources'],'id'),true),'Attached Resource disappears from teal layer');
+$batch=llama_place_map_attach_resources($db,2,9,[$laundryId]);
+$assert(!$batch[0]['ok'] && (int)$readResource($laundryId)['parent_place_id']===1,'Cannot take another Place Resource');
+try {admin_resource_deactivate($db,9,$laundryId,0);throw new LogicException('Stale nearby archive accepted');}
+catch (InvalidArgumentException $e) {}
+$assert((int)$readResource($laundryId)['is_active']===1,'Stale archive preserves linked Resource');
+admin_resource_set_parent($db,9,$laundryId,0,1);
+$near=llama_place_map_nearby_resources($db,$viewport);
+$assert(in_array($laundryId,array_column($near['resources'],'id'),true),'Detached Resource returns to teal layer');
+admin_resource_deactivate($db,9,$laundryId,0);
+$near=llama_place_map_nearby_resources($db,$viewport);
+$assert(!in_array($laundryId,array_column($near['resources'],'id'),true),'Archived Resource excluded');
+$assert((int)$db->query('SELECT COUNT(*) FROM resource_images WHERE resource_id='.$laundryId)->fetchColumn()===1,'Archive retains gallery');
+echo "PASS: Nearby editor viewport, attachment batch, stale ownership, detach, archive and record preservation.\n";

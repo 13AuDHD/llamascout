@@ -1323,3 +1323,28 @@
 .mapped-area-editor[data-place-pin-editing] .leaflet-marker-pane .leaflet-interactive:not(.is-place-pin-preview) {
     pointer-events: none;
 }
+
+
+/* Admin nearby Resources: normal page controls below the map avoid overlapping
+   the drawing and style toolbars on smaller screens. */
+.mapped-area-nearby-heading,
+.mapped-area-nearby-actions,
+[data-nearby-selected-list] > div {
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:.65rem;
+    justify-content:space-between;
+}
+.mapped-area-nearby-heading label { display:flex;align-items:center;gap:.5rem;font-weight:600; }
+.mapped-area-nearby [data-nearby-status] { font-size:.85rem; }
+[data-nearby-selected-list] { display:grid;gap:.4rem;margin:.5rem 0; }
+.mapped-area-nearby-popup { display:grid;gap:.4rem;min-width:160px;max-width:250px;color:#202020; }
+.mapped-area-nearby-popup span { font-size:.8rem; }
+.mapped-area-nearby-popup button {
+    display:block;width:100%;white-space:normal;text-align:left;
+    background:#f3f4f6;color:#202020;border:1px solid #aaa;border-radius:6px;padding:.4rem .6rem;
+    min-height:34px;
+}
+.mapped-area-nearby-popup a { color:#075985; }
+.mapped-area-nearby-warning { color:#92400e;font-weight:600; }

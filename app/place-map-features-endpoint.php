@@ -437,6 +437,23 @@ $canRemoveSavedSitePoint = $canEdit
 $canDeleteSite = $canEdit
     && (user_has_role('admin', $userId) || user_is_owner($userId));
 
+$canManageNearbyResources = $canEdit && (user_is_admin($userId) || user_is_owner($userId));
+
+// Separate the bounded viewport query from the expensive Place/Site payload.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['nearby_resources'])) {
+    if (!$canManageNearbyResources) {
+        llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins and Owners may manage nearby Resources.'],403);
+    }
+    try {
+        llama_place_map_api_json(['ok'=>true]+llama_place_map_nearby_resources($db,$_GET));
+    } catch (InvalidArgumentException $exception) {
+        llama_place_map_api_json(['ok'=>false,'error'=>$exception->getMessage()],422);
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception,'place.map_nearby_resources',['place_id'=>$placeId,'user_id'=>$userId]);
+        llama_place_map_api_json(['ok'=>false,'error'=>'Nearby Resources could not be loaded.'],500);
+    }
+}
+
 $mapStats =
     llama_place_map_api_stats(
         $db,
@@ -494,7 +511,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'can_edit' => $canEdit,
         'can_remove_site_point' => $canRemoveSavedSitePoint,
         'can_delete_site' => $canDeleteSite,
-        'can_edit_resource_pins' => $canRemoveSavedSitePoint,
+        'can_edit_resource_pins' => $canRemoveSavedSitePoint || $canManageNearbyResources,
+        'can_manage_nearby_resources' => $canManageNearbyResources,
         'resource_points' => $canEdit ? llama_place_map_resource_points($db, $placeId) : [],
 
         'place' => [
@@ -636,9 +654,31 @@ try {
         }
         llama_place_map_api_json(['ok'=>true,'latitude'=>(float)$saved['latitude'],'longitude'=>(float)$saved['longitude']]);
     }
+    if (in_array($action,['attach_resources','detach_resource','archive_nearby_resource'],true)) {
+        if (!$canManageNearbyResources) {
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins and Owners may change Resource ownership or archive Resources.'],403);
+        }
+        if ($action === 'attach_resources') {
+            if (!is_array($input['resource_ids'] ?? null)) throw new InvalidArgumentException('Select existing Resources.');
+            $results = llama_place_map_attach_resources($db,$placeId,$userId,$input['resource_ids']);
+        } else {
+            $raw = $input['resource_id'] ?? null;
+            $id = is_scalar($raw) ? filter_var($raw,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) : false;
+            if ($id===false) throw new InvalidArgumentException('Select a valid Resource.');
+            if ($action === 'detach_resource') {
+                admin_resource_set_parent($db,$userId,$id,0,$placeId);
+            } else {
+                // Never archive something which has been attached since the map was loaded.
+                admin_resource_deactivate($db,$userId,$id,0);
+            }
+            $results = [['id'=>$id,'ok'=>true]];
+        }
+        llama_place_map_api_json(['ok'=>true,'results'=>$results,
+            'resource_points'=>llama_place_map_resource_points($db,$placeId)]);
+    }
     if (in_array($action, ['save_resource_point', 'clear_resource_point'], true)) {
-        if (!$canRemoveSavedSitePoint) {
-            llama_place_map_api_json(['ok'=>false,'error'=>'Only Master Scouts and Admins may edit Resource pins.'],403);
+        if (!$canRemoveSavedSitePoint && !$canManageNearbyResources) {
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only Master Scouts, Admins and Owners may edit Resource pins.'],403);
         }
         $resourceId = llama_place_map_resource_pin($db,$placeId,$userId,$input,$action === 'clear_resource_point');
         llama_place_map_api_json([

@@ -1109,7 +1109,8 @@ function admin_resource_restore(PDO $db, int $actorUserId, int $resourceId): voi
 function admin_resource_deactivate(
     PDO $db,
     int $actorUserId,
-    int $resourceId
+    int $resourceId,
+    ?int $expectedParentId = null
 ): void {
     if ($resourceId < 1 || !admin_resource_get($db, $resourceId)) {
         throw new InvalidArgumentException(
@@ -1120,6 +1121,15 @@ function admin_resource_deactivate(
     $db->beginTransaction();
 
     try {
+        if ($expectedParentId !== null) {
+            if (!llama_resource_parent_place_ready($db)) throw new InvalidArgumentException('Resource ownership is unavailable.');
+            $read=$db->prepare('SELECT parent_place_id,is_active FROM resources WHERE id=? FOR UPDATE');
+            $read->execute([$resourceId]);
+            $row=$read->fetch(PDO::FETCH_ASSOC);
+            if (!$row || !(int)$row['is_active'] || (int)$row['parent_place_id']!==$expectedParentId) {
+                throw new InvalidArgumentException('The Resource changed. Reload the map before archiving it.');
+            }
+        }
         $stmt =
             $db->prepare(
                 'UPDATE resources

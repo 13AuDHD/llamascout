@@ -5034,11 +5034,11 @@ $check('Armed map pin placement takes priority over saved shapes and markers', s
 
     $guard = 'if (handlePointPlacement(event)) return;';
     $assert(
-        substr_count($script, $guard) === 4
+        substr_count($script, $guard) === 5
         && preg_match("/layer\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 1
-        && preg_match_all("/marker\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 2
+        && preg_match_all("/marker\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 3
         && preg_match("/map\\.on\\(\\s*'click',\\s*\\(event\\) => \\{\\s*if \\(handlePointPlacement\\(event\\)\\) return;/", $script) === 1,
-        'Boundary, Site, Resource and background clicks must route placement before selection'
+        'Boundary, Site, attached Resource, nearby Resource and background clicks must route placement before selection'
     );
 });
 
