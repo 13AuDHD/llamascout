@@ -229,11 +229,18 @@ require __DIR__ . '/_header.php';
             <label>State <select data-cleanup-region><?php foreach (llama_osm_resource_states() as $slug=>$name): ?>
                 <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
             <?php endforeach; ?></select></label>
+            <label><input type="checkbox" data-cleanup-missing> Also archive untouched Resources missing from the refreshed source</label>
             <button type="button" class="admin-button" data-cleanup-refresh disabled>Refresh state</button>
             <button type="button" class="admin-button" data-cleanup-preview disabled>Preview cleanup</button>
             <button type="button" class="admin-button is-primary" data-cleanup-apply disabled>Apply cleanup</button>
             <button type="button" class="admin-button" data-cleanup-pause disabled>Pause</button>
             <p role="status" aria-live="polite" data-cleanup-status></p>
+            <details data-cleanup-review hidden>
+                <summary data-cleanup-review-summary>Preserved Resources</summary>
+                <div data-cleanup-reasons></div>
+                <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Resource</th><th>Reason</th></tr></thead>
+                    <tbody data-cleanup-review-rows></tbody></table></div>
+            </details>
         </div>
         <?php if ($reviewRows): ?>
             <h3>Held for review</h3>
@@ -277,6 +284,6 @@ require __DIR__ . '/_header.php';
 <script src="/js/admin-osm-resource-import.js?v=20261127-2" defer></script>
 <?php endif; ?>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-state" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-review" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
