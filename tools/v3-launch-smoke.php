@@ -874,6 +874,29 @@ $check('Operating calendar replaces duplicate editable closure questions without
     $assert(str_contains($pricing,'Earlier Scout Report dates'),'Rates & Closures retains old date references');
 });
 
+$check('Rates & Closures inherits normal Site booking facts without creating seasonal answers', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    require_once $root.'/app/place-report/season-public.php';
+    $peak=['name'=>'Peak Season'];
+    $fcfs=['name'=>'FCFS Season'];
+    $off=['name'=>'Off Season'];
+    $answered=static fn($value)=>['state'=>'answered','value'=>$value];
+    $assert(llama_season_booking_status($peak,null,null,'first_come')==='fcfs','Existing FCFS answer carries forward');
+    $assert(llama_season_booking_status($peak,null,null,'reservable')==='reservable','Positive normal booking method carries forward');
+    $assert(llama_season_booking_status($peak,null,$answered('first_come'),'reservable')==='fcfs','Explicit seasonal override wins');
+    $assert(llama_season_booking_status($peak,null,['state'=>'unknown','value'=>null],'reservable')==='unknown','Explicit unknown blocks normal answer');
+    $assert(llama_season_booking_status($peak,'open',null,null)==='unknown','Open does not prove a booking method');
+    $assert(llama_season_booking_status($peak,null,$answered('not_reservable'),'reservable')==='available','Explicit not reservable retained');
+    $assert(llama_season_booking_status($fcfs,null,null,'reservable')==='fcfs','FCFS Season is authoritative');
+    $assert(llama_season_booking_status($fcfs,'closed',null,'reservable')==='unavailable','Explicit closed Site wins');
+    $assert(llama_season_booking_status($off,'open',$answered('reservable'),null)==='unavailable','Off Season closes Place');
+    $assert(llama_season_booking_status($peak,null,null,'first_come',['method'=>'reservable'])==='reservable','Explicit Place seasonal booking policy');
+    $assert(llama_season_booking_status($peak,'open',null,'reservable',['closed'=>true])==='unavailable','Explicit seasonal Place closure');
+    $service=file_get_contents($root.'/app/admin-campsite-pricing.php');
+    $assert(str_contains($service,'llama_season_booking_status(') && str_contains($service,'normal_booking'), 'Single editor inherits method with stale revision protection');
+    $assert(str_contains($service,'llama_season_site_reservation_snapshot('),'Bulk picker uses shared snapshot');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
