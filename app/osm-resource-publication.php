@@ -11,7 +11,8 @@ function llama_osm_publication_categories(): array
     return [
         // Ordered by the primary service priority for multi-service Resources.
         'dump_station'=>'dump_station','toilet'=>'restroom_facility','laundry'=>'laundry',
-        'shower'=>'shower_facility','propane'=>'propane_fill','potable_water'=>'water_station','trash'=>'waste_disposal',
+        'shower'=>'shower_facility','propane'=>'propane_fill','water_fill'=>'water_station',
+        'bottle_refill'=>'water_station','potable_water'=>'water_station','public_trash'=>'waste_disposal',
     ];
 }
 
@@ -108,12 +109,14 @@ function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
     // Include inactive resources and service rows, including archived records.
     // Never treat a nearby Place or a different service as proof of duplication.
     $services=array_values($candidate['services']);
+    $nativeServices=array_map(static fn($key)=>$key==='public_trash'?'trash':$key,$services);
     $types=array_map(static fn($key)=>llama_osm_publication_categories()[$key],$services);
     $in=implode(',',array_fill(0,count($services),'?'));
     $near=$db->prepare("SELECT id,source_provider,source_external_id,latitude,longitude,is_active FROM resources r
-        WHERE ".$where." AND (resource_type IN ($in) OR EXISTS
+        WHERE ".$where." AND ((resource_type IN ($in) AND NOT EXISTS
+        (SELECT 1 FROM resource_services rs0 WHERE rs0.resource_id=r.id)) OR EXISTS
         (SELECT 1 FROM resource_services rs WHERE rs.resource_id=r.id AND rs.service_type IN ($in)))");
-    $near->execute([...$params,...$types,...$services]);
+    $near->execute([...$params,...$types,...$nativeServices]);
     while ($row=$near->fetch(PDO::FETCH_ASSOC)) {
         $sameKind=$row['source_provider']==='OpenStreetMap'
             && str_starts_with((string)$row['source_external_id'],$candidate['osm_type'].'/');
@@ -164,13 +167,13 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
         (resource_type,marker_service_type,name,slug,latitude,longitude,state_region,country_code,hours_mode,status,
          source_provider,source_external_id,source_url,source_updated_at,verified_at,created_by,updated_by,is_active)
         VALUES (?,?,?,?,?,?,?,'US','unknown','unknown','OpenStreetMap',?,?,?,NULL,?,?,1)");
-    $insert->execute([$type,$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,$identity,
+    $insert->execute([$type,$primary==='public_trash'?'trash':$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,$identity,
         'https://www.openstreetmap.org/'.$identity,$candidate['snapshot_date'].' 00:00:00',null,$actor ?: null]);
     $id=(int)$db->lastInsertId();
     if ($id<1) throw new RuntimeException('Resource creation failed.');
     $insertService=$db->prepare("INSERT INTO resource_services (resource_id,service_type,status,fee_status,sort_order,is_active)
         VALUES (?,?,'unknown','unknown',?,1)");
-    foreach ($services as $order=>$service) $insertService->execute([$id,$service,$order]);
+    foreach ($services as $order=>$service) $insertService->execute([$id,$service==='public_trash'?'trash':$service,$order]);
     return $id;
 }
 
