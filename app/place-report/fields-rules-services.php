@@ -151,15 +151,6 @@ function llama_place_report_add_rules_service_fields(
         'points_categories' => ['seasons_rules_services'],
     ]);
 
-    $add('reservation_url', 'Reservation URL', 'rules', 'url', 'rules.reservation_url', [
-        'wide' => true,
-        'placeholder' => 'https://...',
-        'points_categories' => ['seasons_rules_services'],
-        'applicable_if' => [[
-            'field' => 'reservation_required', 'operator' => 'equals', 'value' => '1',
-        ]],
-    ]);
-
     $add('reservation_fee', 'Reservation / booking fee', 'rules', 'number', 'rules.reservation_fee', [
         'step' => '.01',
         'min' => '0',
@@ -283,10 +274,6 @@ function llama_place_report_add_rules_service_fields(
             'A separate charge required to park a vehicle or hold a parking pass. Do not use this for the nightly camping price unless the documented charge is specifically a parking charge.',
     ]);
 
-    $add('extra_vehicle_fee', 'Extra vehicle fee', 'rules', 'number', 'rules.extra_vehicle_fee', [
-        'step' => '.01', 'min' => '0', 'max' => '100000', 'format' => 'currency',
-        'allow_unknown' => true, 'points_categories' => ['seasons_rules_services'],
-    ]);
     $add('parking_entrance_required', 'Entrance or parking fee required?', 'rules', 'tri', 'rules.parking_entrance_required', [
         'allow_unknown' => true, 'points_categories' => ['seasons_rules_services'],
     ]);
