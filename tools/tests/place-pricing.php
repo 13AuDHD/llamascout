@@ -287,12 +287,12 @@ $availabilityDb->exec("INSERT INTO place_seasons VALUES (2,1,'Peak Season',NULL,
 $availabilityDb->exec('CREATE TABLE place_campsite_features (campsite_id INTEGER, feature_key TEXT, source_provider TEXT, is_active INTEGER, feature_value TEXT)');
 $availabilityDb->exec('CREATE TABLE place_report_current_answers (place_id INTEGER, target_scope TEXT, target_source TEXT, target_id INTEGER, question_key TEXT, answer_state TEXT, value_json TEXT)');
 $putNormal=$availabilityDb->prepare("INSERT INTO place_report_current_answers VALUES (1,'site','campsite_record',?,'site_reservation_method','answered',?)");
-foreach ([2=>'first_come',5=>'reservable',7=>'first_come'] as $id=>$method) $putNormal->execute([$id,json_encode($method)]);
+foreach ([2=>'first_come',5=>'reservable',7=>'first_come',10=>'reservation_required',11=>'reservation_optional'] as $id=>$method) $putNormal->execute([$id,json_encode($method)]);
 $availabilityDb->exec("INSERT INTO place_campsite_features VALUES (8,'ridb_reservable','Recreation.gov / RIDB',1,'Yes'), (9,'ridb_reservable','Recreation.gov / RIDB',1,'No')");
 $availabilityDb->exec('CREATE TABLE place_season_site_status (place_id INTEGER, season_id INTEGER, target_source TEXT, target_id INTEGER, operating_status TEXT)');
 $availabilityDb->exec('CREATE TABLE place_season_answers (place_id INTEGER, season_id INTEGER, target_scope TEXT, target_source TEXT, target_id INTEGER, question_key TEXT, answer_state TEXT, value_json TEXT)');
 $putMethod = $availabilityDb->prepare("INSERT INTO place_season_answers VALUES (1, 2, 'site', 'campsite_record', ?, 'site_reservation_method', ?, ?)");
-foreach ([[2,'answered','reservable'],[3,'answered','first_come'],[4,'answered','first_come'],[5,'unknown',null],[99,'answered','reservable']] as [$id,$answerState,$value]) {
+foreach ([[2,'answered','reservable'],[3,'answered','first_come'],[4,'answered','first_come'],[5,'unknown',null],[12,'answered','reservation_required'],[13,'answered','reservation_optional'],[99,'answered','reservable']] as [$id,$answerState,$value]) {
     $putMethod->execute([$id,$answerState,json_encode($value)]);
 }
 $availabilityDb->exec("INSERT INTO place_season_site_status VALUES (1,2,'campsite_record',4,'closed')");
@@ -305,6 +305,8 @@ check(array_column($inherited,'status')===['fcfs','reservable','unknown'],'Inher
 check($inherited[7]['answer']===null && $inherited[7]['normal_method']==='first_come','Inherited booking facts do not invent seasonal answer rows');
 check($snapshot[2]['normal_method']==='first_come' && $snapshot[2]['status']==='reservable','Seasonal Site override wins over normal method');
 check($snapshot[5]['normal_method']==='reservable' && $snapshot[5]['status']==='unknown','Explicit unknown blocks fallback');
+$explicit=llama_season_site_reservation_snapshot($availabilityDb,1,2,[10,11,12,13]);
+check(array_column($explicit,'status')===['reservation_required','reservation_optional','reservation_required','reservation_optional'],'Normal and seasonal explicit reservation requirements survive projection');
 check($snapshot[4]['answer']['value'] === 'first_come', 'Operating closure wins for display without changing the stored method');
 check(llama_season_site_reservation_snapshot($availabilityDb,1,2,[]) === [], 'No authorized Sites produces no counts');
 echo "PASS: seasonal reservation-method snapshot, restricted ID exclusion and unknown state\n";

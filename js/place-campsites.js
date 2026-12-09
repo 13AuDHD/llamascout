@@ -2273,9 +2273,13 @@
                                             ? '<span class="place-campsite-closed-badge">🚫 Closed</span>'
                                             : site.reservation_method === 'first_come'
                                                 ? '<span class="place-campsite-status-badge is-first-come" title="First-come, first-served. Not a vacancy guarantee.">FCFS</span>'
-                                                : site.reservation_method === 'reservable'
-                                                    ? '<span class="place-campsite-status-badge is-reservable" title="This Site can normally be reserved; current availability is not confirmed.">Reservable</span>'
-                                                    : ''}
+                                                : site.reservation_method === 'reservation_required'
+                                                    ? '<span class="place-campsite-status-badge is-reservable" title="Reservations are required; current availability is not confirmed.">Reservation required</span>'
+                                                    : site.reservation_method === 'reservation_optional'
+                                                        ? '<span class="place-campsite-status-badge is-reservable" title="Reservations are optional; current availability is not confirmed.">Reservation optional</span>'
+                                                        : site.reservation_method === 'reservable'
+                                                            ? '<span class="place-campsite-status-badge is-reservable" title="This Site can normally be reserved; current availability is not confirmed.">Reservable</span>'
+                                                            : ''}
                                         ${occupancyPill(site)}
                                         ${site.accessible_pill === true
                                             ? '<span class="place-campsite-status-badge is-accessible">Accessible</span>'

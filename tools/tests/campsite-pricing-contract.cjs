@@ -46,7 +46,7 @@ for (const control of ['cpr-season-form', 'cpr-season-save', 'cpr-seasons-list',
                        'cpr-site', 'cpr-availability', 'cpr-save']) {
     has(controller, 'id="' + control + '"', 'Missing active editor control ' + control);
 }
-for (const value of ['available', 'reservable', 'fcfs', 'unavailable']) {
+for (const value of ['available', 'reservable', 'reservation_required', 'reservation_optional', 'fcfs', 'unavailable']) {
     has(controller, 'data-availability="' + value + '"',
         'Missing Site availability button: ' + value);
     has(service, "'" + value + "'", 'Missing backend availability: ' + value);

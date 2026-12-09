@@ -15,6 +15,8 @@ function llama_site_booking_method_label(mixed $value): ?string
 {
     return match ((string) $value) {
         'reservable' => 'reservable',
+        'reservation_required' => 'reservation_required',
+        'reservation_optional' => 'reservation_optional',
         'first_come' => 'first_come',
         default => null,
     };

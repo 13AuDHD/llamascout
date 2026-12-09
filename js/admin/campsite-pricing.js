@@ -284,7 +284,7 @@
     });
     const isMatching = () => $('site').value === 'matching';
     const isMultiple = () => $('site').value === 'multiple';
-    const bulkLabels = {reservable:'Reservable',fcfs:'First-come, first-served',available:'Available (not reservable)',unavailable:'Seasonally unavailable',unknown:'Not reported'};
+    const bulkLabels = {reservation_required:'Reservation required',reservation_optional:'Reservation optional',reservable:'Reservable (requirement not reported)',fcfs:'First-come, first-served',available:'Available (not reservable)',unavailable:'Seasonally unavailable',unknown:'Not reported'};
     const bulkRateKeys = ['weekday','weekend','holiday','vehicle'];
     const bulkRatePatch = () => Object.fromEntries(bulkRateKeys
         .map(key => [key,$('bulk-rate-' + key).value])

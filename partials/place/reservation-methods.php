@@ -33,7 +33,8 @@ try {
 }
 $methodCounts = array_count_values(array_column($methodSnapshot, 'status'));
 if (!array_diff_key($methodCounts, ['unknown'=>true])) return;
-$methodLabels = ['reservable'=>'Reservable', 'fcfs'=>'First-come, first-served',
+$methodLabels = ['reservation_required'=>'Reservation required', 'reservation_optional'=>'Reservation optional',
+    'reservable'=>'Reservable (requirement not reported)', 'fcfs'=>'First-come, first-served',
     'available'=>'Available (not reservable)', 'unavailable'=>'Seasonally unavailable', 'unknown'=>'Not reported'];
 ?>
 <div class="scout-pricing-matrix" data-place-reservation-methods>

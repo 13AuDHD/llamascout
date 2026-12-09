@@ -788,7 +788,7 @@ function admin_cpr_save(
             if (array_key_exists('availability', $item)) {
                 $available = (string) $item['availability'];
                 if (!in_array($available, [
-                    'available', 'reservable', 'fcfs', 'unavailable',
+                    'available', 'reservable', 'reservation_required', 'reservation_optional', 'fcfs', 'unavailable',
                 ], true)) {
                     throw new InvalidArgumentException('Choose a valid seasonal Site availability.');
                 }
@@ -838,11 +838,13 @@ function admin_cpr_save(
             $status = $change['availability'];
             $modes = match ($status) {
                 'unavailable' => ['site_reservation_method' => 'inherit'],
-                'available', 'reservable', 'fcfs' => ['site_reservation_method' => 'answer'],
+                'available', 'reservable', 'reservation_required', 'reservation_optional', 'fcfs' => ['site_reservation_method' => 'answer'],
             };
             $values = match ($status) {
                 'available' => ['site_reservation_method' => 'not_reservable'],
                 'reservable' => ['site_reservation_method' => 'reservable'],
+                'reservation_required' => ['site_reservation_method' => 'reservation_required'],
+                'reservation_optional' => ['site_reservation_method' => 'reservation_optional'],
                 'fcfs' => ['site_reservation_method' => 'first_come'],
                 'unavailable' => [],
             };
@@ -1554,7 +1556,7 @@ function admin_cpr_save_rate_group(
         if (!empty($request['apply_availability'])) {
             $status = (string) ($request['availability'] ?? '');
             if (!in_array($status, [
-                'available', 'reservable', 'fcfs', 'unavailable',
+                'available', 'reservable', 'reservation_required', 'reservation_optional', 'fcfs', 'unavailable',
             ], true)) {
                 throw new InvalidArgumentException('Choose an availability status to apply to matched Sites.');
             }
@@ -1575,6 +1577,8 @@ function admin_cpr_save_rate_group(
             $values = match ($status) {
                 'available' => ['site_reservation_method' => 'not_reservable'],
                 'reservable' => ['site_reservation_method' => 'reservable'],
+                'reservation_required' => ['site_reservation_method' => 'reservation_required'],
+                'reservation_optional' => ['site_reservation_method' => 'reservation_optional'],
                 'fcfs' => ['site_reservation_method' => 'first_come'],
                 default => [],
             };
@@ -1678,7 +1682,7 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
 {
     $patch = admin_cpr_bulk_rate_patch($rawRates);
     if ($placeId < 1 || $seasonId < 1 || $actorId < 1 || strlen($version) !== 64
-        || $db->inTransaction() || !in_array($status, ['','available','reservable','fcfs','unavailable'], true)
+        || $db->inTransaction() || !in_array($status, ['','available','reservable','reservation_required','reservation_optional','fcfs','unavailable'], true)
         || ($status === '' && !$patch)) {
         throw new InvalidArgumentException('Choose a valid Place, season and availability status.');
     }
@@ -1757,6 +1761,8 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
         $values = match ($status) {
             'available' => ['site_reservation_method'=>'not_reservable'],
             'reservable' => ['site_reservation_method'=>'reservable'],
+            'reservation_required' => ['site_reservation_method'=>'reservation_required'],
+            'reservation_optional' => ['site_reservation_method'=>'reservation_optional'],
             'fcfs' => ['site_reservation_method'=>'first_come'],
             default => [],
         };

@@ -91,7 +91,9 @@ function llama_place_report_add_site_fields(
     // method, NOT real-time vacancies or a verified closure.
     $add('site_reservation_method', 'Site reservation method', 'site_vehicle', 'select', 'details.site_reservation_method', [
         'options' => [
-            'reservable' => 'Reservable',
+            'reservable' => 'Reservable (requirement not reported)',
+            'reservation_required' => 'Reservation required',
+            'reservation_optional' => 'Reservation optional',
             'first_come' => 'First-come, first-served',
             'not_reservable' => 'Not reservable (method unconfirmed)',
             'management_only' => 'Managed / held by facility',
