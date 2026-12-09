@@ -1,0 +1,78 @@
+<?php
+declare(strict_types=1);
+$dsn=(string)getenv('LLAMA_OSM_TEST_DSN');
+if (!preg_match('/(?:^|;)dbname=llama_osm_import_test(?:;|$)/',$dsn)) throw new RuntimeException('Disposable test database required.');
+require_once dirname(__DIR__,2).'/app/osm-resource-cleanup.php';
+$db=new PDO($dsn,(string)getenv('LLAMA_OSM_TEST_USER'),(string)getenv('LLAMA_OSM_TEST_PASSWORD'),[
+    PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,
+]);
+$assert=static function(bool $ok,string $message):void { if (!$ok) throw new RuntimeException('FAIL: '.$message); };
+$root=dirname(__DIR__,2);
+foreach (['20261108_resource_submissions.sql','20261115_facility_parent_place.sql','20261115_resource_facility_experience.sql','20261118_resource_scout_report_ledger.sql'] as $migration) {
+    $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
+}
+$region='new-mexico'; $date=gmdate('Y-m-d'); $batch=str_repeat('a',32);
+$db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status,snapshot_date) VALUES (?,?,'complete',?)")->execute([$region,$batch,$date]);
+$resource=$db->prepare("INSERT INTO resources (resource_type,marker_service_type,name,slug,latitude,longitude,state_region,country_code,hours_mode,status,source_provider,source_external_id,source_updated_at,updated_by) VALUES (?,?,?,?,?,?,'New Mexico','US','unknown','unknown','OpenStreetMap',?,?,42)");
+$service=$db->prepare("INSERT INTO resource_services (resource_id,service_type,status,fee_status,sort_order,is_active) VALUES (?,?,'unknown','unknown',0,1)");
+$ledger=$db->prepare("INSERT INTO osm_resource_publications (osm_type,osm_id,region,source_snapshot,disposition,resource_id) VALUES ('node',?,?,?,'published',?)");
+$reference=$db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES (?,'node',?,?,?,?,?,?)");
+$fixture=static function(int $osm,string $old,array $new) use ($db,$region,$date,$resource,$service,$ledger,$reference):int {
+    $name='Cleanup fixture '.$osm;
+    $lat=33+($osm-5000)*0.001;
+    $resource->execute([$old==='trash'?'waste_disposal':'water_station',$old,$name,llama_resource_slug($name),$lat,-106,'node/'.$osm,$date.' 00:00:00']);
+    $id=(int)$db->lastInsertId();
+    $service->execute([$id,$old]);
+    $ledger->execute([$osm,$region,json_encode(['name'=>$name,'latitude'=>$lat,'longitude'=>-106,'services'=>[$old]],JSON_THROW_ON_ERROR),$id]);
+    foreach ($new as $type) $reference->execute([$region,$osm,$type,$name,$lat,-106,$date]);
+    return $id;
+};
+$fountain=$fixture(5001,'potable_water',['potable_water']);
+$tap=$fixture(5002,'potable_water',['water_fill','potable_water']);
+$bottle=$fixture(5003,'potable_water',['bottle_refill','potable_water']);
+$nonpotable=$fixture(5004,'potable_water',['water_fill']);
+$trash=$fixture(5005,'trash',['trash']);
+$public=$fixture(5006,'trash',['trash','public_trash']);
+$missing=$fixture(5007,'trash',[]);
+$edited=$fixture(5008,'potable_water',['potable_water']);
+$verified=$fixture(5009,'potable_water',['potable_water']);
+$photo=$fixture(5010,'potable_water',['potable_water']);
+$submission=$fixture(5011,'trash',['trash']);
+$archived=$fixture(5012,'potable_water',['water_fill']);
+$manualService=$fixture(5013,'potable_water',['potable_water']);
+$db->prepare("UPDATE resources SET notes='Scout notes' WHERE id=?")->execute([$edited]);
+$db->prepare('UPDATE resources SET verified_at=UTC_TIMESTAMP() WHERE id=?')->execute([$verified]);
+$db->prepare("INSERT INTO resource_images (resource_id,src) VALUES (?,'/photo.jpg')")->execute([$photo]);
+$db->prepare("INSERT INTO resource_submissions (submitted_by,name,target_resource_id,form_data) VALUES (42,'Scout update',?,'{}')")->execute([$submission]);
+$db->prepare('UPDATE resources SET is_active=0 WHERE id=?')->execute([$archived]);
+$db->prepare("UPDATE resource_services SET fee_description='Manual fee' WHERE resource_id=?")->execute([$manualService]);
+for ($i=5014;$i<=5113;$i++) $fixture($i,'potable_water',['potable_water']);
+$first=llama_osm_cleanup_step($db,$region,0,'preview',42);
+$assert(!$first['done'] && array_sum(array_intersect_key($first,array_flip(['archived','reclassified','kept','preserved'])))===100,'Preview limited to 100');
+$second=llama_osm_cleanup_step($db,$region,$first['cursor'],'preview',42,$first['batch']);
+$assert($second['done'],'Preview finishes remaining batch');
+$active=static function(int $id) use ($db):int { $s=$db->prepare('SELECT is_active FROM resources WHERE id=?');$s->execute([$id]);return (int)$s->fetchColumn(); };
+$assert($active($fountain)===1 && $active($trash)===1,'Preview is read-only');
+try {
+    llama_osm_cleanup_step($db,$region,0,'apply',42,str_repeat('b',32));
+    throw new LogicException('Stale snapshot accepted');
+} catch (RuntimeException $e) { $assert(str_contains($e->getMessage(),'changed'),'Stale snapshot rejected'); }
+$a=llama_osm_cleanup_step($db,$region,0,'apply',42,$batch);
+$b=llama_osm_cleanup_step($db,$region,$a['cursor'],'apply',42,$batch);
+$assert($b['done'] && $a['archived']+$b['archived']===102 && $a['reclassified']+$b['reclassified']===3,'Expected archive and reclassification totals');
+$assert($active($fountain)===0 && $active($trash)===0,'Unqualified untouched listings archived');
+foreach ([$public,$missing,$edited,$verified,$photo,$submission,$manualService,$tap,$bottle,$nonpotable] as $id) $assert($active($id)===1,'Protected or qualified record stays active: '.$id);
+$assert($active($archived)===0,'Deliberate archive unchanged');
+$read=$db->prepare('SELECT marker_service_type FROM resources WHERE id=?');
+foreach ([[$tap,'water_fill'],[$bottle,'bottle_refill'],[$nonpotable,'water_fill']] as [$id,$type]) {
+    $read->execute([$id]);$assert($read->fetchColumn()===$type,'Reclassified marker on existing ID');
+}
+$read=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=? ORDER BY sort_order,id');
+$read->execute([$tap]);$assert($read->fetchAll(PDO::FETCH_COLUMN)===['water_fill','potable_water'],'Potability retained when source supports it');
+$read->execute([$nonpotable]);$assert($read->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'No unsupported potability claim');
+$reason=$db->prepare('SELECT reason FROM osm_resource_publications WHERE resource_id=?');
+$reason->execute([$fountain]);$assert(str_starts_with($reason->fetchColumn(),'Automatically archived'),'Automatic archive distinguished in ledger');
+$reason->execute([$archived]);$assert($reason->fetchColumn()===null,'Manual archive has no automatic reason');
+$again=llama_osm_cleanup_step($db,$region,0,'apply',42,$batch);
+$assert($again['archived']===0 && $again['reclassified']===0,'Cleanup repeat safe');
+echo "PASS: OSM cleanup preview, 100-row batches, retained IDs, archive provenance and manual protections.\n";

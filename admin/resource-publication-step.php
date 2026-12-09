@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
-require_once dirname(__DIR__).'/app/osm-resource-publication.php';
+require_once dirname(__DIR__).'/app/osm-resource-cleanup.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: private, no-store');
 function osm_publication_reply(array $result,int $status=200): never {
@@ -17,6 +17,13 @@ try {
     $db=db();
     if (!llama_osm_publication_ready($db)) throw new RuntimeException('Run the existing publication migration first.');
     $region=(string)($_POST['region'] ?? '');
+    $mode=(string)($_POST['cleanup_mode'] ?? '');
+    if ($mode!=='') {
+        $cursor=filter_var($_POST['cursor'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+        if ($cursor===false) throw new InvalidArgumentException('Invalid cleanup cursor.');
+        $result=llama_osm_cleanup_step($db,$region,$cursor,$mode,(int)($admin['id'] ?? 0),(string)($_POST['batch'] ?? ''));
+        osm_publication_reply(['ok'=>true]+$result);
+    }
     $category=(string)($_POST['category'] ?? '');
     $result=llama_osm_publication_publish($db,$region,$category,[],(int)($admin['id'] ?? 0),true);
     osm_publication_reply(['ok'=>true,'done'=>($result['published']+$result['review'])===0]+$result);
