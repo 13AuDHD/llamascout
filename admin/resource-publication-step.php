@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
 require_once dirname(__DIR__).'/app/osm-resource-cleanup.php';
+require_once dirname(__DIR__).'/app/osm-resource-browser.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: private, no-store');
 function osm_publication_reply(array $result,int $status=200): never {
@@ -18,6 +19,19 @@ try {
     if (!llama_osm_publication_ready($db)) throw new RuntimeException('Run the existing publication migration first.');
     $region=(string)($_POST['region'] ?? '');
     $mode=(string)($_POST['cleanup_mode'] ?? '');
+    if ($mode==='status') osm_publication_reply(['ok'=>true]+llama_osm_cleanup_status($db,$region));
+    if ($mode==='refresh' || $mode==='refresh_step') {
+        if (!llama_osm_resource_browser_ready($db)) throw new RuntimeException('Browser import is not enabled.');
+        $state=llama_osm_cleanup_status($db,$region);
+        if ($state['local']) throw new RuntimeException($state['message']);
+        if ($mode==='refresh' && !$state['ready'] && !in_array($state['status'],['queued','importing'],true)) {
+            llama_osm_resource_queue($db,[$region]);
+        }
+        if ($mode==='refresh_step' && in_array($state['status'],['queued','importing'],true)) {
+            llama_osm_browser_step($db,null,null,true,$region);
+        }
+        osm_publication_reply(['ok'=>true]+llama_osm_cleanup_status($db,$region));
+    }
     if ($mode!=='') {
         $cursor=filter_var($_POST['cursor'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
         if ($cursor===false) throw new InvalidArgumentException('Invalid cleanup cursor.');
@@ -27,6 +41,8 @@ try {
     $category=(string)($_POST['category'] ?? '');
     $result=llama_osm_publication_publish($db,$region,$category,[],(int)($admin['id'] ?? 0),true);
     osm_publication_reply(['ok'=>true,'done'=>($result['published']+$result['review'])===0]+$result);
+} catch (LlamaOsmBrowserRetry $e) {
+    osm_publication_reply(['ok'=>false,'retry'=>true,'error'=>$e->getMessage()],429);
 } catch (InvalidArgumentException $e) {
     osm_publication_reply(['ok'=>false,'error'=>$e->getMessage()],400);
 } catch (PDOException $e) {
