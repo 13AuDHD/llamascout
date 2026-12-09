@@ -315,8 +315,9 @@ function llama_place_report_layout_assignments(): array
          */
         'site:parking_maneuvering' => [
             'parking_clearance_feet',
-            'max_vehicle_length_feet',
-            'max_rv_length_feet',
+            'max_combined_length_feet',
+            'max_motorhome_length_feet',
+            'max_trailer_length_feet',
             'parking_surface',
             'ground_condition',
             'levelness',
