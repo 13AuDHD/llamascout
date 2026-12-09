@@ -4,7 +4,8 @@
     const viewKey = 'llama-map-view-v1';
     const filtersKey = 'llama-map-resource-filters-v1';
     const groups = Object.freeze({
-        water: ['potable_water', 'water_fill'],
+        water: ['water_fill'],
+        bottle_refill: ['bottle_refill'],
         dump_station: ['dump_station'],
         shower: ['shower'],
         laundry: ['laundry'],
