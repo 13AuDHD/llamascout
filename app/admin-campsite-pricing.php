@@ -328,26 +328,20 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
     );
     $bookingStmt->execute([$placeId, $siteId]);
     foreach ($bookingStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-        if ((string) $row['answer_state'] !== 'answered') {
-            continue;
-        }
-        $value = json_decode((string) ($row['value_json'] ?? 'null'), true);
-        if (is_string($value)) {
-            $bookings[(string) $row['season_id']] = $value;
-        }
+        $bookings[(string)$row['season_id']]=[
+            'state'=>(string)$row['answer_state'],
+            'value'=>json_decode((string)($row['value_json']??'null'),true),
+        ];
     }
 
+    $normalBooking=llama_public_site_booking_methods($db,$placeId,null,[$siteId])[$siteId]??null;
+    $seasonFacts=$seasons?llama_operating_calendar_facts($db,$placeId):[];
     $availability = [];
     foreach ($seasons as $season) {
         $id = (string) $season['id'];
-        $availability[$id] = match (true) {
-            ($statuses[$id] ?? '') === 'closed' => 'unavailable',
-            ($bookings[$id] ?? '') === 'reservable' => 'reservable',
-            ($bookings[$id] ?? '') === 'first_come' => 'fcfs',
-            ($bookings[$id] ?? '') === 'not_reservable' => 'available',
-            ($statuses[$id] ?? '') === 'open' => 'available',
-            default => '',
-        };
+        $effective=llama_season_booking_status($season,$statuses[$id]??null,
+            $bookings[$id]??null,$normalBooking,$seasonFacts[(int)$id]??[]);
+        $availability[$id]=$effective==='unknown'?'':$effective;
     }
 
     $effectiveContexts = llama_pricing_effective_site_contexts($db, $placeId, [$site], $document);
@@ -377,6 +371,9 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
         'unit' => $unit,
         'statuses' => $statuses,
         'bookings' => $bookings,
+        'normal_booking'=>$normalBooking,
+        'season_facts'=>$seasonFacts,
+        'effective_availability'=>$availability,
         'seasons' => array_map(static fn (array $s): array => [
             (int) $s['id'],
             (string) $s['start_mmdd'],
