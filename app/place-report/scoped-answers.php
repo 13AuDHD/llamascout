@@ -488,10 +488,10 @@ function llama_public_scoped_report_projection(
     $displayValues=llama_scoped_report_display_values(array_intersect_key($effective,$eligible));
     $compoundCards=[];
     foreach (llama_place_report_approved_compound_questions() as $compoundKey=>$definition) {
-        if (($definition['summary']??'')!=='quiet_hours') continue;
         $components=array_keys($definition['components']);
         if (!isset($eligible[$components[0]])) continue;
-        $compoundCards[$compoundKey]=llama_place_report_quiet_hours_card($displayValues,$definition);
+        $summary=llama_place_report_scoped_compound_card($displayValues,$definition);
+        if ($summary!==null) $compoundCards[$compoundKey]=$summary;
     }
     return [
         'report_completion' => ['answered' => $addressed, 'total' => $total,
