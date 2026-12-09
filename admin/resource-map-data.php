@@ -222,6 +222,17 @@ require __DIR__ . '/_header.php';
                 <p role="status" aria-live="polite" data-publication-status></p>
             </div>
         <?php endif; ?>
+        <h3>Imported water and trash cleanup</h3>
+        <div data-osm-cleanup data-csrf="<?= $e(moderation_csrf_token()) ?>">
+            <label>State <select data-cleanup-region><?php foreach (llama_osm_resource_states() as $slug=>$name): ?>
+                <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
+            <?php endforeach; ?></select></label>
+            <p>Refresh the selected state's source data first. Preview scans up to 100 records per batch. Cleanup only changes untouched standalone OSM drinking water and trash Resources with matching current source data; missing sources and edited listings are preserved. Archive does not delete records.</p>
+            <button type="button" class="admin-button" data-cleanup-preview>Preview cleanup</button>
+            <button type="button" class="admin-button is-primary" data-cleanup-apply disabled>Apply cleanup</button>
+            <button type="button" class="admin-button" data-cleanup-pause disabled>Pause</button>
+            <p role="status" aria-live="polite" data-cleanup-status></p>
+        </div>
         <?php if ($reviewRows): ?>
             <h3>Held for review</h3>
             <p>These records were not published. Review links identify the original mapped features; no existing Resource has been changed.</p>
@@ -264,6 +275,6 @@ require __DIR__ . '/_header.php';
 <script src="/js/admin-osm-resource-import.js?v=20261127-2" defer></script>
 <?php endif; ?>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261128-1" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
