@@ -33,7 +33,7 @@ function llama_place_report_approved_question_groups(): array
     'seasonal_access' => ['Seasonal Access', ['best_months','seasonal_closure','season_begins','season_ends','heat_season_risk','hurricane_risk','monsoon_risk','tornado_risk','mud_season_risk','snow_risk','approach_winter_maintenance','approach_snow_chains']],
     'nearest_services' => ['Nearest Services', ['nearest_town','nearest_fuel','nearest_ev_charging','nearest_propane','nearest_alcohol_sales','nearest_grocery','nearest_water','nearest_toilet','nearest_hospital']],
     'site_info' => ['Site Info', ['site_number','site_loop','site_type_of_use','tent_camping_suitable','rv_suitable','capacity_size_rating','max_people','vehicle_capacity','site_length_feet','site_width_feet','overhead_clearance_feet','ground_condition','levelness','parking_grade']],
-    'fees' => ['Fees and Reservations', ['extra_vehicle_fee','reservation_required','reservation_fee','reservation_url','membership_required','membership_fee','membership_url','parking_entrance_required','parking_entrance_fee','check_in_required','check_in_begins','check_out_required','checkout_ends','discounts_available']],
+    'fees' => ['Fees and Reservations', ['reservation_required','reservation_fee','membership_required','membership_fee','membership_url','parking_entrance_required','parking_entrance_fee','check_in_required','check_in_begins','check_out_required','checkout_ends','discounts_available']],
     'setting' => ['Setting and Environment', ['landscape_primary','environment_water_nearby','landscape_details','landscape_views','environment_wildlife_activity','critter_activity','environment_bug_nuisance','environment_open_sky','environment_sun_exposure','environment_shade','tree_cover','environment_notes']],
     'parking' => ['Parking and Maneuvering', ['parking_surface','back_in','pull_through','turnaround_space','parking_size','parking_length_feet','max_vehicle_length_feet','max_rv_length_feet','parking_clearance_feet','leveling_required','parking_notes']],
     'site_accessibility' => ['Accessibility', ['site_accessible','wheelchair_friendly','mobility_device_friendly','step_free_access','flat_walking_surface','walking_distance_from_vehicle','accessibility_notes']],
@@ -111,7 +111,6 @@ function llama_place_report_approved_question_visibility(): array
         'stay_limit_days',
         'fee',
         'reservation_required',
-        'reservation_url',
         'check_in_required',
         'check_in_begins',
         'check_out_required',
@@ -679,11 +678,11 @@ function llama_place_report_approved_registry_issues(): array
     // question, using its original key, as one additional approved Site slot.
     // The retired pricing JSON editor is not a Scout Report question.
     // Campsite Pricing persists rate_cards_json through its own Admin workflow.
-    if ($count !== 272) {
+    if ($count !== 270) {
         $issues[] =
             'Current approved-question projection contains '
             . $count
-            . ' slots; expected 272 (269 previous slots plus three road hazard ratings).';
+            . ' slots; expected 270 after retiring the duplicate reservation URL and vehicle fee.';
     }
 
     $assignedGroups = [];

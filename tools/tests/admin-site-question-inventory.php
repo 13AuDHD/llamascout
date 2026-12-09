@@ -64,26 +64,24 @@ echo "PASS: Individual Admin Site reports accept all 29 shared policies, without
 
 
 $fields = llama_place_report_fields();
-$parsed = [];
-foreach (['extra_vehicle_fee'=>'8.00','discounts_available'=>['senior','disability_access']] as $key=>$raw) {
-    $assert(isset($adminSite[$key]) && ($fields[$key]['report_scopes'] ?? []) === ['site'],
-        'Site-only pricing answer must be editable: '.$key);
-    $answer = llama_place_report_submission_answer($fields[$key],$raw);
-    $assert($answer['recorded'], 'Site fee/discount value must parse: '.$key);
-    $parsed[$key] = $answer['scoped_value'];
+foreach (['extra_vehicle_fee','reservation_url'] as $key) {
+    $assert(!isset($fields[$key]) && !isset($adminSite[$key]) && !isset($scopedSite[$key]),
+        'Retired duplicate must not be an active Site question: '.$key);
+    $rejects([$key=>'1']);
 }
-$assert((float)$parsed['extra_vehicle_fee']===8.0 && $parsed['discounts_available']===['senior','disability_access'],
-    'Currency and multiselect retain the actual submitted values');
+$assert(isset($fields['contact_reservations_url']), 'Basic reservations link remains active.');
+$answer = llama_place_report_submission_answer($fields['discounts_available'],['senior','disability_access']);
+$assert($answer['recorded'] && $answer['scoped_value']===['senior','disability_access'],
+    'Discounts retain the submitted multiselect values');
+$parsed = ['discounts_available'=>$answer['scoped_value']];
 $context = ['type'=>'developed-campground'];
 $assert(admin_place_plan_bulk_site_answers($context,[],[],$parsed,false,'Site 1')===$parsed,
-    'All Sites must plan both previously unanswered values');
-$assert(admin_place_plan_bulk_site_answers($context,['extra_vehicle_fee'=>5],[],$parsed,false,'Site 2')
-    === ['discounts_available'=>$parsed['discounts_available']], 'Fill-only protects different existing fee');
-$assert(admin_place_plan_bulk_site_answers($context,['extra_vehicle_fee'=>5],[],$parsed,true,'Site 2')===$parsed,
-    'Explicit overwrite updates both fields');
-$zero = llama_place_report_submission_answer($fields['extra_vehicle_fee'],'0.00');
-$assert($zero['recorded'] && (float)$zero['scoped_value']===0.0,'No additional vehicle fee can be recorded as zero');
-echo "PASS: Site-only vehicle fee and discount bulk planning.\n";
+    'All Sites must plan previously unanswered discounts');
+$assert(admin_place_plan_bulk_site_answers($context,['discounts_available'=>['senior']],[],$parsed,false,'Site 2')===[],
+    'Fill-only protects existing discounts');
+$assert(admin_place_plan_bulk_site_answers($context,['discounts_available'=>['senior']],[],$parsed,true,'Site 2')===$parsed,
+    'Explicit overwrite updates discounts');
+echo "PASS: retired duplicate questions and Site discount bulk planning.\n";
 
 
 // Audit the entire visible Fees and Reservations group, not just one field.

@@ -683,6 +683,25 @@ function llama_pricing_public_matrix(array $doc, array $seasons, array $publicSi
     return $ordered + $groups;
 }
 
+/** Summarize only amounts already authorized for the public schedule.
+ * This is a published range, not an exact Site/date quote or a statement
+ * that every Site has the fee. Missing rates never become zero.
+ */
+function llama_pricing_public_vehicle_fee_label(array $matrix): string
+{
+    $amounts = [];
+    foreach ($matrix as $group) {
+        foreach ($group['rows'] ?? [] as $row) {
+            if (($row['unit'] ?? '') !== 'vehicle_night') continue;
+            foreach (array_merge(array_values($row['amounts'] ?? []), array_column($row['events'] ?? [], 'amount')) as $amount) {
+                if ($amount !== null) $amounts[] = (float) $amount;
+            }
+        }
+    }
+    if (!$amounts) return '';
+    return llama_pricing_range_label(['min'=>min($amounts),'max'=>max($amounts)]) . ' / extra vehicle / night';
+}
+
 /** Estimated amounts are descriptive ranges, never exact Site prices. */
 function llama_pricing_estimated_overview(array $doc): array
 {
