@@ -1317,7 +1317,9 @@ function llama_place_report_dimensions_card(array $values, array $definition): a
             $parts[]='?′ '.$label;
         }
     }
-    return ['state'=>count($keys)===2?'answered':'unanswered',
+    // A partial measurement is still a displayed answer. Completion and
+    // scoring continue to use the independent canonical fields.
+    return ['state'=>$keys?'answered':'unanswered',
         'value'=>$keys?implode(' × ',$parts):'Not provided','keys'=>$keys];
 }
 

@@ -1125,8 +1125,8 @@ $check('Site and tent pad dimensions share one length-first card without losing 
             $assert(llama_place_report_approved_compound_component_lookup()[$key]['compound_key']===$id,'One card owner: '.$key);
         }
         $assert(llama_place_report_scoped_compound_card([$length=>'50 ft',$width=>'25 ft'],$def)===['state'=>'answered','value'=>'50′ L × 25′ W','keys'=>[$length,$width]],'Length first, with labels');
-        $assert(llama_place_report_scoped_compound_card([$length=>'50.5 ft'],$def)===['state'=>'unanswered','value'=>'50.5′ L × ?′ W','keys'=>[$length]],'Keep fractional length and missing width');
-        $assert(llama_place_report_scoped_compound_card([$width=>'12 ft'],$def)===['state'=>'unanswered','value'=>'?′ L × 12′ W','keys'=>[$width]],'Width-only source and placeholder');
+        $assert(llama_place_report_scoped_compound_card([$length=>'50.5 ft'],$def)===['state'=>'answered','value'=>'50.5′ L × ?′ W','keys'=>[$length]],'Partial length uses normal answer styling');
+        $assert(llama_place_report_scoped_compound_card([$width=>'12 ft'],$def)===['state'=>'answered','value'=>'?′ L × 12′ W','keys'=>[$width]],'Partial width uses normal answer styling');
         $assert(llama_place_report_scoped_compound_card([],$def)===['state'=>'unanswered','value'=>'Not provided','keys'=>[]],'Both missing');
     }
     $answer=static fn($value)=>['recorded'=>true,'state'=>'answered','value'=>$value,'inherited'=>false,'origin'=>['origin_type'=>'scoped_override']];
@@ -1136,12 +1136,12 @@ $check('Site and tent pad dimensions share one length-first card without losing 
     $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
     $cards=(array)$projection['report_compound_cards'];
     $assert(($cards['site_dimensions']['value']??null)==='50′ L × 25′ W','Site measurement projection');
-    $assert(($cards['tent_pad_dimensions']['value']??null)==='?′ L × 12′ W','Pad projection is length-first despite width-first card order');
+    $assert(($cards['tent_pad_dimensions']['value']??null)==='?′ L × 12′ W' && ($cards['tent_pad_dimensions']['state']??null)==='answered','Partial pad projection uses normal answer styling, length first');
     $answers['tent_pad']=$answer(false);
     $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
     $assert(!isset(((array)$projection['report_compound_cards'])['tent_pad_dimensions']),'No pad hides dormant measurements');
     $catalog=llama_place_report_catalog_dimension_cards(['site_width_feet'=>'25 ft','tent_pad_width_feet'=>'12 ft'],'developed-campground');
-    $assert(($catalog['site_dimensions']['value']??null)==='?′ L × 25′ W' && !isset($catalog['tent_pad_dimensions']),'Public width-only official data; no inferred pad');
+    $assert(($catalog['site_dimensions']['value']??null)==='?′ L × 25′ W' && ($catalog['site_dimensions']['state']??null)==='answered' && !isset($catalog['tent_pad_dimensions']),'Public partial width uses normal answer styling; no inferred pad');
     $catalog=llama_place_report_catalog_dimension_cards(['tent_pad'=>'Available','tent_pad_width_feet'=>'12 ft'],'developed-campground');
     $assert(($catalog['tent_pad_dimensions']['value']??null)==='?′ L × 12′ W','Public official pad and width');
     $assert(llama_place_report_catalog_dimension_cards([],'developed-campground')===[],'No public compound without official measurements');
