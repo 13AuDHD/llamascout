@@ -141,14 +141,14 @@ $check('Authorized stay context validates inputs and resolves dates with cached 
     $assert(llama_stay_night_status([['status'=>'temporary']], '2027-05-01','2027-06-01',false,null,null,false)==='unknown',
         'Undated closure is not retroactive');
     $typed = [
-        ['id'=>11,'name'=>'Off Season','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'06-01','end_mmdd'=>'06-30'],
+        ['id'=>11,'name'=>'Closed','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'06-01','end_mmdd'=>'06-30'],
         ['id'=>12,'name'=>'FCFS Season','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'07-01','end_mmdd'=>'07-03'],
     ];
     $typedNights=llama_stay_nights($parsed,$typed,$closures,'2027-06-01',
         static fn (?int $id): array => ['values'=>[],'site_status'=>'open']);
     $assert(array_column($typedNights,'operating_status')===['closed','closed','closed','open','open','closed'],
-        'Off Season and gaps override stale Site-open facts; verified closure and reopening still apply');
-    $assert(llama_season_effective_site_status($typed[0],true,'open')==='closed','Off Season closes every Site');
+        'Closed and gaps override stale Site-open facts; verified closure and reopening still apply');
+    $assert(llama_season_effective_site_status($typed[0],true,'open')==='closed','Closed closes every Site');
     $assert(llama_season_effective_site_status($typed[1],true,'closed')==='closed','FCFS does not reopen a closed Site');
     $assert(llama_season_effective_site_status($typed[1],true,null)===null,'Open Place season is not proof of individual Site status');
     $assert(llama_season_effective_site_status($typed[1],true,'open',true)==='closed','Explicit Place closure wins');
@@ -753,18 +753,18 @@ $check('Operating calendar palette distinguishes reported booking methods and cl
     $root=dirname(__DIR__);
     $css=file_get_contents($root.'/css/site/features/operating-calendar.css');
     foreach (['.oc-scheduled, .oc-reservable'=>'#4E8B68','.oc-first_come'=>'#C68A2B',
-        '.oc-verified_closed'=>'#C65454','.oc-season_closed'=>'#5B616E', '.oc-peak'=>'#4E8B68', '.oc-fcfs'=>'#C68A2B'] as $selector=>$color) {
+        '.oc-verified_closed'=>'#C65454','.oc-season_closed'=>'#5B616E', '.oc-peak'=>'#4E8B68', '.oc-off_peak'=>'#4685A8', '.oc-fcfs'=>'#C68A2B'] as $selector=>$color) {
         $assert(str_contains($css,$selector.' { fill:'.$color.'; background:'.$color.'; }'),
             'Calendar timeline and legend must share the approved color for '.$selector);
     }
     require_once $root.'/app/operating-calendar.php';
     $seasons=[
-        ['id'=>1,'name'=>'Off Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-01-01','ends_on'=>'2027-04-29'],
+        ['id'=>1,'name'=>'Closed','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-01-01','ends_on'=>'2027-04-29'],
         ['id'=>2,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-04-30','ends_on'=>'2027-10-10'],
     ];
     $calendar=llama_operating_calendar_year($seasons,[1=>['method'=>'first_come'],2=>['method'=>'reservable']],null,2027,'2027-01-01');
     $assert($calendar['segments'][0]['state']==='season_closed' && $calendar['segments'][0]['method']===null,
-        'Off Season closes even when an old booking method exists');
+        'Closed closes even when an old booking method exists');
     $assert($calendar['segments'][1]['type']==='peak' && $calendar['segments'][1]['method']==='reservable','Peak season keeps explicit booking facts');
     $plain=llama_operating_calendar_year($seasons,[],null,2027,'2027-01-01');
     $assert($plain['first']==='2027-04-30' && $plain['scheduled_days']===164, 'Only open days are counted');
@@ -773,8 +773,14 @@ $check('Operating calendar palette distinguishes reported booking methods and cl
     $fcfs[1]['name']='FCFS Season';
     $result=llama_operating_calendar_year($fcfs,[],null,2027,'2027-01-01');
     $assert($result['segments'][1]['type']==='fcfs' && $result['segments'][1]['method']==='first_come','Canonical FCFS needs no extra booking answer');
+    $offPeak=$seasons;
+    $offPeak[1]['name']='Off-Peak Season';
+    $offPeakCalendar=llama_operating_calendar_year($offPeak,[2=>['method'=>'reservable']],null,2027,'2027-01-01');
+    $assert($offPeakCalendar['segments'][1]['type']==='off_peak' && $offPeakCalendar['segments'][1]['state']==='scheduled' && $offPeakCalendar['segments'][1]['method']==='reservable','Off-Peak stays open and keeps booking policy');
+    $assert($offPeakCalendar['scheduled_days']===$calendar['scheduled_days'],'Off-Peak and Peak count equally as operating days');
+    $assert(llama_season_effective_site_status($offPeak[1],true,'open')==='open','Off-Peak does not close Sites');
     $assert(llama_season_operating_type(['name'=>'Operating season'])===null,'Legacy imports must not invent a booking method');
-    $assert(llama_season_operating_type(['name'=>'  OFF   SEASON  '])==='off','Normalize existing case and whitespace');
+    $assert(llama_season_operating_type(['name'=>'  CLOSED  ' ])==='closed','Normalize existing case and whitespace');
 });
 
 $check('Operating calendar preserves gaps, verified closure precedence, and Place scope', static function () use ($assert): void {
@@ -810,9 +816,9 @@ $check('Map operating status follows the same Place calendar as Rates & Closures
         ['id'=>1,'name'=>'FCFS Season','is_active'=>1,'start_mmdd'=>'05-01','end_mmdd'=>'05-14'],
         ['id'=>2,'name'=>'Peak Season','is_active'=>1,'start_mmdd'=>'05-15','end_mmdd'=>'09-15'],
         ['id'=>3,'name'=>'FCFS Season','is_active'=>1,'start_mmdd'=>'09-16','end_mmdd'=>'10-31'],
-        ['id'=>4,'name'=>'Off Season','is_active'=>1,'start_mmdd'=>'11-01','end_mmdd'=>'12-31'],
+        ['id'=>4,'name'=>'Closed','is_active'=>1,'start_mmdd'=>'11-01','end_mmdd'=>'12-31'],
     ];
-    $assert(llama_closure_map_schedule_status($seasons,[],'2026-12-08')==='seasonal','Off Season closes map Place');
+    $assert(llama_closure_map_schedule_status($seasons,[],'2026-12-08')==='seasonal','Closed closes map Place');
     $assert(llama_closure_map_schedule_status($seasons,[],'2027-04-30')==='seasonal','Managed gap closes map Place');
     $assert(llama_closure_map_schedule_status($seasons,[],'2027-05-01')==='open','FCFS operating season opens schedule, not vacancy');
     $assert(llama_closure_map_schedule_status($seasons,[],'2027-09-16')==='open','Second FCFS period');
@@ -830,7 +836,7 @@ $check('Closed Places uses managed calendars and next published opening', static
     $seasons=[
         ['id'=>1,'name'=>'FCFS Season','is_active'=>1,'start_mmdd'=>'04-01','end_mmdd'=>'04-30'],
         ['id'=>2,'name'=>'Peak Season','is_active'=>1,'start_mmdd'=>'05-01','end_mmdd'=>'09-30'],
-        ['id'=>3,'name'=>'Off Season','is_active'=>1,'start_mmdd'=>'10-01','end_mmdd'=>'03-31'],
+        ['id'=>3,'name'=>'Closed','is_active'=>1,'start_mmdd'=>'10-01','end_mmdd'=>'03-31'],
     ];
     $assert(llama_closure_map_next_scheduled_open($seasons,[],'2026-12-08')==='2027-04-01','Winter gap leads to next FCFS season');
     $assert(llama_closure_map_next_scheduled_open($seasons,[1=>['closed'=>true]],'2026-12-08')==='2027-05-01','Skip explicitly closed shoulder season');
@@ -879,7 +885,7 @@ $check('Rates & Closures inherits normal Site booking facts without creating sea
     require_once $root.'/app/place-report/season-public.php';
     $peak=['name'=>'Peak Season'];
     $fcfs=['name'=>'FCFS Season'];
-    $off=['name'=>'Off Season'];
+    $off=['name'=>'Closed'];
     $answered=static fn($value)=>['state'=>'answered','value'=>$value];
     $assert(llama_season_booking_status($peak,null,null,'first_come')==='fcfs','Existing FCFS answer carries forward');
     $assert(llama_season_booking_status($peak,null,null,'reservable')==='reservable','Positive normal booking method carries forward without inventing required or optional');
@@ -898,7 +904,7 @@ $check('Rates & Closures inherits normal Site booking facts without creating sea
     $assert(llama_season_booking_status($peak,null,$answered('not_reservable'),'reservable')==='available','Explicit not reservable retained');
     $assert(llama_season_booking_status($fcfs,null,null,'reservable')==='fcfs','FCFS Season is authoritative');
     $assert(llama_season_booking_status($fcfs,'closed',null,'reservable')==='unavailable','Explicit closed Site wins');
-    $assert(llama_season_booking_status($off,'open',$answered('reservable'),null)==='unavailable','Off Season closes Place');
+    $assert(llama_season_booking_status($off,'open',$answered('reservable'),null)==='unavailable','Closed closes Place');
     $assert(llama_season_booking_status($peak,null,null,'first_come',['method'=>'reservable'])==='reservable','Explicit Place seasonal booking policy');
     $assert(llama_season_booking_status($peak,'open',null,'reservable',['closed'=>true])==='unavailable','Explicit seasonal Place closure');
     $service=file_get_contents($root.'/app/admin-campsite-pricing.php');
@@ -5128,7 +5134,7 @@ $check('M4-001 recurring Place seasons and overlap protection', static function 
         $rejectedDuplicateOverlap = true;
     }
     $assert($rejectedDuplicateOverlap, 'Same-name overlapping dates must still be rejected');
-    $assert(llama_season_type_names() === ['peak'=>'Peak Season','fcfs'=>'FCFS Season','off'=>'Off Season'], 'Exactly three editor choices');
+    $assert(llama_season_type_names() === ['peak'=>'Peak Season','off_peak'=>'Off-Peak Season','fcfs'=>'FCFS Season','closed'=>'Closed'], 'Exactly four editor choices');
     foreach (llama_season_type_names() as $name) {
         $assert(llama_season_editor_name($name) === $name, 'Canonical name is accepted');
     }
