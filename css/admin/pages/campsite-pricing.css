@@ -287,6 +287,8 @@
     font-size: .79rem;
 }
 .cpr-segments button:last-child { border-right: 0; }
+#cpr-availability { flex-wrap: wrap; }
+#cpr-availability button { white-space: normal; flex: 1 1 auto; }
 .cpr-segments button.is-selected,
 .cpr-segments button[aria-pressed="true"] {
     background: linear-gradient(#267b3f, #205f33);
