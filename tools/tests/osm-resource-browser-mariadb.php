@@ -8,6 +8,17 @@ $db=new PDO($dsn,(string)getenv('LLAMA_OSM_TEST_USER'),(string)getenv('LLAMA_OSM
 ]);
 $assert=static function(bool $ok,string $message):void { if (!$ok) throw new RuntimeException('FAIL: '.$message); };
 $root=dirname(__DIR__,2);
+foreach ([
+    [['amenity'=>'water_point'],['potable_water','water_fill']],
+    [['man_made'=>'water_tap'],['water_fill']],
+    [['man_made'=>'water_tap','drinking_water'=>'no'],['water_fill']],
+    [['amenity'=>'drinking_water','fountain'=>'bottle_refill'],['bottle_refill','potable_water']],
+    [['amenity'=>'drinking_water','man_made'=>'drinking_fountain'],['potable_water']],
+    [['amenity'=>'waste_disposal'],['trash']],
+    [['amenity'=>'waste_disposal','access'=>'yes','waste'=>'household'],['public_trash','trash']],
+    [['amenity'=>'waste_disposal','access'=>'yes','waste'=>'trash','not:waste'=>'household'],['trash']],
+    [['amenity'=>'waste_disposal','access'=>'private','waste'=>'household'],[]],
+] as [$tags,$expected]) $assert(llama_pbf_services($tags)===$expected,'Water and public trash classification: '.json_encode($tags));
 foreach (['20261127_osm_nearest_services.sql','20261127_osm_resource_import.sql','20261127_osm_browser_import.sql'] as $migration) {
     $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
 }
