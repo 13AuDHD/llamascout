@@ -31,12 +31,14 @@ foreach ([
     ['utah','node',10,'potable_water','Water',37,-107],
 ] as $row) $add->execute([...$row,$date]);
 $rows=llama_osm_publication_candidates($db,'colorado','');
-$assert(count($rows)===8,'Priority only, group services by source feature');
+$assert(count($rows)===5,'Standalone drinking water remains reference-only, other services grouped');
 $assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','potable_water','trash'],'Approved primary service priority');
 $assert((int)$rows[0]['osm_id']===10 && $rows[0]['services']===['dump_station','potable_water'] && $rows[0]['name']==='RV dump station','Dump station with water takes priority in candidate order and naming');
 $result=llama_osm_publication_publish($db,'colorado','',array_map(static fn($r)=>$r['osm_type'].'/'.$r['osm_id'],$rows),42);
-$assert($result===['published'=>7,'review'=>1],'Distinct fixtures and nearby Places allowed; coincident matching service held');
-$assert(llama_osm_publication_counts($db)===['published'=>7,'review'=>1],'Persistent decisions');
+$assert($result===['published'=>5,'review'=>0],'Eligible distinct fixtures and nearby Places allowed');
+$assert(llama_osm_publication_counts($db)===['published'=>5,'review'=>0],'Reference-only water creates no publication decisions');
+$assert((int)$db->query("SELECT COUNT(*) FROM osm_nearest_services WHERE region='colorado' AND service_type='potable_water'")->fetchColumn()===5,'Reference water retained');
+$assert(llama_osm_publication_candidates($db,'colorado','potable_water')===[],'Explicit water filter cannot publish standalone drinking water');
 $combined=$db->query("SELECT resource_type,marker_service_type,name FROM resources WHERE source_external_id='node/17'")->fetch();
 $assert($combined===['resource_type'=>'restroom_facility','marker_service_type'=>'toilet','name'=>'Public toilet'],'Restroom with documented water uses restroom identity');
 $assert(llama_osm_publication_candidates($db,'utah','')===[],'Cross-state OSM identity cannot duplicate');
@@ -51,7 +53,7 @@ $assert($services->fetchAll(PDO::FETCH_ASSOC)===[
     ['service_type'=>'potable_water','status'=>'unknown','fee_status'=>'unknown'],
 ],'Native services and unknown fees');
 $assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE resource_type='waste_disposal'")->fetchColumn()===1,'Waste disposal type');
-$assert((int)$db->query('SELECT COUNT(DISTINCT slug) FROM resources')->fetchColumn()===7,'Repeated source names have unique URLs');
+$assert((int)$db->query('SELECT COUNT(DISTINCT slug) FROM resources')->fetchColumn()===5,'Published Resources have unique URLs');
 $baseline=json_decode($db->query("SELECT source_snapshot FROM osm_resource_publications WHERE osm_id=10")->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
 $db->exec("DELETE FROM osm_nearest_services WHERE osm_id=10");
 $assert($baseline['name']==='RV dump station' && $baseline['services']===['dump_station','potable_water'],'Retained source baseline independent of refresh');
@@ -64,8 +66,8 @@ $showerRows=llama_osm_publication_candidates($db,'colorado','shower');
 $assert(count($showerRows)===1 && $showerRows[0]['services']===['shower'],'Selected shower filter retained beyond old cap');
 $assert(llama_osm_publication_publish($db,'colorado','shower',[],42,true)===['published'=>1,'review'=>0],'Scoped bulk publication continues beyond old cap');
 $assert(llama_osm_publication_publish($db,'colorado','shower',[],42,true)===['published'=>0,'review'=>0],'Bulk resume is idempotent');
-$assert(count(llama_osm_publication_candidates($db,'colorado','potable_water'))===1,'Bulk shower publication did not publish water');
-$assert(llama_osm_publication_counts($db)['published']===258,'Global count may exceed former pilot cap');
+$assert(llama_osm_publication_candidates($db,'colorado','potable_water')===[],'Standalone water still reference-only after bulk shower publication');
+$assert(llama_osm_publication_counts($db)['published']===256,'Global count may exceed former pilot cap');
 // Reevaluate legacy proximity holds nationwide, preserving prior decisions and archives.
 $old=$db->prepare("INSERT INTO osm_resource_publications (osm_type,osm_id,region,source_snapshot,disposition,reason) VALUES ('node',?,?, '{}','review',?)");
 $old->execute([30,'colorado','Nearby Resource or Facility; review possible duplicate.']);
@@ -75,11 +77,16 @@ $old->execute([33,'colorado','Nearby Place; review whether this belongs to a Fac
 $add->execute(['colorado','node',30,'toilet','Recovered restroom',37.0003,-107,$date]);
 $add->execute(['utah','node',31,'potable_water','Recovered water',40,-111,$date]);
 $add->execute(['colorado','node',32,'potable_water','Archived water duplicate',37.2,-107,$date]);
-$db->exec("UPDATE resources SET is_active=0 WHERE source_external_id='node/11'");
-$assert(llama_osm_publication_publish($db,'held','',[],42,true)===['published'=>2,'review'=>1],'Recover current old holds across states, preserve archived same-service conflicts');
+// Preserve an existing archived multi-service Resource; its identity is not recoverable.
+$db->exec("UPDATE resources SET is_active=0 WHERE source_external_id='node/12'");
+$add->execute(['colorado','node',32,'toilet','Archived restroom duplicate',38,-108,$date]);
+// Correct the water row's coordinates so both rows describe the same source.
+$db->exec("UPDATE osm_nearest_services SET latitude=38,longitude=-108 WHERE osm_id=32");
+$assert(llama_osm_publication_publish($db,'held','',[],42,true)===['published'=>1,'review'=>1],'Recover eligible old holds but not standalone water or archived conflicts');
 $assert(llama_osm_publication_publish($db,'held','',[],42,true)===['published'=>0,'review'=>0],'Recovery is resumable and never loops on new holds or absent source');
-$assert((int)$db->query("SELECT is_active FROM resources WHERE source_external_id='node/11'")->fetchColumn()===0,'Archived record unchanged');
+$assert((int)$db->query("SELECT is_active FROM resources WHERE source_external_id='node/12'")->fetchColumn()===0,'Archived record unchanged');
 $assert($db->query("SELECT disposition FROM osm_resource_publications WHERE osm_id=33")->fetchColumn()==='review','Missing current source remains held');
+$assert($db->query("SELECT disposition FROM osm_resource_publications WHERE osm_id=31")->fetchColumn()==='review','Standalone water old hold retained without publication');
 // Verify every combination's classification against the approved priority order.
 $priority=['dump_station','toilet','laundry','shower','propane','potable_water','trash'];
 $id=2000;
@@ -92,7 +99,7 @@ foreach ($priority as $index=>$primary) {
     }
 }
 $rows=llama_osm_publication_candidates($db,'arizona','');
-$assert(count($rows)===21,'All 21 two-service combinations included');
+$assert(count($rows)===21,'All 21 two-service combinations included, including explicitly attached water');
 $expectedOrder=[];
 foreach ($priority as $index=>$primary) {
     foreach (array_slice($priority,$index+1) as $secondary) $expectedOrder[]=[$primary,$secondary];
