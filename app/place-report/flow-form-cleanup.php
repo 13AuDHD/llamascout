@@ -31,27 +31,22 @@ function llama_place_report_apply_form_cleanup_metadata(array &$fields): void
         }
     }
 
-    // Recurring operating-season dates are direct inputs (MM-DD, no year).
-    // The canonical group and ordering are defined in flow-layout.php.
-    foreach (['season_begins', 'season_ends'] as $key) {
-        if (!isset($fields[$key])) {
-            continue;
-        }
+    // Rates & Closures owns the operating calendar. Keep these definitions
+    // readable for older reports, pending history and legacy date references;
+    // the existing pricing_managed contract excludes them from shared Add,
+    // Update and Admin forms, scoped templates and new research candidates.
+    // Do not infer a dated calendar from older MM-DD observations.
+    foreach (['seasonal_closure', 'season_begins', 'season_ends'] as $key) {
+        if (!isset($fields[$key])) continue;
         $fields[$key]['layout_section'] = 'getting_there';
         $fields[$key]['layout_group'] = 'seasonal_access';
         $fields[$key]['derived'] = false;
-        $fields[$key]['counts_toward_completion'] = true;
-        $fields[$key]['points_categories'] = ['seasons_rules_services'];
+        $fields[$key]['pricing_managed'] = true;
+        $fields[$key]['counts_toward_completion'] = false;
+        $fields[$key]['points_categories'] = [];
     }
-
-    // A recurring closure of the entire Place is a direct reportable fact.
-    // It is distinct from normal year-round operation and road closures.
     if (isset($fields['seasonal_closure'])) {
         $fields['seasonal_closure']['label'] = 'Seasonal Closure';
-        $fields['seasonal_closure']['layout_section'] = 'getting_there';
-        $fields['seasonal_closure']['layout_group'] = 'seasonal_access';
-        $fields['seasonal_closure']['derived'] = false;
-        $fields['seasonal_closure']['counts_toward_completion'] = true;
     }
 
     // The previous Double Driveway question remains stored as legacy data.
