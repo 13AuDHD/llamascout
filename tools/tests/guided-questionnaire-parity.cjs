@@ -13,6 +13,21 @@ const renderFixture = scope => execFileSync('php',[
     path.join(__dirname,'guided-questionnaire-render-fixture.php'),scope
 ],{encoding:'utf8',maxBuffer:16*1024*1024});
 const fixtures = {place:renderFixture('place'),site:renderFixture('site')};
+// Full and guided layouts share the same native controls. Verify the rendered
+// Site inputs request a decimal keypad while preserving numeric validation.
+{
+    const doc = new JSDOM(fixtures.site).window.document;
+    for (const key of ['max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet']) {
+        const input = doc.querySelector('input[name="'+key+'"]');
+        assert.ok(input, 'Missing length input '+key);
+        assert.equal(input.type,'number');
+        assert.equal(input.getAttribute('inputmode'),'decimal');
+        assert.equal(input.getAttribute('step'),'0.01');
+        input.value='27.5';
+        assert.equal(input.valueAsNumber,27.5);
+        assert.ok(input.checkValidity(), 'Decimal length must remain valid');
+    }
+}
 
 async function boot(scope, mobile = true) {
     const dom = new JSDOM(fixtures[scope],{runScripts:'outside-only',
