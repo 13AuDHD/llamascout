@@ -29,6 +29,7 @@ function llama_osm_resource_priorities(): array
     return [
         'potable_water'=>'Potable water','dump_station'=>'RV dump stations','shower'=>'Showers',
         'laundry'=>'Laundry','propane'=>'Propane','toilet'=>'Public toilets','trash'=>'Trash disposal',
+        'water_fill'=>'Water fill','bottle_refill'=>'Bottle refill','public_trash'=>'Public waste disposal',
         'fuel'=>'Fuel','groceries'=>'Groceries','ev_charging'=>'EV charging',
     ];
 }
