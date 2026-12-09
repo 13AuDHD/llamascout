@@ -485,10 +485,19 @@ function llama_public_scoped_report_projection(
     $completionItems = llama_place_report_completion_items($input, $inapplicable);
     $total = count($completionItems);
     $addressed = count(array_filter($completionItems, static fn (array $item): bool => !empty($item['answered'])));
+    $displayValues=llama_scoped_report_display_values(array_intersect_key($effective,$eligible));
+    $compoundCards=[];
+    foreach (llama_place_report_approved_compound_questions() as $compoundKey=>$definition) {
+        if (($definition['summary']??'')!=='quiet_hours') continue;
+        $components=array_keys($definition['components']);
+        if (!isset($eligible[$components[0]])) continue;
+        $compoundCards[$compoundKey]=llama_place_report_quiet_hours_card($displayValues,$definition);
+    }
     return [
         'report_completion' => ['answered' => $addressed, 'total' => $total,
             'percent' => $total > 0 ? (int) round(100 * $addressed / $total) : 0],
-        'report_effective_values' => llama_scoped_report_display_values(array_intersect_key($effective, $eligible)),
+        'report_effective_values' => $displayValues,
+        'report_compound_cards' => (object)$compoundCards,
         'report_override_values' => llama_scoped_report_display_values($local),
         'report_inherited_values' => llama_scoped_report_display_values($inherited),
         'report_override_keys' => array_keys($local),
