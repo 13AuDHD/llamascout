@@ -49,57 +49,59 @@ function llama_osm_cleanup_snapshot(PDO $db,string $region): array
 }
 
 /** Conservative protection: no edits to Resource, services, or submitted/attached content. */
-function llama_osm_cleanup_decision(array $r,array $baseline,array $services,array $source): array
+function llama_osm_cleanup_decision(array $r,array $baseline,array $services,array $source,bool $archiveMissing=false): array
 {
-    $keep=['action'=>'preserved','services'=>[]];
+    $keep=static fn(string $reason):array=>['action'=>'preserved','services'=>[],'reason'=>$reason];
     $old=$baseline['services'] ?? [];
-    if ($old!==['potable_water'] && $old!==['trash']) return $keep;
+    if ($old!==['potable_water'] && $old!==['trash']) return $keep('Original import includes other services or has no baseline');
     $service=$old[0];
     if (!$r['is_active'] || $r['source_provider']!=='OpenStreetMap'
         || $r['source_external_id']!==$r['osm_type'].'/'.$r['osm_id']
         || $r['resource_type']!==($service==='trash'?'waste_disposal':'water_station')
-        || $r['marker_service_type']!==$service || $r['verified_at']!==null
-        || !empty($r['parent_place_id']) || !empty($r['has_content'])
-        || $r['created_at']!==$r['updated_at']
-        || $r['created_by']!==null || $r['status']!=='unknown'
-        || ($r['hours_mode'] ?? '')!=='unknown'
-        || !isset($baseline['latitude'],$baseline['longitude'],$baseline['name'])
-        || abs((float)$r['latitude']-(float)$baseline['latitude'])>0.000001
-        || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001) return $keep;
+        || $r['marker_service_type']!==$service) return $keep('Resource identity or type changed');
+    if ($r['verified_at']!==null) return $keep('Verified Resource');
+    if (!empty($r['parent_place_id'])) return $keep('Linked to a Place');
+    if (!empty($r['has_content'])) return $keep('Photos, hours or Scout contributions');
+    if ($r['created_by']!==null) return $keep('Manually created Resource');
+    if ($r['status']!=='unknown' || ($r['hours_mode'] ?? '')!=='unknown') return $keep('Status or hours added');
+    if (!isset($baseline['latitude'],$baseline['longitude'],$baseline['name'])) return $keep('Incomplete original baseline');
+    if (abs((float)$r['latitude']-(float)$baseline['latitude'])>0.000001
+        || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001) return $keep('Resource coordinates edited');
     $name=mb_substr(trim((string)$baseline['name']),0,160);
     $suffix=' ('.llama_osm_resource_states()[$r['region']].' '.$r['osm_type'].' '.$r['osm_id'].')';
     $sourceName=mb_substr($name,0,160-mb_strlen($suffix)).$suffix;
-    if (!in_array($r['name'],[$name,$sourceName],true) || $r['slug']!==llama_resource_slug($r['name'])) return $keep;
+    if (!in_array($r['name'],[$name,$sourceName],true) || $r['slug']!==llama_resource_slug($r['name'])) return $keep('Name or URL edited');
     foreach (['street_address','city','county','postal_code','phone','website_url','hours_text','notes','experience_json','fixed_open_hour','fixed_close_hour'] as $field) {
-        if (($r[$field] ?? null)!==null && $r[$field]!=='') return $keep;
+        if (($r[$field] ?? null)!==null && $r[$field]!=='') return $keep('Added details: '.$field);
     }
-    if (($r['access_policy'] ?? 'unknown')!=='unknown' || count($services)!==1) return $keep;
+    if (($r['access_policy'] ?? 'unknown')!=='unknown' || count($services)!==1) return $keep('Access or service configuration changed');
     $s=$services[0];
     if ($s['service_type']!==$service || !(int)$s['is_active'] || $s['status']!=='unknown'
         || $s['fee_status']!=='unknown' || $s['created_at']!==$s['updated_at']
-        || $s['fee_description']!==null || $s['access_notes']!==null || $s['notes']!==null) return $keep;
+        || $s['fee_description']!==null || $s['access_notes']!==null || $s['notes']!==null) return $keep('Service details edited');
+    if ($r['created_at']!==$r['updated_at']) return $keep('Resource updated after publication');
     // Source absence is not proof of a fountain or restricted dumpster.
     // Keep missing, moved, or differently classified non-water/waste features for review.
-    if (!$source) return $keep;
+    if (!$source) return $archiveMissing ? ['action'=>'archived','services'=>[],'reason'=>'Missing from refreshed source'] : $keep('Missing from refreshed source');
     foreach ($source as $row) {
         if (abs((float)$row['latitude']-(float)$r['latitude'])>0.000001
-            || abs((float)$row['longitude']-(float)$r['longitude'])>0.000001) return $keep;
+            || abs((float)$row['longitude']-(float)$r['longitude'])>0.000001) return $keep('Source coordinates changed');
     }
     $types=array_column($source,'service_type');
     if ($service==='trash') {
         if (in_array('public_trash',$types,true)) return ['action'=>'kept','services'=>[]];
-        if (array_diff($types,['trash']) || !in_array('trash',$types,true)) return $keep;
+        if (array_diff($types,['trash']) || !in_array('trash',$types,true)) return $keep('Source service classification changed');
         return ['action'=>'archived','services'=>[]];
     }
-    if (array_diff($types,['potable_water','water_fill','bottle_refill'])) return $keep;
+    if (array_diff($types,['potable_water','water_fill','bottle_refill'])) return $keep('Source service classification changed');
     $fill=array_values(array_intersect(['water_fill','bottle_refill'],$types));
     if ($fill) return ['action'=>'reclassified','services'=>array_values(array_intersect(['water_fill','bottle_refill','potable_water'],$types))];
     if ($types===['potable_water']) return ['action'=>'archived','services'=>[]];
-    return $keep;
+    return $keep('Source service classification changed');
 }
 
 /** Scan at most 100 published identities. Preview and apply use the same rules. */
-function llama_osm_cleanup_step(PDO $db,string $region,int $cursor,string $mode,int $actor,string $batch=''): array
+function llama_osm_cleanup_step(PDO $db,string $region,int $cursor,string $mode,int $actor,string $batch='',bool $archiveMissing=false): array
 {
     if (!in_array($mode,['preview','apply'],true) || $actor<1 || $cursor<0) throw new InvalidArgumentException('Invalid cleanup request.');
     $hash=substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
@@ -135,17 +137,19 @@ function llama_osm_cleanup_step(PDO $db,string $region,int $cursor,string $mode,
         $addService=$db->prepare("INSERT INTO resource_services (resource_id,service_type,status,fee_status,sort_order,is_active) VALUES (?,?,'unknown','unknown',?,1)");
         $record=$db->prepare('UPDATE osm_resource_publications SET reason=? WHERE resource_id=? AND disposition=\'published\'');
         $counts=['archived'=>0,'reclassified'=>0,'kept'=>0,'preserved'=>0];
+        $preserved=[];
         foreach ($rows as $r) {
             $cursor=(int)$r['id'];
             $baseline=json_decode($r['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
             $serviceRows->execute([$cursor]); $services=$serviceRows->fetchAll(PDO::FETCH_ASSOC);
             $sourceRows->execute([$region,$r['osm_type'],$r['osm_id'],$job['snapshot_date']]);
-            $decision=llama_osm_cleanup_decision($r,$baseline,$services,$sourceRows->fetchAll(PDO::FETCH_ASSOC));
+            $decision=llama_osm_cleanup_decision($r,$baseline,$services,$sourceRows->fetchAll(PDO::FETCH_ASSOC),$archiveMissing);
             $counts[$decision['action']]++;
+            if ($decision['action']==='preserved') $preserved[]=['id'=>$cursor,'name'=>$r['name'],'reason'=>$decision['reason']];
             if ($mode==='preview') continue;
             if ($decision['action']==='archived') {
                 $archive->execute([$actor,$cursor]);
-                $record->execute(['Automatically archived by OSM cleanup: '.$r['marker_service_type'].' not qualified for publication',$cursor]);
+                $record->execute(['Automatically archived by OSM cleanup: '.$r['marker_service_type'].' - '.($decision['reason'] ?? 'not qualified for publication'),$cursor]);
             } elseif ($decision['action']==='reclassified') {
                 $new=$decision['services'];
                 $marker->execute([$new[0],$actor,$cursor]);
@@ -160,7 +164,7 @@ function llama_osm_cleanup_step(PDO $db,string $region,int $cursor,string $mode,
             }
         }
         $db->commit();
-        return $counts+['cursor'=>$cursor,'batch'=>$job['batch_id'],'done'=>count($rows)<LLAMA_OSM_CLEANUP_BATCH];
+        return $counts+['preserved_rows'=>$preserved,'cursor'=>$cursor,'batch'=>$job['batch_id'],'done'=>count($rows)<LLAMA_OSM_CLEANUP_BATCH];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
