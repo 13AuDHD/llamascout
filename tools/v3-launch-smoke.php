@@ -3036,6 +3036,22 @@ $check('RIDB length limits use distinct exact source measurements', static funct
     $assert(llama_place_report_campsite_length_values(['features'=>[['feature_key'=>'source_attribute','qualifier'=>'Max Trailer Length','feature_value'=>'23 ft','source_provider'=>$ridb]]])===['max_trailer_length_feet'=>'23'],'Existing retained explicit source attributes are recovered');
 });
 
+$check('Length inputs enforce two decimal places on the server', static function () use ($assert): void {
+    $fields=llama_place_report_fields();
+    foreach (['max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet'] as $key) {
+        foreach (['27'=>27,'27.5'=>27.5,'27.54'=>27.54,'0.01'=>0.01,'1000'=>1000] as $raw=>$expected) {
+            $answer=llama_place_report_parse_answer($fields[$key],(string)$raw);
+            $assert($answer['value']===$expected,'Valid length accepted: '.$key.' '.$raw);
+        }
+        foreach (['27.54321987654321','27.541','0','1000.01'] as $raw) {
+            $rejected=false;
+            try { llama_place_report_parse_answer($fields[$key],$raw); }
+            catch (InvalidArgumentException $e) { $rejected=true; }
+            $assert($rejected,'Invalid length rejected: '.$key.' '.$raw);
+        }
+    }
+});
+
 $check('Registry loaded', static function () use ($fields, $assert): void {
     $assert(count($fields) > 100, 'Expected canonical field inventory');
     $assert(isset($fields['daytime_noise'], $fields['nighttime_noise'], $fields['site_length_feet']), 'Missing core questions');
