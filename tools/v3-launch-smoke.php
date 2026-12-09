@@ -1026,6 +1026,42 @@ $check('Approach Road Gate Access reuses the gate card without merging Place gat
         'One shared renderer with existing membership access checks');
 });
 
+$check('Quiet Hours is one card with selected Site overrides and conditional sources', static function () use ($assert): void {
+    $def=llama_place_report_approved_compound_questions()['quiet_hours'];
+    $keys=array_keys($def['components']);
+    $fields=array_intersect_key(llama_report_questions(),array_flip($keys));
+    $assert(count($fields)===3,'Quiet hours uses three independent facts');
+    foreach ($fields as $field) {
+        $assert(in_array('place',$field['report_scopes'],true) && in_array('site',$field['report_scopes'],true)
+            && $field['approved_visibility']==='public','Quiet hours keeps public inherited rule scope');
+    }
+    $values=array_combine($keys,['Yes','10 PM','6 AM']);
+    $summary=llama_place_report_quiet_hours_card($values,$def);
+    $assert($summary['value']==='10 PM to 6 AM' && $summary['keys']===$keys,'Combine an overnight quiet period');
+    $values[$keys[0]]='No';
+    $assert(llama_place_report_quiet_hours_card($values,$def)===['state'=>'answered','value'=>'No quiet hours','keys'=>[$keys[0]]],
+        'No quiet hours suppresses dormant times');
+    $values[$keys[0]]='Yes';
+    unset($values[$keys[2]]);
+    $summary=llama_place_report_quiet_hours_card($values,$def);
+    $assert($summary['value']==='Begins 10 PM · End time not provided' && $summary['state']==='unanswered','Do not invent a missing end');
+    $assert(llama_place_report_quiet_hours_card([],$def)['value']==='Not provided','Unreported is not No');
+    $answer=static fn($value,$inherited=false)=>['recorded'=>true,'state'=>'answered','value'=>$value,'inherited'=>$inherited,'origin'=>['origin_type'=>'scoped_override']];
+    $target=['scope'=>'site','source'=>'campsite_record','id'=>12];
+    $answers=[$keys[0]=>$answer(true,true),$keys[1]=>$answer('22:00',true),$keys[2]=>$answer('07:00')];
+    $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
+    $summary=((array)$projection['report_compound_cards'])['quiet_hours']??null;
+    $assert($summary!==null && $summary['value']==='10 PM to 7 AM','Selected Site inherits start and uses its own end');
+    $answers[$keys[0]]=$answer(false);
+    $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
+    $summary=((array)$projection['report_compound_cards'])['quiet_hours']??null;
+    $assert($summary!==null && $summary['value']==='No quiet hours' && $summary['keys']===[$keys[0]],'Site No overrides Place hours');
+    $assert(!isset($projection['report_effective_values'][$keys[1]],$projection['report_effective_values'][$keys[2]]),'Inapplicable times remain hidden');
+    $browser=file_get_contents(dirname(__DIR__).'/js/place-campsites.js');
+    $assert(str_contains($browser,'site.report_compound_cards?.[compoundKey]') && str_contains($browser,'saved.compoundMarkup'),'Site selection and return-to-Place share the card');
+    $assert(!isset(llama_place_report_approved_compound_component_lookup()['generator_quiet_hours']),'Generator quiet hours remains separate');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
