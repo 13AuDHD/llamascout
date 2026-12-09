@@ -1,6 +1,6 @@
 <?php
 // One visit applies to this contribution, never to every Site in the Place.
-$visitLengthOptions = llama_report_question('visit_length_of_stay')['options'];
+$visitLengthField = llama_report_question('visit_length_of_stay');
 ?>
 <details class="contribution-section place-update-observation-section" open>
     <summary><span><i aria-hidden="true"><?= llama_icon('calendar-check') ?></i> Visit Details</span>
@@ -13,12 +13,8 @@ $visitLengthOptions = llama_report_question('visit_length_of_stay')['options'];
             </label>
             <label class="contribution-field">
                 <span>Length of Stay *</span>
-                <select name="visit_length_of_stay" required>
-                    <option value="">Select...</option>
-                    <?php foreach ($visitLengthOptions as $value => $label): ?>
-                        <option value="<?= $e($value) ?>" <?= (string)$value === $visitLengthValue ? 'selected' : '' ?>><?= $e($label) ?></option>
-                    <?php endforeach; ?>
-                </select>
+                <?php llama_place_report_render_precise_input($visitLengthField,'visit_length_of_stay',$visitLengthValue,true); ?>
+                <?php llama_place_report_precise_input_script(); ?>
             </label>
         </div>
         <label class="contribution-field contribution-field-wide" data-scout-card-step="Notes for the reviewer">

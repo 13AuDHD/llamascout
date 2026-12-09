@@ -1005,6 +1005,10 @@ $check('Approach Road Gate Access reuses the gate card without merging Place gat
         'rules'=>['place_entrance_gate'=>false]];
     $summary=llama_place_report_gate_access_card($data,$fields,$def);
     $assert($summary['value']==='7 AM to 10 PM' && $summary['state']==='answered' && $summary['keys']===$keys,'Use road clock options and road facts only');
+    $assert(llama_place_report_parse_answer($fields['approach_gate_opens'],'7')['value']==='07:00','Legacy road hour retains its meaning');
+    $assert(llama_place_report_parse_answer($fields['approach_gate_opens'],'07:23')['value']==='07:23','New minute precision round trips');
+    $minuteData=$data; $minuteData['details']['approach_gate_opens']='07:23';
+    $assert(llama_place_report_gate_access_card($minuteData,$fields,$def)['value']==='7:23 AM to 10 PM','Public road card preserves minutes');
     $gate=$fields['approach_gate_access_type'];
     $assert(count($gate['options'])===6 && !isset($gate['options']['locked']) && !isset($gate['options']['closed']),
         'Six distinct gate options; no redundant or ambiguous answer');
@@ -6819,7 +6823,7 @@ $check('Admin Nearest Services import only fills missing canonical Place distanc
     ]];
     $base = ['rules'=>['nearest_fuel'=>'5 miles'], '_answer_state'=>['nearest_toilet']];
     $current = ['nearest_hospital'=>['recorded'=>true,'state'=>'unknown']];
-    $expected = ['nearest_town'=>'3 miles','nearest_water'=>'1 mile','nearest_grocery'=>'Over 20 miles'];
+    $expected = ['nearest_town'=>'3.2','nearest_water'=>'0','nearest_grocery'=>'20.1'];
     $assert(admin_place_nearest_missing_inputs($payload,$base,$current) === $expected,
         'Preserve existing and explicit Unknown values in legacy and current stores; convert only valid mapped distances.');
     $assert(admin_place_nearest_missing_inputs(['state'=>'unavailable'],$base,$current) === [],
@@ -6853,6 +6857,8 @@ $check('Public nearest details supplement matching approved distance answers', s
     $match = ['name'=>'Example Fuel','distance_miles'=>2.37];
     $assert(llama_nearest_public_match_label($match,'2 miles') === 'Example Fuel (2.4 mi)', 'Named precise distance');
     $assert(llama_nearest_public_match_label($match,'5 miles') === null, 'Do not attach contradictory match');
+    $assert(llama_nearest_public_match_label($match,'2.37 mi') !== null, 'Exact authored distance retains its named match');
+    $assert(llama_nearest_public_match_label($match,'2.38 mi') === null, 'Do not attach a different exact distance');
     $assert(llama_nearest_public_match_label(null,'2 miles') === null, 'No invented match');
     $assert(llama_nearest_public_match_label(['name'=>'Nearby water','distance_miles'=>.027],'1 mile') === 'Nearby water (0.027 mi)', 'Short distance remains accurate');
     $assert(llama_nearest_public_match_label(['name'=>'Market','distance_miles'=>25.3],'Over 20 miles') === 'Market (25.3 mi)', 'Exact long distance');
@@ -6869,11 +6875,32 @@ $check('Standalone Place stay is contribution metadata, not a child Site', stati
         'visited_at'=>'2026-11-26','visit_length_of_stay'=>'overnight']);
     llama_new_place_assert_single_target($data);
     $assert(llama_new_place_require_visit_length($data)==='overnight', 'Retain selected stay');
+    $data['experience']['visit_length_of_stay']=47;
+    $assert(llama_new_place_require_visit_length($data)==='47', 'Accept any valid whole-day stay, not only the old dropdown');
+    $assert(llama_place_report_visit_length_value('47')==='47', 'The shared visit parser keeps the numeric length');
     $answers = llama_place_report_submission_answers($data);
     $assert(!isset($answers['place_answers']['visit_length_of_stay']), 'Stay never published to Place current answers');
     $rejected = false;
     try { llama_new_place_require_visit_length(['name'=>'Legacy']); } catch (InvalidArgumentException) { $rejected=true; }
     $assert($rejected, 'New contributor report must require length');
+});
+
+$check('Precise input capacity and distance validation', static function () use ($assert): void {
+    $field=llama_report_question('vehicle_capacity');
+    $assert(llama_place_report_parse_answer($field,'11')['value']===11,'New 11 is exact');
+    $assert(llama_place_report_parse_answer($field,'10+')['value']==='10+','Historical bucket does not invent an exact count');
+    $assert(llama_place_report_campsite_imported_form_values(['max_vehicles'=>37])['vehicle_capacity']==='37','Imported capacities must never be capped');
+    $field=llama_report_question('nearest_fuel');
+    $assert(llama_place_report_parse_answer($field,'0.27')['value']===0.27,'Exact distance');
+    $assert(llama_place_report_parse_answer($field,'0')['value']===0,'Zero distance');
+    $assert(llama_place_report_parse_answer($field,'Over 20 miles')['value']==='Over 20 miles','Historical range remains a range');
+    $assert(llama_place_report_values_equal('3 miles',3,$field),'Old whole-mile distance equals its new form value');
+    $field=llama_report_question('site_length_feet');
+    $assert(llama_place_report_parse_answer($field,'27.54')['value']===27.54,'Two decimal places survive');
+    try {
+        llama_place_report_parse_answer($field,'27.543');
+        throw new RuntimeException('Excess precision accepted');
+    } catch (InvalidArgumentException) {}
 });
 
 $check('Canonical field contract', static function () use ($assert): void {

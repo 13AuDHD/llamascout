@@ -104,12 +104,13 @@ function llama_new_place_completion_fields(): array
 /** New contributor submissions require an actual stay choice, not a Site fact. */
 function llama_new_place_require_visit_length(array $data): string
 {
-    $length = llama_place_report_get_path($data, 'experience.visit_length_of_stay');
-    $options = llama_report_question('visit_length_of_stay')['options'];
-    if (!is_scalar($length) || !array_key_exists((string)$length, $options)) {
-        throw new InvalidArgumentException('Select the length of your Place visit.');
+    $length = llama_place_report_visit_length_value(
+        llama_place_report_get_path($data, 'experience.visit_length_of_stay')
+    );
+    if ($length === null) {
+        throw new InvalidArgumentException('Enter the length of your Place visit.');
     }
-    return (string)$length;
+    return $length;
 }
 
 /** Place-only pending reports retain visit-date provenance and photo evidence. */

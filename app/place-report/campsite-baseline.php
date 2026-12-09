@@ -253,7 +253,7 @@ function llama_place_report_campsite_imported_form_values(array $site): array
     $maxVehicles = (int) ($site['max_vehicles'] ?? 0);
 
     if ($maxVehicles > 0) {
-        $values['vehicle_capacity'] = (string) min(11, $maxVehicles);
+        $values['vehicle_capacity'] = (string) $maxVehicles;
     }
 
     $surface = llama_place_report_campsite_surface_form_value($site['driveway_surface'] ?? null);

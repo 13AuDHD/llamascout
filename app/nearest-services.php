@@ -49,7 +49,14 @@ function llama_nearest_public_match_label(?array $match, string $publishedDistan
     if ($name === '' || !is_finite($miles) || $miles < 0) return null;
     $rounded = max(1, (int) round($miles));
     $bucket = $miles > 20 ? 'Over 20 miles' : $rounded . ($rounded === 1 ? ' mile' : ' miles');
-    if ($publishedDistance !== $bucket) return null;
+    // Exact decimal observations must match at the questionnaire precision.
+    // Previously recorded distance buckets retain their original meaning.
+    if (preg_match('/^(\d+(?:\.\d+)?) mi$/D', $publishedDistance, $parts)) {
+        $recorded = (float) $parts[1];
+        if (round($miles, 2) !== $recorded
+            && !($recorded >= 1 && $recorded <= 20 && floor($recorded) === $recorded
+                && $miles <= 20 && $rounded === (int) $recorded)) return null;
+    } elseif ($publishedDistance !== $bucket) return null;
     $precise = $miles > 0 && $miles < .1
         ? rtrim(rtrim(number_format($miles, 3, '.', ''), '0'), '.')
         : number_format($miles, 1, '.', ',');

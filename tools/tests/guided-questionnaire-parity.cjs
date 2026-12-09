@@ -7,12 +7,33 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM} = require('jsdom');
 const root = path.resolve(__dirname,'../..');
-const source = fs.readFileSync(path.join(root,'js/place-report-form.js'),'utf8');
+const source = fs.readFileSync(path.join(root,'js/precise-input.js'),'utf8') + '\n' + fs.readFileSync(path.join(root,'js/place-report-form.js'),'utf8');
 const hazards = fs.readFileSync(path.join(root,'js/place-report-road-hazards.js'),'utf8');
 const renderFixture = scope => execFileSync('php',[
     path.join(__dirname,'guided-questionnaire-render-fixture.php'),scope
 ],{encoding:'utf8',maxBuffer:16*1024*1024});
 const fixtures = {place:renderFixture('place'),site:renderFixture('site')};
+// Verify the new native controls, special values, and exact precision.
+{
+    const dom = new JSDOM(fixtures.site,{runScripts:'outside-only'});
+    dom.window.eval(fs.readFileSync(path.join(root,'js/precise-input.js'),'utf8'));
+    const doc = dom.window.document;
+    for (const key of ['site_length_feet','site_width_feet','parking_length_feet','tent_pad_length_feet','tent_pad_width_feet','overhead_clearance_feet','parking_clearance_feet']) {
+        const input = doc.querySelector('input[name="'+key+'"]');
+        assert.ok(input,key);
+        input.value='27.54';
+        assert.equal(input.type,'number');
+        assert.equal(input.getAttribute('inputmode'),'decimal');
+        assert.ok(input.checkValidity());
+        input.value='27.543';
+        assert.ok(input.validity.stepMismatch);
+    }
+    const count = doc.querySelector('input[name="vehicle_capacity"]');
+    count.value='17'; assert.equal(count.value,'17'); assert.ok(count.checkValidity());
+    count.value='10+'; assert.equal(count.value,'10+');
+    count.value='11'; assert.equal(count.type,'number'); assert.equal(count.value,'11');
+    dom.window.close();
+}
 // Full and guided layouts share the same native controls. Verify the rendered
 // Site inputs request a decimal keypad while preserving numeric validation.
 {

@@ -1182,6 +1182,12 @@ function llama_place_report_display_value(
         return $labels ? implode(', ', $labels) : 'None selected';
     }
 
+    if (($field['precise_control'] ?? '') === 'number' && is_numeric($value)) {
+        $unit = (string) ($field['measurement_unit'] ?? '');
+        if ($fieldKey === 'vehicle_capacity') return (string)$value . ((float)$value === 1.0 ? ' vehicle' : ' vehicles');
+        if ($fieldKey === 'max_people') return (string)$value . ((float)$value === 1.0 ? ' person' : ' people');
+        return (string)$value . ($unit === '' ? '' : ' '.$unit);
+    }
     if ($type === 'select') {
         $options = (array) ($field['options'] ?? []);
         $legacyValues = (array) ($field['legacy_values'] ?? []);

@@ -299,16 +299,11 @@ function llama_site_submission_facts(array $answers): array
 
 function llama_site_submission_visit_length(array $answers, bool $allowLegacyMissing = false): ?string
 {
-    $length = $answers['visit_length_of_stay'] ?? null;
-    $options = llama_report_question('visit_length_of_stay')['options'];
-    if ($length === null || $length === '') {
-        if ($allowLegacyMissing) return null;
-        throw new InvalidArgumentException('Select the length of your Site visit.');
+    $length = llama_place_report_visit_length_value($answers['visit_length_of_stay'] ?? null);
+    if ($length === null && !$allowLegacyMissing) {
+        throw new InvalidArgumentException('Enter the length of your Site visit.');
     }
-    if (!is_scalar($length) || !array_key_exists((string)$length, $options)) {
-        throw new InvalidArgumentException('Select a valid length of stay.');
-    }
-    return (string)$length;
+    return $length;
 }
 
 function llama_site_submission_prepare(PDO $db, array $input, int $userId = 0, bool $lock = false, bool $allowLegacyMissingVisitLength = false): array

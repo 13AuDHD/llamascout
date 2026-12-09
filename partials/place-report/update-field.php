@@ -221,6 +221,9 @@ $unknownValue = '__NULL__';
                     </div>
                 </div>
 
+            <?php elseif (!empty($shared['precise_control'])): ?>
+                <?php llama_place_report_render_precise_input($shared,$inputName,$renderValue); ?>
+                <?php llama_place_report_precise_input_script(); ?>
             <?php elseif ($type === 'select'): ?>
 
                 <select name="<?= $e($inputName) ?>">

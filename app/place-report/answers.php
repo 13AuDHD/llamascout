@@ -49,11 +49,13 @@ function llama_place_report_site_classification_value(array $field,string $value
 /** These selectors represent real clock times, not closed enumerations. */
 function llama_place_report_is_clock_field(array $field): bool
 {
-    return ($field['type'] ?? '') === 'select'
-        && in_array($field['key'] ?? '', [
-            'check_in_begins', 'checkout_ends',
-            'generator_quiet_hours_begin', 'generator_quiet_hours_end',
-        ], true);
+    return ($field['precise_control'] ?? '') === 'time'
+        || (($field['type'] ?? '') === 'select' && in_array($field['key'] ?? '', [
+            'check_in_begins','checkout_ends','generator_quiet_hours_begin','generator_quiet_hours_end',
+            'place_quiet_hours_begin','place_quiet_hours_end','place_opening_time','place_closing_time',
+            'place_gate_opening_time','place_gate_closing_time','approach_gate_opens','approach_gate_closes',
+            'service_laundry_last_load',
+        ], true));
 }
 
 /** Normalize SQL TIME and unambiguous clock spellings without rounding. */
@@ -63,6 +65,8 @@ function llama_place_report_clock_value(array $field, string $text): ?string
         return null;
     }
     $text = trim($text);
+    if (in_array($field['key'] ?? '', ['approach_gate_opens','approach_gate_closes'], true)
+        && preg_match('/^(?:[0-9]|1[0-9]|2[0-3])$/D', $text)) return sprintf('%02d:00',(int)$text);
     $keyword = strtolower($text);
     if (in_array($keyword, ['anytime', 'sunrise', 'sunset'], true)
         && array_key_exists($keyword, (array) ($field['options'] ?? []))) {
@@ -180,7 +184,15 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
             $invalid('Choose an available answer.');
         }
         $value = (int) $text;
-    } elseif ($type === 'number') {
+    } elseif (($field['precise_control'] ?? '') === 'time') {
+        $value = llama_place_report_clock_value($field,$text);
+        if ($value === null) $invalid('Enter a valid time or choose an available answer.');
+    } elseif (($field['precise_control'] ?? '') === 'number'
+        && llama_place_report_precise_legacy_value($field,$text)
+        && !is_numeric(llama_place_report_precise_form_value($field,$text))) {
+        $value = $text;
+    } elseif ($type === 'number' || ($field['precise_control'] ?? '') === 'number') {
+        if (!empty($field['precise_control'])) $text = llama_place_report_precise_form_value($field,$text);
         if (!is_numeric($text) || !is_finite((float) $text)) {
             $invalid('Enter a finite number.');
         }
@@ -470,7 +482,12 @@ function llama_place_report_values_equal(mixed $left, mixed $right, ?array $fiel
     if (is_array($left) || is_array($right)) {
         return $left === $right;
     }
+    if (($field['precise_control'] ?? '') === 'number') {
+        $left = llama_place_report_precise_form_value($field, (string) $left);
+        $right = llama_place_report_precise_form_value($field, (string) $right);
+    }
     if ((in_array($type, ['number','rating','permission'], true)
+        || ($field['precise_control'] ?? '') === 'number'
         || ($type === 'select' && str_ends_with((string) ($field['key'] ?? ''), '_feet')))
         && is_numeric($left) && is_numeric($right)) {
         return (float) $left === (float) $right;
@@ -498,6 +515,14 @@ function llama_place_report_values_equal(mixed $left, mixed $right, ?array $fiel
     return (string) $left === (string) $right;
 }
 
+/** Visit metadata uses the same numeric input contract as every submission. */
+function llama_place_report_visit_length_value(mixed $raw): ?string
+{
+    $answer = llama_place_report_parse_answer(llama_report_question('visit_length_of_stay'), $raw);
+    return $answer['state'] === 'answered' && is_scalar($answer['value'])
+        ? (string) $answer['value'] : null;
+}
+
 /** One form-value adapter for published data, proposals and scoped answers. */
 function llama_place_report_answer_form_value(array $field, mixed $value, bool $unknown = false): mixed
 {
@@ -521,6 +546,9 @@ function llama_place_report_answer_form_value(array $field, mixed $value, bool $
         return llama_place_report_site_capacity_value((string) $value);
     }
     if (is_string($value)) $value=llama_place_report_site_classification_value($field,$value);
+    if (!empty($field['precise_control']) && is_scalar($value)) {
+        return llama_place_report_precise_form_value($field,(string)$value);
+    }
     if (is_string($value) && llama_place_report_is_clock_field($field)) {
         return llama_place_report_clock_value($field, $value) ?? $value;
     }
