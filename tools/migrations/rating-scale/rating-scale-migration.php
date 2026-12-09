@@ -200,6 +200,8 @@ function llama_rating_migration_retired_fields(): array
 {
     $definitions = [
         'max_trailer_length_feet'=>['number','details.max_trailer_length_feet'],
+        'reservation_url'=>['url','rules.reservation_url'],
+        'extra_vehicle_fee'=>['number','rules.extra_vehicle_fee'],
         'approach_width_restricted'=>['tri','details.approach_width_restricted'],
         'approach_narrowest_width_feet'=>['select','details.approach_narrowest_width_feet'],
         'road_overall_difficulty'=>['rating','details.road_overall_difficulty'],
