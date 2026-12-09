@@ -108,7 +108,9 @@ function llama_place_report_add_operating_fields(callable $add): void
     $gateOptions = [
         'always_open' => 'Normally left open',
         'scheduled' => 'Scheduled hours',
-        'closed' => 'Gate closed',
+        'seasonally_closed' => 'Seasonally closed',
+        'unlocked' => 'Gate unlocked',
+        'locked' => 'Gate locked',
         'code_key' => 'Code or key required',
         'staff' => 'Staff-controlled',
     ];
@@ -122,6 +124,7 @@ function llama_place_report_add_operating_fields(callable $add): void
         $base + [
             'options' => $gateOptions,
             'applicable_if' => $gateCondition,
+            'help' => 'Choose Gate unlocked for a normally closed gate that authorized visitors can open themselves (for example, a livestock gate). Leave the gate as you found it. Choose Gate locked when access is blocked by a lock, or Code or key required when visitors can obtain authorized access. Seasonal closure describes the normal operating schedule, not a live closure report.',
         ]
     );
 
