@@ -1299,12 +1299,56 @@ function llama_place_report_required_time_card(array $values, array $definition)
         'keys'=>[$modeKey,$timeKey]];
 }
 
+/** Physical dimensions use the canonical display values, length first. */
+function llama_place_report_dimensions_card(array $values, array $definition): array
+{
+    $roles=[];
+    foreach ($definition['components'] as $key=>$component) $roles[$component['role']]=$key;
+    $keys=[];
+    $parts=[];
+    foreach (['length'=>'L','width'=>'W'] as $role=>$label) {
+        $key=$roles[$role];
+        $value=$values[$key]??null;
+        if (is_string($value) && preg_match('/^(\d+(?:\.\d+)?)\s+ft$/D',$value,$match)
+            && (float)$match[1]>0) {
+            $parts[]=$match[1].'′ '.$label;
+            $keys[]=$key;
+        } else {
+            $parts[]='?′ '.$label;
+        }
+    }
+    return ['state'=>count($keys)===2?'answered':'unanswered',
+        'value'=>$keys?implode(' × ',$parts):'Not provided','keys'=>$keys];
+}
+
+/** Only already-whitelisted official catalog facts may unlock a dimension card. */
+function llama_place_report_catalog_dimension_cards(array $values, string $placeType): array
+{
+    $input=['type'=>$placeType];
+    if (($values['tent_pad']??null)==='Available') $input['tent_pad']='1';
+    $cards=[];
+    foreach (llama_place_report_approved_compound_questions() as $key=>$definition) {
+        if (($definition['summary']??'')!=='dimensions') continue;
+        $eligible=[];
+        foreach ($definition['components'] as $componentKey=>$component) {
+            if (isset($values[$componentKey])
+                && llama_place_report_question_applicable($input,$componentKey,true)) {
+                $eligible[$componentKey]=$values[$componentKey];
+            }
+        }
+        $card=llama_place_report_dimensions_card($eligible,$definition);
+        if ($card['keys']) $cards[$key]=$card;
+    }
+    return $cards;
+}
+
 /** Shared scoped summaries consume only applicable, formatted answers. */
 function llama_place_report_scoped_compound_card(array $values, array $definition): ?array
 {
     return match ($definition['summary']??'') {
         'quiet_hours' => llama_place_report_quiet_hours_card($values,$definition),
         'required_time' => llama_place_report_required_time_card($values,$definition),
+        'dimensions' => llama_place_report_dimensions_card($values,$definition),
         default => null,
     };
 }

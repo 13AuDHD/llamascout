@@ -313,6 +313,14 @@ try {
                         $publicReportKeys[] = $reportKey;
                     }
                 }
+                $officialDimensionValues = [];
+                foreach ($officialDetails as $detail) {
+                    $reportKey=$officialReportKeyMap[$detail['source_key']??'']??null;
+                    if ($reportKey!==null) $officialDimensionValues[$reportKey]=(string)$detail['value'];
+                }
+                $catalogDimensionCards=llama_place_report_catalog_dimension_cards(
+                    $officialDimensionValues,(string)($place['type']??$publicPlace['type']??'')
+                );
 
                 if (!empty($site['reservation_method'])) {
                     $publicReportKeys[] = 'site_reservation_method';
@@ -428,6 +436,7 @@ try {
                     'seasonal_operating_status' => $site['seasonal_operating_status'] ?? null,
                     'reservation_method' => $site['reservation_method'] ?? null,
                     'accessible_pill' => (bool) ($site['accessible_pill'] ?? false),
+                    'report_compound_cards' => (object)$catalogDimensionCards,
                     'report_effective_values' => array_replace(
                         $officialSiteInfo,
                         !empty($site['reservation_method'])

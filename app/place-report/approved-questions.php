@@ -349,6 +349,28 @@ function llama_place_report_approved_source_fields(): array
 function llama_place_report_approved_compound_questions(): array
 {
     return [
+        'site_dimensions' => [
+            'label' => 'Site Dimensions',
+            'group' => 'site_info',
+            'page' => 'site',
+            'accent_role' => 'site',
+            'summary' => 'dimensions',
+            'components' => [
+                'site_length_feet' => ['role'=>'length','label'=>'Length'],
+                'site_width_feet' => ['role'=>'width','label'=>'Width'],
+            ],
+        ],
+        'tent_pad_dimensions' => [
+            'label' => 'Tent Pad Dimensions',
+            'group' => 'site_amenities',
+            'page' => 'site',
+            'accent_role' => 'site',
+            'summary' => 'dimensions',
+            'components' => [
+                'tent_pad_length_feet' => ['role'=>'length','label'=>'Length'],
+                'tent_pad_width_feet' => ['role'=>'width','label'=>'Width'],
+            ],
+        ],
         'daily_operating_hours' => [
             'label' => 'Daily Operating Hours',
             'group' => 'operating',
