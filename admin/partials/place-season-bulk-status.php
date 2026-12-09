@@ -150,7 +150,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                        ) ?>">
             </label>
             <p class="admin-place-seasons-help">
-                Maximum 250 Sites per save. This affects only the chosen season,
+                Maximum 500 Sites per save. This affects only the chosen season,
                 not Site dimensions, other seasons or verified closures.
                 Use Clear seasonal status to restore normal behavior for selected Sites.
             </p>
