@@ -341,7 +341,9 @@ $renderValue =
     static function (
         string $key,
         array $field,
-        ?array $longitudeField = null
+        ?array $longitudeField = null,
+        ?string $compoundKey = null,
+        array $componentFields = []
     ) use (
         $placeReportData,
         $placeReportApplicabilityInput,
@@ -363,6 +365,15 @@ $renderValue =
             );
 
         $label = $longitudeField === null ? (string) $field['label'] : 'Coordinates';
+        $compoundDefinition=$compoundKey!==null
+            ? (llama_place_report_approved_compound_questions()[$compoundKey]??null) : null;
+        if ($compoundDefinition!==null) $label=(string)$compoundDefinition['label'];
+        $compoundLocked=false;
+        foreach ($componentFields as $componentField) {
+            if (($componentField['approved_visibility']??$componentField['report_visibility']??'community')!=='public') {
+                $compoundLocked=true;
+            }
+        }
         $longitudeVisibility = $longitudeField['approved_visibility']
             ?? $longitudeField['report_visibility']
             ?? $visibility;
@@ -370,7 +381,7 @@ $renderValue =
         $isAccessLocked =
             $placeReportReadMode === 'scout-report'
             && !$placeReportCanViewCommunity
-            && ($visibility !== 'public' || $longitudeVisibility !== 'public');
+            && ($visibility !== 'public' || $longitudeVisibility !== 'public' || $compoundLocked);
 
         if ($isAccessLocked) {
             $state = 'locked';
@@ -426,6 +437,14 @@ $renderValue =
          */
         if ($state === 'unanswered') {
             $value = 'Not provided';
+        }
+
+        $compoundKeys=[];
+        if (!$isAccessLocked && $compoundKey==='daily_operating_hours') {
+            $summary=llama_place_report_daily_hours_card($placeReportData,$componentFields);
+            $state=$summary['state'];
+            $value=$summary['value'];
+            $compoundKeys=$summary['keys'];
         }
 
         $type =
@@ -512,6 +531,9 @@ $renderValue =
 
         <div
             class="<?= $e($class) ?>"
+            <?php if ($compoundDefinition!==null): ?>
+                data-report-compound-question="<?= $e($compoundKey) ?>"
+            <?php endif; ?>
             <?php if ($isCampsiteSwitchable): ?>
                 data-campsite-report-field="<?= $e($key) ?>"
                 data-campsite-report-type="<?= $e($type) ?>"
@@ -728,6 +750,9 @@ $renderValue =
                 if ($longitudeField !== null && !$isAccessLocked) {
                     $attributions[] = $publicPlaceReportAttribution['longitude'] ?? null;
                 }
+                if ($compoundDefinition!==null && !$isAccessLocked) {
+                    $attributions=array_map(static fn($sourceKey)=>$publicPlaceReportAttribution[$sourceKey]??null,$compoundKeys);
+                }
                 $attributions = array_unique(array_filter($attributions, 'is_array'), SORT_REGULAR);
                 foreach ($attributions as $publicAttribution):
                     $dateLabel = (string) ($publicAttribution['dateLabel'] ?? '');
@@ -743,306 +768,6 @@ $renderValue =
         </div>
         <?php
     };
-
-$renderCompoundValue =
-    static function (
-        string $compoundKey,
-        array $componentFields
-    ) use (
-        $placeReportData,
-        $placeReportReadMode,
-        $placeReportCanViewCommunity,
-        $e,
-        $localIcon
-    ): void {
-        $definitions =
-            llama_place_report_approved_compound_questions();
-
-        $definition =
-            $definitions[$compoundKey]
-            ?? null;
-
-        if (!is_array($definition)) {
-            return;
-        }
-
-        $isAccessLocked =
-            $placeReportReadMode === 'scout-report'
-            && !$placeReportCanViewCommunity
-            && array_reduce(
-                $componentFields,
-                static function (bool $locked, array $field): bool {
-                    if ($locked) {
-                        return true;
-                    }
-
-                    $visibility =
-                        (string) (
-                            $field['approved_visibility']
-                            ?? $field['report_visibility']
-                            ?? 'community'
-                        );
-
-                    return $visibility !== 'public';
-                },
-                false
-            );
-
-        $compoundReportScopes =
-            array_values(
-                array_unique(
-                    array_merge(
-                        ...array_map(
-                            static fn (array $componentField): array =>
-                                array_values(
-                                    array_intersect(
-                                        ['place', 'area', 'site'],
-                                        array_map(
-                                            'strval',
-                                            (array) (
-                                                $componentField['report_scopes']
-                                                ?? []
-                                            )
-                                        )
-                                    )
-                                ),
-                            array_values(
-                                $componentFields
-                            )
-                        )
-                    )
-                )
-            );
-
-        if ($isAccessLocked) {
-            ?>
-            <div
-                class="scout-report-item scout-report-value-item is-access-locked"
-                data-report-compound-question="<?= $e($compoundKey) ?>"
-                <?php if (
-                    $placeReportReadMode === 'scout-report'
-                    && $compoundReportScopes
-                ): ?>
-                    data-report-scopes="<?= $e(
-                        implode(
-                            ' ',
-                            $compoundReportScopes
-                        )
-                    ) ?>"
-                <?php endif; ?>
-                <?= $placeReportReadMode === 'scout-report'
-                    && !in_array('place', $compoundReportScopes, true) ? 'hidden' : '' ?>
-            >
-                <div class="scout-report-value-content">
-                    <span>
-                        <?= $e(
-                            (string) (
-                                $definition['label']
-                                ?? $compoundKey
-                            )
-                        ) ?>
-                    </span>
-
-                    <strong>
-                        <?= llama_icon('lock') ?>
-                        Full Member
-                    </strong>
-                </div>
-
-                <?= llama_icon(
-                    'lock',
-                    [
-                        'class' => 'scout-report-value-icon',
-                    ]
-                ) ?>
-            </div>
-            <?php
-            return;
-        }
-
-        $parts = [];
-        $overallState = 'answered';
-        $firstField = null;
-
-        foreach ((array) ($definition['components'] ?? []) as $componentKey => $component) {
-            if (!isset($componentFields[$componentKey])) {
-                continue;
-            }
-
-            $field =
-                $componentFields[$componentKey];
-
-            $firstField ??= $field;
-
-            $state =
-                llama_place_report_answer_state(
-                    $placeReportData,
-                    (string) $componentKey
-                );
-
-            $value =
-                llama_place_report_display_value(
-                    $placeReportData,
-                    (string) $componentKey
-                );
-
-            $role =
-                (string) (
-                    $component['role']
-                    ?? ''
-                );
-
-            if ($state === 'answered' && $value !== null && trim((string) $value) !== '') {
-                $parts[$role] =
-                    (string) $value;
-                continue;
-            }
-
-            if ($state === 'unknown') {
-                $parts[$role] =
-                    $role === 'month'
-                        ? 'Unknown month'
-                        : 'Unknown day';
-                $overallState = 'unknown';
-                continue;
-            }
-
-            $parts[$role] =
-                $role === 'month'
-                    ? 'Month not provided'
-                    : 'Day not provided';
-
-            if ($overallState !== 'unknown') {
-                $overallState = 'unanswered';
-            }
-        }
-
-        $month =
-            trim(
-                (string) (
-                    $parts['month']
-                    ?? ''
-                )
-            );
-
-        $day =
-            trim(
-                (string) (
-                    $parts['day']
-                    ?? ''
-                )
-            );
-
-        if (
-            $month === 'Month not provided'
-            && $day === 'Day not provided'
-        ) {
-            $displayValue =
-                'Not provided';
-        } elseif (
-            $month !== ''
-            && !str_contains(
-                strtolower($month),
-                'unknown'
-            )
-            && !str_contains(
-                strtolower($month),
-                'not provided'
-            )
-            && $day !== ''
-            && !str_contains(
-                strtolower($day),
-                'unknown'
-            )
-            && !str_contains(
-                strtolower($day),
-                'not provided'
-            )
-        ) {
-            $displayValue =
-                $month
-                . ' '
-                . $day;
-            $overallState =
-                'answered';
-        } else {
-            $displayValue =
-                implode(
-                    ' · ',
-                    array_values(
-                        array_filter(
-                            [$month, $day],
-                            static fn (string $part): bool =>
-                                $part !== ''
-                        )
-                    )
-                );
-        }
-
-        $class =
-            'scout-report-item scout-report-value-item'
-            . (
-                $overallState === 'unknown'
-                    ? ' is-explicit-unknown'
-                    : ''
-            )
-            . (
-                $overallState === 'unanswered'
-                    ? ' is-unanswered'
-                    : ''
-            );
-
-        $icon =
-            $firstField !== null
-                ? $localIcon(
-                    llama_place_report_field_icon(
-                        (string) ($firstField['key'] ?? ''),
-                        $firstField
-                    ),
-                    (string) ($firstField['key'] ?? '')
-                )
-                : 'calendar';
-        ?>
-        <div
-            class="<?= $e($class) ?>"
-            data-report-compound-question="<?= $e($compoundKey) ?>"
-            <?php if (
-                $placeReportReadMode === 'scout-report'
-                && $compoundReportScopes
-            ): ?>
-                data-report-scopes="<?= $e(
-                    implode(
-                        ' ',
-                        $compoundReportScopes
-                    )
-                ) ?>"
-            <?php endif; ?>
-            <?= $placeReportReadMode === 'scout-report'
-                && !in_array('place', $compoundReportScopes, true) ? 'hidden' : '' ?>
-        >
-            <div class="scout-report-value-content">
-                <span>
-                    <?= $e(
-                        (string) (
-                            $definition['label']
-                            ?? $compoundKey
-                        )
-                    ) ?>
-                </span>
-
-                <strong><?= $e($displayValue) ?></strong>
-            </div>
-
-            <?= llama_icon(
-                $icon,
-                [
-                    'class' => 'scout-report-value-icon',
-                ]
-            ) ?>
-        </div>
-        <?php
-    };
-
 
 $renderContributionPrompt =
     static function (
@@ -1602,10 +1327,9 @@ foreach (
                             }
                         }
 
-                        $renderCompoundValue(
-                            $compoundKey,
-                            $componentFields
-                        );
+                        // Operating-hour components are Place-owned, so use
+                        // the existing card renderer, access rules and sources.
+                        $renderValue((string)$key,$field,null,$compoundKey,$componentFields);
 
                         continue;
                     }
