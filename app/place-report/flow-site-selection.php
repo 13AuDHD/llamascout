@@ -30,14 +30,6 @@ function llama_place_report_apply_site_selection_metadata(
             'Use the posted identifier for this individual overnight Site. This may be a campground campsite number, an RV-space number, or another assigned Site name. For an existing Llama Scout Place, select the matching stored Site whenever one exists.';
     }
 
-    if (isset($fields['max_rv_length_feet'])) {
-        $fields['max_rv_length_feet']['label'] =
-            'Maximum RV / trailer length';
-
-        $fields['max_rv_length_feet']['help'] =
-            'Record the longest RV or trailer that can physically use this Site based on the usable parking space, turning room, clearance, and immediate Site access. This is a physical-fit fact, not a permission question.';
-    }
-
     /*
      * Compatibility-only subjective/duplicate Site questions.
      *
@@ -47,7 +39,6 @@ function llama_place_report_apply_site_selection_metadata(
     foreach (
         [
             'trailer_suitable',
-            'max_trailer_length_feet',
         ]
         as $legacyKey
     ) {
