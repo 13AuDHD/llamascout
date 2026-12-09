@@ -298,6 +298,8 @@ $unknownValue = '__NULL__';
 
                 <input
                     type="<?= $e($htmlType) ?>"
+                    <?= $htmlType === 'number' && in_array($shared['inputmode'] ?? '', ['numeric','decimal'], true)
+                        ? 'inputmode="' . $e($shared['inputmode']) . '"' : '' ?>
                     name="<?= $e($inputName) ?>"
                     value="<?= $e($renderValue ?? '') ?>"
                     <?= $htmlType === 'number'
