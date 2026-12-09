@@ -5398,9 +5398,11 @@ $check('Bulk Site season status accepts only selected canonical Site IDs', stati
     $valid = llama_season_bulk_site_ids(['26', '14', '26', '15']);
     $assert($valid === [14, 15, 26],
         'Site status selection must sort and deduplicate real database IDs');
+    $assert(llama_season_bulk_site_ids(range(1, 500)) === range(1, 500),
+        'Accept 500 selected canonical Site IDs');
     foreach ([
         [], ['0'], ['-1'], ['1 OR 1=1'], [['1']], [1.2],
-        array_fill(0, 251, '42'),
+        array_fill(0, 501, '42'),
     ] as $bad) {
         $rejected = false;
         try {

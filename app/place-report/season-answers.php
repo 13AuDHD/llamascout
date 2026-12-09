@@ -324,8 +324,8 @@ function llama_season_save_target_answers(
  */
 function llama_season_bulk_site_ids(mixed $submitted): array
 {
-    if (!is_array($submitted) || !$submitted || count($submitted) > 250) {
-        throw new InvalidArgumentException('Select 1 to 250 Sites to update.');
+    if (!is_array($submitted) || !$submitted || count($submitted) > 500) {
+        throw new InvalidArgumentException('Select 1 to 500 Sites to update.');
     }
     $ids = [];
     foreach ($submitted as $raw) {

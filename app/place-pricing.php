@@ -163,7 +163,9 @@ function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
         if (!is_int($day) || $day < 0 || $day > 6) throw new InvalidArgumentException('Invalid weekend night.');
     }
     $doc['weekend_days'] = array_values(array_unique($days));
-    foreach (['rows' => $intermediate ? 1000 : 500, 'holidays' => 60] as $key => $limit) {
+    // A 500-Site batch may temporarily add two rules per Site (nightly and extra vehicle)
+    // alongside the existing 500 persisted rows before compaction.
+    foreach (['rows' => $intermediate ? 1500 : 500, 'holidays' => 60] as $key => $limit) {
         if (!is_array($raw[$key] ?? null) || !array_is_list($raw[$key]) || count($raw[$key]) > $limit) {
             throw new InvalidArgumentException('Invalid or excessive pricing ' . $key . '.');
         }

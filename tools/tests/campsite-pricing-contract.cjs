@@ -293,3 +293,10 @@ assert.equal(endControl.min,'');
 has(browser,"newSeasonDefaults(state.allSeasons,state.calendarReady)",'New season uses saved calendar defaults');
 has(browser,"$('season-start').addEventListener('change'",'Changing start anchors end picker');
 console.log('PASS: next season date defaults and end date picker anchor');
+
+// Keep the Select All, manual picker and server validation aligned at 500 Sites.
+has(browser, 'eligibleCount > 500', 'Select All must accept a 500-Site campground');
+has(browser, 'state.bulkIds.size < 500', 'Manual selection permits 500 Sites');
+has(browser, 'ids.length > 500', 'Select All limit matches the picker');
+has(read('app/place-report/season-answers.php'), 'count($submitted) > 500', 'Server accepts up to 500 selected Sites');
+has(read('js/admin/place-season-bulk-status.js'), 'const limit = 500;', 'Seasonal closure picker matches server limit');
