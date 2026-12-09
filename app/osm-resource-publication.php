@@ -68,8 +68,11 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
             AND NOT EXISTS (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id)";
         $params=[$region,...$keys];
     }
-    $sql.=" GROUP BY s.osm_type,s.osm_id";
-    if ($category!=='') { $sql.=' HAVING SUM(s.service_type=?)>0'; $params[]=$category; }
+    // Drinking-water tags alone do not establish a usable fill station.
+    // Keep those records in the reference layer, without making a publication
+    // decision, so a later source refresh can supply better evidence.
+    $sql.=" GROUP BY s.osm_type,s.osm_id HAVING SUM(s.service_type<>'potable_water')>0";
+    if ($category!=='') { $sql.=' AND SUM(s.service_type=?)>0'; $params[]=$category; }
     $sql.=" ORDER BY CASE ".implode(' ',$priorityChoices)." ELSE ".(count($keys)+1)." END,s.osm_type,s.osm_id LIMIT ".LLAMA_OSM_PUBLICATION_BATCH;
     $stmt=$db->prepare($sql);
     $stmt->execute($params);
@@ -137,7 +140,10 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
     $services=array_values(array_intersect(array_keys(llama_osm_publication_categories()),$candidate['services']));
     $primary=$services[0] ?? '';
     $type=llama_osm_publication_categories()[$primary] ?? null;
-    if (!$type || !llama_resource_coordinates_valid($candidate['latitude'],$candidate['longitude'])) throw new RuntimeException('Invalid candidate.');
+    if (!$type || $primary==='potable_water' && count($services)===1
+        || !llama_resource_coordinates_valid($candidate['latitude'],$candidate['longitude'])) {
+        throw new RuntimeException('Invalid or reference-only candidate.');
+    }
     $state=llama_osm_resource_states()[$candidate['region']];
     $identity=$candidate['osm_type'].'/'.$candidate['osm_id'];
     // Stable source suffix only for repeated names; preserve the original
