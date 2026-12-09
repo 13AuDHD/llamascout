@@ -850,7 +850,7 @@ $check('Operating calendar replaces duplicate editable closure questions without
     require_once $root.'/app/place-update.php';
     require_once $root.'/app/research-scout-pilot.php';
     $legacy=['seasonal_closure','season_begins','season_ends'];
-    $input=['type'=>'developed-campground','seasonal_closure'=>'1','season_begins'=>'05-01','season_ends'=>'10-31'];
+    $input=['name'=>'Legacy seasonal closure fixture','type'=>'developed-campground','seasonal_closure'=>'1','season_begins'=>'05-01','season_ends'=>'10-31'];
     $data=llama_place_report_build_data($input);
     $placeFields=llama_new_place_completion_fields();
     $items=llama_place_report_completion_items($input);
