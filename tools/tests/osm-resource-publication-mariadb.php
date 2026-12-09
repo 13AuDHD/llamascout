@@ -18,7 +18,7 @@ $date=gmdate('Y-m-d');
 $add=$db->prepare('INSERT INTO osm_nearest_services VALUES (?,?,?,?,?,?,?,?)');
 foreach ([
     ['colorado','node',10,'potable_water','Water',37,-107],
-    ['colorado','node',10,'dump_station','Water',37,-107],
+    ['colorado','node',10,'dump_station','RV dump station',37,-107],
     ['colorado','node',11,'potable_water','Water',37.2,-107],
     ['colorado','node',12,'toilet','Camp toilet',38,-108],
     ['colorado','node',13,'trash','Trash disposal',39,-109],
@@ -32,7 +32,8 @@ foreach ([
 ] as $row) $add->execute([...$row,$date]);
 $rows=llama_osm_publication_candidates($db,'colorado','');
 $assert(count($rows)===8,'Priority only, group services by source feature');
-$assert($rows[0]['services']===['potable_water','dump_station'],'Camper priority order preserved');
+$assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','potable_water','trash'],'Approved primary service priority');
+$assert((int)$rows[0]['osm_id']===10 && $rows[0]['services']===['dump_station','potable_water'] && $rows[0]['name']==='RV dump station','Dump station with water takes priority in candidate order and naming');
 $result=llama_osm_publication_publish($db,'colorado','',array_map(static fn($r)=>$r['osm_type'].'/'.$r['osm_id'],$rows),42);
 $assert($result===['published'=>7,'review'=>1],'Distinct fixtures and nearby Places allowed; coincident matching service held');
 $assert(llama_osm_publication_counts($db)===['published'=>7,'review'=>1],'Persistent decisions');
@@ -41,18 +42,19 @@ $assert($combined===['resource_type'=>'restroom_facility','marker_service_type'=
 $assert(llama_osm_publication_candidates($db,'utah','')===[],'Cross-state OSM identity cannot duplicate');
 $assert(llama_osm_publication_candidates($db,'colorado','')===[],'Repeated publish cannot duplicate');
 $resource=$db->query("SELECT * FROM resources WHERE source_external_id='node/10'")->fetch(PDO::FETCH_ASSOC);
+$assert($resource['resource_type']==='dump_station' && $resource['marker_service_type']==='dump_station' && $resource['name']==='RV dump station','Dump station with water uses dump station identity');
 $assert($resource['status']==='unknown' && $resource['hours_mode']==='unknown' && $resource['verified_at']===null && $resource['created_by']===null,'No invented verification or hours');
 $services=$db->prepare('SELECT service_type,status,fee_status FROM resource_services WHERE resource_id=? ORDER BY sort_order');
 $services->execute([$resource['id']]);
 $assert($services->fetchAll(PDO::FETCH_ASSOC)===[
-    ['service_type'=>'potable_water','status'=>'unknown','fee_status'=>'unknown'],
     ['service_type'=>'dump_station','status'=>'unknown','fee_status'=>'unknown'],
+    ['service_type'=>'potable_water','status'=>'unknown','fee_status'=>'unknown'],
 ],'Native services and unknown fees');
 $assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE resource_type='waste_disposal'")->fetchColumn()===1,'Waste disposal type');
 $assert((int)$db->query('SELECT COUNT(DISTINCT slug) FROM resources')->fetchColumn()===7,'Repeated source names have unique URLs');
 $baseline=json_decode($db->query("SELECT source_snapshot FROM osm_resource_publications WHERE osm_id=10")->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
 $db->exec("DELETE FROM osm_nearest_services WHERE osm_id=10");
-$assert($baseline['name']==='Water' && $baseline['services']===['potable_water','dump_station'],'Retained source baseline independent of refresh');
+$assert($baseline['name']==='RV dump station' && $baseline['services']===['dump_station','potable_water'],'Retained source baseline independent of refresh');
 // Simulate a database that has already reached the former nationwide cap.
 $ledger=$db->prepare("INSERT INTO osm_resource_publications (osm_type,osm_id,region,source_snapshot,disposition) VALUES ('node',?,'utah','{}','published')");
 for ($i=1000;$i<1250;$i++) $ledger->execute([$i]);
@@ -78,4 +80,32 @@ $assert(llama_osm_publication_publish($db,'held','',[],42,true)===['published'=>
 $assert(llama_osm_publication_publish($db,'held','',[],42,true)===['published'=>0,'review'=>0],'Recovery is resumable and never loops on new holds or absent source');
 $assert((int)$db->query("SELECT is_active FROM resources WHERE source_external_id='node/11'")->fetchColumn()===0,'Archived record unchanged');
 $assert($db->query("SELECT disposition FROM osm_resource_publications WHERE osm_id=33")->fetchColumn()==='review','Missing current source remains held');
+// Verify every combination's classification against the approved priority order.
+$priority=['dump_station','toilet','laundry','shower','propane','potable_water','trash'];
+$id=2000;
+foreach ($priority as $index=>$primary) {
+    foreach (array_slice($priority,$index+1) as $secondary) {
+        ++$id;
+        $lat=35+($id-2000)*0.01;
+        $add->execute(['arizona','node',$id,$secondary,$secondary.' '.$id,$lat,-112,$date]);
+        $add->execute(['arizona','node',$id,$primary,$primary.' '.$id,$lat,-112,$date]);
+    }
+}
+$rows=llama_osm_publication_candidates($db,'arizona','');
+$assert(count($rows)===21,'All 21 two-service combinations included');
+$expectedOrder=[];
+foreach ($priority as $index=>$primary) {
+    foreach (array_slice($priority,$index+1) as $secondary) $expectedOrder[]=[$primary,$secondary];
+}
+$assert(array_column($rows,'services')===$expectedOrder,'Every pair ordered by the approved priority');
+$assert(llama_osm_publication_publish($db,'arizona','',[],42,true)===['published'=>21,'review'=>0],'All distinct pairs published');
+foreach ($rows as $row) {
+    $primary=$row['services'][0];
+    $stmt=$db->prepare("SELECT resource_type,marker_service_type,name,id FROM resources WHERE source_external_id=?");
+    $stmt->execute(['node/'.$row['osm_id']]);
+    $record=$stmt->fetch();
+    $assert($record['resource_type']===llama_osm_publication_categories()[$primary] && $record['marker_service_type']===$primary && $record['name']===$primary.' '.$row['osm_id'],'Primary type, marker and name: '.$row['osm_id']);
+    $services->execute([$record['id']]);
+    $assert(array_column($services->fetchAll(PDO::FETCH_ASSOC),'service_type')===$row['services'],'Both services retained: '.$row['osm_id']);
+}
 echo "PASS: priority publication, native services, unknown facts, duplicate review, source identity and provenance.\n";
