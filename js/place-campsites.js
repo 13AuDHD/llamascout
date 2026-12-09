@@ -1374,9 +1374,13 @@
                     const conditional = card.dataset.campsiteReportConditional === '1';
                     const compoundKey = card.dataset.reportCompoundQuestion;
                     const compound = compoundKey ? site.report_compound_cards?.[compoundKey] : null;
+                    // Only the server's whitelisted official dimension summaries
+                    // may be displayed before a full authorized report exists.
+                    const publicCompound = !hasCompleteAccess && !hasSiteApplicability
+                        && compound && (compound.keys || []).some(componentKey => publicReportKeys.has(componentKey));
                     if (site.report_pending === true || inapplicable.has(key)
-                        || (conditional && !hasSiteApplicability)
-                        || (compoundKey && (!hasSiteApplicability || !compound))) {
+                        || (conditional && !hasSiteApplicability && !publicCompound)
+                        || (compoundKey && (!compound || (!hasSiteApplicability && !publicCompound)))) {
                         card.hidden = true;
                         card.classList.add('is-applicability-hidden');
                         return;
@@ -1394,9 +1398,7 @@
 
                     const hasPublicOverride =
                         !hasCompleteAccess
-                        && publicReportKeys.has(
-                            key
-                        );
+                        && (compound ? publicCompound : publicReportKeys.has(key));
 
                     const value = compound ? compound.value :
                         Object.prototype.hasOwnProperty.call(
@@ -1541,7 +1543,8 @@
                     if (compound) {
                         // Only sources used by the selected target's summary.
                         const labels = [...new Set((compound.keys || []).map(componentKey => {
-                            const item = site.report_answer_sources?.[componentKey];
+                            const item = site.report_answer_sources?.[componentKey]
+                                || (publicCompound ? site.public_report_sources?.[componentKey] : null);
                             return item ? [clean(item.dateLabel),clean(item.label)].filter(Boolean).join(' · ') : '';
                         }).filter(Boolean))];
                         card.querySelectorAll('.scout-report-answer-source').forEach(line => line.remove());
