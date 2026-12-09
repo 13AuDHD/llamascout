@@ -816,7 +816,7 @@ function llama_ridb_import_site_payload(
         'driveway_grade' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'parking_grade')),
         'driveway_surface' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'parking_surface')),
         'overhead_clearance_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'overhead_clearance')),
-        'max_vehicle_length_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'max_vehicle_length')),
+        'max_vehicle_length_ft' => llama_ridb_combined_length($mapped['max_vehicle_length'] ?? []),
         'max_people' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'max_people')),
         'max_vehicles' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'max_vehicles')),
         'min_people' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'min_people')),

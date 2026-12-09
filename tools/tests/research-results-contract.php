@@ -150,14 +150,14 @@ $records = [
         ['attribute_name'=>'Max Vehicle Length','attribute_value'=>'45']], 'label'=>'RIDB 102','facility'=>'55']
 ];
 $group = llama_research_individual_group_extract($records);
-$assert($group['facts']['max_vehicle_length_feet']['value']==='45' && $group['facts']['max_vehicle_length_feet']['source_label']==='RIDB 102',
+$assert($group['facts']['max_combined_length_feet']['value']==='45' && $group['facts']['max_combined_length_feet']['source_label']==='RIDB 102',
     'Complementary alias fact and actual provenance retained.');
 $assert(isset($group['blocked']['max_people'],$group['blocked']['site_accessible']) && !isset($group['facts']['max_people']),
     'Cross-source disagreements withheld.');
 $identity = ['ridb_site_id'=>'101','ridb_site_ids'=>['101','102'],'ridb_facility_id'=>'55'];
-$fields = array_fill_keys(['max_people','site_accessible','max_vehicle_length_feet','environment_notes'],[]);
+$fields = array_fill_keys(['max_people','site_accessible','max_combined_length_feet','environment_notes'],[]);
 $evidence = llama_research_site_ai_group_evidence($records,$fields,$identity);
-$assert(!array_intersect_key($evidence['fields'],array_fill_keys(['max_people','site_accessible','max_vehicle_length_feet'],true))
+$assert(!array_intersect_key($evidence['fields'],array_fill_keys(['max_people','site_accessible','max_combined_length_feet'],true))
     && count($evidence['sources'])===2,'One AI context uses both sources and excludes known or disputed structured facts.');
 $assert(llama_research_site_web_url('https://www.recreation.gov/camping/campsites/102',$identity)
     && !llama_research_site_web_url('https://www.recreation.gov/camping/campsites/103',$identity),'Only confirmed exact Site pages accepted.');

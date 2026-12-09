@@ -239,13 +239,31 @@ function llama_ridb_normalization_definitions(): array
         ],
 
         'max_vehicle_length' => [
-            'label' => 'Maximum vehicle length',
+            'label' => 'Max combined length',
             'category' => 'Vehicle fit',
             'treatment' => 'direct',
             'standard_basis' => 'RIDB campsite attribute',
             'aliases' => [
                 'Max Vehicle Length',
+                'Max Combined Length',
+                'Maximum Combined Length',
+                'Max Combined Vehicle Length',
             ],
+        ],
+
+        'max_motorhome_length' => [
+            'label' => 'Max motorhome length',
+            'category' => 'Vehicle fit',
+            'treatment' => 'direct',
+            'standard_basis' => 'Explicit motorhome-only limit',
+            'aliases' => ['Max Motorhome Length', 'Maximum Motorhome Length', 'Max Motor Home Length', 'Maximum Motor Home Length'],
+        ],
+        'max_trailer_length' => [
+            'label' => 'Max trailer length',
+            'category' => 'Vehicle fit',
+            'treatment' => 'direct',
+            'standard_basis' => 'Explicit trailer-only limit',
+            'aliases' => ['Max Trailer Length', 'Maximum Trailer Length', 'Max Travel Trailer Length', 'Maximum Travel Trailer Length'],
         ],
 
         'max_vehicles' => [
@@ -1012,6 +1030,28 @@ function llama_ridb_normalization_alias_index(): array
     }
 
     return $index;
+}
+
+function llama_ridb_length_feet(mixed $raw): ?float
+{
+    if (!is_scalar($raw) || is_bool($raw)) return null;
+    if (!preg_match('/^(\\d+(?:\\.\\d+)?)\\s*(?:ft\\.?|feet|foot|\\x27)?$/iD',trim((string)$raw),$m)) return null;
+    $feet=(float)$m[1];
+    return is_finite($feet) && $feet>0 && $feet<=1000 ? $feet : null;
+}
+
+/** Refuse conflicting or nonnumeric source measurements. */
+function llama_ridb_combined_length(array $rows): ?float
+{
+    $values=[];
+    foreach ($rows as $row) {
+        $raw=trim((string)($row['value'] ?? ''));
+        if ($raw==='') continue;
+        $length=llama_ridb_length_feet($raw);
+        if ($length===null) return null;
+        $values[]=$length;
+    }
+    return $values && count(array_unique($values,SORT_REGULAR))===1 ? $values[0] : null;
 }
 
 function llama_ridb_normalization_match(

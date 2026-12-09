@@ -1198,6 +1198,8 @@ function llama_place_campsite_summary(
         && (float) $site[
             'max_vehicle_length_ft'
         ] > 0
+        && (str_contains(strtolower((string)($site['source_provider'] ?? '')), 'ridb')
+            || str_contains(strtolower((string)($site['source_provider'] ?? '')), 'recreation.gov'))
     ) {
         $summary[] =
             rtrim(
@@ -1212,7 +1214,7 @@ function llama_place_campsite_summary(
                 ),
                 '.'
             )
-            . ' ft max vehicle';
+            . ' ft max combined';
     }
 
     $hookups =

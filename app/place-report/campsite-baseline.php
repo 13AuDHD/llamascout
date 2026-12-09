@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/place-report.php';
+require_once dirname(__DIR__) . '/ridb-normalization.php';
 
 function llama_place_report_campsite_feature_value(array $site, string $key): mixed
 {
@@ -143,9 +144,62 @@ function llama_place_report_campsite_permits_tent(array $site): bool
     return false;
 }
 
-function llama_place_report_campsite_imported_form_values(array $site): array
+/** Use exact source measurements, not driveway length or ambiguous old report answers. */
+function llama_place_report_campsite_length_values(array $site): array
 {
     $values = [];
+    $isRidb = static fn (mixed $provider): bool =>
+        str_contains(strtolower((string)$provider), 'ridb')
+        || str_contains(strtolower((string)$provider), 'recreation.gov');
+    $add = static function (string $key, mixed $raw) use (&$values): void {
+        $length = llama_ridb_length_feet($raw);
+        // A conflicting or invalid source is not an answer.
+        $values[$key][] = $length;
+    };
+    if ($isRidb($site['source_provider'] ?? '') && isset($site['max_vehicle_length_ft'])) {
+        $add('max_combined_length_feet', $site['max_vehicle_length_ft']);
+    }
+    foreach ((array)($site['features'] ?? []) as $feature) {
+        if ((int)($feature['is_active'] ?? 1) !== 1 || !$isRidb($feature['source_provider'] ?? '')) continue;
+        $type = (string)($feature['feature_key'] ?? '');
+        $qualifier = trim((string)($feature['qualifier'] ?? ''));
+        if ($type === 'permitted_equipment') {
+            $name = strtolower(trim((string)($feature['feature_value'] ?? '')));
+            $key = match ($name) {
+                'rv/motorhome', 'rv / motorhome', 'motorhome', 'motor home' => 'max_motorhome_length_feet',
+                'trailer', 'travel trailer', 'camping trailer', 'travel trailer/camping trailer' => 'max_trailer_length_feet',
+                default => null,
+            };
+            // Generic RV, fifth-wheel and pop-up limits may differ from
+            // the explicitly reported motorhome or travel-trailer limit.
+            if ($key !== null && preg_match('/^Maximum length:\\s*(.+)$/iD',$qualifier,$m)) {
+                $add($key,$m[1]);
+            }
+            continue;
+        }
+        if ($type === 'source_attribute') {
+            $type = (string)(llama_ridb_normalization_match($qualifier)['canonical'] ?? '');
+        }
+        $key = match ($type) {
+            'max_vehicle_length' => 'max_combined_length_feet',
+            'max_motorhome_length' => 'max_motorhome_length_feet',
+            'max_trailer_length' => 'max_trailer_length_feet',
+            default => null,
+        };
+        if ($key !== null) $add($key,$feature['feature_value'] ?? null);
+    }
+    $result = [];
+    foreach ($values as $key => $amounts) {
+        if (!in_array(null,$amounts,true) && count(array_unique($amounts,SORT_REGULAR)) === 1) {
+            $result[$key] = (string)$amounts[0];
+        }
+    }
+    return $result;
+}
+
+function llama_place_report_campsite_imported_form_values(array $site): array
+{
+    $values = llama_place_report_campsite_length_values($site);
 
     $accessible = strtolower(trim((string) ($site['accessible_status'] ?? '')));
 
@@ -186,7 +240,6 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         'site_width_feet' => 'site_width_ft',
         'parking_length_feet' => 'driveway_length_ft',
         'overhead_clearance_feet' => 'overhead_clearance_ft',
-        'max_vehicle_length_feet' => 'max_vehicle_length_ft',
         'tent_pad_length_feet' => 'tent_pad_length_ft',
         'tent_pad_width_feet' => 'tent_pad_width_ft',
     ];

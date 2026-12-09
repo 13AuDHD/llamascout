@@ -222,6 +222,11 @@ try {
                     ];
                 }
 
+                foreach (llama_place_report_campsite_length_values($site) as $key=>$length) {
+                    $officialSiteInfo[$key] = $length . ' ft';
+                    $officialSiteSources[$key] = ['label'=>'Recreation.gov / RIDB',
+                        'dateLabel'=>(string)($site['source_updated_at'] ?? '')];
+                }
                 $publicReportKeys = ['site_number'];
                 foreach (array_keys($officialSiteInfo) as $key) {
                     $publicReportKeys[] = $key;
@@ -296,7 +301,6 @@ try {
                 }
 
                 $officialReportKeyMap = [
-                    'max_vehicle_length_ft' => 'max_vehicle_length_feet',
                     'max_people' => 'max_people',
                     'max_vehicles' => 'vehicle_capacity',
                     'site_length_ft' => 'site_length_feet',

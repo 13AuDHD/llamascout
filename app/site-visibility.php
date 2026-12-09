@@ -205,7 +205,7 @@ function llama_site_public_catalog_details(array $site): array
     foreach ([
         'site_length_ft' => 'Site length',
         'site_width_ft' => 'Site width',
-        'max_vehicle_length_ft' => 'Maximum vehicle length',
+        'max_vehicle_length_ft' => 'Max combined length',
         'max_people' => 'Maximum people',
         'max_vehicles' => 'Maximum vehicles',
         'tent_pad_length_ft' => 'Tent pad length',

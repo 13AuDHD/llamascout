@@ -134,7 +134,7 @@ function llama_research_pilot_site_fields(): array
         'amenity_picnic_table','amenity_fire_ring','amenity_grill',
         'amenity_bear_box','amenity_lantern_post','parking_surface','parking_length_feet',
         'site_hookups_available','hookup_electric_service','hookup_water','hookup_sewer',
-        'max_people','vehicle_capacity','max_vehicle_length_feet','max_rv_length_feet',
+        'max_people','vehicle_capacity','max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet',
         'site_length_feet','site_width_feet','tent_pad','tent_pad_length_feet','tent_pad_width_feet',
     ];
     $fields = [];

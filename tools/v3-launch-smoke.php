@@ -3011,16 +3011,57 @@ $check('One owner-verified photo gallery editor for Places, Sites and Resources'
         'Legacy Resource hero buttons must not duplicate the gallery editor');
 });
 
+$check('RIDB length limits use distinct exact source measurements', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
+    $ridb='Recreation.gov / RIDB';
+    $equipment=static fn (string $name,string $length):array=>[
+        'feature_key'=>'permitted_equipment','feature_value'=>$name,
+        'qualifier'=>'Maximum length: '.$length.' ft','source_provider'=>$ridb,'is_active'=>1];
+    $site=['source_provider'=>$ridb,'max_vehicle_length_ft'=>'35.5','driveway_length_ft'=>60,'features'=>[
+        $equipment('RV/Motorhome','30'),$equipment('Trailer','22'),
+        $equipment('Fifth Wheel','25'),$equipment('RV','50'),
+    ]];
+    $expected=['max_combined_length_feet'=>'35.5','max_motorhome_length_feet'=>'30','max_trailer_length_feet'=>'22'];
+    $assert(llama_place_report_campsite_length_values($site)===$expected,'Existing source facts project independently without rounding or driveway inference');
+    $baseline=llama_place_report_campsite_imported_form_values($site);
+    $assert(array_intersect_key($baseline,$expected)===$expected,'Imported baseline uses the three explicit limits');
+    $assert(llama_place_report_campsite_answers($site,['max_motorhome_length_feet'=>28])['max_motorhome_length_feet']===28,'Curated answer overrides import');
+    $site['features'][]=$equipment('Motorhome','29');
+    $assert(!isset(llama_place_report_campsite_length_values($site)['max_motorhome_length_feet']),'Conflicting motorhome evidence omitted');
+    $assert(llama_place_report_campsite_length_values(['source_provider'=>'Llama Scout','max_vehicle_length_ft'=>35,'driveway_length_ft'=>40])===[],'Ambiguous non-RIDB raw value not reinterpreted');
+    $assert(llama_place_report_campsite_length_values(['features'=>[$equipment('RV','50'),$equipment('Fifth Wheel','25'),$equipment('Pop up','18')]])===[],'Generic RV and specialized trailer equipment not treated as broad limits');
+    $assert(llama_ridb_combined_length([['value'=>'35 ft'],['value'=>'35']])===35.0,'Identical source values accepted');
+    $assert(llama_ridb_combined_length([['value'=>'35'],['value'=>'30']])===null,'Conflicting combined limits omitted');
+    $assert(llama_ridb_length_feet('30 to 40 ft')===null && llama_ridb_length_feet('30 m')===null,'Ranges and incorrect units not parsed as exact feet');
+    $assert(llama_place_report_campsite_length_values(['features'=>[['feature_key'=>'source_attribute','qualifier'=>'Max Trailer Length','feature_value'=>'23 ft','source_provider'=>$ridb]]])===['max_trailer_length_feet'=>'23'],'Existing retained explicit source attributes are recovered');
+});
+
+$check('Length inputs enforce two decimal places on the server', static function () use ($assert): void {
+    $fields=llama_place_report_fields();
+    foreach (['max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet'] as $key) {
+        foreach (['27'=>27,'27.5'=>27.5,'27.54'=>27.54,'0.01'=>0.01,'1000'=>1000] as $raw=>$expected) {
+            $answer=llama_place_report_parse_answer($fields[$key],(string)$raw);
+            $assert($answer['value']===$expected,'Valid length accepted: '.$key.' '.$raw);
+        }
+        foreach (['27.54321987654321','27.541','0','1000.01'] as $raw) {
+            $rejected=false;
+            try { llama_place_report_parse_answer($fields[$key],$raw); }
+            catch (InvalidArgumentException $e) { $rejected=true; }
+            $assert($rejected,'Invalid length rejected: '.$key.' '.$raw);
+        }
+    }
+});
+
 $check('Registry loaded', static function () use ($fields, $assert): void {
     $assert(count($fields) > 100, 'Expected canonical field inventory');
     $assert(isset($fields['daytime_noise'], $fields['nighttime_noise'], $fields['site_length_feet']), 'Missing core questions');
 });
 $check('Only approved questions appear in the shared catalog', static function () use ($fields, $assert): void {
     $catalog = llama_report_questions();
-    $assert(isset($catalog['max_rv_length_feet']), 'Approved maximum RV length is missing');
+    $assert(isset($catalog['max_combined_length_feet'], $catalog['max_motorhome_length_feet'], $catalog['max_trailer_length_feet']), 'Three explicit length limits are required');
     $assert(isset($catalog['rv_suitable'], $catalog['tent_camping_suitable']),
         'Approved Site suitability questions are missing');
-    $assert(!isset($catalog['max_trailer_length_feet']), 'Retired trailer-length question is visible');
+    $assert(!isset($catalog['max_vehicle_length_feet']) && !isset($catalog['max_rv_length_feet']), 'Ambiguous length questions are retired');
     $assert(!isset($catalog['trailer_suitable']), 'Unapproved trailer suitability is visible');
     foreach ($catalog as $key => $field) {
         $assert(!empty($field['approved_question']) && empty($field['derived']),
@@ -3293,12 +3334,14 @@ $check('Normal reviewed applicability is active', static function () use ($asser
         'value' => '1',
     ], 'Tent Pad Width dependency is not active');
 
-    // Workbook row 145 allows every type except dispersed camping.
-    $assert(($catalog['max_rv_length_feet']['applicable_if'] ?? []) === [[
-        'field' => 'type',
-        'operator' => 'in',
-        'value' => array_values(array_diff(array_keys(llama_place_report_place_types()), ['dispersed-camping'])),
-    ]], 'Maximum RV / trailer length should have only the approved type restriction');
+    // Preserve the approved type restriction across the three length limits.
+    foreach (['max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet'] as $key) {
+        $assert(($catalog[$key]['applicable_if'] ?? []) === [[
+            'field' => 'type',
+            'operator' => 'in',
+            'value' => array_values(array_diff(array_keys(llama_place_report_place_types()), ['dispersed-camping'])),
+        ]], 'Length limit should have only the approved type restriction: '.$key);
+    }
 
     $groups = llama_place_report_approved_question_groups();
     $seasonal = (array) $groups['seasonal_access'][1];
@@ -5163,7 +5206,7 @@ $check('Seasonal overrides cannot change permanent Site facts', static function 
     $permanent = [
         'site_length_feet', 'site_width_feet', 'tent_pad_length_feet',
         'parking_surface', 'elevation_feet', 'latitude', 'longitude',
-        'max_rv_length_feet', 'site_number', 'site_type',
+        'max_combined_length_feet', 'max_motorhome_length_feet', 'max_trailer_length_feet', 'site_number', 'site_type',
         'place_reported_operating_status', 'place_closure_began',
     ];
     foreach ($permanent as $key) {
@@ -5905,7 +5948,7 @@ $check('Owner matrix Site Info, Parking and Site Amenities', static function () 
             'parking_size', 'parking_length_feet',
         ]],
         ['011111111111111111111111', [
-            'max_vehicle_length_feet', 'max_rv_length_feet',
+            'max_combined_length_feet', 'max_motorhome_length_feet', 'max_trailer_length_feet',
         ]],
         ['111100001000000000000111', [
             'amenity_fire_ring', 'amenity_lantern_post', 'site_potable_water', 'tent_pad',
@@ -6840,4 +6883,5 @@ $check('Canonical field contract', static function () use ($assert): void {
 echo "\n$checks checks; " . count($failures) . " failures\n";
 foreach ($failures as $f) echo " - $f\n";
 exit($failures ? 1 : 0);
+
 

@@ -120,25 +120,18 @@ function llama_place_report_add_site_fields(
         'points_categories' => ['site_vehicle'],
     ]);
 
-    $add('max_vehicle_length_feet', 'Maximum vehicle length', 'site_vehicle', 'select', 'details.max_vehicle_length_feet', [
-        'options' => [
-            '15' => 'About 15 ft', '20' => 'About 20 ft', '25' => 'About 25 ft',
-            '30' => 'About 30 ft', '35' => 'About 35 ft', '40' => 'About 40 ft',
-            '45' => 'About 45 ft', '50' => 'About 50 ft', '60' => '50+ ft',
-        ],
-        'allow_unknown' => true,
-        'points_categories' => ['site_vehicle'],
-    ]);
-
-    $add('max_rv_length_feet', 'Maximum RV / trailer length', 'site_vehicle', 'select', 'details.max_rv_length_feet', [
-        'options' => [
-            '15' => 'About 15 ft', '20' => 'About 20 ft', '25' => 'About 25 ft',
-            '30' => 'About 30 ft', '35' => 'About 35 ft', '40' => 'About 40 ft',
-            '45' => 'About 45 ft', '50' => 'About 50 ft', '60' => '50+ ft',
-        ],
-        'allow_unknown' => true,
-        'points_categories' => ['site_vehicle'],
-    ]);
+    foreach ([
+        'max_combined_length_feet' => 'Max combined length (ft)',
+        'max_motorhome_length_feet' => 'Max motorhome length (ft)',
+        'max_trailer_length_feet' => 'Max trailer length (ft)',
+    ] as $key => $label) {
+        $add($key, $label, 'site_vehicle', 'number', 'details.'.$key, [
+            'min' => '0.01', 'max' => '1000', 'step' => '0.01', 'inputmode' => 'decimal',
+            'decimal_places' => 2,
+            'allow_unknown' => true,
+            'points_categories' => ['site_vehicle'],
+        ]);
+    }
 
     $add('parking_surface', 'Parking surface', 'site_vehicle', 'select', 'details.parking_surface', [
         'options' => llama_place_report_surface_options(),

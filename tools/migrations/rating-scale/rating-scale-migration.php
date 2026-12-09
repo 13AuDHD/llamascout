@@ -199,7 +199,8 @@ function llama_rating_scale_convert_legacy_answer(string $state, mixed $value, b
 function llama_rating_migration_retired_fields(): array
 {
     $definitions = [
-        'max_trailer_length_feet'=>['number','details.max_trailer_length_feet'],
+        'max_vehicle_length_feet'=>['select','details.max_vehicle_length_feet'],
+        'max_rv_length_feet'=>['select','details.max_rv_length_feet'],
         'reservation_url'=>['url','rules.reservation_url'],
         'extra_vehicle_fee'=>['number','rules.extra_vehicle_fee'],
         'approach_width_restricted'=>['tri','details.approach_width_restricted'],

@@ -1152,6 +1152,8 @@ $renderField =
                     type="<?= $e(
                         $htmlType
                     ) ?>"
+                    <?= $htmlType === 'number' && in_array($field['inputmode'] ?? '', ['numeric','decimal'], true)
+                        ? 'inputmode="' . $e($field['inputmode']) . '"' : '' ?>
                     name="<?= $e(
                         $key
                     ) ?>"

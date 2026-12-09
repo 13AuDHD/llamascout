@@ -42,11 +42,14 @@ function llama_place_report_apply_site_parking_metadata(
         'parking_clearance_feet' =>
             'Parking clearance (ft)',
 
-        'max_vehicle_length_feet' =>
-            'Maximum vehicle length',
+        'max_combined_length_feet' =>
+            'Max combined length (ft)',
 
-        'max_rv_length_feet' =>
-            'Maximum RV / trailer length',
+        'max_motorhome_length_feet' =>
+            'Max motorhome length (ft)',
+
+        'max_trailer_length_feet' =>
+            'Max trailer length (ft)',
 
         'turnaround_space' =>
             'Turnaround at Site?',
@@ -102,11 +105,14 @@ function llama_place_report_apply_site_parking_metadata(
         'parking_clearance_feet' =>
             'Lowest practical overhead clearance over the primary parking or driveway area where the vehicle is actually positioned.',
 
-        'max_vehicle_length_feet' =>
-            'Largest single vehicle that can physically use this Site based on the parking space, maneuvering room, clearance, and immediate Site entry.',
+        'max_combined_length_feet' =>
+            'Total length of the vehicle and anything attached or towed, including the hitch. Only enter a documented overall limit; do not substitute a trailer-only or driveway length.',
 
-        'max_rv_length_feet' =>
-            'Largest RV, travel trailer, fifth wheel, motorhome, or similar camping rig that can physically use this Site. Record physical fit even when overnight RV use is prohibited or unknown.',
+        'max_motorhome_length_feet' =>
+            'Length of the self-propelled motorhome itself, excluding any towed vehicle or trailer. Do not use an unspecified RV length unless the source identifies motorhomes.',
+
+        'max_trailer_length_feet' =>
+            'Length of the trailer itself, excluding the tow vehicle. Do not substitute a combined rig length or a limit for a different equipment type.',
 
         'turnaround_space' =>
             'Whether a vehicle can turn around at or immediately beside this Site without backing a long distance.',

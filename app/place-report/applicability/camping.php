@@ -148,7 +148,7 @@ function llama_place_report_apply_camping_profiles(array &$fields): void
     ]]);
 
     llama_place_report_append_applicable($fields, [
-        'max_vehicle_length_feet', 'max_rv_length_feet',
+        'max_combined_length_feet', 'max_motorhome_length_feet', 'max_trailer_length_feet',
     ], [[
         'field' => 'type',
         'operator' => 'in',
