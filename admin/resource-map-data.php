@@ -14,7 +14,8 @@ $browserReady = $ready && llama_osm_resource_browser_ready($db);
 $autoRun = false;
 $publicationReady = $ready && llama_osm_publication_ready($db);
 $publicationRegion = (string)($_POST['publication_region'] ?? $_GET['publication_region'] ?? $_GET['region'] ?? 'colorado');
-if (!isset(llama_osm_resource_states()[$publicationRegion])) $publicationRegion = 'colorado';
+$publicationRegions=['held'=>'Previously held · nationwide']+llama_osm_resource_states();
+if (!isset($publicationRegions[$publicationRegion])) $publicationRegion = 'colorado';
 $publicationCategory = (string)($_POST['publication_category'] ?? $_GET['publication_category'] ?? $_GET['category'] ?? '');
 if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicationCategory = '';
 $notice = '';
@@ -106,8 +107,9 @@ $publicationRows = $publicationReady
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
 $reviewRows = [];
 if ($publicationReady) {
-    $reviewStmt=$db->prepare("SELECT osm_type,osm_id,reason,source_snapshot FROM osm_resource_publications WHERE region=? AND disposition='review' ORDER BY created_at DESC LIMIT 50");
-    $reviewStmt->execute([$publicationRegion]);
+    $reviewStmt=$db->prepare("SELECT osm_type,osm_id,reason,source_snapshot FROM osm_resource_publications WHERE disposition='review'"
+        .($publicationRegion==='held'?'':' AND region=?')." ORDER BY created_at DESC LIMIT 50");
+    $reviewStmt->execute($publicationRegion==='held'?[]:[$publicationRegion]);
     $reviewRows=$reviewStmt->fetchAll(PDO::FETCH_ASSOC);
 }
 $e = static fn($value)=>moderation_e((string)$value);
@@ -174,11 +176,11 @@ require __DIR__ . '/_header.php';
         <p>Run <code>20261127_osm_resource_publication.sql</code> in the primary database to enable publication. Existing imports are preserved.</p>
     <?php else: ?>
         <p><strong><?= number_format($publicationCounts['published']) ?> Resources published</strong> · <?= number_format($publicationCounts['review']) ?> held for review.</p>
-        <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and nearby Places are never overwritten. There is no nationwide publication cap. The public map loads only matching Resources in the current area.</p>
+        <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and Places are never overwritten. Choose Previously held · nationwide to recheck old proximity holds against the current imported snapshots. Previously published identities and archived Resources are not republished.</p>
         <form method="post" action="/resource-map-data.php#resource-publication" data-publication-preview>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <input type="hidden" name="action" value="preview_publication">
-            <label>State <select name="publication_region"><?php foreach (llama_osm_resource_states() as $slug=>$name): ?>
+            <label>Scope <select name="publication_region"><?php foreach ($publicationRegions as $slug=>$name): ?>
                 <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
             <?php endforeach; ?></select></label>
             <label>Service <select name="publication_category"><option value="" <?= $publicationCategory===''?'selected':'' ?>>All seven priority services</option>
@@ -188,7 +190,7 @@ require __DIR__ . '/_header.php';
             </select></label>
             <button class="admin-button">Preview candidates</button>
         </form>
-        <p>Showing <?= $e(llama_osm_resource_states()[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all seven priority services') ?>.</p>
+        <p>Showing <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all seven priority services') ?>.</p>
         <?php if ($publicationRows): ?>
         <form method="post" action="/resource-map-data.php#resource-publication">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
@@ -209,11 +211,11 @@ require __DIR__ . '/_header.php';
             <button class="admin-button is-primary" name="action" value="publish_resources">Publish selected eligible Resources</button>
         </form>
         <?php else: ?>
-            <p>No undecided candidates match <?= $e(llama_osm_resource_states()[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all seven priority services') ?>.</p>
+            <p>No undecided candidates match <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all seven priority services') ?>.</p>
         <?php endif; ?>
         <?php if ($publicationRows): ?>
             <div data-resource-bulk-publication data-region="<?= $e($publicationRegion) ?>" data-category="<?= $e($publicationCategory) ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
-                <p>Publish all eligible candidates for this state and service in batches of 25. Keep this page open; pause and resume without losing published records.</p>
+                <p>Publish all eligible candidates for this scope and service in batches of 25. Keep this page open; pause and resume without losing published records.</p>
                 <button type="button" class="admin-button is-primary" data-publication-start>Publish all matching candidates</button>
                 <button type="button" class="admin-button" data-publication-pause disabled>Pause publication</button>
                 <p role="status" aria-live="polite" data-publication-status></p>

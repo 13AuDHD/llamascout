@@ -9,8 +9,9 @@ const LLAMA_OSM_PUBLICATION_BATCH = 25;
 function llama_osm_publication_categories(): array
 {
     return [
-        'potable_water'=>'water_station','dump_station'=>'dump_station','shower'=>'shower_facility',
-        'laundry'=>'laundry','propane'=>'propane_fill','toilet'=>'restroom_facility','trash'=>'waste_disposal',
+        // Ordered by the primary service priority for multi-service Resources.
+        'dump_station'=>'dump_station','toilet'=>'restroom_facility','laundry'=>'laundry',
+        'shower'=>'shower_facility','propane'=>'propane_fill','potable_water'=>'water_station','trash'=>'waste_disposal',
     ];
 }
 
@@ -34,34 +35,46 @@ function llama_osm_publication_counts(PDO $db): array
     return $result;
 }
 
-/** One regional source feature, not one pin per service. Exclude prior decisions globally. */
+/** One source feature, not one pin per service. Retry only the retired proximity holds. */
 function llama_osm_publication_candidates(PDO $db,string $region,string $category=''): array
 {
-    if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
+    $recover=$region==='held';
+    if (!$recover && !isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
     $categories=llama_osm_publication_categories();
     if ($category!=='' && !isset($categories[$category])) throw new InvalidArgumentException('Select a priority service.');
     $keys=array_keys($categories);
     $in=implode(',',array_fill(0,count($keys),'?'));
-    $sql="SELECT s.osm_type,s.osm_id,MIN(s.name) AS name,MIN(s.latitude) AS latitude,MIN(s.longitude) AS longitude,
+    // Derive candidate ordering and primary-service naming from the same
+    // fixed category registry; no independent priority lists to drift.
+    $nameChoices=[];
+    $priorityChoices=[];
+    foreach ($keys as $index=>$key) {
+        $nameChoices[]="MAX(CASE WHEN s.service_type='$key' THEN s.name END)";
+        $priorityChoices[]="WHEN SUM(s.service_type='$key')>0 THEN ".($index+1);
+    }
+    $sql="SELECT s.osm_type,s.osm_id,MIN(s.region) AS region,
+        COALESCE(".implode(',',$nameChoices).",MIN(s.name)) AS name,
+        MIN(s.latitude) AS latitude,MIN(s.longitude) AS longitude,
         MAX(s.snapshot_date) AS snapshot_date,GROUP_CONCAT(DISTINCT s.service_type ORDER BY s.service_type) AS services
-        FROM osm_nearest_services s
-        WHERE s.region=? AND s.service_type IN ($in)
-        AND NOT EXISTS (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id)
-        GROUP BY s.osm_type,s.osm_id";
-    $params=[$region,...$keys];
+        FROM osm_nearest_services s";
+    if ($recover) {
+        $sql.=" JOIN osm_resource_publications p ON p.osm_type=s.osm_type AND p.osm_id=s.osm_id AND p.region=s.region
+            WHERE p.disposition='review' AND p.resource_id IS NULL AND p.reason IN
+            ('Nearby Resource or Facility; review possible duplicate.','Nearby Place; review whether this belongs to a Facility.')
+            AND s.service_type IN ($in)";
+        $params=$keys;
+    } else {
+        $sql.=" WHERE s.region=? AND s.service_type IN ($in)
+            AND NOT EXISTS (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id)";
+        $params=[$region,...$keys];
+    }
+    $sql.=" GROUP BY s.osm_type,s.osm_id";
     if ($category!=='') { $sql.=' HAVING SUM(s.service_type=?)>0'; $params[]=$category; }
-    $sql.=" ORDER BY CASE
-        WHEN SUM(s.service_type='potable_water')>0 THEN 1
-        WHEN SUM(s.service_type='dump_station')>0 THEN 2
-        WHEN SUM(s.service_type='shower')>0 THEN 3
-        WHEN SUM(s.service_type='laundry')>0 THEN 4
-        WHEN SUM(s.service_type='propane')>0 THEN 5
-        WHEN SUM(s.service_type='toilet')>0 THEN 6 ELSE 7 END,s.osm_type,s.osm_id LIMIT ".LLAMA_OSM_PUBLICATION_BATCH;
+    $sql.=" ORDER BY CASE ".implode(' ',$priorityChoices)." ELSE ".(count($keys)+1)." END,s.osm_type,s.osm_id LIMIT ".LLAMA_OSM_PUBLICATION_BATCH;
     $stmt=$db->prepare($sql);
     $stmt->execute($params);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as &$row) {
-        $row['region']=$region;
         $row['services']=array_values(array_intersect($keys,explode(',',$row['services'])));
     }
     unset($row);
@@ -77,7 +90,10 @@ function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
     $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
     $existing->execute([$external]);
     if ($existing->fetchColumn()) return 'An existing Resource already has this OSM identity.';
-    $dy=0.0014;
+    // Distinct OSM point identities represent distinct physical fixtures.
+    // Native records and node/area representations may describe the same
+    // fixture, but only overlapping services within roughly 15 metres merit review.
+    $dy=0.000135;
     $dx=min(180.0,$dy/max(0.001,cos(deg2rad($lat))));
     $west=$lon-$dx;
     $east=$lon+$dx;
@@ -86,14 +102,23 @@ function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
     if ($west<-180) { $where.=' AND (longitude>=? OR longitude<=?)'; array_push($params,$west+360,$east); }
     elseif ($east>180) { $where.=' AND (longitude>=? OR longitude<=?)'; array_push($params,$west,$east-360); }
     else { $where.=' AND longitude BETWEEN ? AND ?'; array_push($params,$west,$east); }
-    // Include inactive records and linked Facilities so a new pin cannot
-    // silently resurrect a removed location or duplicate a known Facility.
-    $near=$db->prepare('SELECT id FROM resources WHERE '.$where.' LIMIT 1');
-    $near->execute($params);
-    if ($near->fetchColumn()) return 'Nearby Resource or Facility; review possible duplicate.';
-    $place=$db->prepare('SELECT id FROM places WHERE '.$where.' LIMIT 1');
-    $place->execute($params);
-    if ($place->fetchColumn()) return 'Nearby Place; review whether this belongs to a Facility.';
+    // Include inactive resources and service rows, including archived records.
+    // Never treat a nearby Place or a different service as proof of duplication.
+    $services=array_values($candidate['services']);
+    $types=array_map(static fn($key)=>llama_osm_publication_categories()[$key],$services);
+    $in=implode(',',array_fill(0,count($services),'?'));
+    $near=$db->prepare("SELECT id,source_provider,source_external_id,latitude,longitude,is_active FROM resources r
+        WHERE ".$where." AND (resource_type IN ($in) OR EXISTS
+        (SELECT 1 FROM resource_services rs WHERE rs.resource_id=r.id AND rs.service_type IN ($in)))");
+    $near->execute([...$params,...$types,...$services]);
+    while ($row=$near->fetch(PDO::FETCH_ASSOC)) {
+        $sameKind=$row['source_provider']==='OpenStreetMap'
+            && str_starts_with((string)$row['source_external_id'],$candidate['osm_type'].'/');
+        $coincident=abs((float)$row['latitude']-$lat)<0.000001
+            && abs((float)$row['longitude']-$lon)<0.000001;
+        if ($sameKind && !$coincident && (int)$row['is_active']===1) continue;
+        return 'Close matching service; review possible duplicate or archived Resource.';
+    }
     return null;
 }
 
@@ -109,7 +134,7 @@ function llama_osm_publication_baseline(array $row): array
 /** Real native Resource with existing page, service and Scout update flows. */
 function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
 {
-    $services=$candidate['services'];
+    $services=array_values(array_intersect(array_keys(llama_osm_publication_categories()),$candidate['services']));
     $primary=$services[0] ?? '';
     $type=llama_osm_publication_categories()[$primary] ?? null;
     if (!$type || !llama_resource_coordinates_valid($candidate['latitude'],$candidate['longitude'])) throw new RuntimeException('Invalid candidate.');
@@ -163,6 +188,8 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
         $result=['published'=>0,'review'=>0];
         $decision=$db->prepare('INSERT INTO osm_resource_publications
             (osm_type,osm_id,region,source_snapshot,disposition,resource_id,reason) VALUES (?,?,?,?,?,?,?)');
+        $retry=$db->prepare("UPDATE osm_resource_publications SET source_snapshot=?,disposition=?,resource_id=?,reason=?
+            WHERE osm_type=? AND osm_id=? AND disposition='review' AND resource_id IS NULL");
         foreach ($rows as $row) {
             $identity=$row['osm_type'].'/'.$row['osm_id'];
             if (!$all && !isset($selected[$identity])) continue;
@@ -172,9 +199,13 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
                 $id=llama_osm_publication_create($db,$row,$actor);
                 $result['published']++;
             } else $result['review']++;
-            $decision->execute([$row['osm_type'],$row['osm_id'],$region,
-                json_encode(llama_osm_publication_baseline($row),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),
-                $id?'published':'review',$id,$reason]);
+            $baseline=json_encode(llama_osm_publication_baseline($row),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+            if ($region==='held') {
+                $retry->execute([$baseline,$id?'published':'review',$id,$reason,$row['osm_type'],$row['osm_id']]);
+                if ($retry->rowCount()!==1) throw new RuntimeException('Recovery decision changed unexpectedly.');
+            } else {
+                $decision->execute([$row['osm_type'],$row['osm_id'],$row['region'],$baseline,$id?'published':'review',$id,$reason]);
+            }
         }
         $db->commit();
         return $result;

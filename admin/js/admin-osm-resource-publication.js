@@ -52,7 +52,7 @@
     start.addEventListener('click',()=>{
         if (running||pending) return;
         running=true;
-        status.textContent='Publishing selected state and service…';
+        status.textContent='Publishing selected scope and service…';
         controls();
         step();
     });
