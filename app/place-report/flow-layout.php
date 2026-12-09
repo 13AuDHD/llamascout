@@ -176,10 +176,8 @@ function llama_place_report_layout_assignments(): array
 
         'site:reservations_pricing' => [
             'fee',
-            'extra_vehicle_fee',
             'reservation_required',
             'reservation_fee',
-            'reservation_url',
             'membership_required',
             'membership_fee',
             'membership_url',
