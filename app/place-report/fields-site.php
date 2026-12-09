@@ -126,7 +126,7 @@ function llama_place_report_add_site_fields(
         'max_trailer_length_feet' => 'Max trailer length (ft)',
     ] as $key => $label) {
         $add($key, $label, 'site_vehicle', 'number', 'details.'.$key, [
-            'min' => '0.01', 'max' => '1000', 'step' => '0.01',
+            'min' => '0.01', 'max' => '1000', 'step' => '0.01', 'inputmode' => 'decimal',
             'allow_unknown' => true,
             'points_categories' => ['site_vehicle'],
         ]);
