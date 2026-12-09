@@ -408,7 +408,9 @@ require __DIR__ . '/_header.php';
             <label>Availability for selected Sites
                 <select id="cpr-bulk-method">
                     <option value="">Leave unchanged</option>
-                    <option value="reservable">Reservable</option>
+                    <option value="reservation_required">Reservation required</option>
+                    <option value="reservation_optional">Reservation optional</option>
+                    <option value="reservable">Reservable (requirement not reported)</option>
                     <option value="fcfs">First-come, first-served</option>
                     <option value="available">Available (not reservable)</option>
                     <option value="unavailable">Unavailable (seasonal closure)</option>
@@ -508,8 +510,10 @@ require __DIR__ . '/_header.php';
                     <fieldset class="cpr-status-field" id="cpr-status-field" disabled>
                         <legend>Availability for this Site <span title="These states are separate from Place-wide closure."><?= llama_icon('info-circle') ?></span></legend>
                         <div class="cpr-segments" id="cpr-availability">
-                            <button type="button" data-availability="available" aria-pressed="false">Available</button>
-                            <button type="button" data-availability="reservable" aria-pressed="false">Reservable</button>
+                            <button type="button" data-availability="available" aria-pressed="false">Not reservable</button>
+                            <button type="button" data-availability="reservation_required" aria-pressed="false">Reservation required</button>
+                            <button type="button" data-availability="reservation_optional" aria-pressed="false">Reservation optional</button>
+                            <button type="button" data-availability="reservable" aria-pressed="false" title="Reservations accepted; requirement not reported">Reservable</button>
                             <button type="button" data-availability="fcfs" aria-pressed="false">FCFS</button>
                             <button type="button" data-availability="unavailable" aria-pressed="false">Unavailable</button>
                         </div>
