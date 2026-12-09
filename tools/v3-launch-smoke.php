@@ -906,6 +906,40 @@ $check('Rates & Closures inherits normal Site booking facts without creating sea
     $assert(str_contains($service,'llama_season_site_reservation_snapshot('),'Bulk picker uses shared snapshot');
 });
 
+$check('Daily Operating Hours combines Place answers without changing their meaning', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    $def=llama_place_report_approved_compound_questions()['daily_operating_hours'];
+    $keys=array_keys($def['components']);
+    $fields=array_intersect_key(llama_report_questions(),array_flip($keys));
+    $assert(count($fields)===3,'One card contains exactly three daily-hours facts');
+    foreach ($fields as $field) {
+        $assert(($field['report_scopes']??[])===['place'] && $field['approved_visibility']==='public',
+            'Combined Place card retains common scope and visibility');
+    }
+    $data=['rules'=>['place_open_24_hours'=>false,'place_opening_time'=>'09:00','place_closing_time'=>'18:00']];
+    $summary=llama_place_report_daily_hours_card($data,$fields);
+    $assert($summary['value']==='9 AM to 6 PM' && $summary['state']==='answered' && $summary['keys']===$keys,'Complete daily range');
+    $data['rules']['place_open_24_hours']=true;
+    $summary=llama_place_report_daily_hours_card($data,$fields);
+    $assert($summary['value']==='Open 24 hours' && $summary['keys']===['place_open_24_hours'],'Do not show stale times on 24-hour Place');
+    $data['rules']['place_open_24_hours']=false;
+    unset($data['rules']['place_closing_time']);
+    $summary=llama_place_report_daily_hours_card($data,$fields);
+    $assert($summary['value']==='Opens 9 AM · Closing time not provided' && $summary['state']==='unanswered','Do not invent missing time');
+    unset($data['rules']['place_open_24_hours']);
+    $assert(llama_place_report_daily_hours_card($data,$fields)['value']==='Not provided','Missing parent does not activate stale hours');
+    $data=['rules'=>['place_open_24_hours'=>false,'place_opening_time'=>'sunrise','place_closing_time'=>'sunset']];
+    $assert(llama_place_report_daily_hours_card($data,$fields)['value']==='Sunrise to Sunset','Support daylight schedules');
+    $data['rules']['place_opening_time']='18:00';
+    $data['rules']['place_closing_time']='06:00';
+    $assert(llama_place_report_daily_hours_card($data,$fields)['value']==='6 PM to 6 AM','Overnight range retains order');
+    $view=file_get_contents($root.'/partials/place-report/read-only.php');
+    $form=file_get_contents($root.'/partials/place-report/form.php');
+    $assert(str_contains($view,'llama_place_report_daily_hours_card(') && !str_contains($view,'Unknown month'),'Reuse shared card renderer; obsolete month/day renderer removed');
+    $assert(!str_contains($form,'$renderCompoundField') && str_contains($form,'$renderField($field)'),'Input retains ordinary canonical controls and dependencies');
+    $assert(!isset(llama_place_report_approved_compound_component_lookup()['stay_limit_days']),'Stay Limit remains independent');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
