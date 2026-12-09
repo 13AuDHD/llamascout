@@ -28,7 +28,10 @@ function llama_place_report_full_inventory_review_enabled(): bool
 function llama_place_report_retired_question_keys(): array
 {
     return [
-        'max_trailer_length_feet',
+        // Old length questions mixed distinct measurements. Do not reinterpret
+        // their historical answers as one of the new precise limits.
+        'max_vehicle_length_feet',
+        'max_rv_length_feet',
 
         // Reservations link belongs to Basic; extra vehicles to Rates & Closures.
         'reservation_url',
