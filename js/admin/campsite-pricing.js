@@ -310,10 +310,10 @@
         $('bulk-fields').disabled = !visible || busy || !state.seasons.length;
         const count = isMultiple() ? state.bulkIds.size : (state.site ? 1 : 0);
         $('bulk-count').textContent = count + (count === 1 ? ' Site selected' : ' Sites selected')
-            + (isMultiple() ? ' (250 max per batch)' : '');
+            + (isMultiple() ? ' (500 max per batch)' : '');
         $('bulk-multiple').setAttribute('aria-pressed', String(isMultiple()));
         const eligibleCount = Object.keys(state.bulk?.statuses || {}).length;
-        $('bulk-all').disabled = busy || !eligibleCount || eligibleCount > 250;
+        $('bulk-all').disabled = busy || !eligibleCount || eligibleCount > 500;
         $('bulk-multiple').disabled = busy || !state.sites.length;
         $('bulk-none').disabled = busy || (!count && !isMatching());
         for (const button of $('bulk-sites').querySelectorAll('button[data-site-id]')) {
@@ -475,8 +475,8 @@
                     if (!isMultiple()) { choosePickerSite(id); return; }
                     if (!bulkEligible(id)) return;
                     if (state.bulkIds.has(id)) state.bulkIds.delete(id);
-                    else if (state.bulkIds.size < 250) state.bulkIds.add(id);
-                    else { bulkMessage('Select no more than 250 Sites per batch.',true); return; }
+                    else if (state.bulkIds.size < 500) state.bulkIds.add(id);
+                    else { bulkMessage('Select no more than 500 Sites per batch.',true); return; }
                     syncBulk();
                 });
                 row.append(toggle,button);
@@ -547,7 +547,7 @@
         $('site').value = choice;
         await loadSelectedSite();
         if (isMultiple()) {
-            for (const id of carry) if (bulkEligible(id) && state.bulkIds.size < 250) state.bulkIds.add(String(id));
+            for (const id of carry) if (bulkEligible(id) && state.bulkIds.size < 500) state.bulkIds.add(String(id));
             renderBulkSites();
         }
         return true;
@@ -578,7 +578,7 @@
     });
     $('bulk-all').addEventListener('click',async () => {
         const ids = Object.keys(state.bulk?.statuses || {});
-        if (!ids.length || ids.length > 250) return;
+        if (!ids.length || ids.length > 500) return;
         if (!isMultiple()) {
             if (!await choosePickerSite('multiple',ids)) return;
         } else {
