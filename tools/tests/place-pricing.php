@@ -241,6 +241,16 @@ check($matrix['base']['rows'][0]['amounts'] === ['price'=>0.0,'weekend_price'=>2
 check($matrix['base']['rows'][0]['events'][0]['amount'] === 35.0, 'Event override is separately labeled');
 check($matrix['base']['rows'][1]['scope'] === 'Site 2', 'Only public Site names appear');
 check($matrix['base']['rows'][2]['unit'] === 'vehicle_night', 'Extra vehicle charge retains independent unit');
+check(llama_pricing_public_vehicle_fee_label($matrix)==='$8 / extra vehicle / night','Public fee summary reads canonical vehicle rates');
+$vehicleDoc=llama_pricing_empty();
+$vehicleDoc['rows']=[
+    ['name'=>'Extra vehicle','unit'=>'vehicle_night','match'=>['site_ids'=>[2]],'seasons'=>[['season_id'=>7,'price'=>0,'weekend_price'=>10],['season_id'=>8,'price'=>100]]],
+    ['name'=>'Private extra vehicle','unit'=>'vehicle_night','match'=>['site_ids'=>[3]],'price'=>999],
+];
+$vehicleDoc=llama_pricing_validate($vehicleDoc);
+check(llama_pricing_public_vehicle_fee_label(llama_pricing_public_matrix($vehicleDoc,$activeSeasons,[2=>'Site 2']))==='$0 to $10 / extra vehicle / night','Range includes zero, excludes inactive seasons and restricted Sites');
+check(llama_pricing_public_vehicle_fee_label(llama_pricing_public_matrix($vehicleDoc,$activeSeasons,[]))==='', 'No fee summary for unauthorized Site rates');
+check(llama_pricing_public_vehicle_fee_label([])==='', 'Unreported fee is not free');
 check($matrix['base']['rows'][3]['unit'] === 'month', 'Monthly prices retain actual stay unit');
 check($matrix['season:7']['dates'] === '06-01 to 08-31', 'Season dates are preserved');
 check(llama_pricing_public_matrix($estimated,$activeSeasons,[2=>'Site 2']) === [], 'Estimates do not publish dormant exact rows');
