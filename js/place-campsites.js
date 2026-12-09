@@ -1019,13 +1019,6 @@
         }
 
         set(
-            'max_vehicle_length_feet',
-            feet(
-                site.max_vehicle_length_ft
-            )
-        );
-
-        set(
             'parking_surface',
             smartCase(
                 site.driveway_surface
