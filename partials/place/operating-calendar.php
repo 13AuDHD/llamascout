@@ -25,9 +25,9 @@ $placeManagedOperatingCalendar = llama_operating_calendar_has_dated_seasons($cal
 $calendarLabels = ['scheduled' => 'Scheduled season', 'reservable' => 'Reservable by default',
     'first_come' => 'FCFS by default', 'verified_closed' => 'Verified closure',
     'season_closed' => 'Closed', 'unreported' => 'No published season',
-    'peak' => 'Peak Season', 'fcfs' => 'FCFS Season'];
+    'peak' => 'Peak Season', 'off_peak' => 'Off-Peak Season', 'fcfs' => 'FCFS Season'];
 $calendarState = static fn(array $segment): string => $segment['state'] === 'scheduled'
-    ? (in_array($segment['type'], ['peak', 'fcfs'], true)
+    ? (in_array($segment['type'], ['peak', 'off_peak', 'fcfs'], true)
         ? $segment['type'] : ($segment['method'] ?? 'scheduled')) : $segment['state'];
 $calendarDateLabel = static fn(string $date): string => (new DateTimeImmutable($date))->format('M j');
 $calendarHref = static function (int $year) use ($place): string {
