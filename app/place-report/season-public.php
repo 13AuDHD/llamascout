@@ -237,7 +237,7 @@ function llama_season_booking_status(array $season, ?string $operating, ?array $
     $value=$answer===null ? ($facts['method']??$normalMethod)
         : (($answer['state']??'')==='answered' ? ($answer['value']??null) : null);
     return match ($value) {
-        'reservable'=>'reservable', 'first_come'=>'fcfs', 'not_reservable'=>'available',
+        'reservable' => 'reservable', 'first_come' => 'fcfs', 'not_reservable' => 'available',
         default=>'unknown',
     };
 }
