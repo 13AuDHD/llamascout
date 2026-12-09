@@ -219,8 +219,7 @@ function llama_place_report_scope_overrides(): array
             'site_type_of_use',
             'site_accessible',
             'site_reservation_method',
-            // Fees and discounts may differ between individual campsites.
-            'extra_vehicle_fee',
+            // Membership, access fees and discounts may differ between campsites.
             'discounts_available',
             'membership_required',
             'membership_url',
@@ -403,7 +402,6 @@ function llama_place_report_scope_overrides(): array
             'overnight_restrictions',
             'camping_conditional_details',
             'reservation_required',
-            'reservation_url',
             'reservation_fee',
             'check_in_required',
             'check_in_begins',
