@@ -882,7 +882,16 @@ $check('Rates & Closures inherits normal Site booking facts without creating sea
     $off=['name'=>'Off Season'];
     $answered=static fn($value)=>['state'=>'answered','value'=>$value];
     $assert(llama_season_booking_status($peak,null,null,'first_come')==='fcfs','Existing FCFS answer carries forward');
-    $assert(llama_season_booking_status($peak,null,null,'reservable')==='reservable','Positive normal booking method carries forward');
+    $assert(llama_season_booking_status($peak,null,null,'reservable')==='reservable','Positive normal booking method carries forward without inventing required or optional');
+    foreach (['reservation_required','reservation_optional'] as $method) {
+        $field=llama_season_question_for_scope('site_reservation_method','site');
+        $assert(llama_place_report_parse_answer($field,$method)['value']===$method,'New explicit method validates in canonical seasonal field');
+        $assert(llama_site_booking_method_label($method)===$method,'Public booking label preserves explicit requirement');
+        $assert(llama_season_booking_status($peak,null,$answered($method),'reservable')===$method,'Explicit seasonal method wins over imported reservable');
+        $assert(llama_season_booking_status($peak,null,null,$method)===$method,'Normal explicit method inherits');
+        $assert(llama_season_booking_status($fcfs,null,$answered($method),null)==='fcfs','FCFS season policy remains authoritative');
+        $assert(llama_season_booking_status($peak,'closed',$answered($method),null)==='unavailable','Closure wins');
+    }
     $assert(llama_season_booking_status($peak,null,$answered('first_come'),'reservable')==='fcfs','Explicit seasonal override wins');
     $assert(llama_season_booking_status($peak,null,['state'=>'unknown','value'=>null],'reservable')==='unknown','Explicit unknown blocks normal answer');
     $assert(llama_season_booking_status($peak,'open',null,null)==='unknown','Open does not prove a booking method');
@@ -4983,7 +4992,7 @@ $check('Dedicated Campsite Pricing controls seasonal Site availability', static 
     $actions = file_get_contents(dirname(__DIR__) . '/app/admin-place-actions.php');
     $assert(is_string($controller) && is_string($service) && is_string($script)
         && is_string($actions), 'Campsite pricing components missing');
-    foreach (['available', 'reservable', 'fcfs', 'unavailable'] as $availability) {
+    foreach (['available', 'reservable', 'reservation_required', 'reservation_optional', 'fcfs', 'unavailable'] as $availability) {
         $assert(str_contains($controller, 'data-availability="' . $availability . '"')
             && str_contains($service, "'" . $availability . "'"),
             'Missing current Site seasonal availability: ' . $availability);
