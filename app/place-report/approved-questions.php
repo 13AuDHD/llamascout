@@ -343,14 +343,24 @@ function llama_place_report_approved_source_fields(): array
 /**
  * Approved compound questions.
  *
- * A compound question has one user-facing identity but preserves multiple
- * existing component keys for storage, validation, and historical data.
+ * One read-only card can present several independent canonical answers.
+ * Input controls retain the original validation and conditional dependencies.
  */
 function llama_place_report_approved_compound_questions(): array
 {
-    // Seasonal dates are direct recurring MM-DD questions now. The old
-    // approach_* month/day fields remain registered only for historical data.
-    return [];
+    return [
+        'daily_operating_hours' => [
+            'label' => 'Daily Operating Hours',
+            'group' => 'operating',
+            'page' => 'place',
+            'accent_role' => 'place',
+            'components' => [
+                'place_open_24_hours' => ['role'=>'mode','label'=>'Open 24 hours'],
+                'place_opening_time' => ['role'=>'start','label'=>'Opens'],
+                'place_closing_time' => ['role'=>'end','label'=>'Closes'],
+            ],
+        ],
+    ];
 }
 
 /**

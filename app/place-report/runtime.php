@@ -1214,6 +1214,42 @@ function llama_place_report_display_value(
     return (string) $value;
 }
 
+/** Present documented daily hours without making a live opening/closure claim.
+ * The caller supplies the applicable, visible components of the card.
+ * Return source keys only for answers actually used in the summary.
+ */
+function llama_place_report_daily_hours_card(array $data, array $componentFields): array
+{
+    $modeKey='place_open_24_hours';
+    $mode=isset($componentFields[$modeKey])
+        ? llama_place_report_display_value($data,$modeKey) : null;
+    if ($mode==='Yes') return ['state'=>'answered','value'=>'Open 24 hours','keys'=>[$modeKey]];
+    if ($mode!=='No') return ['state'=>$mode==='Unknown'?'unknown':'unanswered',
+        'value'=>$mode==='Unknown'?'Unknown':'Not provided','keys'=>$mode==='Unknown'?[$modeKey]:[]];
+
+    $startKey='place_opening_time';
+    $endKey='place_closing_time';
+    $start=isset($componentFields[$startKey])?llama_place_report_display_value($data,$startKey):null;
+    $end=isset($componentFields[$endKey])?llama_place_report_display_value($data,$endKey):null;
+    $keys=[$modeKey];
+    if ($start!==null) $keys[]=$startKey;
+    if ($end!==null) $keys[]=$endKey;
+    $knownStart=$start!==null && $start!=='' && $start!=='Unknown';
+    $knownEnd=$end!==null && $end!=='' && $end!=='Unknown';
+    if ($knownStart && $knownEnd) {
+        return ['state'=>'answered','value'=>$start.' to '.$end,'keys'=>$keys];
+    }
+    $state=($start==='Unknown'||$end==='Unknown')?'unknown':'unanswered';
+    $parts=[];
+    if ($knownStart) $parts[]='Opens '.$start;
+    elseif ($start==='Unknown') $parts[]='Opening time unknown';
+    if ($knownEnd) $parts[]='Closes '.$end;
+    elseif ($end==='Unknown') $parts[]='Closing time unknown';
+    if ($knownStart && $end===null) $parts[]='Closing time not provided';
+    if ($knownEnd && $start===null) array_unshift($parts,'Opening time not provided');
+    return ['state'=>$state,'value'=>$parts?implode(' · ',$parts):'Limited hours; times not provided','keys'=>$keys];
+}
+
 function llama_place_report_normalize_committed_photos(array $photos): array
 {
     foreach ($photos as &$photo) {
