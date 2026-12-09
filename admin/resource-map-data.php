@@ -13,7 +13,9 @@ $ready = llama_osm_resource_ready($db);
 $browserReady = $ready && llama_osm_resource_browser_ready($db);
 $autoRun = false;
 $publicationReady = $ready && llama_osm_publication_ready($db);
-$publicationRegion = (string)($_POST['publication_region'] ?? $_GET['publication_region'] ?? $_GET['region'] ?? 'colorado');
+$selectedRegions=(array)($_POST['regions'] ?? []);
+$selectedRegion=count($selectedRegions)===1 ? (string)reset($selectedRegions) : 'colorado';
+$publicationRegion = (string)($_POST['publication_region'] ?? $_GET['publication_region'] ?? $_GET['region'] ?? $selectedRegion);
 $publicationRegions=['held'=>'Previously held · nationwide']+llama_osm_resource_states();
 if (!isset($publicationRegions[$publicationRegion])) $publicationRegion = 'colorado';
 $publicationCategory = (string)($_POST['publication_category'] ?? $_GET['publication_category'] ?? $_GET['category'] ?? '');
@@ -227,8 +229,8 @@ require __DIR__ . '/_header.php';
             <label>State <select data-cleanup-region><?php foreach (llama_osm_resource_states() as $slug=>$name): ?>
                 <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
             <?php endforeach; ?></select></label>
-            <p>Refresh the selected state's source data first. Preview scans up to 100 records per batch. Cleanup only changes untouched standalone OSM drinking water and trash Resources with matching current source data; missing sources and edited listings are preserved. Archive does not delete records.</p>
-            <button type="button" class="admin-button" data-cleanup-preview>Preview cleanup</button>
+            <button type="button" class="admin-button" data-cleanup-refresh disabled>Refresh state</button>
+            <button type="button" class="admin-button" data-cleanup-preview disabled>Preview cleanup</button>
             <button type="button" class="admin-button is-primary" data-cleanup-apply disabled>Apply cleanup</button>
             <button type="button" class="admin-button" data-cleanup-pause disabled>Pause</button>
             <p role="status" aria-live="polite" data-cleanup-status></p>
@@ -275,6 +277,6 @@ require __DIR__ . '/_header.php';
 <script src="/js/admin-osm-resource-import.js?v=20261127-2" defer></script>
 <?php endif; ?>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-state" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
