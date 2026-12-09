@@ -233,10 +233,10 @@ console.log('PASS: persistent Site picker, single and explicit multiple selectio
 
 // Listed is the existing inventory flag, not a seasonal status or deletion.
 assert.match(controller,/data-picker-sort="<\?= \$key \?>"/);
-assert.match(controller,/'listed'=>'Listed','site'=>'Site','type'=>'Type','utilities'=>'Utilities','capacity'=>'Capacity','availability'=>'Availability','price'=>'Price'/);
+assert.match(controller,/'listed'=>'Listed','site'=>'Site','loop'=>'Loop','type'=>'Type','utilities'=>'Utilities','capacity'=>'Capacity','availability'=>'Availability','price'=>'Price'/);
 assert.match(browser,/setAttribute\('role','switch'\)/);
 assert.match(browser,/action:'save-listing'/);
-assert.match(browser,/\[\.\.\.state\.sites\]\.sort\(comparePicker\)/);
+assert.match(browser,/pickerSites\(\)\.sort\(comparePicker\)/);
 assert.match(service,/UPDATE place_campsites SET is_active = \? WHERE place_id = \? AND id = \?/);
 assert.match(controller,/llama_place_campsites\(\$db, \$placeId, null, true\)/);
 assert.match(read('app/place-campsites.php'),/\$includeInactive \? '' : ' AND cs.is_active = 1'/);
@@ -300,3 +300,16 @@ has(browser, 'state.bulkIds.size < 500', 'Manual selection permits 500 Sites');
 has(browser, 'ids.length > 500', 'Select All limit matches the picker');
 has(read('app/place-report/season-answers.php'), 'count($submitted) > 500', 'Server accepts up to 500 selected Sites');
 has(read('js/admin/place-season-bulk-status.js'), 'const limit = 500;', 'Seasonal closure picker matches server limit');
+
+// Loop uses canonical Site context and filters the same eligible ID selection as Select All.
+has(controller, "'loop' => trim((string) ($context['pricing_loop'] ?? ''))", 'Use approved Site loop facts and imported evidence');
+has(browser, 'const ids = pickerEligibleIds();', 'Select loop must use only visible eligible IDs');
+has(browser, 'clearBulkEdits();\n        pickerLoop = next;', 'Changing loops clears hidden selections');
+has(browser, "['Site','Loop','Type','Utilities','Capacity','Availability','Price']", 'Loop is immediately after Site');
+const loopStart = browser.indexOf('    const loopValue = ');
+const loopEnd = browser.indexOf('    const renderLoopFilter = ',loopStart);
+const loopContext = {state:{sites:[{id:1,loop:'Pine'},{id:2,loop:' pine '},{id:3,loop:'Oak'},{id:4,loop:'Pine'},{id:5,loop:''}]},pickerLoop:'pine',bulkEligible:id=>id!==4};
+const loopIds = vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEligibleIds()',loopContext);
+assert.equal(JSON.stringify(loopIds),'["1","2"]','Only eligible Sites in selected loop');
+loopContext.pickerLoop='';
+assert.equal(JSON.stringify(vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEligibleIds()',loopContext)),'["1","2","3","5"]','All loops retains normal Select All');
