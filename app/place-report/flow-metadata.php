@@ -47,11 +47,6 @@ function llama_place_report_flow_metadata(): array
             'flow_order' => 20,
         ],
 
-        'reservation_url' => [
-            'flow_group' => 'booking',
-            'flow_order' => 90,
-        ],
-
         'membership_required' => [
             'flow_group' => 'membership',
             'flow_order' => 10,
