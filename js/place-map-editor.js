@@ -1295,6 +1295,18 @@
     const resourceNew = editor.querySelector('[data-resource-point-new]');
     const resourceStatus = editor.querySelector('[data-resource-point-status]');
     const resourceManage = editor.querySelector('[data-resource-manage-link]');
+    const resourceDetach = editor.querySelector('[data-resource-detach]');
+    const nearbyPanel = editor.querySelector('[data-nearby-resources]');
+    const nearbyToggle = editor.querySelector('[data-nearby-toggle]');
+    const nearbyStatus = editor.querySelector('[data-nearby-status]');
+    const nearbySelection = editor.querySelector('[data-nearby-selection]');
+    const nearbyCount = editor.querySelector('[data-nearby-selection-count]');
+    const nearbyList = editor.querySelector('[data-nearby-selected-list]');
+    const nearbyAttach = editor.querySelector('[data-nearby-attach-selected]');
+    const nearbyClear = editor.querySelector('[data-nearby-clear]');
+    let canManageNearby = false, nearbyRows = [], nearbyLayers = [], nearbyTimer, nearbyVersion = 0;
+    let nearbyController = null, nearbyBusy = false;
+    const selectedNearby = new Map();
     let resourcePoints = [], resourceLayers = [], resourcePreview = null;
     let resourcePicking = false, canEditResourcePins = false, resourceBusy = false;
     const currentResource = () => resourcePoints.find(row => String(row.id) === resourceTarget?.value);
@@ -1313,6 +1325,10 @@
         if (resourceRemove) { resourceRemove.hidden = !active || !canEditResourcePins || !row?.has_coordinates; resourceRemove.disabled = resourceBusy; }
         if (resourceDiscard) { resourceDiscard.hidden = !active || !dirty; resourceDiscard.disabled = resourceBusy; }
         if (resourceTarget) resourceTarget.disabled = resourceBusy;
+        if (resourceDetach) {
+            resourceDetach.hidden = !active || !row || !canManageNearby;
+            resourceDetach.disabled = resourceBusy || nearbyBusy || dirty;
+        }
         for (const field of [resourceName,resourceType,resourceService,resourceLat,resourceLng]) {
             if (field) field.disabled = resourceBusy || !canEditResourcePins;
         }
@@ -1334,7 +1350,7 @@
         resourceLat.value = row?.has_coordinates ? Number(row.latitude).toFixed(7) : '';
         resourceLng.value = row?.has_coordinates ? Number(row.longitude).toFixed(7) : '';
         if (resourceManage) {
-            resourceManage.hidden = !row || !editor.querySelector('[data-map-admin-return]');
+            resourceManage.hidden = !row || (!canManageNearby && !editor.querySelector('[data-map-admin-return]'));
             if (row) resourceManage.href = 'https://admin.llamascout.com/resources.php?id=' + encodeURIComponent(row.id);
         }
         if (resourceStatus) resourceStatus.textContent = row?.has_coordinates
@@ -1389,6 +1405,211 @@
                 setMode('resource',{resourceId:row.id});
             });
             resourceLayers.push(marker);
+        }
+    };
+
+
+    // The nearby layer is deliberately independent of fit-all and of the
+    // attached Resource list. Panning cannot expand the Place geometry.
+    const clearNearbyLayers = () => {
+        nearbyLayers.forEach(layer => map.removeLayer(layer));
+        nearbyLayers = [];
+    };
+    const refreshNearbySelection = () => {
+        if (!nearbySelection) return;
+        nearbySelection.hidden = selectedNearby.size === 0;
+        nearbyCount.textContent = selectedNearby.size + ' selected';
+        nearbyAttach.disabled = nearbyBusy || !selectedNearby.size;
+        nearbyClear.disabled = nearbyBusy;
+        nearbyList.replaceChildren();
+        for (const row of selectedNearby.values()) {
+            const line = document.createElement('div');
+            const name = document.createElement('span');
+            name.textContent = row.name;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = 'Remove';
+            remove.disabled = nearbyBusy;
+            remove.addEventListener('click', () => {
+                selectedNearby.delete(row.id);
+                refreshNearbySelection();
+            });
+            line.append(name,remove);
+            nearbyList.append(line);
+        }
+    };
+    const similarResource = row => resourcePoints.some(other => {
+        if (!other.has_coordinates) return false;
+        const sameService = row.marker_service_type && other.marker_service_type
+            ? row.marker_service_type === other.marker_service_type
+            : row.resource_type === other.resource_type;
+        const lngDistance = Math.abs(row.longitude-other.longitude);
+        return sameService && Math.abs(row.latitude-other.latitude)<0.001
+            && Math.min(lngDistance,360-lngDistance)<0.001;
+    });
+    // Saved GeoJSON polygons use longitude,latitude. This is an advisory label,
+    // never an automatic ownership decision. No drawn boundary = no claim.
+    const boundaryLabel = row => {
+        const polygon = features.find(feature => feature.feature_type === 'place_boundary'
+            && feature.geometry?.type === 'Polygon')?.geometry?.coordinates;
+        if (!Array.isArray(polygon) || !polygon.length) return 'No saved Place boundary';
+        const contains = ring => {
+            let inside = false;
+            const x = row.longitude, y = row.latitude;
+            const relative = lon => ((lon-x+540)%360)-180;
+            for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+                const xi=relative(ring[i][0]), yi=ring[i][1];
+                const xj=relative(ring[j][0]), yj=ring[j][1];
+                if ((yi>y)!==(yj>y) && 0<(xj-xi)*(y-yi)/(yj-yi)+xi) inside=!inside;
+            }
+            return inside;
+        };
+        return contains(polygon[0]) && !polygon.slice(1).some(contains)
+            ? 'Inside saved Place boundary' : 'Outside saved Place boundary';
+    };
+    const addNearbySelection = row => {
+        if (selectedNearby.size>=20 && !selectedNearby.has(row.id)) {
+            nearbyStatus.textContent = 'Attach or clear the current 20 selections first.';
+            return;
+        }
+        selectedNearby.set(row.id,row);
+        refreshNearbySelection();
+        map.closePopup?.();
+    };
+    const makeNearbyPopup = row => {
+        const root = document.createElement('div');
+        root.className='mapped-area-nearby-popup';
+        const name=document.createElement('strong');
+        name.textContent=row.name;
+        const source=document.createElement('span');
+        source.textContent='Standalone Resource · '+(row.source_provider || 'Llama Scout');
+        const position=document.createElement('span');
+        position.textContent=boundaryLabel(row);
+        root.append(name,source,position);
+        if (similarResource(row)) {
+            const warning=document.createElement('span');
+            warning.textContent='A similar Place Resource is nearby. Review before attaching.';
+            warning.className='mapped-area-nearby-warning';
+            root.append(warning);
+        }
+        const button=(label,handler) => {
+            const el=document.createElement('button');
+            el.type='button';el.textContent=label;el.disabled=nearbyBusy || resourceBusy;
+            el.addEventListener('click',handler);
+            root.append(el);
+        };
+        button('Attach to '+placeName,()=>changeNearby('attach_resources',[row]));
+        button(selectedNearby.has(row.id)?'Already selected':'Select for batch',()=>addNearbySelection(row));
+        const link=document.createElement('a');
+        link.href='https://admin.llamascout.com/resources.php?id='+encodeURIComponent(row.id);
+        link.textContent='Edit Resource details';
+        link.target='_blank';link.rel='noopener';
+        root.append(link);
+        button('Archive Resource',()=>changeNearby('archive_nearby_resource',[row]));
+        return root;
+    };
+    const renderNearbyLayers = () => {
+        clearNearbyLayers();
+        if (!canManageNearby || !nearbyToggle?.checked) return;
+        for (const row of nearbyRows) {
+            if (resourcePoints.some(attached => attached.id===row.id)) continue;
+            const marker=L.marker([row.latitude,row.longitude],{
+                icon:sharedMarkers.icon(L,'resource',row),
+                bubblingMouseEvents:false
+            }).addTo(map);
+            marker.on('click', (event) => {
+                if (handlePointPlacement(event)) return;
+                if (nearbyBusy || resourceBusy || placePinEditing) return;
+                // Keep the popup independent of viewport marker refreshes, including auto-pan.
+                L.popup().setLatLng(marker.getLatLng()).setContent(makeNearbyPopup(row)).openOn(map);
+            });
+            nearbyLayers.push(marker);
+        }
+    };
+    const cancelNearbyLookup = () => {
+        clearTimeout(nearbyTimer);
+        nearbyVersion++;
+        nearbyController?.abort();
+        nearbyController=null;
+    };
+    const scheduleNearbyLookup = () => {
+        cancelNearbyLookup();
+        if (!canManageNearby || !nearbyToggle?.checked) {
+            clearNearbyLayers();
+            return;
+        }
+        const version=nearbyVersion;
+        nearbyTimer=setTimeout(async () => {
+            const b=map.getBounds(), zoom=map.getZoom();
+            if (zoom<13 || b.getEast()-b.getWest()>.25 || b.getNorth()-b.getSouth()>.25) {
+                nearbyRows=[];clearNearbyLayers();
+                nearbyStatus.textContent='Zoom in to see nearby Resources.';
+                return;
+            }
+            const query=new URLSearchParams({slug,nearby_resources:'1',zoom:String(zoom),
+                south:String(b.getSouth()),north:String(b.getNorth()),west:String(b.getWest()),east:String(b.getEast())});
+            nearbyController=new AbortController();
+            nearbyStatus.textContent='Loading nearby Resources…';
+            try {
+                const response=await fetch('/api/place-map-features.php?'+query,{
+                    credentials:'same-origin',headers:{Accept:'application/json'},signal:nearbyController.signal
+                });
+                const data=await response.json();
+                if (version!==nearbyVersion) return;
+                if (!response.ok || !data.ok) throw new Error(data.error || 'Nearby Resources could not be loaded.');
+                nearbyRows=Array.isArray(data.resources)?data.resources:[];
+                renderNearbyLayers();
+                nearbyStatus.textContent=data.zoom_required?'Zoom in to see nearby Resources.'
+                    :data.truncated?'Showing 100 Resources. Zoom in for more.'
+                    :nearbyRows.length+' nearby Resources';
+            } catch(error) {
+                if (version!==nearbyVersion || error.name==='AbortError') return;
+                nearbyRows=[];clearNearbyLayers();
+                nearbyStatus.textContent=error.message || 'Nearby Resources could not be loaded.';
+            }
+        },250);
+    };
+    const changeNearby = async (action,rows) => {
+        if (!canManageNearby || nearbyBusy || resourceBusy || placePinEditing || !rows.length) return;
+        if (dirty) {
+            nearbyStatus.textContent='Save or discard the current map changes first.';
+            return;
+        }
+        const attach=action==='attach_resources';
+        const detach=action==='detach_resource';
+        const names=rows.length===1?rows[0].name:rows.length+' selected Resources';
+        const warning=attach && rows.some(similarResource)
+            ? '\nA similar Place Resource is nearby. Check for duplicates before proceeding.' : '';
+        if (!window.confirm((attach?'Attach '+names+' to '+placeName+'?'
+            :detach?'Detach '+names+' from '+placeName+'? It will become standalone.'
+            :'Archive '+names+'? Its photos and reports will be retained.')+warning)) return;
+        nearbyBusy=true;
+        refreshNearbySelection();syncResourceButtons();
+        map.closePopup?.();
+        cancelNearbyLookup();
+        try {
+            const data=await request(attach?{action,resource_ids:rows.map(row=>row.id)}
+                :{action,resource_id:rows[0].id});
+            const results=Array.isArray(data.results)?data.results:[];
+            const succeeded=results.filter(result=>result.ok).map(result=>result.id);
+            const failed=results.filter(result=>!result.ok);
+            resourcePoints=Array.isArray(data.resource_points)?data.resource_points:resourcePoints;
+            for (const id of succeeded) selectedNearby.delete(id);
+            nearbyRows=nearbyRows.filter(row=>!succeeded.includes(row.id));
+            if (detach && succeeded.length && resourceMode()) setMode('resource',{resourceId:'new'});
+            if (attach && succeeded.length===1 && rows.length===1) setMode('resource',{resourceId:succeeded[0]});
+            else if (resourceMode()) syncResourceTarget();
+            renderExistingLayers();
+            renderNearbyLayers();
+            setStatus(failed.length
+                ? succeeded.length+' attached; '+failed.length+' not attached: '+failed.map(result=>result.error).join(' ')
+                :attach?succeeded.length+' Resource(s) attached.':detach?'Resource detached.':'Resource archived.',
+                failed.length>0);
+            scheduleNearbyLookup();
+        } catch(error) {
+            setStatus(error.message || 'Resource change failed.',true);
+        } finally {
+            nearbyBusy=false;refreshNearbySelection();syncResourceButtons();
         }
     };
 
@@ -2179,6 +2400,11 @@
 
             if (Array.isArray(data.resource_points)) resourcePoints = data.resource_points;
             if (typeof data.can_edit_resource_pins === 'boolean') canEditResourcePins = data.can_edit_resource_pins;
+            if (typeof data.can_manage_nearby_resources === 'boolean') {
+                canManageNearby = data.can_manage_nearby_resources && !!nearbyPanel;
+                if (nearbyPanel) nearbyPanel.hidden = !canManageNearby;
+                scheduleNearbyLookup();
+            }
             if (typeof data.can_delete_site === 'boolean') {
                 canDeleteSite = data.can_delete_site;
             }
@@ -2887,6 +3113,23 @@
             'click',
             deleteSitePermanently
         );
+    if (nearbyPanel) {
+        map.on('moveend',scheduleNearbyLookup);
+        nearbyToggle?.addEventListener('change',()=>{
+            if (!nearbyToggle.checked) {
+                selectedNearby.clear();refreshNearbySelection();
+                map.closePopup?.();
+                nearbyStatus.textContent='Nearby Resources hidden.';
+            }
+            scheduleNearbyLookup();
+        });
+        nearbyAttach?.addEventListener('click',()=>changeNearby('attach_resources',[...selectedNearby.values()]));
+        nearbyClear?.addEventListener('click',()=>{selectedNearby.clear();refreshNearbySelection();});
+        resourceDetach?.addEventListener('click',()=>{
+            const row=currentResource();
+            if (row) changeNearby('detach_resource',[row]);
+        });
+    }
     resourceTarget?.addEventListener('change', () => {
         // The old selection is retained independently of the select's change event.
         if (dirty && !window.confirm('Discard unsaved Resource changes?')) {

@@ -170,6 +170,24 @@ require __DIR__ . '/partials/header.php';
         </button>
     </div>
 
+    <?php if (user_is_admin($userId) || user_is_owner($userId)): ?>
+        <section class="mapped-area-editor-card mapped-area-nearby" data-nearby-resources hidden>
+            <div class="mapped-area-nearby-heading">
+                <label><input type="checkbox" data-nearby-toggle checked> Nearby Resources</label>
+                <span data-nearby-status role="status" aria-live="polite"></span>
+            </div>
+            <p>Teal pins are existing standalone Resources. Select a pin to inspect it, attach it to this Place, or add it to a batch.</p>
+            <div data-nearby-selection hidden>
+                <strong data-nearby-selection-count></strong>
+                <div data-nearby-selected-list></div>
+                <div class="mapped-area-nearby-actions">
+                    <button type="button" data-nearby-attach-selected>Attach selected</button>
+                    <button type="button" data-nearby-clear>Clear selection</button>
+                </div>
+            </div>
+        </section>
+    <?php endif; ?>
+
     <div class="mapped-area-editor-card" data-place-pin-panel hidden>
         <strong>Place pin location</strong>
         <p>Drag the green pin or tap the correct location on the map. Save Place pin to update the coordinates.</p>
@@ -335,6 +353,9 @@ require __DIR__ . '/partials/header.php';
             </div>
             <p class="mapped-area-editor-help" data-resource-point-status role="status">Choose a Resource, then place its pin on the map or enter coordinates.</p>
             <a data-resource-manage-link hidden>Manage Resource details</a>
+            <?php if (user_is_admin($userId) || user_is_owner($userId)): ?>
+                <button type="button" data-resource-detach hidden>Detach from this Place</button>
+            <?php endif; ?>
         </div>
         <div class="mapped-area-editor-site-point-panel" data-site-point-panel hidden>
             <div class="mapped-area-editor-object-fields">

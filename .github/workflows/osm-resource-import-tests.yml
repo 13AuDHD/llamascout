@@ -49,6 +49,10 @@ on:
       - 'admin/resource-publication-step.php'
       - 'admin/js/admin-osm-resource-publication.js'
       - 'app/resource-map-query.php'
+      - 'app/place-map-resources.php'
+      - 'app/place-map-features-endpoint.php'
+      - 'js/place-map-editor.js'
+      - 'place-map-editor.php'
       - 'api/resources.php'
       - 'tools/tests/resource-map-query-mariadb.php'
       - 'app/resources.php'
@@ -135,6 +139,10 @@ jobs:
           php -l api/osm-resource-publications.php
           php -l api/resources.php
           php -l app/resource-map-query.php
+          php -l app/place-map-resources.php
+          php -l app/place-map-features-endpoint.php
+          php -l place-map-editor.php
+          node --check js/place-map-editor.js
           node --check js/map.js
           php -l app/osm-resource-pbf.php
           php -l admin/resource-map-data-step.php

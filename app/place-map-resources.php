@@ -77,3 +77,73 @@ function llama_place_map_resource_pin(PDO $db, int $placeId, int $actorId, array
         throw $e;
     }
 }
+
+
+
+/** Lightweight Admin-only viewport query; no gallery, hours or report hydration. */
+function llama_place_map_nearby_resources(PDO $db, array $input): array
+{
+    $empty = ['resources'=>[], 'truncated'=>false, 'zoom_required'=>false];
+    if (!llama_resource_parent_place_ready($db)) return $empty;
+    require_once __DIR__ . '/resource-map-query.php';
+    // Reuse the public map's validated, antimeridian-aware bounds parser,
+    // but include every standalone Resource, even one without a Service.
+    $q = llama_resource_map_query_input(array_intersect_key($input,
+        array_flip(['south','north','west','east','zoom'])));
+    if ($q['zoom'] < 13 || $q['east']-$q['west'] > .25 || $q['north']-$q['south'] > .25) {
+        return array_replace($empty, ['zoom_required'=>true]);
+    }
+    $where = ['parent_place_id IS NULL','is_active=1','latitude BETWEEN ? AND ?',
+        'NOT (latitude=0 AND longitude=0)'];
+    $params = [$q['south'],$q['north']];
+    if ($q['east'] > 180) {
+        $where[] = '(longitude>=? OR longitude<=?)';
+        array_push($params,$q['west'],$q['east']-360);
+    } else {
+        $where[] = 'longitude BETWEEN ? AND ?';
+        array_push($params,$q['west'],$q['east']);
+    }
+    $centerLat = ($q['south']+$q['north'])/2;
+    $centerLng = fmod(($q['west']+$q['east'])/2+540,360)-180;
+    $stmt = $db->prepare('SELECT id,name,resource_type,marker_service_type,latitude,longitude,source_provider
+        FROM resources WHERE '.implode(' AND ',$where).'
+        ORDER BY POW(latitude-?,2)+POW(LEAST(ABS(longitude-?),360-ABS(longitude-?)),2),id LIMIT 101');
+    $stmt->execute([...$params,$centerLat,$centerLng,$centerLng]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $truncated = count($rows)>100;
+    $rows = array_slice($rows,0,100);
+    foreach ($rows as &$row) {
+        $row['id'] = (int)$row['id'];
+        $row['latitude'] = (float)$row['latitude'];
+        $row['longitude'] = (float)$row['longitude'];
+        $row['has_coordinates'] = true;
+    }
+    unset($row);
+    return ['resources'=>$rows,'truncated'=>$truncated,'zoom_required'=>false];
+}
+
+/** Each attachment is an independent canonical relationship transaction.
+ * A failed duplicate/stale item never prevents reporting the successful items.
+ */
+function llama_place_map_attach_resources(PDO $db, int $placeId, int $actorId, array $rawIds): array
+{
+    if ($placeId<1 || $actorId<1 || !$rawIds || count($rawIds)>20) {
+        throw new InvalidArgumentException('Select between 1 and 20 standalone Resources.');
+    }
+    $ids = [];
+    foreach ($rawIds as $rawId) {
+        $id = is_scalar($rawId) ? filter_var($rawId,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) : false;
+        if ($id===false) throw new InvalidArgumentException('Invalid Resource selection.');
+        $ids[$id]=$id;
+    }
+    $results=[];
+    foreach ($ids as $id) {
+        try {
+            admin_resource_set_parent($db,$actorId,$id,$placeId,0);
+            $results[]=['id'=>$id,'ok'=>true];
+        } catch (InvalidArgumentException $e) {
+            $results[]=['id'=>$id,'ok'=>false,'error'=>$e->getMessage()];
+        }
+    }
+    return $results;
+}
