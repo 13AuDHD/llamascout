@@ -844,6 +844,36 @@ $check('Closed Places uses managed calendars and next published opening', static
     $assert(str_contains($page,'Verified closure windows ended'),'Ending an exception does not promise reopening');
 });
 
+$check('Operating calendar replaces duplicate editable closure questions without deleting legacy answers', static function () use ($assert): void {
+    $root=dirname(__DIR__);
+    require_once $root.'/app/place-report/single-target-new-place.php';
+    require_once $root.'/app/place-update.php';
+    require_once $root.'/app/research-scout-pilot.php';
+    $legacy=['seasonal_closure','season_begins','season_ends'];
+    $input=['name'=>'Legacy seasonal closure fixture','type'=>'developed-campground','seasonal_closure'=>'1','season_begins'=>'05-01','season_ends'=>'10-31'];
+    $data=llama_place_report_build_data($input);
+    $placeFields=llama_new_place_completion_fields();
+    $items=llama_place_report_completion_items($input);
+    $completionFields=[];
+    foreach ($items as $item) $completionFields=array_merge($completionFields,$item['fields']);
+    foreach ($legacy as $key) {
+        $field=llama_report_question($key);
+        $assert(is_array($field) && !empty($field['pricing_managed']) && empty($field['derived']),
+            'Retain legacy definition for reads: '.$key);
+        $assert(empty($field['counts_toward_completion']) && empty($field['points_categories']) && !isset($placeFields[$key])
+            && !in_array($key,$completionFields,true),'Do not penalize skipped legacy dates: '.$key);
+        $assert(!llama_place_update_allows_field($field),'Exclude duplicate Update field: '.$key);
+        $assert(llama_research_inventory_question($field,'place',true)===null,'Do not pay to research legacy dates: '.$key);
+        $assert(llama_place_report_answer_state($data,$key)==='answered','Legacy date remains readable: '.$key);
+    }
+    $assert(in_array('season_begins',llama_report_public_question_groups()['seasonal_access'][1],true),
+        'Retain public legacy dates when no managed calendar is available');
+    $form=file_get_contents($root.'/partials/place-report/form.php');
+    $assert(str_contains($form,"empty(\$field['pricing_managed'])"),'Shared form excludes calendar-managed fields');
+    $pricing=file_get_contents($root.'/js/admin/campsite-pricing.js');
+    $assert(str_contains($pricing,'Earlier Scout Report dates'),'Rates & Closures retains old date references');
+});
+
 $check('Logged UI defects: icon rendering, Knowledge Base links, shared assets and 401 routing', static function () use ($assert): void {
     $root = dirname(__DIR__);
     require_once $root . '/app/icons.php';
