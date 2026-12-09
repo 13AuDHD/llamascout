@@ -478,19 +478,7 @@ function llama_place_report_apply_common_applicability(
 function llama_place_report_apply_fee_rule_matrix(array &$fields): void
 {
     llama_place_report_append_applicable($fields, [
-        'extra_vehicle_fee',
-    ], [[
-        'field' => 'type',
-        'operator' => 'in',
-        'value' => [
-            'developed-campground', 'camping-area', 'rv-park-resort', 'rest-area',
-            'scenic-overlook', 'trailhead', 'day-use', 'public-parking', 'travel-center',
-            'fairgrounds', 'other-parking', 'membership-host', 'private-property', 'other',
-        ],
-    ]]);
-
-    llama_place_report_append_applicable($fields, [
-        'reservation_required', 'reservation_fee', 'reservation_url',
+        'reservation_required', 'reservation_fee',
     ], [[
         'field' => 'type',
         'operator' => 'in',
