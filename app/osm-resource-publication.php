@@ -9,8 +9,9 @@ const LLAMA_OSM_PUBLICATION_BATCH = 25;
 function llama_osm_publication_categories(): array
 {
     return [
-        'potable_water'=>'water_station','dump_station'=>'dump_station','shower'=>'shower_facility',
-        'laundry'=>'laundry','propane'=>'propane_fill','toilet'=>'restroom_facility','trash'=>'waste_disposal',
+        // Ordered by the primary service priority for multi-service Resources.
+        'dump_station'=>'dump_station','toilet'=>'restroom_facility','laundry'=>'laundry',
+        'shower'=>'shower_facility','propane'=>'propane_fill','potable_water'=>'water_station','trash'=>'waste_disposal',
     ];
 }
 
@@ -43,8 +44,16 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
     if ($category!=='' && !isset($categories[$category])) throw new InvalidArgumentException('Select a priority service.');
     $keys=array_keys($categories);
     $in=implode(',',array_fill(0,count($keys),'?'));
+    // Derive candidate ordering and primary-service naming from the same
+    // fixed category registry; no independent priority lists to drift.
+    $nameChoices=[];
+    $priorityChoices=[];
+    foreach ($keys as $index=>$key) {
+        $nameChoices[]="MAX(CASE WHEN s.service_type='$key' THEN s.name END)";
+        $priorityChoices[]="WHEN SUM(s.service_type='$key')>0 THEN ".($index+1);
+    }
     $sql="SELECT s.osm_type,s.osm_id,MIN(s.region) AS region,
-        COALESCE(MAX(CASE WHEN s.service_type='toilet' THEN s.name END),MIN(s.name)) AS name,
+        COALESCE(".implode(',',$nameChoices).",MIN(s.name)) AS name,
         MIN(s.latitude) AS latitude,MIN(s.longitude) AS longitude,
         MAX(s.snapshot_date) AS snapshot_date,GROUP_CONCAT(DISTINCT s.service_type ORDER BY s.service_type) AS services
         FROM osm_nearest_services s";
@@ -61,13 +70,7 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
     }
     $sql.=" GROUP BY s.osm_type,s.osm_id";
     if ($category!=='') { $sql.=' HAVING SUM(s.service_type=?)>0'; $params[]=$category; }
-    $sql.=" ORDER BY CASE
-        WHEN SUM(s.service_type='potable_water')>0 THEN 1
-        WHEN SUM(s.service_type='dump_station')>0 THEN 2
-        WHEN SUM(s.service_type='shower')>0 THEN 3
-        WHEN SUM(s.service_type='laundry')>0 THEN 4
-        WHEN SUM(s.service_type='propane')>0 THEN 5
-        WHEN SUM(s.service_type='toilet')>0 THEN 6 ELSE 7 END,s.osm_type,s.osm_id LIMIT ".LLAMA_OSM_PUBLICATION_BATCH;
+    $sql.=" ORDER BY CASE ".implode(' ',$priorityChoices)." ELSE ".(count($keys)+1)." END,s.osm_type,s.osm_id LIMIT ".LLAMA_OSM_PUBLICATION_BATCH;
     $stmt=$db->prepare($sql);
     $stmt->execute($params);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -131,9 +134,8 @@ function llama_osm_publication_baseline(array $row): array
 /** Real native Resource with existing page, service and Scout update flows. */
 function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
 {
-    $services=$candidate['services'];
-    // A restroom with explicitly mapped drinking water is a restroom first.
-    $primary=in_array('toilet',$services,true)?'toilet':($services[0] ?? '');
+    $services=array_values(array_intersect(array_keys(llama_osm_publication_categories()),$candidate['services']));
+    $primary=$services[0] ?? '';
     $type=llama_osm_publication_categories()[$primary] ?? null;
     if (!$type || !llama_resource_coordinates_valid($candidate['latitude'],$candidate['longitude'])) throw new RuntimeException('Invalid candidate.');
     $state=llama_osm_resource_states()[$candidate['region']];
