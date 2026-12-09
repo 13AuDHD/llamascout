@@ -17,7 +17,7 @@ require_once __DIR__ . '/admin-place-report.php';
 /** Only existing approved Place-level questions; never create a second discount store. */
 function admin_cpr_report_fields(): array
 {
-    $keys = ['reservation_required', 'reservation_url', 'reservation_fee',
+    $keys = ['reservation_required', 'reservation_fee',
         'check_in_required', 'check_in_begins', 'check_out_required', 'checkout_ends'];
     $fields = [];
     foreach ($keys as $key) {
