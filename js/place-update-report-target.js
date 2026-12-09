@@ -306,6 +306,11 @@
     }
 
     function setScopedValue(card, f, value) {
+        const precise = card.querySelector('[data-precise-control]');
+        if (precise && window.LlamaPreciseInput) {
+            window.LlamaPreciseInput.set(precise, value ?? '');
+            return;
+        }
         const controls = scopedControls(card);
         if (f.type === 'multiselect') {
             for (const control of controls) {

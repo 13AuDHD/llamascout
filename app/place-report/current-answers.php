@@ -58,11 +58,13 @@ function llama_place_report_current_answer_value(
         return $rawValue;
     }
 
-    $parsed =
-        llama_place_report_parse_answer(
-            $field,
-            $formValue
-        );
+    try {
+        $parsed = llama_place_report_parse_answer($field,$formValue);
+    } catch (InvalidArgumentException $error) {
+        // Old readings are not new submissions; do not round or hide them.
+        if (!empty($field['precise_control'])) return $rawValue;
+        throw $error;
+    }
 
     return $parsed['state'] === 'answered'
         ? $parsed['value']
@@ -998,8 +1000,8 @@ function llama_place_report_current_answer_contract_issues(): array
                         'origin_type'=>'campsite_baseline','imported'=>true]
                 );
                 $submission = llama_place_report_parse_answer($capacityField, $capacity);
-                if ($answer['state'] !== 'answered' || $answer['value'] !== $capacity
-                    || $submission['value'] !== $capacity) {
+                if ($answer['state'] !== 'answered' || $answer['value'] !== (int) $capacity
+                    || $submission['value'] !== (int) $capacity) {
                     $issues[] = 'Group Site capacity was not preserved: ' . $capacity;
                 }
             } catch (InvalidArgumentException $exception) {

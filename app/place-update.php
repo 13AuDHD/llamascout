@@ -751,19 +751,22 @@ function llama_place_update_require_visit_details(array $input): array
     if (!is_string($date) || $date === '') {
         throw new InvalidArgumentException('Enter the date you visited.');
     }
-    $length = llama_place_report_metadata($input, 'visit_length_of_stay');
-    if (!is_scalar($length) || !array_key_exists((string)$length, llama_report_question('visit_length_of_stay')['options'])) {
-        throw new InvalidArgumentException('Select the length of your visit.');
+    $length = llama_place_report_visit_length_value(llama_place_report_metadata($input, 'visit_length_of_stay'));
+    if ($length === null) {
+        throw new InvalidArgumentException('Enter the length of your visit.');
     }
-    return ['visited_at'=>$date, 'visit_length_of_stay'=>(string)$length];
+    return ['visited_at'=>$date, 'visit_length_of_stay'=>$length];
 }
 
 function llama_place_update_visit_length_from_history(array $row): ?string
 {
     $event = llama_place_update_latest_contributor_event($row);
-    $length = $event['visit_length_of_stay'] ?? null;
-    return is_scalar($length) && array_key_exists((string)$length, llama_report_question('visit_length_of_stay')['options'])
-        ? (string)$length : null;
+    try {
+        return llama_place_report_visit_length_value($event['visit_length_of_stay'] ?? null);
+    } catch (InvalidArgumentException) {
+        // Invalid historical metadata must not prevent an edit form from loading.
+        return null;
+    }
 }
 
 function llama_place_update_latest_unknown_fields(

@@ -108,6 +108,8 @@ $visitFacts = ['visited_at'=>'2026-11-17','visit_length_of_stay'=>'overnight',
     'visit_setup_types'=>['tent'],'site_number'=>'12'];
 siteContractAssert(llama_site_submission_visit_length($visitFacts)==='overnight',
     'Required stay is preserved');
+siteContractAssert(llama_site_submission_visit_length(['visit_length_of_stay'=>47])==='47',
+    'An arbitrary valid numeric stay survives Site submission validation');
 $invalid(static fn()=>llama_site_submission_visit_length([]),'missing visit length');
 $invalid(static fn()=>llama_site_submission_visit_length(['visit_length_of_stay'=>'invalid']),'invalid visit length');
 siteContractAssert(llama_site_submission_visit_length([],true)===null,'Legacy pending report may have no stay');

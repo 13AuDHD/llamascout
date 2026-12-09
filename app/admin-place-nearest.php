@@ -4,12 +4,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/admin-place-report.php';
 require_once __DIR__ . '/nearest-services.php';
 
-/** Convert the shared calculated results to existing canonical distance choices. */
+/** Use the actual calculated distance at the canonical input precision. */
 function admin_place_nearest_missing_inputs(array $payload, array $data, array $current): array
 {
     if (($payload['state'] ?? '') !== 'ready') return [];
     $input = [];
-    $options = llama_place_report_distance_options();
     foreach ((array) ($payload['services'] ?? []) as $result) {
         $key = (string) ($result['key'] ?? '');
         if (!isset(llama_nearest_service_categories()[$key])
@@ -17,9 +16,7 @@ function admin_place_nearest_missing_inputs(array $payload, array $data, array $
             || llama_place_report_answer_state($data, $key) !== 'unanswered') continue;
         $miles = $result['match']['distance_miles'] ?? null;
         if (!is_numeric($miles) || !is_finite((float) $miles) || $miles < 0) continue;
-        $rounded = max(1, (int) round((float) $miles));
-        $value = $miles > 20 ? 'Over 20 miles' : $rounded . ($rounded === 1 ? ' mile' : ' miles');
-        if (isset($options[$value])) $input[$key] = $value;
+        $input[$key] = (string) round((float) $miles, 2);
     }
     return $input;
 }

@@ -212,3 +212,61 @@ try { llama_rating_scale_migrate_mutable_current($db); } catch (LogicException) 
 $db->rollBack();
 $assert($rejected,'Refuse any conversion after activation.');
 echo "PASS: transactional mutable rating conversion, Unknown omission, draft versioning, repeat safety, rollback, marker refusal.\n";
+
+
+// Exercise the actual vehicle recovery SQL against the disposable MariaDB
+// database. Match the two production tables and the split campsite identity
+// and fact schema, including legacy JSON strings and new JSON integers.
+$db->exec("CREATE TABLE place_campsites (id INT PRIMARY KEY,place_id INT NOT NULL,source_provider VARCHAR(60),source_external_id VARCHAR(120)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_campsite_facts (campsite_id INT PRIMARY KEY,max_vehicles INT UNSIGNED) ENGINE=InnoDB");
+$db->exec("INSERT INTO place_campsites VALUES
+    (20,1,'Recreation.gov / RIDB','official-20'),
+    (21,1,'ridb','official-21'),
+    (22,1,'manual',NULL),
+    (23,2,'ridb','different-place'),
+    (24,1,'ridb','official-24'),
+    (25,1,'ridb',NULL)");
+$db->exec("INSERT INTO place_campsite_facts VALUES (20,37),(21,11),(22,48),(23,70),(24,10),(25,60)");
+$current=$db->prepare("INSERT INTO place_report_current_answers VALUES (1,'site','campsite_record',?,'vehicle_capacity','answered',?)");
+$scoped=$db->prepare("INSERT INTO place_report_scoped_answers VALUES (1,'site','campsite_record',?,'vehicle_capacity',?)");
+foreach ([20=>'11',21=>'11',22=>'11',23=>'11',24=>'11',25=>'11',26=>'11',27=>11,28=>'9'] as $id=>$capacity) {
+    $encoded=json_encode($capacity,JSON_THROW_ON_ERROR);
+    $current->execute([$id,$encoded]);
+    $scoped->execute([$id,$encoded]);
+}
+$runVehicleMigration=static function(PDO $db):void {
+    $sql=file_get_contents(dirname(__DIR__).'/migrations/20261209_precise_vehicle_capacity.sql');
+    if ($sql===false) throw new RuntimeException('Missing vehicle recovery SQL.');
+    $sql=preg_replace('/^--[^\r\n]*$/m','',$sql);
+    foreach(explode(';',$sql) as $statement) {
+        $statement=trim($statement);
+        if ($statement==='') continue;
+        if (preg_match('/^SELECT\b/i',$statement)) {
+            $db->query($statement)->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            $db->exec($statement);
+        }
+    }
+};
+$expected=[20=>37,21=>11,22=>'10+',23=>'10+',24=>'10+',25=>'10+',26=>'10+',27=>11,28=>'9'];
+$readVehicleAnswers=static function(PDO $db,string $table,string $key,string $id):array {
+    $rows=$db->query("SELECT $id,value_json FROM $table WHERE $key='vehicle_capacity' ORDER BY $id")->fetchAll(PDO::FETCH_KEY_PAIR);
+    return array_map(static fn($value)=>json_decode($value,true,512,JSON_THROW_ON_ERROR),$rows);
+};
+$runVehicleMigration($db);
+foreach ([
+    ['place_report_current_answers','question_key','target_id'],
+    ['place_report_scoped_answers','field_key','scope_id'],
+] as [$table,$key,$id]) {
+    $assert($readVehicleAnswers($db,$table,$key,$id)===$expected,
+        'Vehicle migration recovers official exact counts and preserves unresolved buckets in '.$table);
+}
+$runVehicleMigration($db);
+foreach ([
+    ['place_report_current_answers','question_key','target_id'],
+    ['place_report_scoped_answers','field_key','scope_id'],
+] as [$table,$key,$id]) {
+    $assert($readVehicleAnswers($db,$table,$key,$id)===$expected,
+        'Vehicle migration rerun leaves exact numeric eleven and all other answers unchanged in '.$table);
+}
+echo "PASS: actual vehicle capacity SQL, official identity matching, unresolved buckets, exact integer eleven, repeat safety.\n";

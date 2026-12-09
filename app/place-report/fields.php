@@ -440,6 +440,10 @@ function llama_place_report_fields(): array
         if ($field['type'] === 'rating') $field = llama_place_report_rating_metadata($field);
     }
     unset($field);
+    require_once __DIR__ . '/precise-inputs.php';
+    foreach ($f as $key => $field) {
+        $f[$key] = llama_place_report_precise_metadata($field + ['key' => $key]);
+    }
     // Never synthesize extra answers into retired storage columns.
     return $registry = $f;
 }

@@ -2465,7 +2465,7 @@ window.LlamaPlaceReportForm
             choiceViews.clear();
         };
         const syncChoices = nodes => {
-            const selects = nodes.flatMap(node => [...node.querySelectorAll('select')]).filter(isApplicable);
+            const selects = nodes.flatMap(node => [...node.querySelectorAll('select:not([data-precise-mode])')]).filter(isApplicable);
             for (const [select, view] of choiceViews) {
                 if (!selects.includes(select)) {
                     select.classList.remove('is-scout-choice-source');

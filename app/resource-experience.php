@@ -144,6 +144,7 @@ function llama_resource_experience_manifest(): array
                         'options' => $original['options'] ?? [],
                     ];
                 }
+                $field = llama_place_report_precise_metadata($field + ['key' => $key]);
                 if ($field['type'] === 'rating') {
                     $field = llama_place_report_rating_metadata($field + ['key'=>$key]);
                 }
@@ -226,6 +227,11 @@ function llama_resource_experience_clean(mixed $raw, array $enabledServices): ar
                 if ($removeUnknown && llama_place_report_is_retired_unknown_choice($question, $value)) {
                     continue;
                 }
+                if (!empty($question['precise_control'])) {
+                    $parsed = llama_place_report_parse_answer($question,$value);
+                    if ($parsed['state'] === 'answered') $answers[$service][$group][$key] = (string)$parsed['value'];
+                    continue;
+                }
                 if ($type === 'multiselect') {
                     if (!is_array($value) || !array_is_list($value)
                         || count($value) > count($question['options'])) {
@@ -298,6 +304,13 @@ function llama_resource_experience_label(array $question, mixed $value): string
             static fn (string $v): string => (string) ($options[$v] ?? $v),
             $value
         ));
+    }
+    if (($question['precise_control'] ?? '') === 'time') {
+        $clock = llama_place_report_clock_value($question,(string)$value);
+        if ($clock !== null) return (string)($options[$clock] ?? llama_place_report_clock_label($clock));
+    }
+    if (($question['precise_control'] ?? '') === 'number' && is_numeric($value)) {
+        return (string)$value . (!empty($question['measurement_unit']) ? ' '.$question['measurement_unit'] : '');
     }
     return match ($question['type']) {
         'tri' => ['yes' => 'Yes', 'no' => 'No', 'unknown' => 'Unknown'][(string) $value] ?? '',

@@ -62,7 +62,9 @@ $experienceValues = is_array($form['experience'] ?? null)
                                                 </details>
                                             <?php endif; ?>
                                         </div>
-                                        <?php if (in_array($type, ['select', 'tri', 'rating'], true)): ?>
+                                        <?php if (!empty($question['precise_control'])): ?>
+                                            <?php llama_place_report_render_precise_input($question,$name,$value,false,$controlId); ?>
+                                        <?php elseif (in_array($type, ['select', 'tri', 'rating'], true)): ?>
                                             <select id="<?= $e($controlId) ?>" name="<?= $e($name) ?>">
                                                 <option value="">Unanswered</option>
                                                 <?php
@@ -84,6 +86,7 @@ $experienceValues = is_array($form['experience'] ?? null)
                                             <input id="<?= $e($controlId) ?>" type="<?= $type === 'number' ? 'number' : 'text' ?>"
                                                 name="<?= $e($name) ?>"
                                                 value="<?= $e($value ?? '') ?>"
+                                                <?= $type === 'number' ? 'inputmode="' . $e(in_array($key, ['facility_shower_cost','facility_wash_cost','facility_dry_cost','facility_dump_fee','service_air_cost'],true) ? 'decimal' : 'numeric') . '"' : '' ?>
                                                 <?= $type === 'number' ? 'min="0" step="' . $e(in_array($key, [
                                                     'facility_shower_cost', 'facility_wash_cost', 'facility_dry_cost',
                                                     'facility_dump_fee', 'service_air_cost',
@@ -99,3 +102,5 @@ $experienceValues = is_array($form['experience'] ?? null)
         <?php endforeach; ?>
     </div>
 </details>
+
+<?php llama_place_report_precise_input_script(); ?>

@@ -1075,6 +1075,9 @@ $renderField =
                     <input type="hidden" name="<?= $e($key) ?>" value="<?= $e($current) ?>" data-season-value>
                 </div>
 
+            <?php elseif (!empty($field['precise_control'])): ?>
+                <?php llama_place_report_render_precise_input($field,$key,$current,
+                    $placeReportMode !== 'update-report' && !empty($field['required'])); ?>
             <?php elseif (
                 $type === 'select'
             ): ?>
@@ -1728,6 +1731,7 @@ if ($placeReportShowPhotos):
     <?php endif; ?>
 <?php endif; ?>
 
+<?php llama_place_report_precise_input_script(); ?>
 <script defer src="https://llamascout.com/js/place-report-season-picker.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-report-season-picker.js') ?>"></script>
 <script defer src="https://llamascout.com/js/place-report-section-completion.js?v=<?= is_file(dirname(__DIR__, 2) . '/js/place-report-section-completion.js')
     ? (int) filemtime(dirname(__DIR__, 2) . '/js/place-report-section-completion.js')
