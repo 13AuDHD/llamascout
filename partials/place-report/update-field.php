@@ -305,6 +305,8 @@ $unknownValue = '__NULL__';
                     <?= $htmlType === 'number'
                         ? 'step="' . $e($step) . '"'
                         : '' ?>
+                    <?= $htmlType === 'number' && isset($shared['min']) ? 'min="' . $e($shared['min']) . '"' : '' ?>
+                    <?= $htmlType === 'number' && isset($shared['max']) ? 'max="' . $e($shared['max']) . '"' : '' ?>
                     <?= !empty($shared['location_field'])
                         ? 'data-location-field="' . $e($shared['key']) . '"'
                         : '' ?>
