@@ -215,6 +215,7 @@ if (isset($_GET['ajax'])) {
                     'id' => $siteId,
                     'label' => $label,
                     'number' => $number,
+                    'loop' => trim((string) ($context['pricing_loop'] ?? '')),
                     'name' => $name,
                     'type' => (string) ($site['site_type'] ?? ''),
                     'layout' => (string) ($site['parking_style'] ?? ''),
@@ -388,7 +389,10 @@ require __DIR__ . '/_header.php';
     <section class="cpr-card cpr-profile" id="cpr-site-picker" hidden>
         <h2><?= llama_icon('calendar') ?> Select Sites</h2>
         <fieldset id="cpr-picker-fields" disabled>
-            <label>Operating season<select id="cpr-bulk-season"></select></label>
+            <div class="cpr-picker-filters">
+                <label>Operating season<select id="cpr-bulk-season"></select></label>
+                <label id="cpr-loop-filter-wrap" hidden>Loop<select id="cpr-loop-filter"><option value="">All loops</option></select></label>
+            </div>
             <div class="cpr-bulk-actions">
                 <button type="button" class="cpr-ghost" id="cpr-bulk-all">Select all</button>
                 <button type="button" class="cpr-ghost" id="cpr-bulk-multiple" aria-pressed="false">Select Multiple</button>
@@ -397,7 +401,7 @@ require __DIR__ . '/_header.php';
                 <span id="cpr-matching-count" class="cpr-matching-count" aria-live="polite"></span>
             </div>
             <div class="cpr-picker-head" role="group" aria-label="Sort Sites">
-                <?php foreach (['listed'=>'Listed','site'=>'Site','type'=>'Type','utilities'=>'Utilities','capacity'=>'Capacity','availability'=>'Availability','price'=>'Price'] as $key=>$label): ?>
+                <?php foreach (['listed'=>'Listed','site'=>'Site','loop'=>'Loop','type'=>'Type','utilities'=>'Utilities','capacity'=>'Capacity','availability'=>'Availability','price'=>'Price'] as $key=>$label): ?>
                     <button type="button" data-picker-sort="<?= $key ?>"><?= $label ?></button>
                 <?php endforeach; ?>
             </div>

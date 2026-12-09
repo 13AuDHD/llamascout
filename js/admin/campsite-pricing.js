@@ -298,6 +298,26 @@
     };
     const bulkEligible = id => Object.prototype.hasOwnProperty.call(state.bulk?.statuses || {}, String(id));
     let pickerSort = 'site', pickerDirection = 1, listingBusy = false;
+    let pickerLoop = '', pickerPlaceId = '';
+    const loopValue = site => String(site.loop || '').trim().toLowerCase();
+    const pickerMatchesLoop = site => !pickerLoop || loopValue(site) === pickerLoop;
+    const pickerSites = () => state.sites.filter(pickerMatchesLoop);
+    const pickerEligibleIds = () => pickerSites().filter(site => bulkEligible(site.id)).map(site => String(site.id));
+    const renderLoopFilter = () => {
+        const select = $('loop-filter');
+        const loops = new Map();
+        for (const site of state.sites) {
+            const key = loopValue(site);
+            if (key && !loops.has(key)) loops.set(key,String(site.loop).trim());
+        }
+        select.replaceChildren(new Option('All loops',''));
+        for (const [key,label] of [...loops].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true,sensitivity:'base'}))) {
+            select.append(new Option(label,key));
+        }
+        if (!loops.has(pickerLoop)) pickerLoop = '';
+        select.value = pickerLoop;
+        $('loop-filter-wrap').hidden = !loops.size;
+    };
     const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || state.ruleSaving || listingBusy;
     const syncBulk = () => {
         const visible = Boolean(state.place && isMultiple());
@@ -312,8 +332,9 @@
         $('bulk-count').textContent = count + (count === 1 ? ' Site selected' : ' Sites selected')
             + (isMultiple() ? ' (500 max per batch)' : '');
         $('bulk-multiple').setAttribute('aria-pressed', String(isMultiple()));
-        const eligibleCount = Object.keys(state.bulk?.statuses || {}).length;
+        const eligibleCount = pickerEligibleIds().length;
         $('bulk-all').disabled = busy || !eligibleCount || eligibleCount > 500;
+        $('bulk-all').textContent = pickerLoop ? 'Select loop' : 'Select all';
         $('bulk-multiple').disabled = busy || !state.sites.length;
         $('bulk-none').disabled = busy || (!count && !isMatching());
         for (const button of $('bulk-sites').querySelectorAll('button[data-site-id]')) {
@@ -370,7 +391,7 @@
     const pickerStatus = site => bulkLabels[(state.bulk?.picker_statuses || state.bulk?.statuses || {})[String(site.id)]]
         || (state.seasons.length && !state.bulk ? 'Not loaded' : 'Not reported');
     const pickerValue = (site,key) => ({
-        listed:Number(site.listed),site:sitePickerLabel(site),type:siteTypeLabel(site.type),
+        listed:Number(site.listed),site:sitePickerLabel(site),loop:loopValue(site),type:siteTypeLabel(site.type),
         utilities:siteUtilityLabel(site),capacity:site.capacity || '',
         availability:pickerStatus(site),price:pickerPrice(site,$('bulk-season').value).min
     })[key];
@@ -380,7 +401,9 @@
         if (right === null || right === '') return -1;
         const order = typeof left === 'number' && typeof right === 'number' ? left-right
             : String(left).localeCompare(String(right),undefined,{numeric:true,sensitivity:'base'});
-        return order * pickerDirection || Number(a.id)-Number(b.id);
+        return order * pickerDirection || (pickerSort === 'loop'
+            ? sitePickerLabel(a).localeCompare(sitePickerLabel(b),undefined,{numeric:true,sensitivity:'base'}) : 0)
+            || Number(a.id)-Number(b.id);
     };
     const saveListing = async site => {
         if (pickerBusy() || !state.place) return;
@@ -442,7 +465,7 @@
             message.textContent = 'No Sites attached to this Place.';
             list.append(message);
         } else {
-            for (const site of [...state.sites].sort(comparePicker)) {
+            for (const site of pickerSites().sort(comparePicker)) {
                 const id = String(site.id);
                 const row = document.createElement('div');
                 row.className = 'cpr-picker-row';
@@ -459,14 +482,14 @@
                 button.dataset.siteId = id;
                 button.setAttribute('aria-pressed','false');
                 const values = [
-                    sitePickerLabel(site), siteTypeLabel(site.type), siteUtilityLabel(site),
+                    sitePickerLabel(site), String(site.loop || '').trim(), siteTypeLabel(site.type), siteUtilityLabel(site),
                     site.capacity ? titleCase(site.capacity) : '', pickerStatus(site),
                     pickerPrice(site,$('bulk-season').value).label
                 ];
-                if (isMultiple() && site.rate_unit === 'day') values[4] += ' · Edit individually';
+                if (isMultiple() && site.rate_unit === 'day') values[5] += ' · Edit individually';
                 values.forEach((value,index) => {
                     const cell = document.createElement(index === 0 ? 'strong' : 'span');
-                    cell.dataset.column = ['Site','Type','Utilities','Capacity','Availability','Price'][index];
+                    cell.dataset.column = ['Site','Loop','Type','Utilities','Capacity','Availability','Price'][index];
                     cell.textContent = value;
                     button.append(cell);
                 });
@@ -576,8 +599,22 @@
             await choosePickerSite('multiple', bulkEligible(id) ? [id] : []);
         }
     });
+    $('loop-filter').addEventListener('change', async () => {
+        const next = $('loop-filter').value;
+        if (pickerBusy()) { $('loop-filter').value = pickerLoop; return; }
+        if (bulkDirty() && !window.confirm('Changing loops will discard unsaved batch changes. Continue?')) {
+            $('loop-filter').value = pickerLoop;
+            return;
+        }
+        if (!isMultiple() && state.site && next && loopValue(state.site) !== next) {
+            if (!await choosePickerSite('')) { $('loop-filter').value = pickerLoop; return; }
+        }
+        clearBulkEdits();
+        pickerLoop = next;
+        renderBulkSites();
+    });
     $('bulk-all').addEventListener('click',async () => {
-        const ids = Object.keys(state.bulk?.statuses || {});
+        const ids = pickerEligibleIds();
         if (!ids.length || ids.length > 500) return;
         if (!isMultiple()) {
             if (!await choosePickerSite('multiple',ids)) return;
@@ -899,6 +936,9 @@
             renderProfile();
             acceptReportFacts(data.report_facts, data.place.id);
             state.sites = data.sites || [];
+            if (pickerPlaceId !== String(data.place.id)) pickerLoop = '';
+            pickerPlaceId = String(data.place.id);
+            renderLoopFilter();
             state.seasons = data.seasons || [];
             state.allSeasons = data.all_seasons || [];
             state.seasonVersion = data.season_version || null;
