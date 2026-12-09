@@ -15,14 +15,14 @@ require_once __DIR__ . '/season-calendar.php';
 /** Fixed choices for the human-authored operating season editor. */
 function llama_season_type_names(): array
 {
-    return ['peak' => 'Peak Season', 'fcfs' => 'FCFS Season', 'off' => 'Off Season'];
+    return ['peak' => 'Peak Season', 'off_peak' => 'Off-Peak Season', 'fcfs' => 'FCFS Season', 'closed' => 'Closed'];
 }
 
 /** Only explicit classifications can be saved through Manage Seasons. */
 function llama_season_editor_name(mixed $value): string
 {
     if (!is_string($value) || !in_array($value, llama_season_type_names(), true)) {
-        throw new InvalidArgumentException('Choose Peak Season, FCFS Season or Off Season.');
+        throw new InvalidArgumentException('Choose Peak Season, Off-Peak Season, FCFS Season or Closed.');
     }
     return $value;
 }
@@ -34,7 +34,8 @@ function llama_season_operating_type(array $season): ?string
     return match ($name) {
         'peak season' => 'peak',
         'fcfs season' => 'fcfs',
-        'off season' => 'off',
+        'off-peak season' => 'off_peak',
+        'closed' => 'closed',
         default => null,
     };
 }
