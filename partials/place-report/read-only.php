@@ -440,8 +440,11 @@ $renderValue =
         }
 
         $compoundKeys=[];
-        if (!$isAccessLocked && $compoundKey==='daily_operating_hours') {
-            $summary=llama_place_report_daily_hours_card($placeReportData,$componentFields);
+        if (!$isAccessLocked && $compoundDefinition!==null) {
+            $summary=match ($compoundKey) {
+                'daily_operating_hours' => llama_place_report_daily_hours_card($placeReportData,$componentFields),
+                'place_gate_access' => llama_place_report_gate_access_card($placeReportData,$componentFields),
+            };
             $state=$summary['state'];
             $value=$summary['value'];
             $compoundKeys=$summary['keys'];
@@ -1327,7 +1330,7 @@ foreach (
                             }
                         }
 
-                        // Operating-hour components are Place-owned, so use
+                        // These compound components are Place-owned; reuse
                         // the existing card renderer, access rules and sources.
                         $renderValue((string)$key,$field,null,$compoundKey,$componentFields);
 

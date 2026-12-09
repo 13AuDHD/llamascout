@@ -1227,11 +1227,16 @@ function llama_place_report_daily_hours_card(array $data, array $componentFields
     if ($mode!=='No') return ['state'=>$mode==='Unknown'?'unknown':'unanswered',
         'value'=>$mode==='Unknown'?'Unknown':'Not provided','keys'=>$mode==='Unknown'?[$modeKey]:[]];
 
-    $startKey='place_opening_time';
-    $endKey='place_closing_time';
+    return llama_place_report_hours_range_card($data,$componentFields,'place_opening_time','place_closing_time',
+        [$modeKey],'Limited hours; times not provided');
+}
+
+/** Reuse the range summary for daily hours and gate hours. */
+function llama_place_report_hours_range_card(array $data, array $componentFields,
+    string $startKey, string $endKey, array $keys, string $emptyLabel): array
+{
     $start=isset($componentFields[$startKey])?llama_place_report_display_value($data,$startKey):null;
     $end=isset($componentFields[$endKey])?llama_place_report_display_value($data,$endKey):null;
-    $keys=[$modeKey];
     if ($start!==null) $keys[]=$startKey;
     if ($end!==null) $keys[]=$endKey;
     $knownStart=$start!==null && $start!=='' && $start!=='Unknown';
@@ -1247,7 +1252,38 @@ function llama_place_report_daily_hours_card(array $data, array $componentFields
     elseif ($end==='Unknown') $parts[]='Closing time unknown';
     if ($knownStart && $end===null) $parts[]='Closing time not provided';
     if ($knownEnd && $start===null) array_unshift($parts,'Opening time not provided');
-    return ['state'=>$state,'value'=>$parts?implode(' · ',$parts):'Limited hours; times not provided','keys'=>$keys];
+    return ['state'=>$state,'value'=>$parts?implode(' · ',$parts):$emptyLabel,'keys'=>$keys];
+}
+
+/** Normal entrance-gate access, not verified closure or live gate status. */
+function llama_place_report_gate_access_card(array $data, array $componentFields): array
+{
+    $presenceKey='place_entrance_gate';
+    $modeKey='place_gate_access_type';
+    $presence=isset($componentFields[$presenceKey])
+        ? llama_place_report_display_value($data,$presenceKey) : null;
+    if ($presence==='No') return ['state'=>'answered','value'=>'No entrance gate','keys'=>[$presenceKey]];
+    if ($presence!=='Yes') return ['state'=>$presence==='Unknown'?'unknown':'unanswered',
+        'value'=>$presence==='Unknown'?'Unknown':'Not provided','keys'=>$presence==='Unknown'?[$presenceKey]:[]];
+    $keys=[$presenceKey];
+    $mode=isset($componentFields[$modeKey])
+        ? llama_place_report_display_value($data,$modeKey) : null;
+    if ($mode===null || $mode==='') {
+        return ['state'=>'unanswered','value'=>'Gated; access type not provided','keys'=>$keys];
+    }
+    $keys[]=$modeKey;
+    if ($mode==='Unknown') return ['state'=>'unknown','value'=>'Gated; access type unknown','keys'=>$keys];
+    // The registry defines the allowed access methods. Only scheduled
+    // access activates the time components; never display dormant times.
+    $raw=llama_place_report_get_path($data,(string)$componentFields[$modeKey]['storage']);
+    if ($raw==='scheduled') {
+        return llama_place_report_hours_range_card($data,$componentFields,
+            'place_gate_opening_time','place_gate_closing_time',$keys,'Scheduled hours; times not provided');
+    }
+    if (!array_key_exists((string)$raw,(array)($componentFields[$modeKey]['options']??[]))) {
+        return ['state'=>'unanswered','value'=>'Gated; access type not provided','keys'=>[$presenceKey]];
+    }
+    return ['state'=>'answered','value'=>$mode,'keys'=>$keys];
 }
 
 function llama_place_report_normalize_committed_photos(array $photos): array
