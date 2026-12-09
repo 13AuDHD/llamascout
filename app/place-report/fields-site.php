@@ -127,6 +127,7 @@ function llama_place_report_add_site_fields(
     ] as $key => $label) {
         $add($key, $label, 'site_vehicle', 'number', 'details.'.$key, [
             'min' => '0.01', 'max' => '1000', 'step' => '0.01', 'inputmode' => 'decimal',
+            'decimal_places' => 2,
             'allow_unknown' => true,
             'points_categories' => ['site_vehicle'],
         ]);
