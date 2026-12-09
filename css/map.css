@@ -1276,7 +1276,9 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
 /* Resource marker icon is driven by the selected Service, not Resource type. */
 .map-resource-marker.is-service-potable_water,
 .map-resource-marker.is-service-water_fill,
-.map-resource-legend-icon.is-service-water_fill {
+.map-resource-legend-icon.is-service-water_fill,
+.map-resource-marker.is-service-bottle_refill,
+.map-resource-legend-icon.is-service-bottle_refill {
     --resource-icon: url('/assets/icons/at-water-tap.svg');
 }
 
