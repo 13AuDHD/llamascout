@@ -312,4 +312,4 @@ const loopContext = {state:{sites:[{id:1,loop:'Pine'},{id:2,loop:' pine '},{id:3
 const loopIds = vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEligibleIds()',loopContext);
 assert.equal(JSON.stringify(loopIds),'["1","2"]','Only eligible Sites in selected loop');
 loopContext.pickerLoop='';
-assert.equal(JSON.stringify(vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEligibleIds()',loopContext)),'["1","2","3","5"]','All loops retains normal Select All');
+assert.equal(JSON.stringify(vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEligibleIds()', {...loopContext})),'["1","2","3","5"]','All loops retains normal Select All');
