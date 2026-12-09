@@ -1094,7 +1094,8 @@ $check('Remaining hours cards preserve independent arrival and generator rules',
     }
     $answer=static fn($value,$inherited=false)=>['recorded'=>true,'state'=>'answered','value'=>$value,'inherited'=>$inherited,'origin'=>['origin_type'=>'scoped_override']];
     $target=['scope'=>'site','source'=>'campsite_record','id'=>12];
-    $answers=['generator_restrictions'=>$answer(true,true),'generator_quiet_hours'=>$answer(true,true),
+    $answers=['generator_restrictions'=>$answer(true,true),'generator_prohibited'=>$answer(false,true),
+        'generator_quiet_hours'=>$answer(true,true),
         'generator_quiet_hours_begin'=>$answer('sunset',true),'generator_quiet_hours_end'=>$answer('07:00'),
         'check_in_required'=>$answer(true,true),'check_in_begins'=>$answer('15:00'),
         'check_out_required'=>$answer(false),'checkout_ends'=>$answer('11:00',true)];
@@ -1103,6 +1104,10 @@ $check('Remaining hours cards preserve independent arrival and generator rules',
     $assert(($cards['generator_quiet_hours']['value']??null)==='Sunset to 7 AM','Generator Site override');
     $assert(($cards['check_in']['value']??null)==='Required · From 3 PM','Check-in Site override');
     $assert(($cards['check_out']['value']??null)==='Not required','Check-out independent of check-in');
+    $answers['generator_prohibited']=$answer(true);
+    $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
+    $assert(!isset(((array)$projection['report_compound_cards'])['generator_quiet_hours']),'Prohibited generators have no quiet-hours card');
+    $answers['generator_prohibited']=$answer(false);
     $answers['generator_restrictions']=$answer(false);
     $projection=llama_public_scoped_report_projection($answers,$target,'developed-campground');
     $assert(!isset(((array)$projection['report_compound_cards'])['generator_quiet_hours']),'Inapplicable generator rule omitted');
