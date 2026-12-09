@@ -21,7 +21,8 @@ foreach ([
     ['colorado','node',10,'dump_station','RV dump station',37,-107],
     ['colorado','node',11,'potable_water','Water',37.2,-107],
     ['colorado','node',12,'toilet','Camp toilet',38,-108],
-    ['colorado','node',13,'trash','Trash disposal',39,-109],
+    ['colorado','node',13,'public_trash','Public waste disposal',39,-109],
+    ['colorado','node',19,'trash','Unspecified dumpster',39.1,-109],
     ['colorado','node',14,'fuel','Fuel',40,-110],
     ['colorado','node',15,'potable_water','Second fountain',37.0001,-107],
     ['colorado','node',16,'toilet','Restroom',37.00005,-107],
@@ -32,7 +33,7 @@ foreach ([
 ] as $row) $add->execute([...$row,$date]);
 $rows=llama_osm_publication_candidates($db,'colorado','');
 $assert(count($rows)===5,'Standalone drinking water remains reference-only, other services grouped');
-$assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','potable_water','trash'],'Approved primary service priority');
+$assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','water_fill','bottle_refill','potable_water','public_trash'],'Approved primary service priority');
 $assert((int)$rows[0]['osm_id']===10 && $rows[0]['services']===['dump_station','potable_water'] && $rows[0]['name']==='RV dump station','Dump station with water takes priority in candidate order and naming');
 $result=llama_osm_publication_publish($db,'colorado','',array_map(static fn($r)=>$r['osm_type'].'/'.$r['osm_id'],$rows),42);
 $assert($result===['published'=>5,'review'=>0],'Eligible distinct fixtures and nearby Places allowed');
@@ -88,7 +89,7 @@ $assert((int)$db->query("SELECT is_active FROM resources WHERE source_external_i
 $assert($db->query("SELECT disposition FROM osm_resource_publications WHERE osm_id=33")->fetchColumn()==='review','Missing current source remains held');
 $assert($db->query("SELECT disposition FROM osm_resource_publications WHERE osm_id=31")->fetchColumn()==='review','Standalone water old hold retained without publication');
 // Verify every combination's classification against the approved priority order.
-$priority=['dump_station','toilet','laundry','shower','propane','potable_water','trash'];
+$priority=['dump_station','toilet','laundry','shower','propane','potable_water','public_trash'];
 $id=2000;
 foreach ($priority as $index=>$primary) {
     foreach (array_slice($priority,$index+1) as $secondary) {
@@ -111,8 +112,14 @@ foreach ($rows as $row) {
     $stmt=$db->prepare("SELECT resource_type,marker_service_type,name,id FROM resources WHERE source_external_id=?");
     $stmt->execute(['node/'.$row['osm_id']]);
     $record=$stmt->fetch();
-    $assert($record['resource_type']===llama_osm_publication_categories()[$primary] && $record['marker_service_type']===$primary && $record['name']===$primary.' '.$row['osm_id'],'Primary type, marker and name: '.$row['osm_id']);
+    $assert($record['resource_type']===llama_osm_publication_categories()[$primary] && $record['marker_service_type']===($primary==='public_trash'?'trash':$primary) && $record['name']===$primary.' '.$row['osm_id'],'Primary type, marker and name: '.$row['osm_id']);
     $services->execute([$record['id']]);
-    $assert(array_column($services->fetchAll(PDO::FETCH_ASSOC),'service_type')===$row['services'],'Both services retained: '.$row['osm_id']);
+    $assert(array_column($services->fetchAll(PDO::FETCH_ASSOC),'service_type')===array_map(static fn($key)=>$key==='public_trash'?'trash':$key,$row['services']),'Both services retained: '.$row['osm_id']);
 }
+$add->execute(['arizona','node',3001,'water_fill','Fill tap',34,-112,$date]);
+$add->execute(['arizona','node',3002,'bottle_refill','Bottle refill',34,-112,$date]);
+$add->execute(['arizona','node',3002,'potable_water','Drinking water',34,-112,$date]);
+$add->execute(['arizona','node',3003,'trash','Legacy dumpster',34.1,-112,$date]);
+$assert(llama_osm_publication_publish($db,'arizona','',[],42,true)===['published'=>2,'review'=>0],'Distinct water fill and bottle refill publish, legacy trash excluded');
+$assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE marker_service_type IN ('water_fill','bottle_refill')")->fetchColumn()===2,'Distinct native water markers');
 echo "PASS: priority publication, native services, unknown facts, duplicate review, source identity and provenance.\n";

@@ -215,6 +215,7 @@ function llama_resource_service_types(): array
     return [
         'potable_water' => 'Potable water',
         'water_fill' => 'Water fill',
+        'bottle_refill' => 'Bottle refill',
         'dump_station' => 'Dump station',
         'toilet' => 'Toilet',
         'shower' => 'Shower',

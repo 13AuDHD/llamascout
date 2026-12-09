@@ -127,11 +127,27 @@ function llama_pbf_services(array $t): array
     if (($t['fuel:propane'] ?? '')==='yes' || ($t['propane'] ?? '')==='yes') $types[]='propane';
     if (in_array($shop,['supermarket','grocery'],true)) $types[]='groceries';
     if (($t['drinking_water'] ?? '')!=='no' && ($amenity==='drinking_water' || ($t['drinking_water'] ?? '')==='yes')) $types[]='potable_water';
+    $tank=$amenity==='water_point' || ($t['water_point'] ?? '')==='yes' || ($t['waterway'] ?? '')==='water_point';
+    $bottle=($t['fountain'] ?? '')==='bottle_refill' || ($t['drinking_water:refill'] ?? '')==='yes'
+        || (($t['bottle'] ?? '')==='yes' && in_array($amenity,['drinking_water'],true));
+    $tap=($t['man_made'] ?? '')==='water_tap' && ($t['man_made'] ?? '')!=='drinking_fountain';
+    if ($tank || ($tap && !$bottle)) $types[]='water_fill';
+    if ($bottle && ($t['drinking_water'] ?? '')!=='no') $types[]='bottle_refill';
+    if (($tank || $bottle) && ($t['drinking_water'] ?? '')!=='no' && !in_array('potable_water',$types,true)) $types[]='potable_water';
     if ($amenity==='toilets') $types[]='toilet';
     if ($amenity==='sanitary_dump_station') $types[]='dump_station';
     if ($amenity==='shower') $types[]='shower';
     if ($shop==='laundry' && ($t['self_service'] ?? '')!=='no') $types[]='laundry';
-    if ($amenity==='waste_disposal') $types[]='trash';
+    if (in_array($amenity,['waste_disposal','waste_transfer_station'],true) || ($t['landuse'] ?? '')==='landfill') {
+        $types[]='trash';
+        // Retain unknown-access waste as reference only. Do not confuse a
+        // public collection facility with permission to dispose of household trash.
+        $waste=explode(';',$t['waste'] ?? $t['landfill:waste'] ?? '');
+        $household=($t['waste:household'] ?? '')==='yes' || in_array('household',$waste,true) || in_array('trash',$waste,true);
+        if (in_array($t['access'] ?? '',['yes','permissive'],true) && $household
+            && ($t['waste:household'] ?? '')!=='no' && !in_array('household',explode(';',$t['not:waste'] ?? ''),true)
+            && ($t['access:conditional'] ?? '')==='') $types[]='public_trash';
+    }
     if ($amenity==='hospital' || ($t['healthcare'] ?? '')==='hospital') $types[]='hospital';
     sort($types,SORT_STRING);
     return $types;
@@ -141,7 +157,8 @@ function llama_pbf_point_rows(int $id,int $lat,int $lon,array $tags,int $granula
 {
     $labels=['town'=>'Town','fuel'=>'Fuel station','ev_charging'=>'EV charging','alcohol_sales'=>'Liquor store',
         'propane'=>'Propane','groceries'=>'Grocery store','potable_water'=>'Drinking water','toilet'=>'Public toilet',
-        'hospital'=>'Hospital','dump_station'=>'RV dump station','shower'=>'Public shower','laundry'=>'Laundry','trash'=>'Waste disposal'];
+        'hospital'=>'Hospital','dump_station'=>'RV dump station','shower'=>'Public shower','laundry'=>'Laundry','trash'=>'Waste disposal',
+        'water_fill'=>'Water fill','bottle_refill'=>'Bottle refill','public_trash'=>'Public waste disposal'];
     $latitude=round(($latOffset+$lat*$granularity)/1000000000,7);
     $longitude=round(($lonOffset+$lon*$granularity)/1000000000,7);
     if ($id<1 || !is_finite($latitude) || !is_finite($longitude) || abs($latitude)>90 || abs($longitude)>180 || ($latitude==0 && $longitude==0)) {
@@ -219,13 +236,15 @@ function llama_pbf_node_rows(string $node,array $strings,int $granularity,int $l
 function llama_pbf_block_may_match(array $strings): bool
 {
     static $candidates = [
-        'amenity'=>['fuel','charging_station','drinking_water','toilets','sanitary_dump_station','shower','waste_disposal','hospital'],
+        'amenity'=>['fuel','charging_station','drinking_water','toilets','sanitary_dump_station','shower','waste_disposal','waste_transfer_station','water_point','hospital'],
         'shop'=>['alcohol','wine','supermarket','convenience','grocery','laundry'],
         'place'=>['city','town','village'],
         'healthcare'=>['hospital'],
         'fuel:propane'=>['yes'],
         'propane'=>['yes'],
         'drinking_water'=>['yes'],
+        'water_point'=>['yes'],'waterway'=>['water_point'],'man_made'=>['water_tap'],
+        'fountain'=>['bottle_refill'],'drinking_water:refill'=>['yes'],'landuse'=>['landfill'],
     ];
     $present=array_fill_keys($strings,true);
     foreach ($candidates as $key=>$values) {

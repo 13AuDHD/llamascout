@@ -442,7 +442,8 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                                         <div class="map-tools-map-options map-resource-legend map-filter-track" data-map-filter-track="resources" role="group" aria-label="Resource map filters">
                             <?php
                             $resourceFilters = [
-                                'water' => ['Water', 'water_fill', 'Water fill or mapped potable water; confirm drinking-water safety before use'],
+                                'water' => ['Water Fill', 'water_fill', 'Taps and water fill stations; confirm potability and filling access'],
+                                'bottle_refill' => ['Bottle Refill', 'bottle_refill', 'Drinking-water bottle refill stations'],
                                 'dump_station' => ['Dump station', 'dump_station', 'RV waste disposal'],
                                 'shower' => ['Showers', 'shower', 'Showers'],
                                 'laundry' => ['Laundry', 'laundry', 'Laundry facilities'],

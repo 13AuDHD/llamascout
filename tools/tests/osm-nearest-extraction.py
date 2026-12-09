@@ -29,6 +29,14 @@ assert classify({"amenity":"shower"}) == {"shower"}
 assert classify({"shop":"laundry"}) == {"laundry"}
 assert classify({"shop":"laundry","self_service":"no"}) == set()
 assert classify({"amenity":"waste_disposal"}) == {"trash"}
+assert classify({"amenity":"waste_disposal","access":"yes","waste":"household"}) == {"trash","public_trash"}
+assert classify({"amenity":"waste_disposal","access":"yes","waste":"trash","not:waste":"household"}) == {"trash"}
+assert classify({"amenity":"waste_disposal","access":"private","waste":"household"}) == set()
+assert classify({"amenity":"water_point"}) == {"water_fill","potable_water"}
+assert classify({"man_made":"water_tap"}) == {"water_fill"}
+assert classify({"man_made":"water_tap","drinking_water":"no"}) == {"water_fill"}
+assert classify({"amenity":"drinking_water","fountain":"bottle_refill"}) == {"bottle_refill","potable_water"}
+assert classify({"amenity":"drinking_water","man_made":"drinking_fountain"}) == {"potable_water"}
 assert classify({"amenity":"waste_basket"}) == set()
 assert classify({"amenity":"sanitary_dump_station","access":"private"}) == set()
 
