@@ -1300,6 +1300,19 @@ foreach (
                 <?php
                 $renderedCompoundQuestions = [];
                 ?>
+                <?php if ($showPricingMatrix && !empty($rateGroups)): ?>
+                    <?php $vehicleFeeLabel = llama_pricing_public_vehicle_fee_label($rateGroups); ?>
+                    <?php if ($vehicleFeeLabel !== ''): ?>
+                        <div class="scout-report-item scout-report-value-item">
+                            <div class="scout-report-value-content">
+                                <span>Extra vehicle fee</span>
+                                <strong><?= $e($vehicleFeeLabel) ?></strong>
+                                <small>Published rates; may vary by Site and season.</small>
+                            </div>
+                            <?= llama_icon('car', ['class'=>'scout-report-value-icon']) ?>
+                        </div>
+                    <?php endif; ?>
+                <?php endif; ?>
                 <?php foreach ($publicReportGroups[$sectionKey][1] as $key): ?>
                     <?php if (
                         !isset($reportedFields[$key])
