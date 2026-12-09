@@ -65,6 +65,34 @@
     const root=document.querySelector('[data-osm-cleanup]');
     if (!root) return;
     const region=root.querySelector('[data-cleanup-region]');
+    const missing=root.querySelector('[data-cleanup-missing]');
+    const review=root.querySelector('[data-cleanup-review]');
+    const reviewSummary=root.querySelector('[data-cleanup-review-summary]');
+    const reviewReasons=root.querySelector('[data-cleanup-reasons]');
+    const reviewRows=root.querySelector('[data-cleanup-review-rows]');
+    let reasons=new Map(),shown=0;
+    function resetReview() {
+        reasons=new Map();shown=0;review.hidden=true;review.open=false;
+        reviewRows.replaceChildren();reviewReasons.replaceChildren();
+    }
+    function addReview(rows) {
+        for (const item of rows||[]) {
+            reasons.set(item.reason,(reasons.get(item.reason)||0)+1);
+            if (shown>=500) continue;
+            const tr=document.createElement('tr');
+            const name=document.createElement('td');
+            const link=document.createElement('a');
+            link.href='/resources.php?id='+encodeURIComponent(item.id);
+            link.target='_blank';link.rel='noopener';link.textContent=item.name;
+            name.append(link);tr.append(name);
+            const reason=document.createElement('td');reason.textContent=item.reason;tr.append(reason);
+            reviewRows.append(tr);shown++;
+        }
+        const total=[...reasons.values()].reduce((a,b)=>a+b,0);
+        review.hidden=!total;
+        reviewSummary.textContent=total.toLocaleString()+' preserved Resources'+(total>shown?' (first '+shown+' shown)':'');
+        reviewReasons.textContent=[...reasons].sort((a,b)=>b[1]-a[1]).map(([reason,count])=>count.toLocaleString()+' '+reason).join(' · ');
+    }
     const refresh=root.querySelector('[data-cleanup-refresh]');
     const preview=root.querySelector('[data-cleanup-preview]');
     const apply=root.querySelector('[data-cleanup-apply]');
@@ -75,6 +103,7 @@
     function controls() {
         const busy=running||pending;
         region.disabled=busy;
+        missing.disabled=busy;
         refresh.disabled=busy||!state||state.ready||state.local;
         refresh.textContent=state&&['queued','importing'].includes(state.status)?'Resume '+region.options[region.selectedIndex].text:'Refresh '+region.options[region.selectedIndex].text;
         preview.disabled=busy||!state?.ready;
@@ -112,7 +141,7 @@
     }
     async function checkStatus() {
         scope=region.value;
-        ready=false;batch='';state=null;pending=true;
+        ready=false;batch='';state=null;pending=true;resetReview();
         status.textContent='Checking '+region.options[region.selectedIndex].text+'…';
         controls();
         try {
@@ -139,10 +168,11 @@
                 timer=setTimeout(step,1250);
                 return;
             }
-            const data=await request(mode,{cursor:String(cursor),batch});
+            const data=await request(mode,{cursor:String(cursor),batch,archive_missing:missing.checked?'1':'0'});
             batch=data.batch;
             cursor=Number(data.cursor);
             for (const key of Object.keys(totals)) totals[key]+=Number(data[key])||0;
+            addReview(data.preserved_rows);
             if (data.done) {
                 ready=mode==='preview'&&running;
                 stop((mode==='preview'?'Preview complete. Would be: ':'Cleanup complete. ')+summary());
@@ -185,7 +215,7 @@
         if (nextMode==='apply'&&!window.confirm('Apply cleanup to '+region.options[region.selectedIndex].text+'?')) return;
         mode=nextMode;
         if (mode==='preview') { batch=''; scope=region.value; }
-        ready=false;cursor=0;
+        ready=false;cursor=0;resetReview();
         totals={archived:0,reclassified:0,kept:0,preserved:0};
         running=true;
         status.textContent=mode==='preview'?'Scanning published Resources…':'Applying cleanup…';
@@ -193,6 +223,7 @@
         step();
     }
     region.addEventListener('change',checkStatus);
+    missing.addEventListener('change',()=>{ ready=false;batch='';resetReview();status.textContent='Preview cleanup with the selected option.';controls(); });
     refresh.addEventListener('click',startRefresh);
     preview.addEventListener('click',()=>start('preview'));
     apply.addEventListener('click',()=>start('apply'));

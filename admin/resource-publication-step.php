@@ -35,7 +35,7 @@ try {
     if ($mode!=='') {
         $cursor=filter_var($_POST['cursor'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
         if ($cursor===false) throw new InvalidArgumentException('Invalid cleanup cursor.');
-        $result=llama_osm_cleanup_step($db,$region,$cursor,$mode,(int)($admin['id'] ?? 0),(string)($_POST['batch'] ?? ''));
+        $result=llama_osm_cleanup_step($db,$region,$cursor,$mode,(int)($admin['id'] ?? 0),(string)($_POST['batch'] ?? ''),($_POST['archive_missing'] ?? '')==='1');
         osm_publication_reply(['ok'=>true]+$result);
     }
     $category=(string)($_POST['category'] ?? '');

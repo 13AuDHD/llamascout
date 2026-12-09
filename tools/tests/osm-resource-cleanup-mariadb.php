@@ -87,4 +87,13 @@ $reason->execute([$fountain]);$assert(str_starts_with($reason->fetchColumn(),'Au
 $reason->execute([$archived]);$assert($reason->fetchColumn()===null,'Manual archive has no automatic reason');
 $again=llama_osm_cleanup_step($db,$region,0,'apply',42,$batch);
 $assert($again['archived']===0 && $again['reclassified']===0,'Cleanup repeat safe');
+$reasons=array_column($again['preserved_rows'],'reason','id');
+$assert(($reasons[$missing] ?? '')==='Missing from refreshed source','Missing source reason visible');
+$assert(($reasons[$verified] ?? '')==='Verified Resource','Verification protection explained');
+$assert(($reasons[$photo] ?? '')==='Photos, hours or Scout contributions','Photo protection explained');
+$previewMissing=llama_osm_cleanup_step($db,$region,0,'preview',42,'',true);
+$assert($previewMissing['archived']===1 && $active($missing)===1,'Optional missing-source preview read-only');
+$applyMissing=llama_osm_cleanup_step($db,$region,0,'apply',42,$batch,true);
+$assert($applyMissing['archived']===1 && $active($missing)===0,'Explicit missing-source cleanup archives untouched record');
+foreach ([$edited,$verified,$photo,$submission,$manualService,$public] as $id) $assert($active($id)===1,'Second pass protects edited or qualifying record');
 echo "PASS: OSM cleanup preview, 100-row batches, retained IDs, archive provenance and manual protections.\n";
