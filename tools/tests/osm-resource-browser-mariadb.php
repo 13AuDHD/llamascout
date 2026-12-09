@@ -97,4 +97,8 @@ $assert(llama_osm_resource_inventory($db)['colorado']['job']['status']==='error'
 $assert(llama_pbf_services(['amenity'=>'sanitary_dump_station'])===['dump_station'],'Dump station');
 $assert(llama_pbf_services(['shop'=>'laundry','self_service'=>'no'])===[],'Non-self-service laundry exclusion');
 $assert(llama_pbf_services(['amenity'=>'fuel','fuel:propane'=>'yes'])===['fuel','propane'],'Multiple tagged services');
+llama_osm_resource_queue($db,['alaska','arizona']);
+$assert(llama_osm_browser_job($db,'arizona')['region']==='arizona','Scoped browser worker selects requested state only');
+$assert(llama_osm_browser_job($db,'hawaii')===null,'Scoped worker never falls through to another state');
+$assert(llama_osm_browser_step($db,$fetch,50000,false,'hawaii')['done']===true,'Empty scoped queue returns done without processing another state');
 echo "PASS: browser SQL queue, larger bounded row cursor, staged refresh, preservation of mapped areas, source-version protection.\n";

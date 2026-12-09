@@ -99,11 +99,15 @@ function llama_osm_browser_slice(string $buffer,int $offset,int $total,int $skip
     return ['offset'=>$offset+$pos,'row_offset'=>$nextSkip,'rows'=>$rows];
 }
 
-function llama_osm_browser_job(PDO $db): ?array
+function llama_osm_browser_job(PDO $db,string $region=''): ?array
 {
-    return $db->query("SELECT * FROM osm_resource_import_jobs
-        WHERE status='queued' OR (status='importing' AND import_mode='browser')
-        ORDER BY CASE WHEN status='importing' THEN 0 ELSE 1 END,updated_at,region LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($region!=='' && !isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
+    $stmt=$db->prepare("SELECT * FROM osm_resource_import_jobs
+        WHERE (status='queued' OR (status='importing' AND import_mode='browser'))"
+        .($region!==''?' AND region=?':'')."
+        ORDER BY CASE WHEN status='importing' THEN 0 ELSE 1 END,updated_at,region LIMIT 1");
+    $stmt->execute($region!==''?[$region]:[]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
 function llama_osm_browser_public(array $job): array
@@ -128,7 +132,7 @@ function llama_osm_browser_read_locked(PDO $db,array $job): array
     return $current;
 }
 
-function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null,bool $enforcePace=true): array
+function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null,bool $enforcePace=true,string $region=''): array
 {
     if (!llama_osm_resource_browser_ready($db)) throw new RuntimeException('Run the browser import SQL migration first.');
     $fetch ??= 'llama_osm_browser_range';
@@ -141,7 +145,7 @@ function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null
     if ((int)$lock->fetchColumn()!==1) throw new LlamaOsmBrowserRetry('Another import step is active; retry shortly.');
     $job=null;
     try {
-        $job=llama_osm_browser_job($db);
+        $job=llama_osm_browser_job($db,$region);
         if (!$job) return ['done'=>true];
         if ($enforcePace) {
             $elapsed=$db->query('SELECT TIMESTAMPDIFF(SECOND,MAX(updated_at),UTC_TIMESTAMP()) FROM osm_resource_import_jobs')->fetchColumn();
@@ -216,7 +220,7 @@ function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null
                 message='Point import complete; existing mapped areas retained' WHERE region=? AND batch_id=?")->execute([$region,$batch]);
         } else {
             $rows=$slice['rows'];
-            if ((int)$current['received_rows']+count($rows)>$maxRows) throw new RuntimeException('State exceeds the configured point import limit; existing data retained.');
+            if ((int)$current['received_rows']+count($rows)>$maxRows) throw new RuntimeException('State exceeds the configured '.number_format($maxRows).' point-record limit. Existing data retained.');
             // Single multi-row prepared INSERT per batch, not hundreds of
             // individual database round trips. The cursor and all rows still
             // commit together, and invalid/duplicate records still roll back.
