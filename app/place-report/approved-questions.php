@@ -362,6 +362,7 @@ function llama_place_report_approved_compound_questions(): array
         ],
         'place_gate_access' => [
             'label' => 'Place Gate Access',
+            'no_gate_label' => 'No entrance gate',
             'group' => 'operating',
             'page' => 'place',
             'accent_role' => 'place',
@@ -370,6 +371,19 @@ function llama_place_report_approved_compound_questions(): array
                 'place_gate_access_type' => ['role'=>'mode','label'=>'Access type'],
                 'place_gate_opening_time' => ['role'=>'start','label'=>'Opens'],
                 'place_gate_closing_time' => ['role'=>'end','label'=>'Closes'],
+            ],
+        ],
+        'approach_road_gate_access' => [
+            'label' => 'Approach Road Gate Access',
+            'no_gate_label' => 'No road gate',
+            'group' => 'vehicle_access',
+            'page' => 'place',
+            'accent_role' => 'place',
+            'components' => [
+                'approach_gate_present' => ['role'=>'presence','label'=>'Gated'],
+                'approach_gate_access_type' => ['role'=>'mode','label'=>'Access type'],
+                'approach_gate_opens' => ['role'=>'start','label'=>'Opens'],
+                'approach_gate_closes' => ['role'=>'end','label'=>'Closes'],
             ],
         ],
     ];

@@ -1255,14 +1255,16 @@ function llama_place_report_hours_range_card(array $data, array $componentFields
     return ['state'=>$state,'value'=>$parts?implode(' · ',$parts):$emptyLabel,'keys'=>$keys];
 }
 
-/** Normal entrance-gate access, not verified closure or live gate status. */
-function llama_place_report_gate_access_card(array $data, array $componentFields): array
+/** Documented gate access at the Place or on its approach road, not live gate status. */
+function llama_place_report_gate_access_card(array $data, array $componentFields, array $definition): array
 {
-    $presenceKey='place_entrance_gate';
-    $modeKey='place_gate_access_type';
+    $roles=[];
+    foreach ($definition['components'] as $key=>$component) $roles[$component['role']]=$key;
+    $presenceKey=$roles['presence'];
+    $modeKey=$roles['mode'];
     $presence=isset($componentFields[$presenceKey])
         ? llama_place_report_display_value($data,$presenceKey) : null;
-    if ($presence==='No') return ['state'=>'answered','value'=>'No entrance gate','keys'=>[$presenceKey]];
+    if ($presence==='No') return ['state'=>'answered','value'=>$definition['no_gate_label'],'keys'=>[$presenceKey]];
     if ($presence!=='Yes') return ['state'=>$presence==='Unknown'?'unknown':'unanswered',
         'value'=>$presence==='Unknown'?'Unknown':'Not provided','keys'=>$presence==='Unknown'?[$presenceKey]:[]];
     $keys=[$presenceKey];
@@ -1278,7 +1280,7 @@ function llama_place_report_gate_access_card(array $data, array $componentFields
     $raw=llama_place_report_get_path($data,(string)$componentFields[$modeKey]['storage']);
     if ($raw==='scheduled') {
         return llama_place_report_hours_range_card($data,$componentFields,
-            'place_gate_opening_time','place_gate_closing_time',$keys,'Scheduled hours; times not provided');
+            $roles['start'],$roles['end'],$keys,'Scheduled hours; times not provided');
     }
     if (!array_key_exists((string)$raw,(array)($componentFields[$modeKey]['options']??[]))) {
         return ['state'=>'unanswered','value'=>'Gated; access type not provided','keys'=>[$presenceKey]];

@@ -46,9 +46,11 @@ function llama_place_report_add_road_restriction_questions(callable $add): void
                 'always_open' => 'Always open',
                 'scheduled' => 'Scheduled hours',
                 'seasonally_closed' => 'Seasonally Closed',
+                'unlocked' => 'Gate unlocked',
                 'code_key' => 'Code or key required',
                 'staff' => 'Staff-controlled',
             ],
+            'help' => 'Choose Gate unlocked for a normally closed gate that authorized visitors can open themselves (for example, a livestock gate). Leave the gate as you found it.',
         ]);
     $scheduled = ['applicable_if' => [[
         'field' => 'approach_gate_access_type', 'operator' => 'equals', 'value' => 'scheduled',

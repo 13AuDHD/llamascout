@@ -443,7 +443,8 @@ $renderValue =
         if (!$isAccessLocked && $compoundDefinition!==null) {
             $summary=match ($compoundKey) {
                 'daily_operating_hours' => llama_place_report_daily_hours_card($placeReportData,$componentFields),
-                'place_gate_access' => llama_place_report_gate_access_card($placeReportData,$componentFields),
+                'place_gate_access', 'approach_road_gate_access' =>
+                    llama_place_report_gate_access_card($placeReportData,$componentFields,$compoundDefinition),
             };
             $state=$summary['state'];
             $value=$summary['value'];
