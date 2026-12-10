@@ -45,6 +45,7 @@ function llama_import_review_aliases(): array
         'max_trailer_length_feet'=>['max trailer length ft','maximum trailer length feet'],
         'parking_surface'=>['parking surface','driveway surface'],
         'site_accessible'=>['officially marked accessible site','ada site','site accessible'],
+        'hookup_electric_service'=>['electric hookup service','electrical hookup','electric service','amperage'],
         'hookup_water'=>['water hookup','water hookup at site'],
         'hookup_sewer'=>['sewer hookup','sewer hookup at site'],
         'reservation_required'=>['reservation required','reservations required'],
@@ -273,7 +274,8 @@ function llama_import_review_matches(PDO $db,array $candidate,array &$parents): 
 function llama_import_review_preview(PDO $db,array $preview): array
 {
     $parents=[];$out=[];$deadline=microtime(true)+3;
-    foreach (array_slice($preview['rows']??[],0,100) as $i=>$row) {
+    $limit=isset($preview['image_info'])?LLAMA_IMPORT_VISUAL_ROW_LIMIT:LLAMA_IMPORT_ROW_LIMIT;
+    foreach (array_slice($preview['rows']??[],0,$limit) as $i=>$row) {
         $candidate=llama_import_review_candidate($row);
         // Bounded per-request database work on shared hosting. Unchecked is
         // not the same as unmatched; show it explicitly in the review.

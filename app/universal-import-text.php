@@ -177,9 +177,19 @@ function llama_import_text_ai_payload(string $source): array
  * No tools, no retries, no publication. The provider body is never logged. */
 function llama_import_text_ai(PDO &$db,string $source): array
 {
+    $result=llama_import_ai_request($db,llama_import_text_ai_payload($source),100000);
+    if (!is_array($result['decoded']['records']??null) || !array_is_list($result['decoded']['records'])) {
+        throw new RuntimeException('AI extraction returned no usable result. Provider usage was recorded.');
+    }
+    return llama_import_text_rows($source,$result['decoded']['records'],'AI text')+['estimated_microusd'=>$result['estimated_microusd']];
+}
+
+/** Shared provider transport for text and visual extraction. */
+function llama_import_ai_request(PDO &$db,array $request,int $maxBytes): array
+{
     require_once __DIR__.'/research-scout-pilot.php';
-    $payload=json_encode(llama_import_text_ai_payload($source),JSON_THROW_ON_ERROR);
-    if (strlen($payload)>100000) throw new InvalidArgumentException('AI extraction exceeds the safe request size.');
+    $payload=json_encode($request,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
+    if (strlen($payload)>$maxBytes) throw new InvalidArgumentException('AI extraction exceeds the safe request size.');
     $key=llama_research_openai_key(app_config());
     if (!$key || !function_exists('curl_init')) throw new RuntimeException('OpenAI is unavailable; the free source preview is still available.');
     $curl=curl_init('https://api.openai.com/v1/responses');
@@ -216,8 +226,8 @@ function llama_import_text_ai(PDO &$db,string $source): array
         }
         if (count($text)!==1) throw new RuntimeException('Invalid response.');
         $decoded=json_decode($text[0],true,64,JSON_THROW_ON_ERROR);
-        if (!is_array($decoded['records']??null) || !array_is_list($decoded['records'])) throw new RuntimeException('Invalid candidates.');
-        return llama_import_text_rows($source,$decoded['records'],'AI text')+['estimated_microusd'=>$cost];
+        if (!is_array($decoded)) throw new RuntimeException('Invalid candidates.');
+        return ['decoded'=>$decoded,'estimated_microusd'=>$cost];
     } catch (Throwable $e) {
         if ($id!==null && !$settled && $db!==null) {
             try {llama_research_budget_finish($db,$id,null);} catch (Throwable $ignored) {}

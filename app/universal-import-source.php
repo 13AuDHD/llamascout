@@ -6,6 +6,7 @@ declare(strict_types=1);
 const LLAMA_IMPORT_SOURCE_BYTES = 5 * 1024 * 1024;
 const LLAMA_IMPORT_TEXT_LIMIT = 120000;
 const LLAMA_IMPORT_ROW_LIMIT = 100;
+const LLAMA_IMPORT_VISUAL_ROW_LIMIT = 300;
 
 function llama_import_source_url(string $raw): array
 {
@@ -63,7 +64,7 @@ function llama_import_source_fetch(string $raw): array
             CURLOPT_RESOLVE=>[$source['host'].':443:'.$ips[0]],
             CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>12,CURLOPT_ENCODING=>'',
             CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,
-            CURLOPT_HTTPHEADER=>['Accept: text/html,application/json,text/csv,application/pdf,application/xml,text/plain','User-Agent: LlamaScout-SourceReview/1.0'],
+            CURLOPT_HTTPHEADER=>['Accept: text/html,application/json,text/csv,application/pdf,application/xml,text/plain,image/png,image/jpeg,image/webp','User-Agent: LlamaScout-SourceReview/1.0'],
             CURLOPT_WRITEFUNCTION=>static function($handle,string $chunk) use (&$body,&$tooLarge):int {
                 if (strlen($body)+strlen($chunk)>LLAMA_IMPORT_SOURCE_BYTES) {
                     $tooLarge=true;return 0;
@@ -297,19 +298,36 @@ function llama_import_source_pdf(string $body): array
     }
 }
 
+/** Inspect raster headers without decoding full pixels on shared hosting. */
+function llama_import_source_image_info(string $body): ?array
+{
+    if ($body==='' || strlen($body)>LLAMA_IMPORT_SOURCE_BYTES) return null;
+    $info=@getimagesizefromstring($body);
+    if (!$info || !in_array($info['mime']??'',['image/png','image/jpeg','image/webp'],true)) return null;
+    $w=(int)$info[0];$h=(int)$info[1];
+    if ($w<1 || $h<1 || $w>6000 || $h>6000 || $w*$h>12000000) {
+        throw new InvalidArgumentException('Image exceeds 12 megapixels or 6000 pixels per side. Resize it before inspecting.');
+    }
+    return ['mime'=>$info['mime'],'width'=>$w,'height'=>$h];
+}
+
 function llama_import_source_inspect(string $body,string $label='',string $mime=''): array
 {
     if ($body==='' || strlen($body)>LLAMA_IMPORT_SOURCE_BYTES) throw new InvalidArgumentException('Select a nonempty source up to 5 MB.');
     $extension=strtolower(pathinfo((string)(parse_url($label,PHP_URL_PATH)??$label),PATHINFO_EXTENSION));
     $prefix=ltrim(substr($body,0,512),"\xEF\xBB\xBF \r\n\t");
-    if (str_starts_with($body,'%PDF-')) {$kind='PDF';$result=llama_import_source_pdf($body);}
+    $image=llama_import_source_image_info($body);
+    if ($image) {
+        $kind='Visual map';
+        $result=['rows'=>[],'warnings'=>[],'text'=>'','links'=>[],'image_info'=>$image];
+    } elseif (str_starts_with($body,'%PDF-')) {$kind='PDF';$result=llama_import_source_pdf($body);}
     elseif (str_starts_with($prefix,'{') || str_starts_with($prefix,'[') || in_array($extension,['json','geojson'],true) || str_contains($mime,'json')) {
         $kind='JSON / GIS';$result=llama_import_source_json(preg_replace('/^\xEF\xBB\xBF/','',$body));
     } elseif ($extension==='csv' || str_contains($mime,'text/csv')) {$kind='CSV';$result=llama_import_source_csv($body);}
     elseif ($extension==='kml' || str_contains($mime,'kml') || preg_match('/<kml(?:\s|>)/i',$prefix)) {$kind='KML';$result=llama_import_source_kml($body);}
     elseif (str_contains($mime,'text/html') || preg_match('/^(?:<!doctype html|<html|<head|<body|<div|<table|<p[\s>])/i',$prefix)) {$kind='Website';$result=llama_import_source_html($body);}
     else {
-        if (str_contains($body,"\0") || str_starts_with($body,"PK\x03\x04") || in_array($extension,['xlsx','xls','kmz','zip','pdf'],true)) {
+        if (str_contains($body,"\0") || str_starts_with($body,"PK\x03\x04") || in_array($extension,['xlsx','xls','kmz','zip','pdf','png','jpg','jpeg','webp','gif','svg','heic','heif'],true)) {
             throw new InvalidArgumentException('This binary format is not supported yet. Export spreadsheets to CSV, KMZ to KML, or paste document text.');
         }
         $kind='Text';$result=['rows'=>[],'warnings'=>strlen($body)>LLAMA_IMPORT_TEXT_LIMIT?['Text preview limit reached.']:[],'text'=>llama_import_source_text($body),'links'=>[]];
