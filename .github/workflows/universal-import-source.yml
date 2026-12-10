@@ -10,6 +10,9 @@ on:
       - 'app/universal-import-workspace.php'
       - 'app/universal-import-answers.php'
       - 'app/universal-import-bulk.php'
+      - 'app/universal-import-place.php'
+      - 'app/nps-place-import.php'
+      - 'tools/tests/universal-import-place.php'
       - 'tools/tests/universal-import-bulk.php'
       - 'tools/tests/universal-import-answers.php'
       - 'tools/tests/universal-import-coverage.php'
@@ -49,3 +52,5 @@ jobs:
           php tools/tests/universal-import-coverage.php
           php -l app/universal-import-bulk.php
           php tools/tests/universal-import-bulk.php
+          php -l app/universal-import-place.php
+          php tools/tests/universal-import-place.php

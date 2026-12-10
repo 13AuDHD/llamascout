@@ -127,15 +127,33 @@ function llama_nps_insert_place(PDO $db,array $plan,int $actor): int
 /** Shared reviewed campground publication; explicit provider identity. */
 function llama_official_campground_insert_place(PDO $db,array $plan,int $actor,string $provider,string $providerLabel): int
 {
+    $placeType=$plan['placeType']??'developed-campground';
+    if (!in_array($placeType,['developed-campground','dispersed-camping'],true)) throw new InvalidArgumentException('Unsupported official camping Place type.');
+    $placeId=llama_reviewed_external_place_insert($db,$plan,$actor,$provider,$providerLabel);
+    $id=$plan['source']['record_id'];
+    $facts=$plan['fields']['place_facility_facts'];
+    $facts['source_provider']=$providerLabel;
+    $facts['source_external_id']=$id;
+    $columns=array_keys($facts);
+    $q=$db->prepare('INSERT INTO place_facility_facts (place_id,'.implode(',',$columns).')
+        VALUES ('.implode(',',array_fill(0,count($columns)+1,'?')).')');
+    $q->execute(array_merge([$placeId],array_values($facts)));
+    return $placeId;
+}
+
+/** Shared external Place identity and provenance creation. Generic sources
+ * do not become official facility baselines. Caller owns the transaction. */
+function llama_reviewed_external_place_insert(PDO $db,array $plan,int $actor,string $provider,string $providerLabel): int
+{
     if (!$db->inTransaction()) throw new LogicException('Place transaction required.');
     $id=$plan['source']['record_id'];
-    $p=$plan['fields']['places']; $facts=$plan['fields']['place_facility_facts'];
-    $slug=moderation_unique_slug($db,$plan['name']);
+    $p=$plan['fields']['places'];
+    $slug=moderation_unique_slug($db,substr(moderation_slugify($plan['name']),0,170));
     $q=$db->prepare('INSERT INTO places (slug,name,type,status,status_changed_at,status_changed_by,
         source_type,created_by,description,public_latitude,public_longitude,latitude,longitude,city,state,published_at)
         VALUES (?,?,?, ?,CURRENT_TIMESTAMP,?, ?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)');
     $placeType=$plan['placeType']??'developed-campground';
-    if (!in_array($placeType,['developed-campground','dispersed-camping'],true)) throw new InvalidArgumentException('Unsupported official camping Place type.');
+    if (!isset(llama_place_report_place_types()[$placeType])) throw new InvalidArgumentException('Unsupported Place type.');
     $q->execute([$slug,$plan['name'],$placeType,'active',$actor,'external',$actor,
         $p['description'],$p['public_latitude'],$p['public_longitude'],$p['latitude'],$p['longitude'],$p['city'],$p['state']]);
     $placeId=(int)$db->lastInsertId();
@@ -145,16 +163,11 @@ function llama_official_campground_insert_place(PDO $db,array $plan,int $actor,s
     // the Place and all its facts.
     $q=$db->prepare('INSERT INTO place_external_sources (place_id,source_provider,source_type,source_external_id,source_url,synced_at)
         VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())');
-    $q->execute([$placeId,$provider,'campground',$id,$url]);
-    $facts['source_provider']=$providerLabel;
-    $facts['source_external_id']=$id;
-    $columns=array_keys($facts); // fixed keys from the canonical NPS fill mapper
-    $q=$db->prepare('INSERT INTO place_facility_facts (place_id,'.implode(',',$columns).')
-        VALUES ('.implode(',',array_fill(0,count($columns)+1,'?')).')');
-    $q->execute(array_merge([$placeId],array_values($facts)));
+    $sourceType=$provider==='universal'?'place':'campground';
+    $q->execute([$placeId,$provider,$sourceType,$id,$url]);
     $q=$db->prepare('INSERT INTO place_status_history (place_id,old_status,new_status,reason,changed_by)
         VALUES (?,NULL,?,?,?)');
-    $q->execute([$placeId,'active','Imported from '.$providerLabel.' campground '.$id.'.',$actor]);
+    $q->execute([$placeId,'active','Imported from '.$providerLabel.' '.$sourceType.' '.$id.'.',$actor]);
     return $placeId;
 }
 

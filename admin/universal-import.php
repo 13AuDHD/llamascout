@@ -8,12 +8,13 @@ require_once dirname(__DIR__).'/app/universal-import-visual.php';
 require_once dirname(__DIR__).'/app/universal-import-workspace.php';
 require_once dirname(__DIR__).'/app/universal-import-answers.php';
 require_once dirname(__DIR__).'/app/universal-import-bulk.php';
+require_once dirname(__DIR__).'/app/universal-import-place.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;
+$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;$placePlan=null;$createdPlaceId=0;
 $actor=(int)$adminUser['id'];
 $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
 $sourceId=(string)($_GET['source']??$_POST['source_id']??'');
@@ -27,7 +28,20 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
         }
-        if (in_array($action,['preview_bulk','publish_bulk'],true)) {
+        if (in_array($action,['preview_place','publish_place'],true)) {
+            $ref=(string)($_POST['new_place_ref']??'');
+            $type=(string)($_POST['new_place_type']??'');
+            $officialUrl=(string)($_POST['new_place_url']??'');
+            $database=db();
+            if ($action==='publish_place') {
+                $result=llama_import_place_create($database,$workspace,$actor,$ref,$type,$officialUrl,
+                    (string)($_POST['new_place_signature']??''),($_POST['new_place_confirm']??'')==='1',
+                    ($_POST['new_place_distinct']??'')==='1');
+                $createdPlaceId=$result['place_id'];
+                $notice=$result['created']?'Reviewed Place created. Continue with its Site inventory and approved answers.':'Source already linked. No duplicate Place created.';
+            }
+            $placePlan=llama_import_place_preview($database,$workspace,$ref,$type,$officialUrl);
+        } elseif (in_array($action,['preview_bulk','publish_bulk'],true)) {
             $placeId=filter_var($_POST['bulk_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             if (!$placeId) throw new InvalidArgumentException('Select the destination Place.');
             $database=db();
@@ -226,6 +240,64 @@ require __DIR__.'/_header.php';
 <?php if ($workspace['sources']): ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><h2>Review and apply answers</h2></header>
+    <details class="admin-panel"<?= $placePlan?' open':'' ?>>
+        <summary>Create new Place</summary>
+        <?php if ($createdPlaceId): ?>
+            <p><a href="/place.php?id=<?= (int)$createdPlaceId ?>">Open Place #<?= (int)$createdPlaceId ?></a> · Use this ID for Site and answer imports.</p>
+        <?php endif; ?>
+        <?php if ($placePlan): ?>
+            <p><strong><?= moderation_e($placePlan['name']) ?></strong> · <?= moderation_e(llama_place_report_place_types()[$placePlan['placeType']]) ?></p>
+            <p>Coordinates: <?= moderation_e(implode(', ',$placePlan['candidate']['coordinates'])) ?></p>
+            <p>City: <?= moderation_e($placePlan['fields']['places']['city']??'Not recorded') ?> · State: <?= moderation_e($placePlan['fields']['places']['state']??'Not recorded') ?></p>
+            <p>Source: <?= moderation_e($placePlan['source']['source_url']) ?> · <?= moderation_e($placePlan['original']['row']['location']) ?></p>
+            <?php if ($placePlan['linked']): ?>
+                <p>Already linked to <a href="/place.php?id=<?= (int)$placePlan['linked']['id'] ?>"><?= moderation_e($placePlan['linked']['name']) ?></a>. Existing status: <?= moderation_e($placePlan['linked']['status']) ?>.</p>
+            <?php else: ?>
+                <?php foreach ($placePlan['blockers'] as $blocker): ?><p role="alert"><?= moderation_e($blocker) ?></p><?php endforeach; ?>
+                <?php if ($placePlan['candidates']): ?>
+                    <h3>Possible existing Places</h3>
+                    <ul><?php foreach ($placePlan['candidates'] as $candidate): ?>
+                        <li><a href="/place.php?id=<?= (int)$candidate['id'] ?>"><?= moderation_e($candidate['name']) ?></a>
+                            · <?= moderation_e((string)$candidate['status']) ?> · <?= moderation_e((string)$candidate['state']) ?>
+                            · <?= moderation_e((string)$candidate['latitude'].', '.(string)$candidate['longitude']) ?></li>
+                    <?php endforeach; ?></ul>
+                <?php else: ?><p>No matches found by the bounded name and proximity check. Verify identity before creating.</p><?php endif; ?>
+                <?php if (!$placePlan['blockers']): ?>
+                    <form method="post" action="/universal-import.php" class="admin-form">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="new_place_ref" value="<?= moderation_e($placePlan['ref']) ?>">
+                        <input type="hidden" name="new_place_type" value="<?= moderation_e($placePlan['placeType']) ?>">
+                        <input type="hidden" name="new_place_url" value="<?= moderation_e($placePlan['source']['source_url']) ?>">
+                        <input type="hidden" name="new_place_signature" value="<?= moderation_e($placePlan['signature']) ?>">
+                        <?php if ($placePlan['candidates']): ?><label><input type="checkbox" name="new_place_distinct" value="1" required> I checked every possible match; this is a distinct Place.</label><?php endif; ?>
+                        <label><input type="checkbox" name="new_place_confirm" value="1" required> I verified the name, Place type, coordinates, listed city/state and source. Create an active Place.</label>
+                        <button class="admin-button" name="action" value="publish_place">Create reviewed Place</button>
+                    </form>
+                <?php endif; ?>
+            <?php endif; ?>
+            <a href="/universal-import.php">Choose another source record</a>
+        <?php else: ?>
+            <form method="post" action="/universal-import.php" class="admin-form">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <label>Source Place record
+                    <select name="new_place_ref" required>
+                        <option value="">Choose a record</option>
+                        <?php foreach ($workspace['sources'] as $id=>$saved): ?>
+                            <?php foreach ($saved['rows'] as $i=>$row): if (($row['kind']??'')!=='place') continue; ?>
+                                <option value="<?= moderation_e($id.':'.$i) ?>"><?= moderation_e($row['name'].' · '.$saved['label']) ?></option>
+                            <?php endforeach; ?>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label>Verified Place type <select name="new_place_type" required><option value="">Choose type</option>
+                    <?php foreach (llama_place_report_place_types() as $id=>$label): ?><option value="<?= moderation_e($id) ?>"><?= moderation_e($label) ?></option><?php endforeach; ?>
+                </select></label>
+                <label>Source website or document URL <input name="new_place_url" type="url" maxlength="1000" required></label>
+                <p>A source record must contain a complete coordinate pair. Other facts and Site records are reviewed separately; no Sites or prices are fabricated from totals.</p>
+                <button class="admin-button" name="action" value="preview_place">Review new Place</button>
+            </form>
+        <?php endif; ?>
+    </details>
     <details class="admin-panel"<?= $bulkPlan?' open':'' ?>>
         <summary>Bulk Site answers</summary>
         <?php if ($bulkPlan): ?>
