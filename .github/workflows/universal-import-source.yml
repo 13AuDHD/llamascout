@@ -5,6 +5,8 @@ on:
     paths:
       - 'app/universal-import-source.php'
       - 'app/universal-import-review.php'
+      - 'app/universal-import-text.php'
+      - 'tools/tests/universal-import-text.php'
       - 'app/place-report/**'
       - 'tools/tests/universal-import-review.php'
       - 'admin/universal-import.php'
@@ -27,3 +29,5 @@ jobs:
           php tools/tests/universal-import-source.php
           php -l app/universal-import-review.php
           php tools/tests/universal-import-review.php
+          php -l app/universal-import-text.php
+          php tools/tests/universal-import-text.php

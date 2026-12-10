@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
 require_once dirname(__DIR__).'/app/universal-import-source.php';
 require_once dirname(__DIR__).'/app/universal-import-review.php';
+require_once dirname(__DIR__).'/app/universal-import-text.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
@@ -30,7 +31,30 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         } else {
             $preview=llama_import_source_inspect($pasted,'Pasted text');
         }
-        $review=llama_import_review_preview(db(),$preview);
+        $database=db();
+        if ($preview['text']!=='') {
+            $extracted=llama_import_text_labelled($preview['text']);
+            if (($_POST['ai_extract']??'')==='1') {
+                try {
+                    $ai=llama_import_text_ai($database,$preview['text']);
+                    if ($extracted['rows'] && $ai['rows']) $preview['warnings'][]='Free and AI text candidates may overlap. Review before importing.';
+                    $extracted['rows']=array_merge($extracted['rows'],$ai['rows']);
+                    $extracted['warnings']=array_merge($extracted['warnings'],$ai['warnings']);
+                    $preview['warnings'][]='Estimated AI charge: USD '.number_format($ai['estimated_microusd']/1000000,4).'.';
+                } catch (Throwable $e) {
+                    $preview['warnings'][]=$e instanceof RuntimeException || $e instanceof InvalidArgumentException
+                        ? $e->getMessage() : 'AI extraction unavailable; free preview retained.';
+                }
+            }
+            if ($preview['rows'] && $extracted['rows']) $preview['warnings'][]='Structured and text candidates may overlap; reconcile them before publication.';
+            $all=array_merge($preview['rows'],$extracted['rows']);
+            if (count($all)>LLAMA_IMPORT_ROW_LIMIT) $preview['warnings'][]='Combined record limit reached.';
+            $preview['rows']=array_slice($all,0,LLAMA_IMPORT_ROW_LIMIT);
+            $preview['warnings']=array_merge($preview['warnings'],$extracted['warnings']);
+        } elseif (($_POST['ai_extract']??'')==='1') {
+            $preview['warnings'][]='No extracted text to send to AI. No AI request made.';
+        }
+        $review=llama_import_review_preview($database,$preview);
     } catch (InvalidArgumentException|RuntimeException $e) {
         $error=$e->getMessage();
     } catch (Throwable $e) {
@@ -48,9 +72,11 @@ require __DIR__.'/_header.php';
         <label>Website or dataset URL <input name="source_url" type="url" maxlength="2048" value="<?= moderation_e($url) ?>" placeholder="https://"></label>
         <label>Or upload a file <input name="source_file" type="file" accept=".pdf,.csv,.json,.geojson,.kml,.html,.htm,.txt"></label>
         <label>Or paste source text <textarea name="source_text" rows="5" maxlength="<?= LLAMA_IMPORT_TEXT_LIMIT ?>"><?= moderation_e(mb_strcut($pasted,0,LLAMA_IMPORT_TEXT_LIMIT,'UTF-8')) ?></textarea></label>
+        <label><input type="checkbox" name="ai_extract" value="1"> Use AI to extract additional facts from source text (optional)</label>
+        <small>One request only; uses the existing Research Scout budget and reserves $0.27 before sending (not the estimated actual charge). Up to 30 KB of text per AI pass. Only send public or authorized source material.</small>
         <button class="admin-button" type="submit">Inspect source</button>
     </form>
-    <p>Read-only preview. Maximum 5 MB, 100 source records, or 30 PDF pages. No AI calls or published record changes.</p>
+    <p>Read-only preview. Maximum 5 MB, 100 source records, or 30 PDF pages. Free unless AI extraction is selected. No published record changes.</p>
     <div class="admin-user-form-actions">
         <a class="admin-button is-secondary" href="/ridb-import.php">RIDB</a>
         <a class="admin-button is-secondary" href="/nps-place-import.php">NPS</a>
@@ -63,7 +89,7 @@ require __DIR__.'/_header.php';
     <p><?= moderation_e($preview['label']) ?></p>
     <p><?= count($preview['rows']) ?> structured records · <?= count($preview['links']) ?> relevant links</p>
     <?php foreach ($preview['warnings'] as $warning): ?><p role="status"><?= moderation_e($warning) ?></p><?php endforeach; ?>
-    <?php if (!$preview['rows']): ?><p>No structured inventory rows extracted. Review the source text and links below. Unstructured inventory and facts will need a later extraction step.</p><?php endif; ?>
+    <?php if (!$preview['rows']): ?><p>No inventory candidates extracted. Review the source text and links below, or try optional AI extraction with a smaller text section.</p><?php endif; ?>
     <?php foreach ($preview['rows'] as $i=>$row): ?>
         <details class="admin-panel">
             <summary><?= moderation_e($row['name']!==''?$row['name']:'Source record '.($i+1)) ?> · <?= moderation_e(ucfirst($row['kind'])) ?></summary>
@@ -105,6 +131,11 @@ require __DIR__.'/_header.php';
                     <?php foreach ($candidate['held'] as $held): ?><dt><?= moderation_e($held['column']) ?></dt><dd><?= moderation_e($held['raw']) ?> <small><?= moderation_e($held['reason']) ?></small></dd><?php endforeach; ?>
                 </dl></details><?php endif; ?>
             <?php endif; ?>
+            <?php if (!empty($row['text_evidence'])): ?><details open><summary>Exact source excerpts</summary><dl>
+                <?php foreach ($row['text_evidence'] as $key=>$quotes): ?><dt><?= moderation_e((string)$key) ?></dt>
+                    <?php foreach (array_unique($quotes) as $quote): ?><dd><?= moderation_e($quote) ?></dd><?php endforeach; ?>
+                <?php endforeach; ?>
+            </dl></details><?php endif; ?>
             <details><summary>Original source record</summary><dl><?php foreach ($row['fields'] as $key=>$value): ?>
                 <dt><?= moderation_e((string)$key) ?></dt><dd><?= moderation_e($value) ?></dd>
             <?php endforeach; ?></dl></details>
