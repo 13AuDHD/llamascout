@@ -418,3 +418,24 @@ foreach ([[],[$selectionOne],[$selectionOne,$selectionDuplicate],
 }
 verify(count(llama_nps_combine_selection([$selectionOne,$selectionTwo],1)['items'])===2,'Two distinct sources accepted');
 echo "PASS: NPS comparison selection preflight\n";
+
+
+// The universal source creates only reviewed identity and provenance through
+// the same shared external Place publisher, not an official facility baseline.
+require_once dirname(__DIR__,2).'/app/universal-import-place.php';
+$universal=llama_import_source_inspect("name,type,latitude,longitude,state\nCypress Universal Camp,camping area,29.1234567,-81.2345678,FL\n",'camp.csv');
+$work=llama_import_workspace_add(llama_import_workspace_load(null,1),$universal);
+$ref=$work['id'].':0';$work=$work['workspace'];$url='https://example.com/camp-directory';
+$plan=llama_import_place_preview($db,$work,$ref,'camping-area',$url);
+verify(!$plan['linked'] && !$plan['blockers'] && !$plan['candidates'],'New universal identity is eligible.');
+$new=llama_import_place_create($db,$work,1,$ref,'camping-area',$url,$plan['signature'],true,false);
+$id=(int)$new['place_id'];
+verify($new['created'] && $db->query('SELECT type FROM places WHERE id='.$id)->fetchColumn()==='camping-area','Universal Place published via shared core.');
+verify((int)$db->query('SELECT COUNT(*) FROM place_facility_facts WHERE place_id='.$id)->fetchColumn()===0,'Generic source is not official baseline.');
+verify($db->query("SELECT source_provider FROM place_external_sources WHERE place_id=".$id)->fetchColumn()==='universal','Durable source identity.');
+verify($db->query("SELECT source_type FROM place_external_sources WHERE place_id=".$id)->fetchColumn()==='place','Generic Place source is not falsely labeled campground.');
+$retry=llama_import_place_create($db,$work,1,$ref,'camping-area',$url,$plan['signature'],true,false);
+verify(!$retry['created'] && $retry['place_id']===$id,'Retry cannot duplicate Place.');
+$duplicate=llama_import_place_preview($db,$work,$ref,'camping-area','https://example.com/another-source');
+verify($duplicate['blockers']!==[],'Other source describing same name and coordinates blocked.');
+echo "PASS: Universal Place creation, source link, replay and duplicate protection on MariaDB.\n";
