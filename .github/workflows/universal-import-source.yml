@@ -8,6 +8,8 @@ on:
       - 'app/universal-import-text.php'
       - 'app/universal-import-visual.php'
       - 'app/universal-import-workspace.php'
+      - 'app/universal-import-answers.php'
+      - 'tools/tests/universal-import-answers.php'
       - 'tools/tests/universal-import-workspace.php'
       - 'tools/tests/universal-import-visual.php'
       - 'tools/tests/universal-import-text.php'
@@ -39,3 +41,5 @@ jobs:
           php tools/tests/universal-import-visual.php
           php -l app/universal-import-workspace.php
           php tools/tests/universal-import-workspace.php
+          php -l app/universal-import-answers.php
+          php tools/tests/universal-import-answers.php

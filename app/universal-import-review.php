@@ -176,7 +176,7 @@ function llama_import_review_candidate(array $row): array
                 }
             }
             if ($invalid || count($values)!==1) {
-                foreach ($evidence as $item) $held[]=$item+['reason'=>'Conflicting or invalid evidence for '.$field['label']];
+                foreach ($evidence as $item) $held[]=$item+['key'=>$key,'reason'=>'Conflicting or invalid evidence for '.$field['label']];
                 continue;
             }
             $answers[$key]=['label'=>$field['label'],'value'=>reset($values),'evidence'=>array_values($evidence)];
