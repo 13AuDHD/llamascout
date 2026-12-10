@@ -4,17 +4,19 @@ require_once dirname(__DIR__).'/app/bootstrap.php';
 require_once dirname(__DIR__).'/app/universal-import-source.php';
 require_once dirname(__DIR__).'/app/universal-import-review.php';
 require_once dirname(__DIR__).'/app/universal-import-text.php';
+require_once dirname(__DIR__).'/app/universal-import-visual.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$preview=null;$review=[];$url='';$pasted='';
+$error='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
         $url=trim((string)($_POST['source_url']??''));
         $pasted=(string)($_POST['source_text']??'');
+        $mapParent=llama_import_source_text((string)($_POST['map_parent']??''),200);
         $file=$_FILES['source_file']??null;
         $hasFile=is_array($file) && ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
         if ((int)($url!=='')+(int)(trim($pasted)!=='')+(int)$hasFile!==1) throw new InvalidArgumentException('Choose exactly one source: URL, file or pasted text.');
@@ -32,7 +34,23 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $preview=llama_import_source_inspect($pasted,'Pasted text');
         }
         $database=db();
-        if ($preview['text']!=='') {
+        if (isset($preview['image_info'])) {
+            if (($_POST['ai_extract']??'')==='1') {
+                try {
+                    $visual=llama_import_visual_ai($database,$body??$source['body'],$mapParent);
+                    $preview['rows']=$visual['rows'];
+                    $preview['warnings']=array_merge($preview['warnings'],$visual['warnings']);
+                    $preview['visual_summary']=$visual['visual_summary'];
+                    $preview['visual_notes']=$visual['visual_notes'];
+                    $preview['warnings'][]='Estimated AI charge: USD '.number_format($visual['estimated_microusd']/1000000,4).'.';
+                } catch (Throwable $e) {
+                    $preview['warnings'][]=$e instanceof RuntimeException || $e instanceof InvalidArgumentException
+                        ? $e->getMessage() : 'Visual extraction unavailable; image metadata retained.';
+                }
+            } else {
+                $preview['warnings'][]='Image recognized. Enable optional AI extraction to read map symbols and labels. No paid request was made.';
+            }
+        } elseif ($preview['text']!=='') {
             $extracted=llama_import_text_labelled($preview['text']);
             if (($_POST['ai_extract']??'')==='1') {
                 try {
@@ -70,13 +88,14 @@ require __DIR__.'/_header.php';
     <form method="post" enctype="multipart/form-data" class="admin-form" action="/universal-import.php">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <label>Website or dataset URL <input name="source_url" type="url" maxlength="2048" value="<?= moderation_e($url) ?>" placeholder="https://"></label>
-        <label>Or upload a file <input name="source_file" type="file" accept=".pdf,.csv,.json,.geojson,.kml,.html,.htm,.txt"></label>
+        <label>Or upload a file <input name="source_file" type="file" accept=".pdf,.csv,.json,.geojson,.kml,.html,.htm,.txt,.png,.jpg,.jpeg,.webp"></label>
         <label>Or paste source text <textarea name="source_text" rows="5" maxlength="<?= LLAMA_IMPORT_TEXT_LIMIT ?>"><?= moderation_e(mb_strcut($pasted,0,LLAMA_IMPORT_TEXT_LIMIT,'UTF-8')) ?></textarea></label>
-        <label><input type="checkbox" name="ai_extract" value="1"> Use AI to extract additional facts from source text (optional)</label>
-        <small>One request only; uses the existing Research Scout budget and reserves $0.27 before sending (not the estimated actual charge). Up to 30 KB of text per AI pass. Only send public or authorized source material.</small>
+        <label>Parent Place (optional for campground maps) <input name="map_parent" maxlength="200" value="<?= moderation_e($mapParent) ?>" placeholder="Exact campground name"></label>
+        <label><input type="checkbox" name="ai_extract" value="1"> Use AI to extract information from source text or map images (optional)</label>
+        <small>One request only; uses the existing Research Scout budget and reserves $0.27 before sending (not the estimated actual charge). Up to 30 KB of text or one map image per AI pass. Only send public or authorized source material.</small>
         <button class="admin-button" type="submit">Inspect source</button>
     </form>
-    <p>Read-only preview. Maximum 5 MB, 100 source records, or 30 PDF pages. Free unless AI extraction is selected. No published record changes.</p>
+    <p>Read-only preview. Maximum 5 MB, 100 structured records, 30 PDF pages or 250 visual Site candidates plus 50 features. Free unless AI extraction is selected. No published record changes.</p>
     <div class="admin-user-form-actions">
         <a class="admin-button is-secondary" href="/ridb-import.php">RIDB</a>
         <a class="admin-button is-secondary" href="/nps-place-import.php">NPS</a>
@@ -89,6 +108,16 @@ require __DIR__.'/_header.php';
     <p><?= moderation_e($preview['label']) ?></p>
     <p><?= count($preview['rows']) ?> structured records · <?= count($preview['links']) ?> relevant links</p>
     <?php foreach ($preview['warnings'] as $warning): ?><p role="status"><?= moderation_e($warning) ?></p><?php endforeach; ?>
+    <?php if (isset($preview['image_info'])): ?>
+        <p>Image: <?= (int)$preview['image_info']['width'] ?> × <?= (int)$preview['image_info']['height'] ?> pixels</p>
+        <?php if (!empty($preview['visual_summary'])): ?>
+            <h3>Proposed Site inventory (verify against map)</h3>
+            <dl><?php foreach ($preview['visual_summary'] as $legend=>$count): ?><dt><?= moderation_e((string)$legend) ?></dt><dd><?= (int)$count ?> Sites</dd><?php endforeach; ?></dl>
+        <?php endif; ?>
+        <?php if (!empty($preview['visual_notes'])): ?><h3>Map rules and other observations (review)</h3><ul>
+            <?php foreach ($preview['visual_notes'] as $note): ?><li><?= moderation_e($note) ?></li><?php endforeach; ?>
+        </ul><?php endif; ?>
+    <?php endif; ?>
     <?php if (!$preview['rows']): ?><p>No inventory candidates extracted. Review the source text and links below, or try optional AI extraction with a smaller text section.</p><?php endif; ?>
     <?php foreach ($preview['rows'] as $i=>$row): ?>
         <details class="admin-panel">
@@ -131,6 +160,7 @@ require __DIR__.'/_header.php';
                     <?php foreach ($candidate['held'] as $held): ?><dt><?= moderation_e($held['column']) ?></dt><dd><?= moderation_e($held['raw']) ?> <small><?= moderation_e($held['reason']) ?></small></dd><?php endforeach; ?>
                 </dl></details><?php endif; ?>
             <?php endif; ?>
+            <?php if (!empty($row['visual_evidence'])): ?><p>Unverified map evidence: <?= moderation_e($row['visual_evidence']) ?></p><?php endif; ?>
             <?php if (!empty($row['text_evidence'])): ?><details open><summary>Exact source excerpts</summary><dl>
                 <?php foreach ($row['text_evidence'] as $key=>$quotes): ?><dt><?= moderation_e((string)$key) ?></dt>
                     <?php foreach (array_unique($quotes) as $quote): ?><dd><?= moderation_e($quote) ?></dd><?php endforeach; ?>
