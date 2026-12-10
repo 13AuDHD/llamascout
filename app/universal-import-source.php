@@ -111,10 +111,6 @@ function llama_import_source_row(array $data,string $location): array
     }
     $normalized=[];
     foreach ($fields as $k=>$v) $normalized[strtolower(preg_replace('/[^a-zA-Z0-9]/','',$k)??'')]=$v;
-    $name='';
-    foreach (['campgroundname','campingareaname','campingname','sitename','resourcename','facilityname','name','title','siteid','sitenumber','campsite','site','campground','campname','propertyname','locationname','location','label'] as $key) {
-        if (isset($normalized[$key])) {$name=$normalized[$key];break;}
-    }
     $kind='unclassified';
     $type=strtolower($normalized['recordtype']??$normalized['featuretype']??$normalized['sitetype']??$normalized['type']??$normalized['campingtype']??'');
     if (preg_match('/^(?:campsite|tent site|rv site|group site|parking space|individual site)$/',$type)) $kind='site';
@@ -122,6 +118,16 @@ function llama_import_source_row(array $data,string $location): array
     elseif (preg_match('/^(?:dump station|restroom|toilet|potable water|water station|shower|laundry|resource)$/',$type)) $kind='resource';
     // An explicitly named/numbered campsite still needs a parent review.
     elseif (isset($normalized['sitenumber']) || isset($normalized['campsite'])) $kind='site';
+    // Child records must not inherit their parent's name as their identity.
+    $nameKeys=match($kind) {
+        'site'=>['sitename','sitenumber','sitecode','siteidentifier','campsitenumber','campsite','siteid','site','name','title','label'],
+        'resource'=>['resourcename','facilityname','name','title','label'],
+        default=>['campgroundname','campingareaname','campingname','name','title','campground','campname','propertyname','locationname','location','label','sitename'],
+    };
+    $name='';
+    foreach ($nameKeys as $key) {
+        if (isset($normalized[$key])) {$name=$normalized[$key];break;}
+    }
     return ['location'=>$location,'name'=>$name,'kind'=>$kind,'fields'=>$fields];
 }
 

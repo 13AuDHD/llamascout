@@ -2,12 +2,13 @@
 declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
 require_once dirname(__DIR__).'/app/universal-import-source.php';
+require_once dirname(__DIR__).'/app/universal-import-review.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$preview=null;$url='';$pasted='';
+$error='';$preview=null;$review=[];$url='';$pasted='';
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
@@ -29,6 +30,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         } else {
             $preview=llama_import_source_inspect($pasted,'Pasted text');
         }
+        $review=llama_import_review_preview(db(),$preview);
     } catch (InvalidArgumentException|RuntimeException $e) {
         $error=$e->getMessage();
     } catch (Throwable $e) {
@@ -66,9 +68,46 @@ require __DIR__.'/_header.php';
         <details class="admin-panel">
             <summary><?= moderation_e($row['name']!==''?$row['name']:'Source record '.($i+1)) ?> · <?= moderation_e(ucfirst($row['kind'])) ?></summary>
             <p><?= moderation_e($row['location']) ?></p>
-            <dl><?php foreach ($row['fields'] as $key=>$value): ?>
+            <?php if (isset($review[$i])): $candidate=$review[$i]; $match=$candidate['match']; ?>
+                <?php if ($candidate['parent']!==''): ?><p>Source Parent Place: <?= moderation_e($candidate['parent']) ?></p><?php endif; ?>
+                <?php foreach ($candidate['warnings'] as $warning): ?><p role="status"><?= moderation_e($warning) ?></p><?php endforeach; ?>
+                <h3><?= count($candidate['answers']) ?> mapped answers</h3>
+                <?php if ($candidate['answers']): ?><dl>
+                    <?php foreach ($candidate['answers'] as $answer): ?>
+                        <dt><?= moderation_e($answer['label']) ?></dt>
+                        <dd><?= moderation_e(is_bool($answer['value'])?($answer['value']?'Yes':'No'):(is_scalar($answer['value'])?(string)$answer['value']:json_encode($answer['value']))) ?>
+                            <small>Source: <?= moderation_e(implode('; ',array_map(static fn($item)=>$item['column'].': '.$item['raw'],$answer['evidence']))) ?></small></dd>
+                    <?php endforeach; ?>
+                </dl><?php endif; ?>
+                <?php if ($candidate['coordinates']): ?><p>Source coordinates: <?= moderation_e(implode(', ',$candidate['coordinates'])) ?></p><?php endif; ?>
+                <?php if ($candidate['resource']): ?><p>Resource: <?= moderation_e($candidate['resource']['label']) ?><?= $candidate['resource']['service'] ? ' · '.moderation_e(llama_resource_service_types()[$candidate['resource']['service']]) : ' · Service requires review' ?></p><?php endif; ?>
+                <h3>Existing inventory</h3>
+                <p><?= moderation_e(match($match['state']) {
+                    'possible_match'=>'Possible existing records; verify identity before importing.',
+                    'no_candidate'=>'No candidate found by this limited lookup. Not proof that this is new.',
+                    'parent_required'=>'Parent Place required before matching.',
+                    'parent_review'=>'Parent Place not uniquely matched.',
+                    'identity_required'=>'Source identity needs review.',
+                    'classification_required'=>'Classification needs review.',
+                    default=>'Not checked within this request budget.',
+                }) ?></p>
+                <?php foreach ($match['parents']??[] as $parent): ?><p>Parent candidate: <a href="/place.php?id=<?= (int)$parent['id'] ?>"><?= moderation_e($parent['name']) ?></a></p><?php endforeach; ?>
+                <?php if ($match['rows']): ?><ul>
+                    <?php foreach ($match['rows'] as $existing): ?>
+                        <li><?php if ($candidate['kind']==='place'): ?><a href="/place.php?id=<?= (int)$existing['id'] ?>"><?= moderation_e($existing['name']) ?></a>
+                        <?php elseif ($candidate['kind']==='resource'): ?><a href="/resources.php?id=<?= (int)$existing['id'] ?>"><?= moderation_e($existing['name']) ?></a>
+                        <?php else: ?>Site <?= moderation_e((string)($existing['site_code']??$existing['name'])) ?> (ID <?= (int)$existing['id'] ?>)
+                        <?php endif; ?> · <?= moderation_e((string)($existing['status']??(!empty($existing['is_active'])?'Active':'Inactive'))) ?></li>
+                    <?php endforeach; ?>
+                </ul><?php endif; ?>
+                <?php if (!empty($match['truncated'])): ?><p>Additional possible matches exist. Reconcile manually.</p><?php endif; ?>
+                <?php if ($candidate['held']): ?><details><summary><?= count($candidate['held']) ?> source observations held for review</summary><dl>
+                    <?php foreach ($candidate['held'] as $held): ?><dt><?= moderation_e($held['column']) ?></dt><dd><?= moderation_e($held['raw']) ?> <small><?= moderation_e($held['reason']) ?></small></dd><?php endforeach; ?>
+                </dl></details><?php endif; ?>
+            <?php endif; ?>
+            <details><summary>Original source record</summary><dl><?php foreach ($row['fields'] as $key=>$value): ?>
                 <dt><?= moderation_e((string)$key) ?></dt><dd><?= moderation_e($value) ?></dd>
-            <?php endforeach; ?></dl>
+            <?php endforeach; ?></dl></details>
         </details>
     <?php endforeach; ?>
     <?php if ($preview['links']): ?>
@@ -81,7 +120,7 @@ require __DIR__.'/_header.php';
         <h3>Extracted text</h3>
         <textarea readonly rows="18" style="width:100%;max-width:100%;"><?= moderation_e($preview['text']) ?></textarea>
     <?php endif; ?>
-    <p>Nothing has been imported. Source rows are not yet validated against the canonical questionnaire or matched to existing records.</p>
+    <p>Nothing has been imported. Candidate answers are validated against the canonical field types and scopes. Dependencies, conflicts with current answers, identity and publication still require review. Inventory lookup is limited to the first 30 records and a short request budget.</p>
 </section>
 <?php endif; ?>
 <?php require __DIR__.'/_footer.php'; ?>
