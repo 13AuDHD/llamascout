@@ -456,3 +456,32 @@ verify(!$again['created'] && $again['resource_id']===$rid,'Resource retry idempo
 $other=llama_import_resource_preview($db,$rw,$rr,0,'dump_station',['dump_station'],'https://example.com/other-map');
 verify($other['blockers']!==[],'Duplicate Resource on another source held.');
 echo "PASS: Universal Resource creation, provenance, readback and duplicate protection on MariaDB.\n";
+
+
+require_once dirname(__DIR__,2).'/app/universal-import-pricing.php';
+$db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES ('universal-rate-fixture','Universal Rate Camp','developed-campground','active',29.1,-81.5)");
+$pricePlace=(int)$db->lastInsertId();
+$db->exec("INSERT INTO place_campsites (id,place_id,is_active,site_code,site_name) VALUES (9902,".$pricePlace.",1,'01','01'),(9903,".$pricePlace.",1,'02','02')");
+$rateSource=llama_import_source_inspect("site number,nightly rate,currency,parent campground\n01,35,USD,Universal Rate Camp\n02,50,USD,Universal Rate Camp\n",'rates.csv');
+$rateWork=llama_import_workspace_add(llama_import_workspace_load(null,1),$rateSource)['workspace'];
+$ratePlan=llama_import_rate_preview($db,$rateWork,$pricePlace);
+verify(count($ratePlan['rates'])===2,'Explicit two Site rates ready.');
+$rateBy=array_column($ratePlan['rates'],null,'name');
+verify($rateBy['Site 01']['status']==='ready','Initial rate eligible.');
+llama_import_rate_publish($db,$rateWork,1,$pricePlace,$rateBy['Site 01']['id'],'https://example.com/rates',$ratePlan['version'],true);
+$rateDoc=llama_pricing_document($db,['id'=>$pricePlace]);
+verify(llama_pricing_for_site($rateDoc,['id'=>9902],'2026-12-09')['amount']===35.0 && llama_pricing_for_site($rateDoc,['id'=>9903],'2026-12-09')['state']==='unknown','Canonical readback limits rate to selected Site.');
+$ratePlan=llama_import_rate_preview($db,$rateWork,$pricePlace);
+$rateBy=array_column($ratePlan['rates'],null,'name');
+verify($rateBy['Site 01']['status']==='already imported' && $rateBy['Site 02']['status']==='ready','Disjoint price remains eligible.');
+llama_import_rate_publish($db,$rateWork,1,$pricePlace,$rateBy['Site 02']['id'],'https://example.com/rates',$ratePlan['version'],true);
+verify(count(llama_pricing_document($db,['id'=>$pricePlace])['rows'])===2,'Both distinct Site rates preserved.');
+echo "PASS: Universal rate publication, exact Site coverage and disjoint append on MariaDB.\n";
+
+
+// Exercise the old flat-fee guard as well as the canonical-only schema above.
+$db->exec("ALTER TABLE place_rules ADD fee DECIMAL(10,2) NULL");
+$db->exec("UPDATE place_rules SET fee=0 WHERE place_id=".$pricePlace);
+$legacyPlan=llama_import_rate_preview($db,$rateWork,$pricePlace);
+foreach ($legacyPlan['rates'] as $rate) verify($rate['status']==='existing pricing or legacy fee requires manual review','Explicit legacy zero fee blocks import.');
+echo "PASS: optional legacy fee column and recorded zero protection on MariaDB.\n";

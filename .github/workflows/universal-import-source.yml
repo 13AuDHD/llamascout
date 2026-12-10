@@ -12,6 +12,9 @@ on:
       - 'app/universal-import-bulk.php'
       - 'app/universal-import-place.php'
       - 'app/universal-import-resource.php'
+      - 'app/universal-import-pricing.php'
+      - 'admin/partials/universal-import-pricing.php'
+      - 'tools/tests/universal-import-pricing.php'
       - 'admin/partials/universal-import-resource.php'
       - 'tools/tests/universal-import-resource.php'
       - 'app/nps-place-import.php'
@@ -60,3 +63,6 @@ jobs:
           php -l app/universal-import-resource.php
           php -l admin/partials/universal-import-resource.php
           php tools/tests/universal-import-resource.php
+          php -l app/universal-import-pricing.php
+          php -l admin/partials/universal-import-pricing.php
+          php tools/tests/universal-import-pricing.php
