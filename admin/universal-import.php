@@ -10,12 +10,13 @@ require_once dirname(__DIR__).'/app/universal-import-answers.php';
 require_once dirname(__DIR__).'/app/universal-import-bulk.php';
 require_once dirname(__DIR__).'/app/universal-import-place.php';
 require_once dirname(__DIR__).'/app/universal-import-resource.php';
+require_once dirname(__DIR__).'/app/universal-import-pricing.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;$placePlan=null;$createdPlaceId=0;$resourcePlan=null;$createdResourceId=0;
+$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;$placePlan=null;$createdPlaceId=0;$resourcePlan=null;$createdResourceId=0;$pricingPlan=null;
 $actor=(int)$adminUser['id'];
 $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
 $sourceId=(string)($_GET['source']??$_POST['source_id']??'');
@@ -29,7 +30,17 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
         }
-        if (in_array($action,['preview_resource','publish_resource'],true)) {
+        if (in_array($action,['preview_pricing','publish_pricing'],true)) {
+            $placeId=filter_var($_POST['pricing_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if (!$placeId) throw new InvalidArgumentException('Choose the destination Place.');
+            $database=db();
+            if ($action==='publish_pricing') {
+                llama_import_rate_publish($database,$workspace,$actor,$placeId,(string)($_POST['pricing_rate']??''),
+                    trim((string)($_POST['pricing_url']??'')),(string)($_POST['pricing_version']??''),($_POST['pricing_confirm']??'')==='1');
+                $notice='Reviewed rate saved in Campsite Pricing.';
+            }
+            $pricingPlan=llama_import_rate_preview($database,$workspace,$placeId);
+        } elseif (in_array($action,['preview_resource','publish_resource'],true)) {
             $ref=(string)($_POST['new_resource_ref']??'');
             $parentId=filter_var($_POST['new_resource_parent']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
             $type=(string)($_POST['new_resource_type']??'');
@@ -257,6 +268,7 @@ require __DIR__.'/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header"><h2>Review and apply answers</h2></header>
     <?php require __DIR__.'/partials/universal-import-resource.php'; ?>
+    <?php require __DIR__.'/partials/universal-import-pricing.php'; ?>
     <details class="admin-panel"<?= $placePlan?' open':'' ?>>
         <summary>Create new Place</summary>
         <?php if ($createdPlaceId): ?>
