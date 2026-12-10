@@ -1,0 +1,28 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__,2).'/app/universal-import-source.php';
+require_once dirname(__DIR__,2).'/app/universal-import-workspace.php';
+$assert=static function(bool $ok,string $message):void {if (!$ok) throw new RuntimeException($message);};
+$reject=static function(callable $fn):void {try {$fn();} catch (InvalidArgumentException $e) {return;} throw new RuntimeException('Invalid selection accepted.');};
+$a=llama_import_source_inspect("name,type,parent campground,site number,maximum vehicles,water hookup\nA,campsite,Camp A,01,17,no\nB,campsite,Camp A,02,12,yes\nC,campsite,Camp B,01,5,no\n",'one.csv');
+$b=llama_import_source_inspect("name,type,parent campground,site number,maximum vehicles,water hookup\nA,campsite,Camp A,01,18,no\nD,campsite,Camp C,01,17,no\n",'two.csv');
+$w=llama_import_workspace_load(null,42);
+$w=llama_import_workspace_add($w,$a)['workspace'];
+$w=llama_import_workspace_add($w,$b)['workspace'];
+$assert(count($w['sources'])===2,'Sources retained independently.');
+$groups=llama_import_workspace_groups($w);
+$assert(count($groups)===1 && $groups[0]['parent']==='Camp A' && $groups[0]['conflicts']===1,'Same-parent comparison, conflicting count retained.');
+$assert(count($groups[0]['facts']['vehicle_capacity']['values'])===2 && count($groups[0]['facts']['hookup_water']['values'])===1,'Disagreement vs explicit no agreement.');
+$assert(llama_import_workspace_load($w,43)['sources']===[],'Different actor cannot access saved workspace.');
+$assert(count(llama_import_workspace_add($w,$a)['workspace']['sources'])===2,'Same snapshot replaces itself.');
+$selection=llama_import_workspace_site_selection($a,['0','1']);
+$assert(array_column($selection,'code')===['01','02'],'Explicit identifiers retained.');
+$reject(static fn()=>llama_import_workspace_site_selection($a,['0','2']));
+$reject(static fn()=>llama_import_workspace_site_selection($a,['0','0']));
+$reject(static fn()=>llama_import_workspace_site_selection($a,['99']));
+$reject(static fn()=>llama_import_workspace_site_selection($a,array_fill(0,101,'0')));
+$bad=llama_import_source_inspect("name,type,site number,loop\nRange,campsite,1-10,\nLooped,campsite,5,B\nMissing,campsite,,\n",'bad.csv');
+$assert(llama_import_workspace_site_rows($bad)===[],'Ranges, loops and unverified identifier held.');
+$parse=llama_site_inventory_parse('','','https://example.com/map','01,02');
+$assert(array_column($parse['rows'],'code')===['01','02'],'Uses canonical inventory parser without inventing Site types.');
+echo "PASS: actor-bound workspace, multi-source conflict comparison, bounded explicit Site selections and canonical inventory handoff.\n";

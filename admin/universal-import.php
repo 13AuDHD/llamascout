@@ -5,15 +5,64 @@ require_once dirname(__DIR__).'/app/universal-import-source.php';
 require_once dirname(__DIR__).'/app/universal-import-review.php';
 require_once dirname(__DIR__).'/app/universal-import-text.php';
 require_once dirname(__DIR__).'/app/universal-import-visual.php';
+require_once dirname(__DIR__).'/app/universal-import-workspace.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';
+$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;
+$actor=(int)$adminUser['id'];
+$workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
+$sourceId=(string)($_GET['source']??$_POST['source_id']??'');
+$action=(string)($_POST['action']??'inspect');
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
+        if ($action==='remove_source' || $action==='clear_workspace') {
+            if ($action==='clear_workspace') $workspace=['actor'=>$actor,'sources'=>[]];
+            else unset($workspace['sources'][$sourceId]);
+            $_SESSION['universal_import_workspace']=$workspace;
+            header('Location: /universal-import.php',true,303);exit;
+        }
+        if (in_array($action,['preview_sites','publish_sites','extract_saved_text'],true)) {
+            $preview=$workspace['sources'][$sourceId]??null;
+            if (!$preview) throw new InvalidArgumentException('Select a saved source.');
+            $database=db();
+            if ($action==='extract_saved_text') {
+                if (($_POST['ai_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm one paid extraction pass.');
+                if ($preview['text']==='') throw new InvalidArgumentException('This source has no saved text to extract.');
+                $ai=llama_import_text_ai($database,$preview['text']);
+                // Replace the previous AI text candidates rather than appending
+                // repeated paid passes of the same source.
+                $prior=array_values(array_filter($preview['rows'],static fn($row)=>!str_starts_with($row['location']??'','AI text record ')));
+                $all=array_merge($prior,$ai['rows']);
+                $preview['rows']=array_slice($all,0,LLAMA_IMPORT_ROW_LIMIT);
+                $preview['warnings']=array_merge($preview['warnings'],$ai['warnings'],
+                    ['Estimated latest AI charge: USD '.number_format($ai['estimated_microusd']/1000000,4).'.']);
+                if (count($all)>LLAMA_IMPORT_ROW_LIMIT) $preview['warnings'][]='Combined candidate limit reached.';
+                $saved=llama_import_workspace_add($workspace,$preview);
+                $workspace=$saved['workspace'];$_SESSION['universal_import_workspace']=$workspace;
+                $notice='Saved source text processed without downloading it again.';
+            } else {
+                $placeId=filter_var($_POST['destination_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+                $indexes=$_POST['site_indexes']??null;
+                if (!$placeId || !is_array($indexes)) throw new InvalidArgumentException('Select the destination Place and Sites.');
+                $sitePlan=llama_import_workspace_site_plan($database,$preview,$placeId,$indexes,(string)($_POST['inventory_url']??''));
+                if ($action==='publish_sites') {
+                    if (($_POST['inventory_confirm']??'')!=='1' || !is_string($_POST['inventory_signature']??null)
+                        || !hash_equals($sitePlan['plan']['signature'],$_POST['inventory_signature'])) {
+                        throw new InvalidArgumentException('Confirm the current inventory preview. Existing Sites may have changed.');
+                    }
+                    $result=llama_site_inventory_import($database,$placeId,$actor,'','',$sitePlan['url'],
+                        $sitePlan['plan']['signature'],true,$sitePlan['codes']);
+                    $notice=$result['added'].' Sites created; '.$result['held'].' possible existing Sites preserved. No other answers were published.';
+                    $sitePlan=null;
+                }
+            }
+            $review=llama_import_review_preview($database,$preview);
+        } elseif ($action==='inspect') {
+        if (count($workspace['sources'])>=LLAMA_IMPORT_WORKSPACE_SOURCES) throw new InvalidArgumentException('Workspace holds five sources. Remove one before inspecting another.');
         $url=trim((string)($_POST['source_url']??''));
         $pasted=(string)($_POST['source_text']??'');
         $mapParent=llama_import_source_text((string)($_POST['map_parent']??''),200);
@@ -73,6 +122,10 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $preview['warnings'][]='No extracted text to send to AI. No AI request made.';
         }
         $review=llama_import_review_preview($database,$preview);
+        $saved=llama_import_workspace_add($workspace,$preview);
+        $workspace=$saved['workspace'];$sourceId=$saved['id'];
+        $_SESSION['universal_import_workspace']=$workspace;
+        } else throw new InvalidArgumentException('Unknown importer action.');
     } catch (InvalidArgumentException|RuntimeException $e) {
         $error=$e->getMessage();
     } catch (Throwable $e) {
@@ -80,11 +133,20 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'admin.universal_import.inspect');
     }
 }
+if (!$preview && isset($workspace['sources'][$sourceId])) {
+    $preview=$workspace['sources'][$sourceId];
+    try {$review=llama_import_review_preview(db(),$preview);}
+    catch (Throwable $e) {$error='Source saved, but inventory matching was unavailable.';}
+}
+$groups=llama_import_workspace_groups($workspace);
+$siteRows=$preview?llama_import_workspace_site_rows($preview):[];
+$sourceSaved=$preview && isset($workspace['sources'][$sourceId]);
 require __DIR__.'/_header.php';
 ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><h2>Import source</h2></div></header>
     <?php if ($error!==''): ?><p class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></p><?php endif; ?>
+    <?php if ($notice!==''): ?><p class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></p><?php endif; ?>
     <form method="post" enctype="multipart/form-data" class="admin-form" action="/universal-import.php">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <label>Website or dataset URL <input name="source_url" type="url" maxlength="2048" value="<?= moderation_e($url) ?>" placeholder="https://"></label>
@@ -95,12 +157,47 @@ require __DIR__.'/_header.php';
         <small>One request only; uses the existing Research Scout budget and reserves $0.27 before sending (not the estimated actual charge). Up to 30 KB of text or one map image per AI pass. Only send public or authorized source material.</small>
         <button class="admin-button" type="submit">Inspect source</button>
     </form>
-    <p>Read-only preview. Maximum 5 MB, 100 structured records, 30 PDF pages or 250 visual Site candidates plus 50 features. Free unless AI extraction is selected. No published record changes.</p>
+    <p>Source inspection is read-only. Maximum 5 MB, 100 structured records, 30 PDF pages or 250 visual Site candidates plus 50 features. Free unless AI extraction is selected. Publication requires a separate review and confirmation.</p>
     <div class="admin-user-form-actions">
         <a class="admin-button is-secondary" href="/ridb-import.php">RIDB</a>
         <a class="admin-button is-secondary" href="/nps-place-import.php">NPS</a>
         <a class="admin-button is-secondary" href="/public-lands-import.php">USFS / BLM</a>
     </div>
+</section>
+<section class="admin-panel">
+    <header class="admin-panel-header"><h2>Saved sources (<?= count($workspace['sources']) ?>/<?= LLAMA_IMPORT_WORKSPACE_SOURCES ?>)</h2></header>
+    <p>Sources are retained in your Admin session. Add several sources for one property and compare their candidate answers. No new extraction charge when opening a saved source.</p>
+    <?php foreach ($workspace['sources'] as $id=>$saved): ?>
+        <form method="post" action="/universal-import.php" class="admin-user-form-actions">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="source_id" value="<?= moderation_e($id) ?>">
+            <a href="/universal-import.php?source=<?= moderation_e($id) ?>"><?= moderation_e($saved['label']) ?></a>
+            <span><?= count($saved['rows']) ?> candidates</span>
+            <button class="admin-button is-secondary" name="action" value="remove_source">Remove</button>
+        </form>
+    <?php endforeach; ?>
+    <?php if ($workspace['sources']): ?>
+        <form method="post" action="/universal-import.php">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <button class="admin-button is-secondary" name="action" value="clear_workspace">Clear saved sources</button>
+        </form>
+    <?php endif; ?>
+    <?php if ($groups): ?>
+        <h3>Possible shared identities across sources (<?= count($groups) ?>)</h3>
+        <p>Compare the evidence; identical names are not proof of identity. No records or answers are merged automatically.</p>
+        <?php foreach ($groups as $group): ?><details>
+            <summary><?= moderation_e($group['name']) ?><?= $group['parent']!==''?' · '.moderation_e($group['parent']):'' ?> · <?= count($group['facts']) ?> answers · <?= (int)$group['conflicts'] ?> conflicting</summary>
+            <dl><?php foreach ($group['facts'] as $fact): ?>
+                <dt><?= moderation_e($fact['label']) ?><?= count($fact['values'])>1?' (Conflict)':'' ?></dt>
+                <?php foreach ($fact['values'] as $value): ?>
+                    <dd><?= moderation_e(is_bool($value['value'])?($value['value']?'Yes':'No'):(is_scalar($value['value'])?(string)$value['value']:json_encode($value['value']))) ?>
+                    <small><?php foreach (array_keys($value['sources']) as $sid): ?>
+                        <a href="/universal-import.php?source=<?= moderation_e($sid) ?>"><?= moderation_e($workspace['sources'][$sid]['label']) ?></a>
+                    <?php endforeach; ?></small></dd>
+                <?php endforeach; ?>
+            <?php endforeach; ?></dl>
+        </details><?php endforeach; ?>
+    <?php endif; ?>
 </section>
 <?php if ($preview): ?>
 <section class="admin-panel">
@@ -118,7 +215,51 @@ require __DIR__.'/_header.php';
             <?php foreach ($preview['visual_notes'] as $note): ?><li><?= moderation_e($note) ?></li><?php endforeach; ?>
         </ul><?php endif; ?>
     <?php endif; ?>
-    <?php if (!$preview['rows']): ?><p>No inventory candidates extracted. Review the source text and links below, or try optional AI extraction with a smaller text section.</p><?php endif; ?>
+    <?php if (!$preview['rows']): ?><p>No inventory candidates extracted. The free parser only recognizes explicit labels and tables; ordinary prose requires AI extraction or manual review.</p><?php endif; ?>
+    <?php if ($sourceSaved && $preview['text']!==''): ?>
+        <form method="post" action="/universal-import.php" class="admin-form">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="source_id" value="<?= moderation_e($sourceId) ?>">
+            <label><input type="checkbox" name="ai_confirm" value="1" required> Run one optional paid extraction on this saved text (existing Research Scout budget).</label>
+            <button class="admin-button" name="action" value="extract_saved_text">Extract facts from saved text</button>
+        </form>
+    <?php endif; ?>
+    <?php if ($sourceSaved && $siteRows): ?>
+        <details class="admin-panel" open>
+            <summary>Import reviewed Site inventory (<?= count($siteRows) ?> eligible identifiers)</summary>
+            <?php if ($sitePlan): ?>
+                <p>Destination: <a href="/place.php?id=<?= (int)$sitePlan['place']['id'] ?>"><?= moderation_e($sitePlan['place']['name']) ?></a></p>
+                <form method="post" action="/universal-import.php" class="admin-form">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="source_id" value="<?= moderation_e($sourceId) ?>">
+                    <input type="hidden" name="destination_place" value="<?= (int)$sitePlan['place']['id'] ?>">
+                    <input type="hidden" name="inventory_url" value="<?= moderation_e($sitePlan['url']) ?>">
+                    <input type="hidden" name="inventory_signature" value="<?= moderation_e($sitePlan['plan']['signature']) ?>">
+                    <?php foreach ($sitePlan['indexes'] as $index): ?><input type="hidden" name="site_indexes[]" value="<?= (int)$index ?>"><?php endforeach; ?>
+                    <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Site</th><th>Action</th></tr></thead><tbody>
+                        <?php foreach ($sitePlan['plan']['rows'] as $row): ?><tr><td><?= moderation_e($row['code']) ?></td><td><?= $row['matches']?'Existing possible match; preserve':'Create without coordinates' ?></td></tr><?php endforeach; ?>
+                    </tbody></table></div>
+                    <label><input type="checkbox" name="inventory_confirm" value="1" required> I checked every selected guest Site against the official source and verified the destination Place.</label>
+                    <button class="admin-button" name="action" value="publish_sites">Import reviewed Sites</button>
+                </form>
+            <?php else: ?>
+                <form method="post" action="/universal-import.php" class="admin-form">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="source_id" value="<?= moderation_e($sourceId) ?>">
+                    <label>Existing destination Place ID <input type="number" min="1" name="destination_place" required inputmode="numeric"></label>
+                    <label>Official map or inventory URL <input type="url" name="inventory_url" required maxlength="1024" value="<?= moderation_e(str_starts_with($preview['label'],'https://')?$preview['label']:'') ?>"></label>
+                    <p>Choose up to 100 verified identifiers. This creates Site inventory only; no map positions, hookups, fees or other questionnaire answers are saved yet. Possible existing Sites remain unchanged.</p>
+                    <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Select</th><th>Site</th><th>Source parent</th></tr></thead><tbody>
+                        <?php foreach ($siteRows as $index=>$row): ?><tr>
+                            <td><input type="checkbox" name="site_indexes[]" value="<?= (int)$index ?>" aria-label="Select Site <?= moderation_e($row['code']) ?>"></td>
+                            <td><?= moderation_e($row['code']) ?></td><td><?= moderation_e($row['parent']) ?></td>
+                        </tr><?php endforeach; ?>
+                    </tbody></table></div>
+                    <button class="admin-button" name="action" value="preview_sites">Review Site import</button>
+                </form>
+            <?php endif; ?>
+        </details>
+    <?php endif; ?>
     <?php foreach ($preview['rows'] as $i=>$row): ?>
         <details class="admin-panel">
             <summary><?= moderation_e($row['name']!==''?$row['name']:'Source record '.($i+1)) ?> · <?= moderation_e(ucfirst($row['kind'])) ?></summary>
@@ -181,7 +322,7 @@ require __DIR__.'/_header.php';
         <h3>Extracted text</h3>
         <textarea readonly rows="18" style="width:100%;max-width:100%;"><?= moderation_e($preview['text']) ?></textarea>
     <?php endif; ?>
-    <p>Nothing has been imported. Candidate answers are validated against the canonical field types and scopes. Dependencies, conflicts with current answers, identity and publication still require review. Inventory lookup is limited to the first 30 records and a short request budget.</p>
+    <p>Only explicitly confirmed Site inventory can be published at this stage. All other candidate answers remain read-only. General inventory suggestions are limited to the first 30 records; Site publication checks the selected batch against the existing inventory again.</p>
 </section>
 <?php endif; ?>
 <?php require __DIR__.'/_footer.php'; ?>
