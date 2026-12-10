@@ -116,7 +116,8 @@ function llama_import_source_row(array $data,string $location): array
     $type=strtolower($normalized['recordtype']??$normalized['featuretype']??$normalized['sitetype']??$normalized['type']??$normalized['campingtype']??'');
     if (preg_match('/^(?:campsite|tent site|rv site|group site|parking space|individual site)$/',$type)) $kind='site';
     elseif (preg_match('/^(?:campground|developed campground|rv park|camping area|dispersed camping)$/',$type)) $kind='place';
-    elseif (preg_match('/^(?:dump station|restroom|toilet|potable water|water station|shower|laundry|resource)$/',$type)) $kind='resource';
+    elseif (preg_match('/^(?:dump station|restroom|restrooms|restroom facility|toilet|potable water|water station|shower|showers|shower facility|laundry|camp host|campground host|swimming pool|pool|waste disposal|dumpster|recycling station|convenience store|camp store|propane fill|ev charging|fuel station|resource)$/',$type)
+        || isset($normalized['resourcetype'])) $kind='resource';
     // An explicitly named/numbered campsite still needs a parent review.
     elseif (isset($normalized['sitenumber']) || isset($normalized['campsite'])) $kind='site';
     // Child records must not inherit their parent's name as their identity.
