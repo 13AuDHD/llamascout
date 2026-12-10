@@ -7,12 +7,13 @@ require_once dirname(__DIR__).'/app/universal-import-text.php';
 require_once dirname(__DIR__).'/app/universal-import-visual.php';
 require_once dirname(__DIR__).'/app/universal-import-workspace.php';
 require_once dirname(__DIR__).'/app/universal-import-answers.php';
+require_once dirname(__DIR__).'/app/universal-import-bulk.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;
+$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;
 $actor=(int)$adminUser['id'];
 $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
 $sourceId=(string)($_GET['source']??$_POST['source_id']??'');
@@ -26,7 +27,17 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
         }
-        if (in_array($action,['preview_answers','publish_answers'],true)) {
+        if (in_array($action,['preview_bulk','publish_bulk'],true)) {
+            $placeId=filter_var($_POST['bulk_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if (!$placeId) throw new InvalidArgumentException('Select the destination Place.');
+            $database=db();
+            if ($action==='publish_bulk') {
+                if (($_POST['bulk_confirm']??'')!=='1' || !is_array($_POST['bulk_groups']??null)) throw new InvalidArgumentException('Confirm selected answer groups.');
+                $result=llama_import_bulk_publish($database,$workspace,$actor,$placeId,$_POST['bulk_groups'],(string)($_POST['bulk_version']??''));
+                $notice=$result['answers'].' reviewed answers saved across '.$result['sites'].' Sites. Existing answers preserved.';
+            }
+            $bulkPlan=llama_import_bulk_preview($database,$workspace,$placeId);
+        } elseif (in_array($action,['preview_answers','publish_answers'],true)) {
             $placeId=filter_var($_POST['answer_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             $siteId=filter_var($_POST['answer_site']??'0',FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
             $refs=$_POST['answer_refs']??null;
@@ -215,6 +226,48 @@ require __DIR__.'/_header.php';
 <?php if ($workspace['sources']): ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><h2>Review and apply answers</h2></header>
+    <details class="admin-panel"<?= $bulkPlan?' open':'' ?>>
+        <summary>Bulk Site answers</summary>
+        <?php if ($bulkPlan): ?>
+            <p>Destination: <?= moderation_e($bulkPlan['place']['name']) ?> · <?= (int)$bulkPlan['write_count'] ?> missing applicable answers</p>
+            <p>Each group applies only to the individually identified Sites with ready answers. Existing, conflicting and inapplicable answers stay unchanged. Select required parent answers together with their dependent answers.</p>
+            <form method="post" action="/universal-import.php" class="admin-form">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="bulk_place" value="<?= (int)$bulkPlan['place']['id'] ?>">
+                <input type="hidden" name="bulk_version" value="<?= moderation_e($bulkPlan['version']) ?>">
+                <?php foreach ($bulkPlan['groups'] as $gid=>$group): ?>
+                    <details>
+                        <summary><?= moderation_e($group['label']) ?>: <?= moderation_e(implode(' / ',array_map(static fn($v)=>is_bool($v)?($v?'Yes':'No'):(is_scalar($v)?(string)$v:json_encode($v)),$group['values']))) ?> · <?= (int)$group['ready'] ?> ready / <?= count($group['sites']) ?> Sites</summary>
+                        <?php if ($group['ready']): ?><label><input type="checkbox" name="bulk_groups[]" value="<?= moderation_e($gid) ?>"> Approve all <?= (int)$group['ready'] ?> ready Site answers in this group</label><?php endif; ?>
+                        <?php foreach ($group['sites'] as $id=>$site): ?>
+                            <details><summary>Site <?= moderation_e($site['code']) ?> · <?= moderation_e(str_replace('_',' ',$site['status'])) ?></summary>
+                                <?php if (in_array($site['status'],['agrees','existing_conflict'],true)): ?><p>Existing: <?= moderation_e(is_bool($site['current'])?($site['current']?'Yes':'No'):(is_scalar($site['current'])?(string)$site['current']:json_encode($site['current']))) ?></p><?php endif; ?>
+                                <?php foreach ($site['evidence'] as $e): ?><p><?= moderation_e($e['source'].' · '.$e['record'].' · '.$e['column'].': '.$e['raw']) ?></p>
+                                    <?php foreach ($e['excerpts'] as $quote): ?><p><?= moderation_e($quote) ?></p><?php endforeach; ?>
+                                    <?php if ($e['visual']): ?><p>Unverified map evidence: <?= moderation_e($e['visual']) ?></p><?php endif; ?>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endforeach; ?>
+                    </details>
+                <?php endforeach; ?>
+                <?php if ($bulkPlan['held']): ?><details><summary><?= count($bulkPlan['held']) ?> held source/identity observations</summary><ul>
+                    <?php foreach ($bulkPlan['held'] as $hold): ?><li><?= moderation_e($hold['label'].': '.$hold['reason']) ?></li><?php endforeach; ?>
+                </ul></details><?php endif; ?>
+                <?php if ($bulkPlan['write_count']): ?>
+                    <label><input type="checkbox" name="bulk_confirm" value="1" required> I verified every selected group against its original sources and Site identifiers.</label>
+                    <button class="admin-button" name="action" value="publish_bulk">Save selected Site answer groups</button>
+                <?php endif; ?>
+                <a href="/universal-import.php">Choose another Place</a>
+            </form>
+        <?php else: ?>
+            <form method="post" action="/universal-import.php" class="admin-form">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <label>Existing destination Place ID <input type="number" name="bulk_place" min="1" required inputmode="numeric"></label>
+                <p>Compare all saved sources with explicit Parent Place names and exact individual Site identifiers. Up to 500 approved answers per save. Unidentified or ambiguous records need individual review.</p>
+                <button class="admin-button" name="action" value="preview_bulk">Review bulk Site answers</button>
+            </form>
+        <?php endif; ?>
+    </details>
     <?php if ($answerPlan): ?>
         <p>Destination: <a href="/place.php?id=<?= (int)$answerPlan['place']['id'] ?>"><?= moderation_e($answerPlan['place']['name']) ?></a>
             <?php if ($answerPlan['site']): ?> · Site <?= moderation_e($answerPlan['site']['site_code']?:$answerPlan['site']['site_name']) ?> (ID <?= (int)$answerPlan['site']['id'] ?>)<?php endif; ?></p>

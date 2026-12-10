@@ -102,6 +102,27 @@ function llama_import_answer_collect(array $sources,string $scope): array
                 'visual'=>$row['visual_evidence']??null,'ref'=>$ref];
         }
     }
+    // A documented positive utility connection entails the parent presence
+    // question. It never establishes the presence or absence of other utilities.
+    if ($scope==='site' && llama_import_answer_field('site_hookups_available','site')) {
+        foreach (['hookup_electric_service','hookup_water','hookup_sewer'] as $key) {
+            $fact=$facts[$key]??null;
+            if (!$fact || $fact['held'] || count($fact['values'])!==1) continue;
+            $value=$fact['values'][0];
+            $positive=$key==='hookup_electric_service'
+                ? in_array($value,['20a','30a','50a','20-30a','30-50a','20-30-50a'],true)
+                : $value===true;
+            if (!$positive) continue;
+            $parent=&$facts['site_hookups_available'];
+            $parent??=['label'=>llama_report_question('site_hookups_available')['label'],'values'=>[],'held'=>false,'evidence'=>[]];
+            if (!in_array(true,$parent['values'],true)) $parent['values'][]=true;
+            foreach ($fact['evidence'] as $e) {
+                $e['column']='Hookup presence established by '.$e['column'];
+                $parent['evidence'][]=$e;
+            }
+            unset($parent);
+        }
+    }
     ksort($facts);
     return $facts;
 }
