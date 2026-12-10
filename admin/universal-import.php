@@ -27,6 +27,7 @@ $focusType=(string)($_POST['focus_type']??$_GET['focus_type']??'');
 $focusDestination=filter_var($_POST['focus_destination']??$_GET['focus_destination']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
 $focusUrl=trim((string)($_POST['focus_url']??$_GET['focus_url']??''));
 $focusPlan=null;$focusResult=null;$focusError='';$focusNames=[];$focusMatches=[];
+$advanced=($_GET['advanced']??'')==='1' || in_array($action,['preview_pricing','publish_pricing','preview_resource','publish_resource','preview_place','publish_place','preview_bulk','publish_bulk','preview_answers','publish_answers','preview_sites','publish_sites','extract_saved_text'],true);
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
@@ -139,7 +140,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
                     $sitePlan=null;
                 }
             }
-            $review=llama_import_review_preview($database,$preview);
+            if ($advanced) $review=llama_import_review_preview($database,$preview);
         } elseif ($action==='inspect') {
         if (count($workspace['sources'])>=LLAMA_IMPORT_WORKSPACE_SOURCES) throw new InvalidArgumentException('Workspace holds five sources. Remove one before inspecting another.');
         $url=trim((string)($_POST['source_url']??''));
@@ -200,7 +201,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         } elseif (($_POST['ai_extract']??'')==='1') {
             $preview['warnings'][]='No extracted text to send to AI. No AI request made.';
         }
-        $review=llama_import_review_preview($database,$preview);
+        if ($advanced) $review=llama_import_review_preview($database,$preview);
         $saved=llama_import_workspace_add($workspace,$preview);
         $workspace=$saved['workspace'];$sourceId=$saved['id'];
         if ($mapParent!=='') {$focusName=$mapParent;$workspace['focus_name']=$mapParent;}
@@ -213,7 +214,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'admin.universal_import.inspect');
     }
 }
-if (!$preview && isset($workspace['sources'][$sourceId])) {
+if ($advanced && !$preview && isset($workspace['sources'][$sourceId])) {
     $preview=$workspace['sources'][$sourceId];
     try {$review=llama_import_review_preview(db(),$preview);}
     catch (Throwable $e) {$error='Source saved, but inventory matching was unavailable.';}
@@ -235,14 +236,15 @@ if ($workspace['sources']) {
             }
             $focusPlan=llama_import_focus_preview(db(),$workspace,$focusName,$focusType,(int)$focusDestination,$focusUrl);
             $focusType=$focusPlan['type'];
+            $workspace['focus_name']=$focusName;$_SESSION['universal_import_workspace']=$workspace;
         }
     } catch (Throwable $e) {
         $focusError=$e instanceof InvalidArgumentException || $e instanceof RuntimeException?$e->getMessage():'Consolidated review unavailable. Open source details for individual review.';
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'admin.universal_import.focus');
     }
 }
-$groups=llama_import_workspace_groups($workspace);
-$siteRows=$preview?llama_import_workspace_site_rows($preview):[];
+$groups=$advanced?llama_import_workspace_groups($workspace):[];
+$siteRows=$advanced && $preview?llama_import_workspace_site_rows($preview):[];
 $sourceSaved=$preview && isset($workspace['sources'][$sourceId]);
 require __DIR__.'/_header.php';
 ?>
@@ -269,8 +271,12 @@ require __DIR__.'/_header.php';
     </div>
 </section>
 <?php if ($workspace['sources']): require __DIR__.'/partials/universal-import-focus.php'; endif; ?>
-<details class="admin-panel"<?= in_array($action,['preview_pricing','publish_pricing','preview_resource','publish_resource','preview_place','publish_place','preview_bulk','publish_bulk','preview_answers','publish_answers','preview_sites','publish_sites','extract_saved_text'],true)?' open':'' ?>>
+<?php if (!$advanced): ?>
+<section class="admin-panel"><a class="admin-button is-secondary" href="/universal-import.php?advanced=1<?= $sourceId!==''?'&amp;source='.moderation_e($sourceId):'' ?>">Advanced tools: pricing, Resources and raw source details</a></section>
+<?php else: ?>
+<details class="admin-panel" open>
 <summary>Advanced tools and source details</summary>
+<p><a href="/universal-import.php">Return to the simplified review</a></p>
 <section class="admin-panel">
     <header class="admin-panel-header"><h2>Saved sources (<?= count($workspace['sources']) ?>/<?= LLAMA_IMPORT_WORKSPACE_SOURCES ?>)</h2></header>
     <p>Sources are retained in your Admin session. Add several sources for one property and compare their candidate answers. No new extraction charge when opening a saved source.</p>
@@ -278,7 +284,7 @@ require __DIR__.'/_header.php';
         <form method="post" action="/universal-import.php" class="admin-user-form-actions">
             <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
             <input type="hidden" name="source_id" value="<?= moderation_e($id) ?>">
-            <a href="/universal-import.php?source=<?= moderation_e($id) ?>"><?= moderation_e($saved['label']) ?></a>
+            <a href="/universal-import.php?advanced=1&amp;source=<?= moderation_e($id) ?>"><?= moderation_e($saved['label']) ?></a>
             <span><?= count($saved['rows']) ?> candidates</span>
             <button class="admin-button is-secondary" name="action" value="remove_source">Remove</button>
         </form>
@@ -299,7 +305,7 @@ require __DIR__.'/_header.php';
                 <?php foreach ($fact['values'] as $value): ?>
                     <dd><?= moderation_e(is_bool($value['value'])?($value['value']?'Yes':'No'):(is_scalar($value['value'])?(string)$value['value']:json_encode($value['value']))) ?>
                     <small><?php foreach (array_keys($value['sources']) as $sid): ?>
-                        <a href="/universal-import.php?source=<?= moderation_e($sid) ?>"><?= moderation_e($workspace['sources'][$sid]['label']) ?></a>
+                        <a href="/universal-import.php?advanced=1&amp;source=<?= moderation_e($sid) ?>"><?= moderation_e($workspace['sources'][$sid]['label']) ?></a>
                     <?php endforeach; ?></small></dd>
                 <?php endforeach; ?>
             <?php endforeach; ?></dl>
@@ -588,4 +594,5 @@ require __DIR__.'/_header.php';
 </section>
 <?php endif; ?>
 </details>
+<?php endif; ?>
 <?php require __DIR__.'/_footer.php'; ?>

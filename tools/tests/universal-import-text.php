@@ -34,7 +34,7 @@ $explicitUnits=llama_import_text_labelled("Campground: Cypress Camp\nMaximum sta
 $assert((llama_import_review_candidate($explicitUnits['rows'][0])['answers']['stay_limit_days']['value']??null)===7,'Explicit labelled day units accepted.');
 $assert((llama_import_review_candidate($explicitUnits['rows'][1])['answers']['site_length_feet']['value']??null)===27.54,'Explicit labelled feet units accepted.');
 $payload=llama_import_text_ai_payload($source);
-$assert(!isset($payload['tools']) && $payload['store']===false && $payload['max_output_tokens']===4096,'Bounded non-web extraction');
+$assert(!isset($payload['tools']) && $payload['store']===false && $payload['max_output_tokens']===8192,'Bounded non-web extraction');
 try {llama_import_text_ai_payload(str_repeat('x',30001));throw new LogicException('Oversized source accepted');}
 catch (InvalidArgumentException $e) {}
 echo "PASS: labelled text, canonical mapping, literal AI evidence, scope and unit guards, bounded payload.\n";

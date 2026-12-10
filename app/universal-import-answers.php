@@ -9,12 +9,18 @@ require_once __DIR__.'/research-scout-apply-sites.php';
  * observations, derived values and pricing-managed fields. */
 function llama_import_answer_field(string $key,string $scope): ?array
 {
+    static $cache=[],$siteKeys=null;
+    $index=$scope.':'.$key;
+    if (array_key_exists($index,$cache)) return $cache[$index];
     $field=llama_report_question($key);
     if (!$field || !in_array($scope,(array)($field['report_scopes']??[]),true)
         || !isset(llama_import_review_aliases()[$key])
-        || (!llama_research_inventory_question($field,$scope) && !in_array($key,['land_type','land_manager'],true))) return null;
-    if ($scope==='site' && !in_array($key,admin_place_campsite_field_keys(),true)) return null;
-    return $field;
+        || (!llama_research_inventory_question($field,$scope) && !in_array($key,['land_type','land_manager'],true))) return $cache[$index]=null;
+    if ($scope==='site') {
+        $siteKeys??=array_fill_keys(admin_place_campsite_field_keys(),true);
+        if (!isset($siteKeys[$key])) return $cache[$index]=null;
+    }
+    return $cache[$index]=$field;
 }
 
 /** Only explicit, server-held row references, never POSTed answers. */

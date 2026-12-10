@@ -510,3 +510,59 @@ $after=llama_pricing_document($db,['id'=>$schedulePlace]);
 verify($after['rows']===$sd['rows'] && $after['fee_policies'][0]['amount']===10.0,'Conditional discount stored separately; rates unchanged.');
 verify(count(llama_discount_policies_for_target($after,['senior'],9904))===1 && !llama_discount_policies_for_target($after,[],9904),'Discount requires explicit eligibility category.');
 echo "PASS: Universal multi-day schedule and reviewed discount policy on MariaDB.\n";
+
+
+// End-to-end consolidated import using the actual failed Alpen Rose
+// source phrases and a small explicit Site map fixture. The production
+// schema already has these Site/provenance/scoped-answer columns.
+require_once dirname(__DIR__,2).'/app/universal-import-text.php';
+require_once dirname(__DIR__,2).'/app/universal-import-focus.php';
+$db->exec("ALTER TABLE place_campsites MODIFY id INT AUTO_INCREMENT, ADD raw_site_type VARCHAR(100), ADD site_type VARCHAR(60), ADD latitude DOUBLE NULL, ADD longitude DOUBLE NULL");
+$db->exec("CREATE TABLE place_campsite_facts (campsite_id INT PRIMARY KEY,source_provider VARCHAR(100),source_external_id VARCHAR(128),source_url VARCHAR(2048)) ENGINE=InnoDB");
+$db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
+$rose='Alpen Rose RV Park';
+$sourceText="Alpen Rose RV Park is located in Colorado near Durango\nCoordinates 37.35059632 N107.855453 W\nShowers Drinking Water Electric Hookups Toilets\nOn-site amenities include laundry, a convenience store, a trout pond, and a restaurant\nopen April through October with nightly rates typically running \$65 and up";
+$record=['kind'=>'place','name'=>$rose,'name_evidence'=>$rose,'parent'=>'','parent_evidence'=>'','facts'=>[
+    ['key'=>'latitude','value'=>'37.35059632','answer'=>'37.35059632','evidence'=>'Coordinates 37.35059632 N107.855453 W'],
+    ['key'=>'longitude','value'=>'107.855453','answer'=>'-107.855453','evidence'=>'Coordinates 37.35059632 N107.855453 W'],
+    ['key'=>'city','value'=>'Durango','answer'=>'Durango','evidence'=>'Alpen Rose RV Park is located in Colorado near Durango'],
+    ['key'=>'state','value'=>'Colorado','answer'=>'Colorado','evidence'=>'Alpen Rose RV Park is located in Colorado near Durango'],
+    ['key'=>'amenity_showers','value'=>'Showers','answer'=>'1','evidence'=>'Showers Drinking Water Electric Hookups Toilets'],
+    ['key'=>'amenity_potable_water','value'=>'Drinking Water','answer'=>'1','evidence'=>'Showers Drinking Water Electric Hookups Toilets'],
+    ['key'=>'amenity_laundry','value'=>'laundry','answer'=>'1','evidence'=>'On-site amenities include laundry, a convenience store, a trout pond, and a restaurant'],
+    ['key'=>'place_open_year_round','value'=>'open April through October','answer'=>'0','evidence'=>'open April through October with nightly rates typically running $65 and up'],
+]];
+$preview=llama_import_source_inspect($sourceText,'https://example.com/alpen-rose-source');
+$preview['rows']=llama_import_text_rows($sourceText,[$record],'AI text')['rows'];
+$rw=llama_import_workspace_add(llama_import_workspace_load(null,1),$preview)['workspace'];
+$map=llama_import_source_inspect("name,type,parent campground,site number,electrical hookup\n1,campsite,Alpen Rose RV Park,1,30 AMP\n2,campsite,Alpen Rose RV Park,2,50 AMP\n1,campsite,Nearby Camp,1,50 AMP\n",'https://example.com/alpen-rose-map.csv');
+$rw=llama_import_workspace_add($rw,$map)['workspace'];
+$url='https://example.com/alpen-rose-source';
+$rp=llama_import_focus_preview($db,$rw,$rose,'rv-park-resort',0,$url);
+verify(!$rp['blockers'] && count($rp['new_sites'])===2,'Consolidated new Place and exact Site inventory ready.');
+verify(isset($rp['place_answers']['input']['amenity_showers'],$rp['place_answers']['input']['amenity_potable_water'],$rp['place_answers']['input']['amenity_laundry'],$rp['place_answers']['input']['place_open_year_round']),'Previously rejected source facts are ready to write.');
+$keys=array_keys($rp['place_answers']['input']);
+$siteCodes=array_map('strval',array_keys($rp['new_sites']));
+$groups=array_keys(array_filter($rp['new_groups'],static fn($g)=>$g['ready']>0));
+// Deliberately omit the hookup prerequisite: the entire import must roll
+// back, including the newly created Place and both Site identities.
+$incomplete=array_keys(array_filter($rp['new_groups'],static fn($g)=>$g['key']==='hookup_electric_service' && $g['ready']>0));
+try {
+    llama_import_focus_publish($db,$rw,1,$rose,'rv-park-resort',0,$url,$rp['version'],$keys,$siteCodes,$incomplete,[],true,true);
+    throw new LogicException('Incomplete dependent group unexpectedly committed.');
+} catch (InvalidArgumentException $e) {}
+verify((int)$db->query("SELECT COUNT(*) FROM places WHERE name='Alpen Rose RV Park'")->fetchColumn()===0,'Failed review rolled back new Place.');
+$published=llama_import_focus_publish($db,$rw,1,$rose,'rv-park-resort',0,$url,$rp['version'],$keys,$siteCodes,$groups,[],true,true);
+verify($published['created'] && $published['sites']===2 && $published['site_answers']===4,'One confirmation creates Place, both Sites and utility facts.');
+$roseId=$published['place_id'];
+$stored=$db->query('SELECT longitude FROM places WHERE id='.$roseId)->fetchColumn();
+verify(abs((float)$stored+107.855453)<.0000001,'Stored longitude is negative.');
+$actual=llama_place_report_current_place_answers($db,$roseId);
+verify($actual['amenity_showers']['value']===true && $actual['amenity_laundry']['value']===true && $actual['place_open_year_round']['value']===false,'Canonical saved Place facts read back.');
+$siteRows=$db->query('SELECT id,site_code FROM place_campsites WHERE place_id='.$roseId.' ORDER BY site_code')->fetchAll(PDO::FETCH_ASSOC);
+$siteAnswers=llama_report_current_store_scoped_for_place($db,$roseId)['site']['campsite_record'];
+verify($siteAnswers[(int)$siteRows[0]['id']]['hookup_electric_service']['value']==='30a' && $siteAnswers[(int)$siteRows[1]['id']]['hookup_electric_service']['value']==='50a','Correct canonical electrical service stored per individual Site.');
+verify(!isset($siteAnswers[(int)$siteRows[0]['id']]['hookup_water'],$siteAnswers[(int)$siteRows[1]['id']]['hookup_sewer']),'No guessed water or sewer hookups.');
+$again=llama_import_focus_preview($db,$rw,$rose,'rv-park-resort',0,$url);
+verify((bool)$again['blockers'],'Replayed new Place cannot duplicate the import.');
+echo "PASS: Alpen Rose consolidated Place and Site publication, correct signed coordinates, canonical readback, prerequisite rollback and duplicate protection on MariaDB.\n";
