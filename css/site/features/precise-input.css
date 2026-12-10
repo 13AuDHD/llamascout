@@ -1,0 +1,35 @@
+/* Shared compact native numeric/time controls for Admin, guided and full
+   Scout Reports, and Resource forms. Never wrap the two controls into rows. */
+[data-precise-control] {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: .5rem;
+    width: 100%;
+    min-width: 0;
+}
+[data-precise-control] > [data-precise-value] {
+    box-sizing: border-box;
+    flex: 0 1 8rem;
+    width: 8rem !important;
+    max-width: 100%;
+    min-width: 0 !important;
+    margin: 0;
+}
+[data-precise-control="time"] > [data-precise-value] {
+    flex-basis: 10rem;
+    width: 10rem !important;
+}
+[data-precise-control] > [data-precise-mode] {
+    box-sizing: border-box;
+    flex: 1 1 0;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    margin: 0;
+    text-overflow: ellipsis;
+}
+[data-precise-control] > [data-precise-value][hidden],
+[data-precise-control] > [data-precise-mode][hidden] {
+    display: none !important;
+}
