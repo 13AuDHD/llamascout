@@ -683,6 +683,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>RIDB / Recreation.gov</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('universal-importer', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/universal-import.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('database') ?></i>
+            <span>Universal Importer</span>
+        </a>
+
         <a class="<?= admin_shell_nav_class('nps-importer', $adminActiveNav) ?>"
            href="<?= moderation_e($adminUrl . '/nps-place-import.php') ?>">
             <i aria-hidden="true"><?= llama_icon('database') ?></i>
