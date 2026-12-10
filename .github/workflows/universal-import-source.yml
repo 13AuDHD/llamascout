@@ -11,6 +11,9 @@ on:
       - 'app/universal-import-answers.php'
       - 'app/universal-import-bulk.php'
       - 'app/universal-import-place.php'
+      - 'app/universal-import-resource.php'
+      - 'admin/partials/universal-import-resource.php'
+      - 'tools/tests/universal-import-resource.php'
       - 'app/nps-place-import.php'
       - 'tools/tests/universal-import-place.php'
       - 'tools/tests/universal-import-bulk.php'
@@ -54,3 +57,6 @@ jobs:
           php tools/tests/universal-import-bulk.php
           php -l app/universal-import-place.php
           php tools/tests/universal-import-place.php
+          php -l app/universal-import-resource.php
+          php -l admin/partials/universal-import-resource.php
+          php tools/tests/universal-import-resource.php

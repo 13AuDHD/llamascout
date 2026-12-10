@@ -9,12 +9,13 @@ require_once dirname(__DIR__).'/app/universal-import-workspace.php';
 require_once dirname(__DIR__).'/app/universal-import-answers.php';
 require_once dirname(__DIR__).'/app/universal-import-bulk.php';
 require_once dirname(__DIR__).'/app/universal-import-place.php';
+require_once dirname(__DIR__).'/app/universal-import-resource.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;$placePlan=null;$createdPlaceId=0;
+$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;$bulkPlan=null;$placePlan=null;$createdPlaceId=0;$resourcePlan=null;$createdResourceId=0;
 $actor=(int)$adminUser['id'];
 $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
 $sourceId=(string)($_GET['source']??$_POST['source_id']??'');
@@ -28,7 +29,22 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
         }
-        if (in_array($action,['preview_place','publish_place'],true)) {
+        if (in_array($action,['preview_resource','publish_resource'],true)) {
+            $ref=(string)($_POST['new_resource_ref']??'');
+            $parentId=filter_var($_POST['new_resource_parent']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+            $type=(string)($_POST['new_resource_type']??'');
+            $services=$_POST['new_resource_services']??null;
+            $officialUrl=(string)($_POST['new_resource_url']??'');
+            if ($parentId===false || !is_array($services)) throw new InvalidArgumentException('Select the destination and documented services.');
+            $database=db();
+            if ($action==='publish_resource') {
+                $result=llama_import_resource_create($database,$workspace,$actor,$ref,$parentId,$type,$services,$officialUrl,
+                    (string)($_POST['new_resource_signature']??''),($_POST['new_resource_confirm']??'')==='1',($_POST['new_resource_distinct']??'')==='1');
+                $createdResourceId=$result['resource_id'];
+                $notice=$result['created']?'Reviewed Resource created.':'Source already linked; existing Resource preserved.';
+            }
+            $resourcePlan=llama_import_resource_preview($database,$workspace,$ref,$parentId,$type,$services,$officialUrl);
+        } elseif (in_array($action,['preview_place','publish_place'],true)) {
             $ref=(string)($_POST['new_place_ref']??'');
             $type=(string)($_POST['new_place_type']??'');
             $officialUrl=(string)($_POST['new_place_url']??'');
@@ -240,6 +256,7 @@ require __DIR__.'/_header.php';
 <?php if ($workspace['sources']): ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><h2>Review and apply answers</h2></header>
+    <?php require __DIR__.'/partials/universal-import-resource.php'; ?>
     <details class="admin-panel"<?= $placePlan?' open':'' ?>>
         <summary>Create new Place</summary>
         <?php if ($createdPlaceId): ?>

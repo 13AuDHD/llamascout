@@ -439,3 +439,20 @@ verify(!$retry['created'] && $retry['place_id']===$id,'Retry cannot duplicate Pl
 $duplicate=llama_import_place_preview($db,$work,$ref,'camping-area','https://example.com/another-source');
 verify($duplicate['blockers']!==[],'Other source describing same name and coordinates blocked.');
 echo "PASS: Universal Place creation, source link, replay and duplicate protection on MariaDB.\n";
+
+
+require_once dirname(__DIR__,2).'/app/universal-import-resource.php';
+$rv=llama_import_source_inspect("name,type,latitude,longitude\nUniversal Dump Station,dump station,29.123,-81.234\n",'resources.csv');
+$rw=llama_import_workspace_add(llama_import_workspace_load(null,1),$rv);$rr=$rw['id'].':0';$rw=$rw['workspace'];
+$rp=llama_import_resource_preview($db,$rw,$rr,0,'dump_station',['dump_station'],'https://example.com/facilities');
+verify(!$rp['blockers'] && !$rp['linked'],'Standalone Resource preview.');
+$created=llama_import_resource_create($db,$rw,1,$rr,0,'dump_station',['dump_station'],'https://example.com/facilities',$rp['signature'],true,true);
+verify($created['created'],'Reviewed Resource created.');
+$rid=(int)$created['resource_id'];
+verify($db->query('SELECT source_provider FROM resources WHERE id='.$rid)->fetchColumn()==='Universal Importer','Resource provenance persisted.');
+verify($db->query('SELECT hours_mode FROM resources WHERE id='.$rid)->fetchColumn()==='unknown','No inferred hours.');
+$again=llama_import_resource_create($db,$rw,1,$rr,0,'dump_station',['dump_station'],'https://example.com/facilities',$rp['signature'],true,true);
+verify(!$again['created'] && $again['resource_id']===$rid,'Resource retry idempotent.');
+$other=llama_import_resource_preview($db,$rw,$rr,0,'dump_station',['dump_station'],'https://example.com/other-map');
+verify($other['blockers']!==[],'Duplicate Resource on another source held.');
+echo "PASS: Universal Resource creation, provenance, readback and duplicate protection on MariaDB.\n";

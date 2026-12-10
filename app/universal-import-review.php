@@ -326,7 +326,14 @@ function llama_import_review_candidate(array $row): array
         $typeMap=['dumpstation'=>['dump_station','dump_station'],'restroom'=>['restroom_facility','toilet'],
             'toilet'=>['restroom_facility','toilet'],'potablewater'=>['water_station','potable_water'],
             'waterstation'=>['water_station',null],'shower'=>['shower_facility','shower'],
-            'laundry'=>['laundry','laundry']];
+            'laundry'=>['laundry','laundry'],'restrooms'=>['restroom_facility','toilet'],
+            'restroomfacility'=>['restroom_facility','toilet'],'showers'=>['shower_facility','shower'],
+            'showerfacility'=>['shower_facility','shower'],'camphost'=>['camp_host','camp_host'],
+            'campgroundhost'=>['camp_host','camp_host'],'pool'=>['pool','pool'],'swimmingpool'=>['pool','pool'],
+            'dumpster'=>['waste_disposal','trash'],'recyclingstation'=>['waste_disposal','recycling'],
+            'propane fill'=>['propane_fill','propane'],'propanefill'=>['propane_fill','propane'],
+            'evcharging'=>['ev_charging','ev_charging'],'fuelstation'=>['fuel_station','fuel'],
+            'campstore'=>['convenience_store',null]];
         foreach (['recordtype','featuretype','resourcetype','type'] as $key) foreach ($normalized[$key]??[] as $item) {
             $token=llama_import_review_token($item['raw']);
             if (isset($typeMap[$token])) [$type,$service]=$typeMap[$token];
