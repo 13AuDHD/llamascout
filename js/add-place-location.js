@@ -237,23 +237,21 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   // These are existing Place-owned questionnaire inputs, not extra Site
-  // observations. Keep the native selects and their card-view adapters.
+  // observations. Target the named numeric inputs, not the unnamed mode selectors.
   const nearestFields = Array.from(form?.querySelectorAll(
-    '[data-report-subsection="nearest_services"] select[name^="nearest_"]'
+    '[data-report-subsection="nearest_services"] input[data-precise-value][name^="nearest_"]'
   ) || []);
   const nearestAuto = new Map();
   const nearestHints = new Map();
   let nearestPoint = "";
   let applyingNearest = false;
-  const nearestFieldValue = (miles) => {
-    if (miles > 20) return "Over 20 miles";
-    const rounded = Math.max(1, Math.round(miles));
-    return rounded + (rounded === 1 ? " mile" : " miles");
-  };
+  const nearestFieldValue = (miles) => String(Math.round((miles + Number.EPSILON) * 100) / 100);
   const setNearest = (field, value) => {
     applyingNearest = true;
     try {
-      field.value = value;
+      const precise = field.closest("[data-precise-control]");
+      if (precise && window.LlamaPreciseInput) window.LlamaPreciseInput.set(precise, value);
+      else field.value = value;
       field.dispatchEvent(new Event("input", {bubbles:true}));
       field.dispatchEvent(new Event("change", {bubbles:true}));
     } finally { applyingNearest = false; }
@@ -271,12 +269,14 @@ document.addEventListener("DOMContentLoaded", () => {
     nearestPoint = "";
   };
   for (const field of nearestFields) {
-    field.addEventListener("change", () => {
+    const markManual = () => {
       if (!applyingNearest) {
         nearestAuto.delete(field);
         clearNearestHint(field);
       }
-    });
+    };
+    field.addEventListener("input", markManual);
+    field.addEventListener("change", markManual);
   }
   const applyNearest = (payload, latitude, longitude) => {
     if (!nearestFields.length) return 0;
@@ -303,7 +303,6 @@ document.addEventListener("DOMContentLoaded", () => {
         continue;
       }
       const value = nearestFieldValue(miles);
-      if (![...field.options].some(option => option.value === value && !option.disabled)) continue;
       setNearest(field, value);
       nearestAuto.set(field, value);
       clearNearestHint(field);
