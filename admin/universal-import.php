@@ -6,12 +6,13 @@ require_once dirname(__DIR__).'/app/universal-import-review.php';
 require_once dirname(__DIR__).'/app/universal-import-text.php';
 require_once dirname(__DIR__).'/app/universal-import-visual.php';
 require_once dirname(__DIR__).'/app/universal-import-workspace.php';
+require_once dirname(__DIR__).'/app/universal-import-answers.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
 $adminPageEyebrow='Reference Data';
 $adminActiveNav='universal-importer';
-$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;
+$error='';$notice='';$preview=null;$review=[];$url='';$pasted='';$mapParent='';$sitePlan=null;$answerPlan=null;
 $actor=(int)$adminUser['id'];
 $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
 $sourceId=(string)($_GET['source']??$_POST['source_id']??'');
@@ -25,7 +26,19 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
         }
-        if (in_array($action,['preview_sites','publish_sites','extract_saved_text'],true)) {
+        if (in_array($action,['preview_answers','publish_answers'],true)) {
+            $placeId=filter_var($_POST['answer_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            $siteId=filter_var($_POST['answer_site']??'0',FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+            $refs=$_POST['answer_refs']??null;
+            if (!$placeId || $siteId===false || !is_array($refs)) throw new InvalidArgumentException('Select the destination and matching source records.');
+            $database=db();
+            if ($action==='publish_answers') {
+                if (($_POST['answer_confirm']??'')!=='1' || !is_array($_POST['answer_keys']??null)) throw new InvalidArgumentException('Confirm the selected answers.');
+                $n=llama_import_answer_publish($database,$workspace,$actor,$placeId,$siteId,$refs,$_POST['answer_keys'],(string)($_POST['answer_version']??''));
+                $notice=$n.' reviewed answers saved. Existing answers were preserved.';
+            }
+            $answerPlan=llama_import_answer_preview($database,$workspace,$placeId,$siteId,$refs);
+        } elseif (in_array($action,['preview_sites','publish_sites','extract_saved_text'],true)) {
             $preview=$workspace['sources'][$sourceId]??null;
             if (!$preview) throw new InvalidArgumentException('Select a saved source.');
             $database=db();
@@ -199,6 +212,59 @@ require __DIR__.'/_header.php';
         </details><?php endforeach; ?>
     <?php endif; ?>
 </section>
+<?php if ($workspace['sources']): ?>
+<section class="admin-panel">
+    <header class="admin-panel-header"><h2>Review and apply answers</h2></header>
+    <?php if ($answerPlan): ?>
+        <p>Destination: <a href="/place.php?id=<?= (int)$answerPlan['place']['id'] ?>"><?= moderation_e($answerPlan['place']['name']) ?></a>
+            <?php if ($answerPlan['site']): ?> · Site <?= moderation_e($answerPlan['site']['site_code']?:$answerPlan['site']['site_name']) ?> (ID <?= (int)$answerPlan['site']['id'] ?>)<?php endif; ?></p>
+        <form method="post" action="/universal-import.php" class="admin-form">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="answer_place" value="<?= (int)$answerPlan['place']['id'] ?>">
+            <input type="hidden" name="answer_site" value="<?= (int)($answerPlan['site']['id']??0) ?>">
+            <input type="hidden" name="answer_version" value="<?= moderation_e($answerPlan['version']) ?>">
+            <?php foreach ($answerPlan['refs'] as $ref): ?><input type="hidden" name="answer_refs[]" value="<?= moderation_e($ref) ?>"><?php endforeach; ?>
+            <p><?= count($answerPlan['input']) ?> missing, applicable answers available. Select only verified facts; conflicts and existing values cannot be overwritten here.</p>
+            <?php foreach ($answerPlan['rows'] as $key=>$row): ?>
+                <details class="admin-panel"<?= $row['status']==='ready'?' open':'' ?>>
+                    <summary><?= moderation_e($row['label']) ?> · <?= moderation_e(match($row['status']){
+                        'ready'=>'Ready for review','agrees'=>'Already agrees','existing_conflict'=>'Existing answer differs',
+                        'source_conflict'=>'Source conflict or invalid evidence','inapplicable'=>'Not applicable',default=>'Held'}) ?></summary>
+                    <?php foreach ($row['values'] as $value): ?><p>Source answer: <?= moderation_e(is_bool($value)?($value?'Yes':'No'):(is_scalar($value)?(string)$value:json_encode($value))) ?></p><?php endforeach; ?>
+                    <?php if (in_array($row['status'],['agrees','existing_conflict'],true)): $value=$row['current']; ?><p>Existing: <?= moderation_e(is_bool($value)?($value?'Yes':'No'):(is_scalar($value)?(string)$value:json_encode($value))) ?></p><?php endif; ?>
+                    <?php foreach ($row['evidence'] as $e): ?>
+                        <p><strong><?= moderation_e($e['source']) ?></strong> · <?= moderation_e($e['record']) ?><br><?= moderation_e($e['column'].': '.$e['raw']) ?></p>
+                        <?php foreach ($e['excerpts'] as $quote): ?><p><?= moderation_e($quote) ?></p><?php endforeach; ?>
+                        <?php if ($e['visual']): ?><p>Unverified map evidence: <?= moderation_e($e['visual']) ?></p><?php endif; ?>
+                    <?php endforeach; ?>
+                    <?php if ($row['status']==='ready'): ?><label><input type="checkbox" name="answer_keys[]" value="<?= moderation_e($key) ?>"> Approve this answer</label><?php endif; ?>
+                </details>
+            <?php endforeach; ?>
+            <?php if ($answerPlan['input']): ?>
+                <label><input type="checkbox" name="answer_confirm" value="1" required> I verified the source identity, scope and selected facts against the original material.</label>
+                <button class="admin-button" name="action" value="publish_answers">Save approved answers</button>
+            <?php endif; ?>
+            <a href="/universal-import.php">Choose another target or source selection</a>
+        </form>
+    <?php else: ?>
+        <form method="post" action="/universal-import.php" class="admin-form">
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <label>Existing Place ID <input type="number" name="answer_place" min="1" required inputmode="numeric"></label>
+            <label>Existing Site ID (0 for Place answers) <input type="number" name="answer_site" min="0" value="0" required inputmode="numeric"></label>
+            <p>Choose up to 20 saved records about that exact target. Check all relevant sources so disagreements are visible before approval.</p>
+            <?php foreach ($workspace['sources'] as $id=>$saved): ?>
+                <details><summary><?= moderation_e($saved['label']) ?></summary>
+                    <?php foreach ($saved['rows'] as $i=>$row): if (!in_array($row['kind'],['place','site'],true)) continue; ?>
+                        <label><input type="checkbox" name="answer_refs[]" value="<?= moderation_e($id.':'.$i) ?>">
+                            <?= moderation_e(ucfirst($row['kind']).': '.$row['name'].' · '.$row['location']) ?></label>
+                    <?php endforeach; ?>
+                </details>
+            <?php endforeach; ?>
+            <button class="admin-button" name="action" value="preview_answers">Compare with existing answers</button>
+        </form>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
 <?php if ($preview): ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p><?= moderation_e($preview['kind']) ?></p><h2>Source review</h2></div></header>
@@ -322,7 +388,7 @@ require __DIR__.'/_header.php';
         <h3>Extracted text</h3>
         <textarea readonly rows="18" style="width:100%;max-width:100%;"><?= moderation_e($preview['text']) ?></textarea>
     <?php endif; ?>
-    <p>Only explicitly confirmed Site inventory can be published at this stage. All other candidate answers remain read-only. General inventory suggestions are limited to the first 30 records; Site publication checks the selected batch against the existing inventory again.</p>
+    <p>Explicitly confirmed Site inventory and selected missing Place or Site facts can be published. Other candidates remain read-only. General inventory suggestions are limited to the first 30 records; Site publication checks the selected batch against the existing inventory again.</p>
 </section>
 <?php endif; ?>
 <?php require __DIR__.'/_footer.php'; ?>
