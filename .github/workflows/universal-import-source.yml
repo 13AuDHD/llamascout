@@ -7,6 +7,8 @@ on:
       - 'app/universal-import-review.php'
       - 'app/universal-import-text.php'
       - 'app/universal-import-visual.php'
+      - 'app/universal-import-workspace.php'
+      - 'tools/tests/universal-import-workspace.php'
       - 'tools/tests/universal-import-visual.php'
       - 'tools/tests/universal-import-text.php'
       - 'app/place-report/**'
@@ -35,3 +37,5 @@ jobs:
           php tools/tests/universal-import-text.php
           php -l app/universal-import-visual.php
           php tools/tests/universal-import-visual.php
+          php -l app/universal-import-workspace.php
+          php tools/tests/universal-import-workspace.php
