@@ -28,11 +28,53 @@ const fixtures = {place:renderFixture('place'),site:renderFixture('site')};
         input.value='27.543';
         assert.ok(input.validity.stepMismatch);
     }
+    const precise = key => doc.querySelector('input[name="'+key+'"]').closest('[data-precise-control]');
+    const clearance = precise('parking_clearance_feet');
+    assert.equal(clearance.querySelector('[data-precise-mode]').options[0].textContent,'Feet');
+    assert.equal(clearance.querySelector('[data-precise-mode]').options[1].textContent,'Unlimited');
+    assert.equal(clearance.querySelector('small'),null,'No redundant unit below the controls');
+    const driveway = precise('parking_length_feet');
+    assert.equal(driveway.querySelector('[data-precise-mode]').hidden,true,'Numeric-only feet already in the label');
+    assert.equal(driveway.querySelector('small'),null);
     const count = doc.querySelector('input[name="vehicle_capacity"]');
     count.value='17'; assert.equal(count.value,'17'); assert.ok(count.checkValidity());
     count.value='10+'; assert.equal(count.value,'10+');
     count.value='11'; assert.equal(count.type,'number'); assert.equal(count.value,'11');
     dom.window.close();
+}
+{
+    const dom = new JSDOM(fixtures.place,{runScripts:'outside-only'});
+    dom.window.eval(fs.readFileSync(path.join(root,'js/precise-input.js'),'utf8'));
+    const siteDom = new JSDOM(fixtures.site,{runScripts:'outside-only'});
+    siteDom.window.eval(fs.readFileSync(path.join(root,'js/precise-input.js'),'utf8'));
+    const doc = dom.window.document;
+    for (const key of ['nearest_town','nearest_fuel','nearest_ev_charging','nearest_propane','nearest_alcohol_sales','nearest_grocery','nearest_water','nearest_toilet','nearest_hospital','stay_limit_days','check_in_begins','checkout_ends']) {
+        const root = doc.querySelector('[data-precise-key="'+key+'"]') || siteDom.window.document.querySelector('[data-precise-key="'+key+'"]');
+        const w = root?.ownerDocument.defaultView;
+        assert.ok(root,key);
+        const mode = root.querySelector('[data-precise-mode]');
+        const input = root.querySelector('[data-precise-value]');
+        assert.equal(mode.options[0].textContent,key.startsWith('nearest_')?'Miles':key==='stay_limit_days'?'Days':'Time');
+        assert.equal(input.nextElementSibling,mode,'Input is first, dropdown immediately to its right');
+        assert.equal(root.querySelector('small'),null);
+        if (mode.options.length>1) {
+            const value=mode.options[1].value;
+            mode.value=value; mode.dispatchEvent(new w.Event('change',{bubbles:true}));
+            assert.equal(input.value,value);
+            assert.equal(input.hidden,true,'Special choice retains its canonical value');
+            mode.value='';mode.dispatchEvent(new w.Event('change',{bubbles:true}));
+            assert.equal(input.hidden,false);
+            assert.equal(input.type,key.startsWith('check')?'time':'number');
+        }
+    }
+    dom.window.close();
+    siteDom.window.close();
+}
+{
+    const css=fs.readFileSync(path.join(root,'css/site/features/precise-input.css'),'utf8');
+    assert.match(css,/flex-wrap:\s*nowrap/);
+    assert.match(css,/flex:\s*0 1 8rem/);
+    assert.match(css,/\[data-precise-value\]\[hidden\]/);
 }
 // Full and guided layouts share the same native controls. Verify the rendered
 // Site inputs request a decimal keypad while preserving numeric validation.

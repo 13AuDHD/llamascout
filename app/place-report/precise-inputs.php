@@ -88,10 +88,26 @@ function llama_place_report_render_precise_input(
         : (bool) preg_match('/^\d{2}:\d{2}(?::\d{2})?$/D',$value));
     $options = (array) ($field['precise_options'] ?? []);
     $legacy = (array) ($field['legacy_values'] ?? []) + (array) ($field['options'] ?? []);
+    $unit = (string) ($field['measurement_unit'] ?? '');
+    $entryLabel = $kind === 'time' ? 'Time' : match ($unit) {
+        'ft' => 'Feet',
+        'mi' => 'Miles',
+        'days' => 'Days',
+        'hours' => 'Hours',
+        default => match ($field['key'] ?? '') {
+            'max_people' => 'People',
+            'vehicle_capacity' => 'Vehicles',
+            default => 'Number',
+        },
+    };
+    // Pure numeric fields with units already in the heading need no extra
+    // control. If a selector is needed, put the unit in its first option.
+    $showUnit = $unit !== '' && !preg_match('/\('.preg_quote($unit,'/').'\)/i', (string) $field['label']);
     if (!$native && !isset($options[$value])) $options[$value] = $legacy[$value] ?? ('Recorded: '.$value);
     ?>
     <div data-precise-control="<?= $e($kind) ?>"
         data-precise-key="<?= $e($field['key'] ?? '') ?>"
+        data-precise-show-unit="<?= $showUnit ? '1' : '0' ?>"
         data-precise-labels="<?= $e(json_encode($legacy,JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
         <input data-precise-value
             <?= $id !== '' ? 'id="'.$e($id).'"' : '' ?>
@@ -103,8 +119,8 @@ function llama_place_report_render_precise_input(
                 <?= isset($field[$attr]) ? $attr.'="'.$e($field[$attr]).'"' : '' ?>
             <?php endforeach; ?>>
         <select data-precise-mode aria-label="<?= $e($field['label']) ?> answer type"
-            <?= !$options ? 'hidden style="display:none"' : '' ?>>
-            <option value=""><?= $kind === 'time' ? 'Enter time' : 'Enter number' ?></option>
+            <?= !$options && !$showUnit ? 'hidden style="display:none"' : '' ?>>
+            <option value=""><?= $e($entryLabel) ?></option>
             <?php foreach ($options as $token => $label): ?>
                 <option value="<?= $e($token) ?>"
                     <?= !$native && (string)$token === $value ? 'selected' : '' ?>
@@ -112,9 +128,6 @@ function llama_place_report_render_precise_input(
                 ><?= $e($label) ?></option>
             <?php endforeach; ?>
         </select>
-        <?php if (!empty($field['measurement_unit'])): ?>
-            <small><?= $e($field['measurement_unit']) ?></small>
-        <?php endif; ?>
     </div>
     <?php
 }
@@ -125,6 +138,7 @@ function llama_place_report_precise_input_script(): void
     if ($loaded) return;
     $loaded=true;
     ?>
+    <link rel="stylesheet" href="https://llamascout.com/css/site/features/precise-input.css?v=<?= (int)filemtime(dirname(__DIR__,2).'/css/site/features/precise-input.css') ?>">
     <script defer src="https://llamascout.com/js/precise-input.js?v=<?= (int)filemtime(dirname(__DIR__,2).'/js/precise-input.js') ?>"></script>
     <?php
 }

@@ -36,7 +36,7 @@
             input.style.display = isNative ? '' : 'none';
             native.set.call(input,value);
             mode.value = isNative ? '' : value;
-            mode.hidden = mode.options.length === 1;
+            mode.hidden = mode.options.length === 1 && root.dataset.preciseShowUnit !== '1';
             mode.style.display = mode.hidden ? 'none' : '';
         };
         // Existing draft recovery and admin hydrators assign .value. Keep the
