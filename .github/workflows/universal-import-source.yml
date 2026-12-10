@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - 'app/universal-import-source.php'
+      - 'app/universal-import-review.php'
+      - 'app/place-report/**'
+      - 'tools/tests/universal-import-review.php'
       - 'admin/universal-import.php'
       - 'admin/_header.php'
       - 'tools/tests/universal-import-source.php'
@@ -22,3 +25,5 @@ jobs:
           php -l admin/universal-import.php
           php -l admin/_header.php
           php tools/tests/universal-import-source.php
+          php -l app/universal-import-review.php
+          php tools/tests/universal-import-review.php
