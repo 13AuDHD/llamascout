@@ -37,7 +37,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             if ($action==='publish_pricing') {
                 llama_import_rate_publish($database,$workspace,$actor,$placeId,(string)($_POST['pricing_rate']??''),
                     trim((string)($_POST['pricing_url']??'')),(string)($_POST['pricing_version']??''),($_POST['pricing_confirm']??'')==='1');
-                $notice='Reviewed rate saved in Campsite Pricing.';
+                $notice='Reviewed pricing information saved in Campsite Pricing.';
             }
             $pricingPlan=llama_import_rate_preview($database,$workspace,$placeId);
         } elseif (in_array($action,['preview_resource','publish_resource'],true)) {

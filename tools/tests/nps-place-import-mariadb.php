@@ -485,3 +485,28 @@ $db->exec("UPDATE place_rules SET fee=0 WHERE place_id=".$pricePlace);
 $legacyPlan=llama_import_rate_preview($db,$rateWork,$pricePlace);
 foreach ($legacyPlan['rates'] as $rate) verify($rate['status']==='existing pricing or legacy fee requires manual review','Explicit legacy zero fee blocks import.');
 echo "PASS: optional legacy fee column and recorded zero protection on MariaDB.\n";
+
+
+$db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES ('universal-schedule-fixture','Universal Schedule Camp','developed-campground','active',29.2,-81.5)");
+$schedulePlace=(int)$db->lastInsertId();
+$db->exec("INSERT INTO place_campsites (id,place_id,is_active,site_code,site_name) VALUES (9904,".$schedulePlace.",1,'01','01')");
+$scheduleSource=llama_import_source_inspect("site number,weekday rate,weekend rate,currency,parent campground\n01,35,45,USD,Universal Schedule Camp\n",'schedule.csv');
+$scheduleWork=llama_import_workspace_add(llama_import_workspace_load(null,1),$scheduleSource)['workspace'];
+$sp=llama_import_rate_preview($db,$scheduleWork,$schedulePlace);$scheduleRate=reset($sp['rates']);
+verify($scheduleRate['status']==='ready','Combined schedule ready.');
+llama_import_rate_publish($db,$scheduleWork,1,$schedulePlace,$scheduleRate['id'],'https://example.com/schedule',$sp['version'],true);
+$sd=llama_pricing_document($db,['id'=>$schedulePlace]);
+verify(llama_pricing_for_site($sd,['id'=>9904],'2026-12-10')['amount']===35.0 && llama_pricing_for_site($sd,['id'=>9904],'2026-12-11')['amount']===45.0,'Weekday and weekend schedule persisted.');
+$ds=llama_import_source_inspect("scope,discount category,discount target,discount percent,condition\nall sites,Senior,lodging,10%,Guests age 65 or older with ID\n",'discount.csv');
+$dw=llama_import_workspace_add(llama_import_workspace_load(null,1),$ds)['workspace'];
+$dp=llama_import_rate_preview($db,$dw,$schedulePlace);
+verify(reset($dp['discounts'])['status']!=='ready','Discount requires approved eligibility.');
+$q=$db->prepare("INSERT INTO place_report_current_answers (place_id,target_scope,target_source,target_id,question_key,answer_state,value_json) VALUES (?,'site','campsite_record',?,'discounts_available','answered',?)");
+$q->execute([$schedulePlace,9904,json_encode(['senior'],JSON_THROW_ON_ERROR)]);
+$dp=llama_import_rate_preview($db,$dw,$schedulePlace);$discount=reset($dp['discounts']);
+verify($discount['status']==='ready','Confirmed discount category eligible.');
+llama_import_rate_publish($db,$dw,1,$schedulePlace,$discount['id'],'https://example.com/discounts',$dp['version'],true);
+$after=llama_pricing_document($db,['id'=>$schedulePlace]);
+verify($after['rows']===$sd['rows'] && $after['fee_policies'][0]['amount']===10.0,'Conditional discount stored separately; rates unchanged.');
+verify(count(llama_discount_policies_for_target($after,['senior'],9904))===1 && !llama_discount_policies_for_target($after,[],9904),'Discount requires explicit eligibility category.');
+echo "PASS: Universal multi-day schedule and reviewed discount policy on MariaDB.\n";
