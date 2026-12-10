@@ -708,9 +708,9 @@ async function testGuidedLocateMe() {
                 </div>
             </details>
             <details data-report-subsection="nearest_services"><summary>Nearest Services</summary><div class="contribution-grid">
-                <div data-report-field="nearest_fuel"><label>Nearest fuel</label><select name="nearest_fuel"><option value="">Select</option><option value="1 mile">1 mile</option><option value="3 miles">3 miles</option></select></div>
-                <div data-report-field="nearest_grocery"><label>Nearest grocery</label><select name="nearest_grocery"><option value="">Select</option><option value="1 mile" selected>1 mile</option><option value="3 miles">3 miles</option></select></div>
-                <div data-report-field="nearest_hospital"><label>Nearest hospital</label><select name="nearest_hospital"><option value="">Select</option><option value="Over 20 miles">Over 20 miles</option></select></div>
+                <div data-report-field="nearest_fuel"><label>Nearest fuel</label><div data-precise-control="number" data-precise-key="nearest_fuel"><input data-precise-value type="number" step="0.01" min="0" name="nearest_fuel" value=""><select data-precise-mode><option value="">Enter distance</option><option value="Over 20 miles">Over 20 miles</option></select></div></div>
+                <div data-report-field="nearest_grocery"><label>Nearest grocery</label><div data-precise-control="number" data-precise-key="nearest_grocery"><input data-precise-value type="number" step="0.01" min="0" name="nearest_grocery" value="1"><select data-precise-mode><option value="">Enter distance</option><option value="Over 20 miles">Over 20 miles</option></select></div></div>
+                <div data-report-field="nearest_hospital"><label>Nearest hospital</label><div data-precise-control="number" data-precise-key="nearest_hospital"><input data-precise-value type="number" step="0.01" min="0" name="nearest_hospital" value=""><select data-precise-mode><option value="">Enter distance</option><option value="Over 20 miles">Over 20 miles</option></select></div></div>
             </div></details>
         </details>
         <div data-scout-card-controls hidden>
@@ -744,6 +744,7 @@ async function testGuidedLocateMe() {
                 ]}
             })};
         };
+        w.eval(fs.readFileSync(path.resolve(__dirname,'../../js/precise-input.js'),'utf8'));
         w.eval(fs.readFileSync(path.resolve(__dirname,'../../js/add-place-location.js'),'utf8'));
         w.eval(source.slice(source.indexOf('// Guided Add Place presentation is deliberately separate')));
         await new Promise(resolve=>d.addEventListener('DOMContentLoaded',resolve,{once:true}));
@@ -767,8 +768,8 @@ async function testGuidedLocateMe() {
         assert.equal(requests[0].enableHighAccuracy,true);
         assert.equal(lookups.length,1);
         assert.match(lookups[0],/&nearest=1/);
-        assert.equal(new w.FormData(form).get('nearest_fuel'),'1 mile');
-        assert.equal(new w.FormData(form).get('nearest_grocery'),'1 mile','Manual existing answers are preserved');
+        assert.equal(new w.FormData(form).get('nearest_fuel'),'0.8');
+        assert.equal(new w.FormData(form).get('nearest_grocery'),'1','Manual existing answers are preserved');
         assert.equal(new w.FormData(form).get('nearest_hospital'),'','Missing results remain unanswered');
         assert.match(q('[data-nearest-autofill-hint]').textContent,/Example fuel · 0.8 mi straight-line/);
         assert.doesNotMatch(q('[data-nearest-autofill-hint]').textContent,/Availability unknown/);
@@ -788,7 +789,7 @@ async function testGuidedLocateMe() {
         assert.equal(q('[name="elevation_feet"]').value,'','Missing elevation remains blank');
         assert.equal(status.classList.contains('is-warning'),true);
         assert.equal(new w.FormData(form).get('latitude'),'37.2600000');
-        assert.equal(new w.FormData(form).get('nearest_fuel'),'3 miles');
+        assert.equal(new w.FormData(form).get('nearest_fuel'),'2.6');
         results.push({code:1});
         locate.click();
         await settle();
@@ -816,17 +817,17 @@ async function testGuidedLocateMe() {
         assert.equal(new w.FormData(form).get('latitude'),'37.2800000','Full view uses the same location handler');
         assert.equal(q('[name="elevation_feet"]').value,'0','Sea level is a valid elevation');
         assert.equal(status.classList.contains('is-success'),true);
-        assert.equal(new w.FormData(form).get('nearest_fuel'),'3 miles','Full questionnaire receives the same autofill');
+        assert.equal(new w.FormData(form).get('nearest_fuel'),'2.6','Full questionnaire receives the same autofill');
         const coordinates = q('[data-coordinate-input]');
         coordinates.value = '37.2900000, -107.1600000';
         coordinates.dispatchEvent(new w.Event('input',{bubbles:true}));
         fuelMiles = 0.3;
         q('[data-search-coordinates]').click();
         await settle();
-        assert.equal(new w.FormData(form).get('nearest_fuel'),'1 mile','Manual coordinate Search also autofills');
+        assert.equal(new w.FormData(form).get('nearest_fuel'),'0.3','Manual coordinate Search also autofills');
         assert.match(q('[data-nearest-autofill-hint]').textContent,/0.3 mi straight-line/);
         const fuel = q('[name="nearest_fuel"]');
-        fuel.value = '3 miles';
+        fuel.value = '3.25';
         fuel.dispatchEvent(new w.Event('change',{bubbles:true}));
         assert.equal(q('[data-nearest-autofill-hint]'),null,'Manual edits remove the automatic hint');
         nearestState = 'unavailable';
@@ -834,7 +835,7 @@ async function testGuidedLocateMe() {
         coordinates.dispatchEvent(new w.Event('input',{bubbles:true}));
         q('[data-search-coordinates]').click();
         await settle();
-        assert.equal(fuel.value,'3 miles','Manual override survives coordinate changes and service failures');
+        assert.equal(fuel.value,'3.25','Manual override survives coordinate changes and service failures');
         assert.match(status.textContent,/Nearest Services lookup is unavailable/);
     } finally { w.close(); }
 }
@@ -1075,8 +1076,8 @@ async function testAdminNearestLookup() {
         <button type="button" data-search-coordinates>Search</button>
         <div data-location-status></div>
         <details data-report-subsection="nearest_services">
-            <div data-report-field="nearest_fuel"><select name="nearest_fuel"><option value="">Select</option><option value="1 mile">1 mile</option></select></div>
-            <div data-report-field="nearest_grocery"><select name="nearest_grocery"><option value="3 miles" selected>3 miles</option><option value="1 mile">1 mile</option></select></div>
+            <div data-report-field="nearest_fuel"><div data-precise-control="number" data-precise-key="nearest_fuel"><input data-precise-value type="number" step="0.01" min="0" name="nearest_fuel" value=""><select data-precise-mode><option value="">Enter distance</option><option value="Over 20 miles">Over 20 miles</option></select></div></div>
+            <div data-report-field="nearest_grocery"><div data-precise-control="number" data-precise-key="nearest_grocery"><input data-precise-value type="number" step="0.01" min="0" name="nearest_grocery" value="3"><select data-precise-mode><option value="">Enter distance</option><option value="Over 20 miles">Over 20 miles</option></select></div></div>
         </details>
     </form>`, {runScripts:'outside-only',url:'https://admin.llamascout.com/place.php?id=17'});
     const w=dom.window,d=w.document;
@@ -1087,10 +1088,11 @@ async function testAdminNearestLookup() {
             requests.push(new URL(url,w.location.href));
             return {ok:true,text:async()=>JSON.stringify({success:true,location:{elevation_feet:7000},
                 nearest_services:{state:'ready',services:matches?[
-                {key:'nearest_fuel',match:{name:'Example fuel',distance_miles:.4,source:'OpenStreetMap'}},
-                {key:'nearest_grocery',match:{name:'Example grocery',distance_miles:.2}}
+                {key:'nearest_fuel',match:{name:'Example fuel',distance_miles:24.376,source:'OpenStreetMap'}},
+                {key:'nearest_grocery',match:{name:'Example grocery',distance_miles:0}}
             ]:[]}})};
         };
+        w.eval(fs.readFileSync(path.resolve(__dirname,'../../js/precise-input.js'),'utf8'));
         w.eval(fs.readFileSync(path.resolve(__dirname,'../../js/add-place-location.js'),'utf8'));
         await new Promise(resolve=>d.addEventListener('DOMContentLoaded',resolve,{once:true}));
         d.querySelector('[data-search-coordinates]').click();
@@ -1099,8 +1101,8 @@ async function testAdminNearestLookup() {
         assert.equal(requests[0].origin,'https://admin.llamascout.com');
         assert.equal(requests[0].pathname,'/api/location-lookup.php');
         assert.equal(requests[0].searchParams.get('nearest'),'1');
-        assert.equal(d.querySelector('[name="nearest_fuel"]').value,'1 mile');
-        assert.equal(d.querySelector('[name="nearest_grocery"]').value,'1 mile');
+        assert.equal(d.querySelector('[name="nearest_fuel"]').value,'24.38');
+        assert.equal(d.querySelector('[name="nearest_grocery"]').value,'0');
         assert.equal(d.querySelector('[name="elevation_feet"]').value,'7000');
         assert.match(d.querySelector('[data-location-status]').textContent,/2 distances populated/);
         assert.match(d.querySelector('[data-nearest-autofill-hint]').textContent,/Example fuel/);
