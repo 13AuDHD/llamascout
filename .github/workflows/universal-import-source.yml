@@ -9,6 +9,8 @@ on:
       - 'app/universal-import-visual.php'
       - 'app/universal-import-workspace.php'
       - 'app/universal-import-answers.php'
+      - 'app/universal-import-bulk.php'
+      - 'tools/tests/universal-import-bulk.php'
       - 'tools/tests/universal-import-answers.php'
       - 'tools/tests/universal-import-coverage.php'
       - 'tools/tests/universal-import-workspace.php'
@@ -45,3 +47,5 @@ jobs:
           php -l app/universal-import-answers.php
           php tools/tests/universal-import-answers.php
           php tools/tests/universal-import-coverage.php
+          php -l app/universal-import-bulk.php
+          php tools/tests/universal-import-bulk.php
