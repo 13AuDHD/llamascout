@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__.'/universal-import-place.php';
 require_once __DIR__.'/admin-campsite-pricing.php';
+require_once __DIR__.'/universal-import-pricing-schedules.php';
+require_once __DIR__.'/admin-fee-policies.php';
 
 /** Rates are not Scout Report fields. Only explicit fixed USD amounts with
  * an explicit accommodation billing unit are accepted by this first pass. */
@@ -70,19 +72,22 @@ function llama_import_rate_observations(array $workspace,array $place,array $inv
         $byCode[mb_strtolower((string)$site['site_code'])][]=$site;
         $byId[(int)$site['id']]=$site;
     }
+    $workspace=llama_import_pricing_expand($workspace);
     $out=[];$held=[];$textFindings=[];
     $amountKeys=['nightlyrate'=>'night','nightlyprice'=>'night','ratepernight'=>'night','pricepernight'=>'night',
-        'dailyaccommodationrate'=>'day','dayusesiterate'=>'day','weeklyrate'=>'week','monthlyrate'=>'month'];
+        'dailyaccommodationrate'=>'day','dayusesiterate'=>'day','weeklyrate'=>'week','monthlyrate'=>'month',
+        'extravehiclepernight'=>'vehicle_night'];
     foreach ($workspace['sources'] as $sid=>$source) foreach ($source['rows']??[] as $index=>$row) {
         [$fields,$conflicts]=llama_import_rate_columns($row);
-        $monetary=array_filter($fields,static fn($v,$k)=>preg_match('/fee|price|rate|discount|charge|cost|amount|tax|surcharge/',$k) && $v!=='',ARRAY_FILTER_USE_BOTH);
-        if (!$monetary) continue;
+        $monetary=array_filter($fields,static fn($v,$k)=>(preg_match('/fee|price|rate|discount|charge|cost|amount|tax|surcharge/',$k) || $k==='extravehiclepernight') && $v!=='',ARRAY_FILTER_USE_BOTH);
+        if (!$monetary || isset($fields['discountcategory'])) continue;
         $parents=array_values(array_unique(array_map('mb_strtolower',array_intersect_key($fields,array_fill_keys(['parentcampground','parentplace','campgroundname','propertyname'],true)))));
         if (count($parents)===1 && $parents[0]!==mb_strtolower($place['name'])) continue;
-        $evidence=['source'=>$source['label'],'hash'=>$source['sha256'],'record'=>$row['location'],'fields'=>$row['fields']];
+        $evidence=['source'=>$source['label'],'hash'=>$source['sha256'],'record'=>$row['location'],'fields'=>$row['original_rate_fields']??$row['fields']];
+        if (isset($row['pricing_excerpt'])) $evidence['excerpt']=$row['pricing_excerpt'];
         $targetHint=$fields['ratecategory']??$fields['pricingcategory']??$fields['category']??'';
         $codeHint=$fields['sitenumber']??$fields['sitecode']??'';
-        $potentialAccommodation=(bool)array_intersect_key($fields,$amountKeys)
+        $potentialAccommodation=(bool)array_intersect_key($fields,$amountKeys) || isset($fields['weekdayrate']) || isset($fields['weekendrate']) || isset($fields['holidayrate'])
             || isset($fields['accommodationrate']) || isset($fields['nightlyfee']) || isset($fields['campingfee'])
             || isset($fields['ratecategory']) || isset($fields['pricingcategory']);
         $reject=static function(string $reason) use (&$held,$evidence,$targetHint,$codeHint,$potentialAccommodation,$fields):void {
@@ -100,7 +105,7 @@ function llama_import_rate_observations(array $workspace,array $place,array $inv
         // vocabulary, so extra columns need manual reconciliation.
         $allowed=['name','type','recordtype','parentcampground','parentplace','campgroundname','propertyname',
             'ratecategory','pricingcategory','category','sitenumber','sitecode','currency','billingunit','accommodationrate',
-            'seasonstart','seasonend','datekind','scope',...array_keys($amountKeys)];
+            'seasonstart','seasonend','datekind','scope','daykind','holidayname','minpeople','maxpeople',...array_keys($amountKeys)];
         $unknown=array_diff(array_keys($fields),$allowed);
         if ($unknown) {$reject('Additional source conditions or fields require pricing review: '.implode(', ',$unknown));continue;}
         if (isset($fields['billingunit']) && !in_array(strtolower($fields['billingunit']),[$unit,'per '.$unit,$unit==='night'?'nightly':($unit==='day'?'daily':$unit.'ly')],true)) {
@@ -141,8 +146,12 @@ function llama_import_rate_observations(array $workspace,array $place,array $inv
             if ($start==='' || $end==='' || count($matches)!==1) {$reject('Requires exact existing operating season dates.');continue;}
             $seasonId=$matches[0];
         }
-        $id=hash('sha256',serialize([$ids,$unit,$seasonId,$amount]));
-        $out[$id]??=['id'=>$id,'name'=>$target,'ids'=>$ids,'unit'=>$unit,'season_id'=>$seasonId,'amount'=>$amount,'evidence'=>[],'map_evidence'=>[]];
+        try {$slot=llama_import_pricing_slot($fields,$unit,$seasonId);}
+        catch (InvalidArgumentException $e) {$reject($e->getMessage());continue;}
+        $identity=[$ids,$unit,$seasonId,$amount];
+        if ($slot!==['day'=>'base','holiday'=>'','min'=>null,'max'=>null]) $identity[]=$slot;
+        $id=hash('sha256',serialize($identity));
+        $out[$id]??=['id'=>$id,'name'=>$target,'ids'=>$ids,'unit'=>$unit,'season_id'=>$seasonId,'amount'=>$amount,'slot'=>$slot,'evidence'=>[],'map_evidence'=>[]];
         $out[$id]['evidence'][]=$evidence;
         $out[$id]['map_evidence']+=$mapEvidence;
     }
@@ -169,15 +178,14 @@ function llama_import_rate_overlap(array $ids,array $match): bool
 
 function llama_import_rate_plan(array $observations,array $doc,mixed $legacyFee): array
 {
-    $rates=$observations['rates'];
+    $rates=llama_import_pricing_schedules($observations['rates'],$doc);
     foreach ($rates as $id=>&$rate) {
-        $rate['status']='ready';
+        $rate['status']=$rate['schedule_error']??'ready';
+        if ($rate['status']!=='ready') continue;
         if (!empty($doc['invalid']) || $legacyFee!==null || $doc['profile']!==llama_pricing_empty()['profile']) {
             $rate['status']='existing pricing or legacy fee requires manual review';continue;
         }
         foreach ($rates as $otherId=>$other) if ($id!==$otherId && $rate['unit']===$other['unit'] && array_intersect($rate['ids'],$other['ids'])) {
-            // Even distinct seasonal periods are left for manual merging
-            // into a single schedule until that merge is implemented.
             $rate['status']='overlapping source rate';break;
         }
         if ($rate['status']!=='ready') continue;
@@ -208,9 +216,10 @@ function llama_import_rate_document(array $doc,array $rate,string $url): array
     if ($rate['status']!=='ready') throw new InvalidArgumentException('Rate is not ready.');
     $row=['id'=>'universal-'.substr($rate['id'],0,48),'name'=>$rate['name'],
         'match'=>['site_ids'=>$rate['ids'],'site_selection'=>true],'unit'=>$rate['unit'],
-        'price'=>$rate['season_id']===null?$rate['amount']:null,'source_url'=>$url,'verified_on'=>'',
-        'notes'=>'Reviewed Universal Importer source.'];
-    if ($rate['season_id']!==null) $row['seasons']=[['season_id'=>$rate['season_id'],'price'=>$rate['amount']]];
+        'source_url'=>$url,'verified_on'=>'','notes'=>'Reviewed Universal Importer source.'];
+    if (isset($rate['schedule'])) $row+=$rate['schedule'];
+    elseif ($rate['season_id']!==null) $row['seasons']=[['season_id'=>$rate['season_id'],'price'=>$rate['amount']]];
+    else $row['price']=$rate['amount'];
     $doc['rows'][]=$row;
     return llama_pricing_validate($doc);
 }
@@ -227,8 +236,22 @@ function llama_import_rate_preview(PDO $db,array $workspace,int $placeId): array
     // flat fee is only a blocker if the existing schema still stores it.
     $q=$db->prepare('SELECT * FROM place_rules WHERE place_id=?');$q->execute([$placeId]);
     $legacy=$q->fetch(PDO::FETCH_ASSOC);
-    $legacy=['fee'=>$legacy['fee']??null];
+    $legacy=['fee'=>$legacy['fee']??null,'extra_vehicle_fee'=>$legacy['extra_vehicle_fee']??null];
     $plan=llama_import_rate_plan(llama_import_rate_observations($workspace,$place,$inventory,$seasons),$doc,$legacy['fee']??null);
+    // Discounts Available belongs to Sites. A whole-Place policy requires
+    // explicit matching eligibility across every active Site.
+    $scoped=llama_report_current_store_available($db)?llama_report_current_store_scoped_for_place($db,$placeId):[];
+    $approved=null;
+    foreach ($inventory as $site) {
+        if (empty($site['is_active'])) continue;
+        $answer=$scoped['site']['campsite_record'][(int)$site['id']]['discounts_available']??[];
+        $categories=($answer['state']??'')==='answered' && is_array($answer['value']??null)?$answer['value']:[];
+        if (array_intersect(['none','unknown'],$categories)) $categories=[];
+        $approved=$approved===null?$categories:array_values(array_intersect($approved,$categories));
+    }
+    $plan['discounts']=llama_import_pricing_discounts($workspace,$place,$doc,$approved??[]);
+    foreach ($plan['rates'] as &$rate) if ($rate['unit']==='vehicle_night' && ($legacy['extra_vehicle_fee']!==null || array_filter($doc['fee_policies']??[],static fn($p)=>$p['kind']==='extra_vehicle'))) $rate['status']='existing extra vehicle fee or policy requires manual review';
+    unset($rate);
     return $plan+['place'=>$place,'inventory'=>$inventory,'seasons'=>$seasons,'document'=>$doc,
         'version'=>hash('sha256',serialize([$place,$inventory,$seasons,$doc,$legacy,$plan]))];
 }
@@ -246,6 +269,16 @@ function llama_import_rate_publish(PDO $db,array $workspace,int $actor,int $plac
         $plan=llama_import_rate_preview($db,$workspace,$placeId);
         if (!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Sources, pricing or inventory changed. Review again.');
         $rate=$plan['rates'][$id]??null;
+        $discount=$plan['discounts'][$id]??null;
+        if ($discount) {
+            if ($discount['status']!=='ready') throw new InvalidArgumentException('Select a ready discount.');
+            if (strlen(json_encode($discount,JSON_THROW_ON_ERROR))>45000) throw new InvalidArgumentException('Discount evidence exceeds audit limit.');
+            $policy=$discount['policy'];$policy['source_url']=$url;
+            admin_cpr_insert_reviewed_fee_policy($db,$placeId,$policy);
+            admin_users_audit($db,$actor,null,'universal_import.discount_applied','Applied reviewed conditional discount terms.',
+                ['place_id'=>$placeId,'source_url'=>$url,'discount'=>$discount]);
+            $db->commit();return;
+        }
         if (!$rate || $rate['status']!=='ready') throw new InvalidArgumentException('Select a ready rate.');
         if (strlen(json_encode($rate,JSON_THROW_ON_ERROR))>45000) throw new InvalidArgumentException('Evidence exceeds audit limit; review a smaller source.');
         $doc=llama_import_rate_document($plan['document'],$rate,$url);

@@ -75,3 +75,25 @@ function admin_cpr_save_fee_policy(PDO $db,int $placeId,int $actorId,string $ver
         throw $error;
     }
 }
+
+
+/** Insertion-only path shared with reviewed external evidence. Caller owns
+ * the locked transaction; preserve all existing policies and rate rows. */
+function admin_cpr_insert_reviewed_fee_policy(PDO $db,int $placeId,array $policy): void
+{
+    if (!$db->inTransaction() || $placeId<1) throw new LogicException('Locked pricing transaction required.');
+    $q=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');$q->execute([$placeId]);
+    if (!$q->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+    $doc=llama_pricing_document($db,['id'=>$placeId]);
+    if (!empty($doc['invalid'])) throw new InvalidArgumentException('Review invalid pricing before adding fees.');
+    $candidate=$doc;$candidate['fee_policies'][]=$policy;
+    $candidate=llama_pricing_validate($candidate);
+    $previous=$candidate;array_pop($previous['fee_policies']);
+    if (!$previous['fee_policies']) unset($previous['fee_policies']);
+    if ($previous!==$doc) throw new InvalidArgumentException('Existing pricing cannot be changed.');
+    $json=json_encode($candidate,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    $q=$db->prepare('SELECT place_id FROM place_rules WHERE place_id=? FOR UPDATE');$q->execute([$placeId]);
+    if ($q->fetchColumn()) $db->prepare('UPDATE place_rules SET rate_cards_json=? WHERE place_id=?')->execute([$json,$placeId]);
+    else $db->prepare('INSERT INTO place_rules (place_id,rate_cards_json) VALUES (?,?)')->execute([$placeId,$json]);
+    if (llama_pricing_document($db,['id'=>$placeId])!==$candidate) throw new RuntimeException('Canonical fee policy readback failed.');
+}

@@ -13,6 +13,8 @@ on:
       - 'app/universal-import-place.php'
       - 'app/universal-import-resource.php'
       - 'app/universal-import-pricing.php'
+      - 'app/universal-import-pricing-schedules.php'
+      - 'app/admin-fee-policies.php'
       - 'admin/partials/universal-import-pricing.php'
       - 'tools/tests/universal-import-pricing.php'
       - 'admin/partials/universal-import-resource.php'
@@ -64,5 +66,6 @@ jobs:
           php -l admin/partials/universal-import-resource.php
           php tools/tests/universal-import-resource.php
           php -l app/universal-import-pricing.php
+          php -l app/universal-import-pricing-schedules.php
           php -l admin/partials/universal-import-pricing.php
           php tools/tests/universal-import-pricing.php
