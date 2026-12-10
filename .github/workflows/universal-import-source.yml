@@ -11,6 +11,10 @@ on:
       - 'app/universal-import-answers.php'
       - 'app/universal-import-bulk.php'
       - 'app/universal-import-place.php'
+      - 'app/universal-import-focus.php'
+      - 'app/site-inventory-import.php'
+      - 'admin/partials/universal-import-focus.php'
+      - 'tools/tests/universal-import-focus.php'
       - 'app/universal-import-resource.php'
       - 'app/universal-import-pricing.php'
       - 'app/universal-import-pricing-schedules.php'
@@ -27,6 +31,7 @@ on:
       - 'tools/tests/universal-import-workspace.php'
       - 'tools/tests/universal-import-visual.php'
       - 'tools/tests/universal-import-text.php'
+      - 'tools/tests/universal-import-alpen-rose.php'
       - 'app/place-report/**'
       - 'tools/tests/universal-import-review.php'
       - 'admin/universal-import.php'
@@ -51,6 +56,7 @@ jobs:
           php tools/tests/universal-import-review.php
           php -l app/universal-import-text.php
           php tools/tests/universal-import-text.php
+          php tools/tests/universal-import-alpen-rose.php
           php -l app/universal-import-visual.php
           php tools/tests/universal-import-visual.php
           php -l app/universal-import-workspace.php
@@ -62,6 +68,9 @@ jobs:
           php tools/tests/universal-import-bulk.php
           php -l app/universal-import-place.php
           php tools/tests/universal-import-place.php
+          php -l app/universal-import-focus.php
+          php -l admin/partials/universal-import-focus.php
+          php tools/tests/universal-import-focus.php
           php -l app/universal-import-resource.php
           php -l admin/partials/universal-import-resource.php
           php tools/tests/universal-import-resource.php

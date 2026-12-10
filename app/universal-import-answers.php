@@ -12,7 +12,7 @@ function llama_import_answer_field(string $key,string $scope): ?array
     $field=llama_report_question($key);
     if (!$field || !in_array($scope,(array)($field['report_scopes']??[]),true)
         || !isset(llama_import_review_aliases()[$key])
-        || !llama_research_inventory_question($field,$scope)) return null;
+        || (!llama_research_inventory_question($field,$scope) && !in_array($key,['land_type','land_manager'],true))) return null;
     if ($scope==='site' && !in_array($key,admin_place_campsite_field_keys(),true)) return null;
     return $field;
 }

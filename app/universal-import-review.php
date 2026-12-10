@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/place-report.php';
 require_once __DIR__.'/resources.php';
+require_once __DIR__.'/research-scout-pilot.php';
 
 /** Deterministic mapping only. A column's meaning must be explicit, and the
  * actual canonical registry owns validation, units and reporting scope. */
@@ -13,7 +14,9 @@ function llama_import_review_token(string $text): string
 
 function llama_import_review_aliases(): array
 {
-    return [
+    static $cache=null;
+    if ($cache!==null) return $cache;
+    $aliases=[
         'name'=>['campground name','camping area name','property name','place name','camp name','name'],
         'type'=>['place type','camping type','record type','type'],
         'latitude'=>['latitude','geometry latitude','lat'],
@@ -159,10 +162,22 @@ function llama_import_review_aliases(): array
         'amenity_campground_host'=>['camp host','campground host'],
         'amenity_camp_store'=>['camp store','camp store available'],
     ];
+    // Canonical keys do not require a hand-maintained synonym list.
+    foreach (['place','site'] as $scope) foreach (llama_report_questions_for_scope($scope,true) as $key=>$field) {
+        if (llama_research_inventory_question($field,$scope) || in_array($key,['land_type','land_manager'],true)) $aliases[$key]??=[];
+    }
+    return $cache=$aliases;
 }
 
 function llama_import_review_coordinate(string $raw,bool $latitude): ?float
 {
+    $raw=trim($raw);
+    if (preg_match('/^([+-]?\d+(?:\.\d+)?)\s*°?\s*([NSEW])$/iuD',$raw,$m)) {
+        $direction=strtoupper($m[2]);
+        if (($latitude && !in_array($direction,['N','S'],true)) || (!$latitude && !in_array($direction,['E','W'],true))) return null;
+        if ((float)$m[1]<0 && in_array($direction,['N','E'],true)) return null;
+        $raw=(string)(abs((float)$m[1])*(in_array($direction,['S','W'],true)?-1:1));
+    }
     if (!is_numeric($raw) || !is_finite((float)$raw) || abs((float)$raw)>($latitude?90:180)) return null;
     return round((float)$raw,7);
 }
@@ -234,9 +249,57 @@ function llama_import_review_value(array $field,string $raw): array
             }
         }
     }
+    if ($field['type']==='multiselect') {
+        $value=llama_research_proposal_input($field,$value);
+    }
     $answer=llama_place_report_parse_answer($field,$value);
     if ($answer['state']!=='answered') throw new InvalidArgumentException('Not an explicit answer.');
     return $answer;
+}
+
+/** Recover explicit meanings from old saved text evidence without a paid
+ * request. Never interpret a bare amenity name from a CSV header as Yes. */
+function llama_import_review_text_value(string $key,string $raw,array $quotes): string
+{
+    if (!$quotes) return $raw;
+    if (in_array($key,['latitude','longitude'],true) && is_numeric($raw)) {
+        $directions=[];
+        foreach ($quotes as $quote) {
+            if (preg_match_all('/([+-]?\d+(?:\.\d+)?)\s*°?\s*([NSEW])(?=\b|\d)/iu',$quote,$matches,PREG_SET_ORDER)) {
+                foreach ($matches as $m) {
+                    if (abs(abs((float)$m[1])-abs((float)$raw))>.0000001) continue;
+                    $d=strtoupper($m[2]);
+                    if (($key==='latitude')!==in_array($d,['N','S'],true)) continue;
+                    $directions[$d]=true;
+                }
+            }
+        }
+        if (count($directions)>1) return 'Conflicting compass directions';
+        if ($directions) return $raw.' '.array_key_first($directions);
+    }
+    $text=strtolower(trim($raw));
+    $positive=[
+        'amenity_toilets'=>['toilets','restrooms','bathrooms'],
+        'amenity_potable_water'=>['drinking water','potable water'],
+        'amenity_trash'=>['trash','trash bins','dumpsters'],
+        'amenity_showers'=>['showers','shower'],
+        'amenity_laundry'=>['laundry','laundry facilities'],
+        'amenity_wifi'=>['wifi','wi-fi'],
+        'amenity_dump_station'=>['sanitary dump','dump station'],
+        'amenity_playground'=>['playground'],
+        'amenity_dog_park'=>['dog park','two-acre dog park'],
+        'amenity_campground_host'=>['camp host','camp hosts','campground host'],
+        'amenity_camp_store'=>['convenience store','camp store'],
+    ];
+    if (in_array($text,$positive[$key]??[],true)) {
+        foreach ($quotes as $quote) {
+            if (!is_string($quote) || stripos($quote,$raw)===false || preg_match('/\b(?:no|not|without|unavailable|closed|seasonal|only|except|used to|formerly)\b/i',$quote)) continue;
+            return 'yes';
+        }
+    }
+    if ($key==='place_open_year_round' && preg_match('/^open\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:through|to)\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)$/iD',$raw)
+        && !preg_match('/January\s+(?:through|to)\s+December/i',$raw)) return 'no';
+    return $raw;
 }
 
 /** Preserve every mapped field's original column and value; conflicts are
@@ -265,7 +328,8 @@ function llama_import_review_candidate(array $row): array
         $values=[];
         foreach ($aliases as $alias) foreach ($normalized[$alias]??[] as $evidence) {
             $coordinateColumns[$evidence['column']]=true;
-            $v=llama_import_review_coordinate($evidence['raw'],$axis==='latitude');
+            $raw=llama_import_review_text_value($axis,$evidence['raw'],$row['text_evidence'][$evidence['column']]??[]);
+            $v=llama_import_review_coordinate($raw,$axis==='latitude');
             if ($v===null) {$values['invalid']=null;continue;}
             $values[(string)$v]=$v;
         }
@@ -296,7 +360,8 @@ function llama_import_review_candidate(array $row): array
             foreach ($evidence as $column=>$item) {
                 $used[$column]=true;
                 try {
-                    $answer=llama_import_review_value($field,$item['raw']);
+                    $raw=llama_import_review_text_value($key,$item['raw'],$row['text_evidence'][$column]??[]);
+                    $answer=llama_import_review_value($field,$raw);
                     $values[json_encode($answer['value'],JSON_THROW_ON_ERROR)]=$answer['value'];
                 } catch (InvalidArgumentException $e) {
                     $held[]=$item+['reason'=>$e->getMessage()];$invalid=true;
