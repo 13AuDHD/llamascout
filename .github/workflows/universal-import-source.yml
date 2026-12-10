@@ -1,0 +1,24 @@
+name: Universal Import Source Intake
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/universal-import-source.php'
+      - 'admin/universal-import.php'
+      - 'admin/_header.php'
+      - 'tools/tests/universal-import-source.php'
+      - '.github/workflows/universal-import-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-intake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source intake
+        run: |
+          php -l app/universal-import-source.php
+          php -l admin/universal-import.php
+          php -l admin/_header.php
+          php tools/tests/universal-import-source.php

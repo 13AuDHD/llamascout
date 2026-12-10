@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__).'/app/bootstrap.php';
+require_once dirname(__DIR__).'/app/universal-import-source.php';
+
+$adminUser=moderation_require_admin();
+$adminPageTitle='Universal Importer';
+$adminPageEyebrow='Reference Data';
+$adminActiveNav='universal-importer';
+$error='';$preview=null;$url='';$pasted='';
+if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
+    try {
+        if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
+        $url=trim((string)($_POST['source_url']??''));
+        $pasted=(string)($_POST['source_text']??'');
+        $file=$_FILES['source_file']??null;
+        $hasFile=is_array($file) && ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
+        if ((int)($url!=='')+(int)(trim($pasted)!=='')+(int)$hasFile!==1) throw new InvalidArgumentException('Choose exactly one source: URL, file or pasted text.');
+        if ($hasFile) {
+            if (($file['error']??null)!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']??'') || (int)($file['size']??0)>LLAMA_IMPORT_SOURCE_BYTES) {
+                throw new InvalidArgumentException('Upload a readable file up to 5 MB.');
+            }
+            $body=file_get_contents($file['tmp_name'],false,null,0,LLAMA_IMPORT_SOURCE_BYTES+1);
+            if ($body===false) throw new InvalidArgumentException('Could not read the uploaded file.');
+            $preview=llama_import_source_inspect($body,basename((string)$file['name']));
+        } elseif ($url!=='') {
+            $source=llama_import_source_fetch($url);
+            $preview=llama_import_source_inspect($source['body'],$source['label'],$source['mime']);
+        } else {
+            $preview=llama_import_source_inspect($pasted,'Pasted text');
+        }
+    } catch (InvalidArgumentException|RuntimeException $e) {
+        $error=$e->getMessage();
+    } catch (Throwable $e) {
+        $error='Source inspection failed. Check server support or try a smaller source.';
+        if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'admin.universal_import.inspect');
+    }
+}
+require __DIR__.'/_header.php';
+?>
+<section class="admin-panel">
+    <header class="admin-panel-header"><div><h2>Import source</h2></div></header>
+    <?php if ($error!==''): ?><p class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></p><?php endif; ?>
+    <form method="post" enctype="multipart/form-data" class="admin-form" action="/universal-import.php">
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <label>Website or dataset URL <input name="source_url" type="url" maxlength="2048" value="<?= moderation_e($url) ?>" placeholder="https://"></label>
+        <label>Or upload a file <input name="source_file" type="file" accept=".pdf,.csv,.json,.geojson,.kml,.html,.htm,.txt"></label>
+        <label>Or paste source text <textarea name="source_text" rows="5" maxlength="<?= LLAMA_IMPORT_TEXT_LIMIT ?>"><?= moderation_e(mb_strcut($pasted,0,LLAMA_IMPORT_TEXT_LIMIT,'UTF-8')) ?></textarea></label>
+        <button class="admin-button" type="submit">Inspect source</button>
+    </form>
+    <p>Read-only preview. Maximum 5 MB, 100 source records, or 30 PDF pages. No AI calls or published record changes.</p>
+    <div class="admin-user-form-actions">
+        <a class="admin-button is-secondary" href="/ridb-import.php">RIDB</a>
+        <a class="admin-button is-secondary" href="/nps-place-import.php">NPS</a>
+        <a class="admin-button is-secondary" href="/public-lands-import.php">USFS / BLM</a>
+    </div>
+</section>
+<?php if ($preview): ?>
+<section class="admin-panel">
+    <header class="admin-panel-header"><div><p><?= moderation_e($preview['kind']) ?></p><h2>Source review</h2></div></header>
+    <p><?= moderation_e($preview['label']) ?></p>
+    <p><?= count($preview['rows']) ?> structured records · <?= count($preview['links']) ?> relevant links</p>
+    <?php foreach ($preview['warnings'] as $warning): ?><p role="status"><?= moderation_e($warning) ?></p><?php endforeach; ?>
+    <?php if (!$preview['rows']): ?><p>No structured inventory rows extracted. Review the source text and links below. Unstructured inventory and facts will need a later extraction step.</p><?php endif; ?>
+    <?php foreach ($preview['rows'] as $i=>$row): ?>
+        <details class="admin-panel">
+            <summary><?= moderation_e($row['name']!==''?$row['name']:'Source record '.($i+1)) ?> · <?= moderation_e(ucfirst($row['kind'])) ?></summary>
+            <p><?= moderation_e($row['location']) ?></p>
+            <dl><?php foreach ($row['fields'] as $key=>$value): ?>
+                <dt><?= moderation_e((string)$key) ?></dt><dd><?= moderation_e($value) ?></dd>
+            <?php endforeach; ?></dl>
+        </details>
+    <?php endforeach; ?>
+    <?php if ($preview['links']): ?>
+        <h3>Relevant source links</h3>
+        <ul><?php foreach ($preview['links'] as $link): ?>
+            <li><?= moderation_e($link['label']) ?>: <?= moderation_e($link['href']) ?></li>
+        <?php endforeach; ?></ul>
+    <?php endif; ?>
+    <?php if ($preview['text']!==''): ?>
+        <h3>Extracted text</h3>
+        <textarea readonly rows="18" style="width:100%;max-width:100%;"><?= moderation_e($preview['text']) ?></textarea>
+    <?php endif; ?>
+    <p>Nothing has been imported. Source rows are not yet validated against the canonical questionnaire or matched to existing records.</p>
+</section>
+<?php endif; ?>
+<?php require __DIR__.'/_footer.php'; ?>
