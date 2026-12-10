@@ -44,7 +44,7 @@
                     <option value="<?= moderation_e($id.':'.$i) ?>"><?= moderation_e($row['name'].' · '.$saved['label']) ?></option>
                 <?php endforeach; endforeach; ?>
             </select></label>
-            <label>Parent Place ID (0 for standalone) <input type="number" name="new_resource_parent" min="0" inputmode="numeric" required></label>
+            <label>Parent Place ID (0 for standalone) <input type="number" name="new_resource_parent" min="0" inputmode="numeric" required value="<?= (int)($focusDestination??0)?:'' ?>"></label>
             <label>Verified Resource type <select name="new_resource_type" required><option value="">Choose type</option>
                 <?php foreach (llama_resource_types() as $id=>$label): ?><option value="<?= moderation_e($id) ?>"><?= moderation_e($label) ?></option><?php endforeach; ?>
             </select></label>

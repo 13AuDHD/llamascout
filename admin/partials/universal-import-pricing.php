@@ -55,7 +55,7 @@
     <?php else: ?>
         <form method="post" action="/universal-import.php" class="admin-form">
             <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <label>Existing Place ID <input type="number" min="1" name="pricing_place" required inputmode="numeric"></label>
+            <label>Existing Place ID <input type="number" min="1" name="pricing_place" required inputmode="numeric" value="<?= (int)($focusDestination??0)?:'' ?>"></label>
             <p>Reads explicit accommodation rates from saved tables, matching exact Site numbers or map legend categories. Explicit text rates, weekday/weekend/holiday schedules, existing season windows, occupancy tiers, extra vehicle rates and conditional discount terms are supported. Unresolved conditions remain held.</p>
             <button class="admin-button" name="action" value="preview_pricing">Review pricing sources</button>
         </form>

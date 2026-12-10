@@ -43,6 +43,17 @@ foreach ($focusPlan['place_answers']['rows']??[] as $key=>$answer) {
     </div>
     <?php if ($focusResult): ?><p class="admin-user-notice is-success">Saved <?= (int)$focusResult['place_answers'] ?> Place answers, <?= (int)$focusResult['sites'] ?> Sites and <?= (int)$focusResult['site_answers'] ?> Site answers. The database values were verified.</p><?php endif; ?>
     <?php if ($focusError!==''): ?><p class="admin-user-notice is-error"><?= moderation_e($focusError) ?></p><?php endif; ?>
+    <details class="focus-card"><summary><?= count($workspace['sources']) ?> source<?= count($workspace['sources'])===1?'':'s' ?> collected</summary>
+        <?php foreach ($workspace['sources'] as $id=>$saved): ?><div class="focus-row">
+            <span><?= moderation_e($saved['label']) ?></span>
+            <p class="focus-sub"><?= count($saved['rows']) ?> extracted records · <?= moderation_e($saved['kind']) ?></p>
+            <div class="admin-user-form-actions">
+                <a href="/universal-import.php?advanced=1&amp;source=<?= moderation_e($id) ?>">Source details</a>
+                <form method="post" action="/universal-import.php"><input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>"><input type="hidden" name="source_id" value="<?= moderation_e($id) ?>"><button class="admin-button is-secondary" name="action" value="remove_source">Remove</button></form>
+            </div>
+        </div><?php endforeach; ?>
+        <form method="post" action="/universal-import.php"><input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>"><button class="admin-button is-secondary" name="action" value="clear_workspace">Start a different import (clear sources)</button></form>
+    </details>
     <details<?= !$focusPlan || $focusPlan['blockers']?' open':'' ?>><summary>Property and destination</summary>
         <form method="get" action="/universal-import.php" class="admin-form focus-review-options">
             <label>Campground<select name="focus_name" required>
@@ -124,7 +135,7 @@ foreach ($focusPlan['place_answers']['rows']??[] as $key=>$answer) {
                 <?php if (!$focusDestination && $focusPlan['matches']): ?><label><input type="checkbox" name="focus_distinct" value="1" required> I checked all possible existing Places; this is a distinct property.</label><?php endif; ?>
                 <label><input type="checkbox" name="focus_confirm" value="1" required> I verified the Place identity, the selected answers and Site identifiers against the sources.</label>
                 <button class="admin-button" name="action" value="focus_publish"<?= $focusPlan['blockers']?' disabled':'' ?>><?= $focusDestination?'Save reviewed answers and Sites':'Import reviewed Place and Sites' ?></button>
-                <p class="focus-sub">One database transaction. Existing answers and conflicts are preserved. Resource and rate reviews remain in Advanced tools.</p>
+                <p class="focus-sub">One database transaction. Existing answers and conflicts are preserved. Review Rates and Resources in Advanced tools after the Place and Sites are saved.</p>
             </div>
         </form>
     <?php endif; ?>
