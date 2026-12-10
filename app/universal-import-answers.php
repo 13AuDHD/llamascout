@@ -98,7 +98,7 @@ function llama_import_answer_collect(array $sources,string $scope): array
             $facts[$key]??=['label'=>$field['label'],'values'=>[],'held'=>false,'evidence'=>[]];
             $facts[$key]['held']=true;
             $facts[$key]['evidence'][]=['source'=>$source['label'],'source_hash'=>$source['hash'],'record'=>$row['location'],
-                'column'=>$item['column'],'raw'=>$item['raw'],'excerpts'=>$row['text_evidence'][$item['column']]??[],
+                'column'=>$item['column'],'raw'=>$item['raw'],'excerpts'=>isset($item['excerpt'])?[$item['excerpt']]:($row['text_evidence'][$item['column']]??[]),
                 'visual'=>$row['visual_evidence']??null,'ref'=>$ref];
         }
     }
