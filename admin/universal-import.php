@@ -11,6 +11,7 @@ require_once dirname(__DIR__).'/app/universal-import-bulk.php';
 require_once dirname(__DIR__).'/app/universal-import-place.php';
 require_once dirname(__DIR__).'/app/universal-import-resource.php';
 require_once dirname(__DIR__).'/app/universal-import-pricing.php';
+require_once dirname(__DIR__).'/app/universal-import-focus.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Universal Importer';
@@ -21,10 +22,23 @@ $actor=(int)$adminUser['id'];
 $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
 $sourceId=(string)($_GET['source']??$_POST['source_id']??'');
 $action=(string)($_POST['action']??'inspect');
+$focusName=trim((string)($_POST['focus_name']??$_GET['focus_name']??$workspace['focus_name']??''));
+$focusType=(string)($_POST['focus_type']??$_GET['focus_type']??'');
+$focusDestination=filter_var($_POST['focus_destination']??$_GET['focus_destination']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+$focusUrl=trim((string)($_POST['focus_url']??$_GET['focus_url']??''));
+$focusPlan=null;$focusResult=null;$focusError='';$focusNames=[];$focusMatches=[];
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
-        if ($action==='remove_source' || $action==='clear_workspace') {
+        if ($action==='focus_publish') {
+            $focusResult=llama_import_focus_publish(db(),$workspace,$actor,$focusName,$focusType,(int)$focusDestination,$focusUrl,
+                (string)($_POST['focus_version']??''),(array)($_POST['focus_place_keys']??[]),(array)($_POST['focus_site_codes']??[]),
+                (array)($_POST['focus_new_groups']??[]),(array)($_POST['focus_existing_groups']??[]),
+                ($_POST['focus_confirm']??'')==='1',($_POST['focus_distinct']??'')==='1');
+            $focusDestination=$focusResult['place_id'];
+            $notice=($focusResult['created']?'Place created. ':'Place updated. ').$focusResult['place_answers'].' Place answers, '.$focusResult['sites'].' new Sites and '.$focusResult['site_answers'].' Site answers saved.';
+            $workspace['focus_name']=$focusName;$_SESSION['universal_import_workspace']=$workspace;
+        } elseif ($action==='remove_source' || $action==='clear_workspace') {
             if ($action==='clear_workspace') $workspace=['actor'=>$actor,'sources'=>[]];
             else unset($workspace['sources'][$sourceId]);
             $_SESSION['universal_import_workspace']=$workspace;
@@ -97,7 +111,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             if ($action==='extract_saved_text') {
                 if (($_POST['ai_confirm']??'')!=='1') throw new InvalidArgumentException('Confirm one paid extraction pass.');
                 if ($preview['text']==='') throw new InvalidArgumentException('This source has no saved text to extract.');
-                $ai=llama_import_text_ai($database,$preview['text']);
+                $ai=llama_import_text_ai($database,$preview['text'],$focusName);
                 // Replace the previous AI text candidates rather than appending
                 // repeated paid passes of the same source.
                 $prior=array_values(array_filter($preview['rows'],static fn($row)=>!str_starts_with($row['location']??'','AI text record ')));
@@ -168,7 +182,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $extracted=llama_import_text_labelled($preview['text']);
             if (($_POST['ai_extract']??'')==='1') {
                 try {
-                    $ai=llama_import_text_ai($database,$preview['text']);
+                    $ai=llama_import_text_ai($database,$preview['text'],$mapParent?:$focusName);
                     if ($extracted['rows'] && $ai['rows']) $preview['warnings'][]='Free and AI text candidates may overlap. Review before importing.';
                     $extracted['rows']=array_merge($extracted['rows'],$ai['rows']);
                     $extracted['warnings']=array_merge($extracted['warnings'],$ai['warnings']);
@@ -189,6 +203,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         $review=llama_import_review_preview($database,$preview);
         $saved=llama_import_workspace_add($workspace,$preview);
         $workspace=$saved['workspace'];$sourceId=$saved['id'];
+        if ($mapParent!=='') {$focusName=$mapParent;$workspace['focus_name']=$mapParent;}
         $_SESSION['universal_import_workspace']=$workspace;
         } else throw new InvalidArgumentException('Unknown importer action.');
     } catch (InvalidArgumentException|RuntimeException $e) {
@@ -203,25 +218,49 @@ if (!$preview && isset($workspace['sources'][$sourceId])) {
     try {$review=llama_import_review_preview(db(),$preview);}
     catch (Throwable $e) {$error='Source saved, but inventory matching was unavailable.';}
 }
+// Default to the strongest shared identity; a user may select another.
+if ($workspace['sources']) {
+    try {
+        $focusNames=llama_import_focus_names($workspace);
+        if ($focusName==='' && $focusNames) $focusName=$focusNames[0]['name'];
+        if ($focusName!=='') {
+            $focusSources=llama_import_focus_sources($workspace,$focusName);
+            $focusMatches=llama_import_focus_destinations(db(),$focusName);
+            $active=array_values(array_filter($focusMatches,static fn($p)=>in_array($p['status'],['active','featured'],true)));
+            if ($focusDestination===false) $focusDestination=count($active)===1?(int)$active[0]['id']:0;
+            if ($focusType==='') $focusType=llama_import_focus_type($focusSources['places'],$focusName);
+            if ($focusUrl==='') {
+                foreach ($focusSources['places'] as $s) if ($s['candidate']['coordinates'] && str_starts_with($s['label'],'https://')) {$focusUrl=$s['label'];break;}
+                if ($focusUrl==='') foreach ($workspace['sources'] as $saved) if (str_starts_with($saved['label'],'https://')) {$focusUrl=$saved['label'];break;}
+            }
+            $focusPlan=llama_import_focus_preview(db(),$workspace,$focusName,$focusType,(int)$focusDestination,$focusUrl);
+            $focusType=$focusPlan['type'];
+        }
+    } catch (Throwable $e) {
+        $focusError=$e instanceof InvalidArgumentException || $e instanceof RuntimeException?$e->getMessage():'Consolidated review unavailable. Open source details for individual review.';
+        if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'admin.universal_import.focus');
+    }
+}
 $groups=llama_import_workspace_groups($workspace);
 $siteRows=$preview?llama_import_workspace_site_rows($preview):[];
 $sourceSaved=$preview && isset($workspace['sources'][$sourceId]);
 require __DIR__.'/_header.php';
 ?>
 <section class="admin-panel">
-    <header class="admin-panel-header"><div><h2>Import source</h2></div></header>
+    <header class="admin-panel-header"><div><h2><?= $workspace['sources']?'Add another source':'Start an import' ?></h2><p>One campground, multiple sources. Add a website, document or campground map.</p></div></header>
     <?php if ($error!==''): ?><p class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></p><?php endif; ?>
     <?php if ($notice!==''): ?><p class="admin-user-notice is-success" role="status"><?= moderation_e($notice) ?></p><?php endif; ?>
+    <details<?= !$workspace['sources']?' open':'' ?>><summary><?= $workspace['sources']?'Add website, file or text':'Choose your source' ?></summary>
     <form method="post" enctype="multipart/form-data" class="admin-form" action="/universal-import.php">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <label>Website or dataset URL <input name="source_url" type="url" maxlength="2048" value="<?= moderation_e($url) ?>" placeholder="https://"></label>
         <label>Or upload a file <input name="source_file" type="file" accept=".pdf,.csv,.json,.geojson,.kml,.html,.htm,.txt,.png,.jpg,.jpeg,.webp"></label>
         <label>Or paste source text <textarea name="source_text" rows="5" maxlength="<?= LLAMA_IMPORT_TEXT_LIMIT ?>"><?= moderation_e(mb_strcut($pasted,0,LLAMA_IMPORT_TEXT_LIMIT,'UTF-8')) ?></textarea></label>
-        <label>Parent Place (optional for campground maps) <input name="map_parent" maxlength="200" value="<?= moderation_e($mapParent) ?>" placeholder="Exact campground name"></label>
-        <label><input type="checkbox" name="ai_extract" value="1"> Use AI to extract information from source text or map images (optional)</label>
+        <label>Campground name (recommended) <input name="map_parent" maxlength="200" value="<?= moderation_e($mapParent?:$focusName) ?>" placeholder="Which Place are you importing?"></label>
+        <label><input type="checkbox" name="ai_extract" value="1" checked> Interpret this source into questionnaire answers using AI</label>
         <small>One request only; uses the existing Research Scout budget and reserves $0.27 before sending (not the estimated actual charge). Up to 30 KB of text or one map image per AI pass. Only send public or authorized source material.</small>
-        <button class="admin-button" type="submit">Inspect source</button>
-    </form>
+        <button class="admin-button" type="submit">Extract and review</button>
+    </form></details>
     <p>Source inspection is read-only. Maximum 5 MB, 100 structured records, 30 PDF pages or 250 visual Site candidates plus 50 features. Free unless AI extraction is selected. Publication requires a separate review and confirmation.</p>
     <div class="admin-user-form-actions">
         <a class="admin-button is-secondary" href="/ridb-import.php">RIDB</a>
@@ -229,6 +268,9 @@ require __DIR__.'/_header.php';
         <a class="admin-button is-secondary" href="/public-lands-import.php">USFS / BLM</a>
     </div>
 </section>
+<?php if ($workspace['sources']): require __DIR__.'/partials/universal-import-focus.php'; endif; ?>
+<details class="admin-panel"<?= in_array($action,['preview_pricing','publish_pricing','preview_resource','publish_resource','preview_place','publish_place','preview_bulk','publish_bulk','preview_answers','publish_answers','preview_sites','publish_sites','extract_saved_text'],true)?' open':'' ?>>
+<summary>Advanced tools and source details</summary>
 <section class="admin-panel">
     <header class="admin-panel-header"><h2>Saved sources (<?= count($workspace['sources']) ?>/<?= LLAMA_IMPORT_WORKSPACE_SOURCES ?>)</h2></header>
     <p>Sources are retained in your Admin session. Add several sources for one property and compare their candidate answers. No new extraction charge when opening a saved source.</p>
@@ -363,7 +405,7 @@ require __DIR__.'/_header.php';
         <?php else: ?>
             <form method="post" action="/universal-import.php" class="admin-form">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                <label>Existing destination Place ID <input type="number" name="bulk_place" min="1" required inputmode="numeric"></label>
+                <label>Existing destination Place ID <input type="number" name="bulk_place" min="1" required inputmode="numeric" value="<?= (int)$focusDestination?:'' ?>"></label>
                 <p>Compare all saved sources with explicit Parent Place names and exact individual Site identifiers. Up to 500 approved answers per save. Unidentified or ambiguous records need individual review.</p>
                 <button class="admin-button" name="action" value="preview_bulk">Review bulk Site answers</button>
             </form>
@@ -403,7 +445,7 @@ require __DIR__.'/_header.php';
     <?php else: ?>
         <form method="post" action="/universal-import.php" class="admin-form">
             <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <label>Existing Place ID <input type="number" name="answer_place" min="1" required inputmode="numeric"></label>
+            <label>Existing Place ID <input type="number" name="answer_place" min="1" required inputmode="numeric" value="<?= (int)$focusDestination?:'' ?>"></label>
             <label>Existing Site ID (0 for Place answers) <input type="number" name="answer_site" min="0" value="0" required inputmode="numeric"></label>
             <p>Choose up to 20 saved records about that exact target. Check all relevant sources so disagreements are visible before approval.</p>
             <?php foreach ($workspace['sources'] as $id=>$saved): ?>
@@ -466,7 +508,7 @@ require __DIR__.'/_header.php';
                 <form method="post" action="/universal-import.php" class="admin-form">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="source_id" value="<?= moderation_e($sourceId) ?>">
-                    <label>Existing destination Place ID <input type="number" min="1" name="destination_place" required inputmode="numeric"></label>
+                    <label>Existing destination Place ID <input type="number" min="1" name="destination_place" required inputmode="numeric" value="<?= (int)$focusDestination?:'' ?>"></label>
                     <label>Official map or inventory URL <input type="url" name="inventory_url" required maxlength="1024" value="<?= moderation_e(str_starts_with($preview['label'],'https://')?$preview['label']:'') ?>"></label>
                     <p>Choose up to 100 verified identifiers. This creates Site inventory only; no map positions, hookups, fees or other questionnaire answers are saved yet. Possible existing Sites remain unchanged.</p>
                     <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Select</th><th>Site</th><th>Source parent</th></tr></thead><tbody>
@@ -545,4 +587,5 @@ require __DIR__.'/_header.php';
     <p>Explicitly confirmed Site inventory and selected missing Place or Site facts can be published. Other candidates remain read-only. General inventory suggestions are limited to the first 30 records; Site publication checks the selected batch against the existing inventory again.</p>
 </section>
 <?php endif; ?>
+</details>
 <?php require __DIR__.'/_footer.php'; ?>

@@ -92,6 +92,21 @@ function llama_site_inventory_import(PDO $db,int $placeId,int $actor,string $rv,
         llama_site_creation_lock($db,$placeId);
         $plan=llama_site_inventory_plan($db,$placeId,$rv,$tent,$url,$unspecified);
         if (!hash_equals($plan['signature'],$signature)) throw new RuntimeException('Site inventory changed. Review again.');
+        $result=llama_site_inventory_apply($db,$placeId,$actor,$plan,'Official website');
+        $db->commit();
+        return ['added'=>count($result['added']),'held'=>count($result['held'])];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
+
+
+/** Apply a reviewed canonical inventory plan inside the caller's transaction.
+ * Universal imports are attributed separately from official agency data. */
+function llama_site_inventory_apply(PDO $db,int $placeId,int $actor,array $plan,string $provider): array
+{
+    if (!$db->inTransaction() || $actor<1 || !in_array($provider,['Official website','Universal Importer'],true)) throw new InvalidArgumentException('Locked Site inventory transaction required.');
         $q=$db->prepare('INSERT INTO place_campsites (place_id,site_code,site_name,raw_site_type,site_type,latitude,longitude,source_provider,source_external_id,is_active)
             VALUES (?,?,?,?,?,NULL,NULL,?,?,1)');
         $facts=$db->prepare('INSERT INTO place_campsite_facts (campsite_id,source_provider,source_external_id,source_url) VALUES (?,?,?,?)');
@@ -101,8 +116,7 @@ function llama_site_inventory_import(PDO $db,int $placeId,int $actor,string $rv,
                 $held[]=['code'=>$row['code'],'existing_ids'=>array_column($row['matches'],'id')];
                 continue;
             }
-            $externalId='official-map:'.hash('sha256',$placeId.'|'.$row['key']);
-            $provider='Official website';
+            $externalId=($provider==='Official website'?'official-map:':'universal-map:').hash('sha256',$placeId.'|'.$row['key']);
             $q->execute([$placeId,$row['code'],$row['code'],match($row['type']){'rv_site'=>'RV Site','tent_site'=>'Tent Site',default=>null},$row['type'],$provider,$externalId]);
             $siteId=(int)$db->lastInsertId();
             if ($siteId<1) throw new RuntimeException('Site creation failed.');
@@ -111,10 +125,6 @@ function llama_site_inventory_import(PDO $db,int $placeId,int $actor,string $rv,
         }
         if ($added) admin_users_audit($db,$actor,null,'place.site_inventory_imported','Imported Admin-reviewed official Site identifiers.',
             ['place_id'=>$placeId,'source_url'=>$plan['url'],'sites'=>$added,'held'=>$held]);
-        $db->commit();
-        return ['added'=>count($added),'held'=>count($held)];
-    } catch (Throwable $e) {
-        if ($db->inTransaction()) $db->rollBack();
-        throw $e;
-    }
+
+    return ['added'=>$added,'held'=>$held];
 }
