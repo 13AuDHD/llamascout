@@ -48,7 +48,7 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
         return $feet===null?null:(string)$feet;
     }
     if ($kind === 'count') {
-        $pattern = $kind === 'feet' ? '/^(\d+(?:\.\d+)?)\s*(?:ft\.?|feet|foot|\\x27)?$/D' : '/^(\d+)$/D';
+        $pattern = '/^(\\d+)$/D';
         if (!preg_match($pattern,$value,$matches) || (float)$matches[1] <= 0 || (float)$matches[1]>10000) return null;
         return (string)(0+$matches[1]);
     }
@@ -105,7 +105,7 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
     if ($canonical==='electric_hookup') {
         $service=llama_ridb_site_answer_value('electric',$raw);
         // A generic Yes establishes presence, not an amperage choice.
-        return $bool==='1' ? [] : ['hookup_electric_service'=>$service];
+        return ['hookup_electric_service'=>$service];
     }
     if ($canonical==='full_hookup' && $bool==='1') return ['hookup_water'=>'1','hookup_sewer'=>'1','site_hookups_available'=>'1'];
     $entry=llama_ridb_site_answer_map()[$canonical]??null;
