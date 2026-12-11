@@ -288,14 +288,38 @@ function llama_place_report_campsite_imported_form_values(array $site): array
     $hookupStatus = strtolower(trim((string) ($site['hookup_status'] ?? '')));
     $electric = $values['hookup_electric'] ?? null;
     $provider = strtolower(trim((string)($site['source_provider']??'')));
-    $typeElectric = in_array($provider,['ridb','recreation.gov / ridb'],true)
-        ? llama_ridb_site_type_electric((string)($site['raw_site_type']??'')) : null;
-    if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
-        unset($values['hookup_electric']);
-        $electric=null; $electricService=null;
-    } elseif ($electric===null && $typeElectric!==null) {
-        $electric=$typeElectric;
-        $values['hookup_electric']=$electric;
+    $sourceUtilities=[];
+    foreach ($site['features']??[] as $feature) {
+        $source=strtolower(trim((string)($feature['source_provider']??'')));
+        $key=(string)($feature['feature_key']??'');
+        if ((int)($feature['is_active']??1)!==1 || !in_array($source,['ridb','recreation.gov / ridb'],true)) continue;
+        if (in_array($key,['electric_hookup','water_hookup','sewer_hookup','full_hookup'],true)) {
+            $sourceUtilities[$key][]=['value'=>$feature['feature_value']??''];
+        }
+    }
+    $rawType=in_array($provider,['ridb','recreation.gov / ridb'],true)?(string)($site['raw_site_type']??''):'';
+    if ($sourceUtilities) {
+        // Fresh source evidence takes precedence over lossy provider-owned
+        // summary columns. Direct Scout/Admin answers are resolved afterwards.
+        $sourceHookups=llama_ridb_site_hookup_evidence($sourceUtilities,$rawType);
+        foreach (['electric','water','sewer'] as $utility) {
+            if (!in_array($utility,$sourceHookups['observed'],true)) continue;
+            $field='hookup_'.$utility;
+            unset($values[$field]);
+            if ($sourceHookups[$utility]!==null) $values[$field]=$sourceHookups[$utility];
+        }
+        $electric=$values['hookup_electric']??null;
+        if (in_array('electric',$sourceHookups['observed'],true)) $electricService=$sourceHookups['service'];
+        $hookupStatus=''; // Never revive a stale summary after resolving source evidence.
+    } else {
+        $typeElectric=llama_ridb_site_type_electric($rawType);
+        if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
+            unset($values['hookup_electric']);
+            $electric=null; $electricService=null; $hookupStatus='';
+        } elseif ($electric===null && $typeElectric!==null) {
+            $electric=$typeElectric;
+            $values['hookup_electric']=$electric;
+        }
     }
     if ($electric==='0' && $electricService===null) $electricService='none';
     if ($electricService!==null && !($electric==='0' && $electricService!=='none')
