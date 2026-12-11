@@ -266,7 +266,12 @@ function llama_ridb_reconciliation_ready(array $plan): array
         $max=max($max,$d);
     }
     $conflicts=array_diff(array_keys($plan['conflicts']),['identity.point']);
-    if (!isset($plan['conflicts']['identity.site_type'])) $conflicts=array_diff($conflicts,['identity.raw_site_type']);
+    $canonicalTypes=[];
+    foreach ($plan['snapshots'] as $snapshot) $canonicalTypes[]=$snapshot['payload']['identity']['site_type']??null;
+    if ($canonicalTypes && !in_array(null,$canonicalTypes,true) && !in_array('other',$canonicalTypes,true)
+        && count(array_unique($canonicalTypes))===1 && !isset($plan['conflicts']['identity.site_type'])) {
+        $conflicts=array_diff($conflicts,['identity.raw_site_type']);
+    }
     if ($conflicts) {
         $labels=array_map(static fn($key)=>str_replace('_',' ',substr($key,strpos($key,'.')+1)), $conflicts);
         throw new RuntimeException('Conflicting source values: '.implode(', ',$labels).'.');
