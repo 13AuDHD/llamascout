@@ -733,6 +733,11 @@ function llama_ridb_import_site_payload(
         llama_ridb_record_value($site,['CampsiteLatitude','Latitude','latitude']),
         llama_ridb_record_value($site,['CampsiteLongitude','Longitude','longitude'])
     );
+    // Use embedded and separately fetched Site attributes together. The
+    // same deduplicated evidence is used by extraction coverage.
+    $attributes = array_map(static fn($row)=>[
+        'AttributeName'=>$row['attribute_name'],'AttributeValue'=>$row['attribute_value'],
+    ],llama_ridb_site_attribute_rows($site,$attributes));
     $mapped = llama_ridb_import_attribute_map($attributes);
 
     $parkingRaw = llama_ridb_import_first($mapped, 'parking_type');

@@ -314,8 +314,9 @@ function llama_place_campsites(
                 cf.internal_map_y,
                 cf.internal_map_placed,
 
-                cf.source_provider,
-                cf.source_external_id,
+                cs.source_provider AS identity_source_provider,
+                COALESCE(cf.source_provider, cs.source_provider) AS source_provider,
+                COALESCE(cf.source_external_id, cs.source_external_id) AS source_external_id,
                 cf.source_updated_at,
                 cf.source_url
 

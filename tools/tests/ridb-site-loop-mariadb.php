@@ -503,3 +503,44 @@ llama_ridb_safe_replace_links($db,1002,'long-link',[['URL'=>'https://example.com
 check($db->query("SELECT qualifier FROM place_facility_features WHERE place_id=1002")->fetchColumn()===$label,'Long facility link title retained');
 check($db->query("SELECT qualifier FROM place_facility_features WHERE place_id=999")->fetchColumn()==='Original title','Existing title preserved');
 echo "Long RIDB qualifier migration regression passed\n";
+
+
+// Exercise the real normal import writer and hydrated Site reader, not only
+// the in-memory translator. The cache record is deliberately partial.
+require_once __DIR__.'/../../app/place-report/campsite-baseline.php';
+require_once __DIR__.'/../../app/place-campsites.php';
+require_once __DIR__.'/../../app/admin-place-sites.php';
+$db->exec("ALTER TABLE place_campsites ADD COLUMN IF NOT EXISTS map_feature_id BIGINT UNSIGNED NULL");
+$db->exec("ALTER TABLE place_campsite_facts ADD COLUMN IF NOT EXISTS source_updated_at DATETIME NULL, ADD COLUMN IF NOT EXISTS source_url VARCHAR(255) NULL");
+$db->exec("ALTER TABLE place_campsite_features ADD COLUMN IF NOT EXISTS source_updated_at DATETIME NULL");
+$raw=['CampsiteID'=>'1006026301','CampsiteName'=>'1','CampsiteType'=>'STANDARD ELECTRIC',
+    'CampsiteAccessible'=>true,'ATTRIBUTES'=>[
+        ['AttributeName'=>'Picnic Tables','AttributeValue'=>2],
+        ['AttributeName'=>'Fire Pit','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Water Hookup','AttributeValue'=>false],
+        ['AttributeName'=>'Electric Hookup','AttributeValue'=>'30 amp'],
+        ['AttributeName'=>'Sewer Hookup','AttributeValue'=>'No'],
+        ['AttributeName'=>'Potable Water','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Tent Platform','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Trail Access','AttributeValue'=>'Yes'],
+    ]];
+$cacheAttr=$db->prepare('INSERT INTO ridb_campsite_attributes(ridb_campsite_id,source_record_id,attribute_name,attribute_value,source_json) VALUES (?,?,?,?,?)');
+$cacheAttr->execute(['1006026301','amenity-1','Grills','Yes',json_encode(['AttributeID'=>'amenity-1'])]);
+$cacheAttr->execute(['1006026301','amenity-2','Lantern Posts','Yes',json_encode(['AttributeName'=>'Lantern Posts','AttributeValue'=>'Yes'])]);
+$cacheAttr->execute(['1006026301','amenity-3','Food Locker','No',json_encode(['AttributeName'=>'Food Locker','AttributeValue'=>false])]);
+$attrs=llama_ridb_safe_cached_attributes($db,'1006026301');
+$payload=llama_ridb_import_site_payload($raw,$attrs);
+$id=llama_ridb_import_upsert_site($db,9,'1006026301',$payload);
+llama_ridb_import_upsert_site_facts($db,$id,'1006026301',$payload['facts']);
+llama_ridb_import_replace_site_features($db,$id,'1006026301',$payload['features']);
+$loaded=llama_place_campsite($db,9,$id);
+check($loaded['source_provider']==='Recreation.gov / RIDB' && $loaded['identity_source_provider']==='ridb','Read both actual source labels');
+$values=admin_place_campsite_imported_form_values($loaded);
+foreach (['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1','amenity_fire_ring'=>'1',
+    'amenity_grill'=>'1','amenity_lantern_post'=>'1','amenity_bear_box'=>'0',
+    'wheelchair_friendly'=>'1','step_free_access'=>'1','site_accessible'=>'1',
+    'hookup_water'=>'0','hookup_sewer'=>'0','hookup_electric_service'=>'30a','site_hookups_available'=>'1',
+    'site_potable_water'=>'1','tent_pad'=>'1','site_trail_access'=>'1'] as $key=>$value) {
+    check(($values[$key]??null)===$value,'Real stored Site amenity missing: '.$key);
+}
+echo "Normal RIDB Site amenity database round-trip regression passed\n";

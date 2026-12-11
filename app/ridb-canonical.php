@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
-require_once __DIR__ . '/ridb-normalization.php';
+require_once __DIR__ . '/ridb-site-answers.php';
 require_once __DIR__ . '/ridb-site-identity.php';
 
 function llama_ridb_canonical_bool(mixed $value): ?bool
@@ -150,52 +150,31 @@ function llama_ridb_canonical_site_rows(
 function llama_ridb_canonical_evidence(
     PDO $ridbDb,
     string $facilityId,
-    ?array $allowedIds = null
+    ?array $allowedIds = null,
+    array $sourceRecords = []
 ): array {
-    $evidence = [];
-
-    foreach (
-        llama_ridb_canonical_attribute_rows(
-            $ridbDb,
-            $facilityId
-        )
-        as $row
-    ) {
-        if ($allowedIds !== null && !isset($allowedIds['site:' . (string)$row['ridb_campsite_id']])) continue;
-        $name = trim(
-            (string) (
-                $row['attribute_name']
-                ?? ''
-            )
-        );
-
-        if ($name === '') {
-            continue;
-        }
-
-        $match = llama_ridb_normalization_match($name);
-
-        if (!$match) {
-            continue;
-        }
-
-        $canonical = (string) $match['canonical'];
-
-        $evidence[$canonical][] = [
-            'name' => $name,
-            'value' => trim(
-                (string) (
-                    $row['attribute_value']
-                    ?? ''
-                )
-            ),
-            'site_id' => (string) (
-                $row['ridb_campsite_id']
-                ?? ''
-            ),
-        ];
+    $bySite = [];
+    foreach (llama_ridb_canonical_attribute_rows($ridbDb,$facilityId) as $row) {
+        $key='site:'.(string)$row['ridb_campsite_id'];
+        if ($allowedIds!==null && !isset($allowedIds[$key])) continue;
+        $bySite[$key][]=$row;
     }
-
+    // The caller has already loaded the facility's Site JSON. Include
+    // embedded attributes without another query or API request.
+    foreach ($sourceRecords as $key=>$raw) {
+        if ($allowedIds===null || isset($allowedIds[$key])) $bySite[$key]??=[];
+    }
+    $evidence=[];
+    foreach ($bySite as $key=>$rows) {
+        foreach (llama_ridb_site_attribute_rows($sourceRecords[$key]??[],$rows) as $row) {
+            $name=$row['attribute_name'];
+            $match=llama_ridb_normalization_match($name);
+            if (!$match) continue;
+            $evidence[$match['canonical']][]=[
+                'name'=>$name,'value'=>$row['attribute_value'],'site_id'=>substr($key,5),
+            ];
+        }
+    }
     return $evidence;
 }
 
@@ -711,7 +690,7 @@ function llama_ridb_canonical_sync_place(
     $allowed=[];
     foreach ($inventory['groups'] as $keys) $allowed+=$keys;
     $evidence=$allowed ? llama_ridb_canonical_group_evidence(
-        llama_ridb_canonical_evidence($ridbDb,$facilityId,$allowed),$inventory['groups']) : [];
+        llama_ridb_canonical_evidence($ridbDb,$facilityId,$allowed,$sourceRecords),$inventory['groups']) : [];
 
     $amenities = [];
     $details = [];
