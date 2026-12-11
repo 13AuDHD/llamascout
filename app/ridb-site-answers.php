@@ -61,7 +61,8 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
         if (llama_ridb_site_answer_value('bool',$raw)==='0') return 'none';
         // No inferred amperage from a generic Yes.
         if (!preg_match('~^(?:15|20|30|50)(?:\s*[/,+]\s*(?:15|20|30|50))*\s*(?:amp(?:s)?|a)?$~D',$value)) return null;
-        $service = llama_place_report_campsite_electric_service_form_value($raw);
+        preg_match_all('/15|20|30|50/',$value,$amps);
+        $service = implode('-',array_values(array_intersect(['20','30','50'],array_map(static fn($a)=>$a==='15'?'20':$a,$amps[0])))).'a';
         // The canonical catalog has no 20 + 50 only choice.
         if (preg_match('/(?:15|20)/',$value) && str_contains($value,'50') && !str_contains($value,'30')) return null;
         return $service;
@@ -258,6 +259,7 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
     };
     $result=[];
     foreach ($evidence as $key=>$values) $result[$key]=$consensus($values);
+    $result['observed']=array_keys(array_filter($evidence));
     $result['service']=$result['electric']==='0'?'none':($result['electric']==='1'?$consensus($services):null);
     return $result;
 }
