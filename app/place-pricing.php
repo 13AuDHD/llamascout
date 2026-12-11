@@ -371,7 +371,7 @@ function llama_pricing_has_electric(array $site): bool
     $service = llama_pricing_token($site['electric_service'] ?? '');
     if (in_array($service, ['none', 'no', '0', 'non electric', 'nonelectric'], true)) return false;
     if (preg_match('/\\b(?:15|20|30|50)\\b/', $service)
-        || in_array($service, ['20a','30a','50a','20 30a','30 50a','20 30 50a'], true)) return true;
+        || in_array($service, ['20a','30a','50a','20 30a','20 50a','30 50a','20 30 50a','unspecified'], true)) return true;
     $type = llama_pricing_token($site['raw_site_type'] ?? '');
     if (preg_match('/\\b(?:nonelectric|non electric|no electric)\\b/', $type)) return false;
     if (preg_match('/\\b(?:electric|electrical)\\b/', $type)) return true;
@@ -896,7 +896,7 @@ function llama_pricing_effective_site_contexts(
     foreach (array_chunk($ids, 400) as $batch) {
         try {
             $marks = implode(',', array_fill(0, count($batch), '?'));
-            $q = $db->prepare('SELECT target_id, question_key, answer_state, value_json FROM place_report_current_answers WHERE place_id = ? AND target_scope = ? AND target_source = ? AND question_key IN ("capacity_size_rating", "site_loop", "hookup_water", "hookup_sewer", "hookup_electric_service", "back_in", "pull_through") AND target_id IN (' . $marks . ')');
+            $q = $db->prepare('SELECT target_id, question_key, answer_state, value_json FROM place_report_current_answers WHERE place_id = ? AND target_scope = ? AND target_source = ? AND question_key IN ("capacity_size_rating", "site_loop", "site_hookups_available", "hookup_water", "hookup_sewer", "hookup_electric_service", "back_in", "pull_through") AND target_id IN (' . $marks . ')');
             $q->execute([$placeId, 'site', 'campsite_record', ...$batch]);
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $answer) {
                 $value = $answer['answer_state'] === 'answered' ? json_decode((string) $answer['value_json'], true) : null;
@@ -920,18 +920,38 @@ function llama_pricing_effective_site_contexts(
         $context['parent_feature_id'] = $areas[(int) ($site['map_feature_id'] ?? 0)] ?? 0;
         $o = $overrides[(int) ($site['id'] ?? 0)] ?? [];
         if (array_key_exists('capacity_size_rating', $o)) $context['pricing_category'] = strtolower((string) $o['capacity_size_rating']);
-        if (array_key_exists('hookup_water', $o)) $context['water_hookup'] = $o['hookup_water'];
-        if (array_key_exists('hookup_sewer', $o)) $context['sewer_hookup'] = $o['hookup_sewer'];
-        if (array_key_exists('hookup_electric_service', $o)) {
-            $service = $o['hookup_electric_service'];
-            if (in_array($service, ['none', '0', 0, false], true)) {
-                $context['electric_hookup'] = false;
-            } elseif (in_array($service, ['20a','30a','50a','20-30a','30-50a','20-30-50a'], true)) {
-                $context['electric_hookup'] = true;
-            }
-            // Blank/Unknown amperage is not positive evidence. Keep any
-            // independently confirmed imported electrical service.
+        // The picker, group matching and prices all consume the same Site
+        // questionnaire baseline and explicit current-answer overrides.
+        require_once __DIR__.'/place-report/campsite-baseline.php';
+        $baseline=llama_place_report_campsite_imported_form_values($site);
+        $effective=array_replace($baseline,$o);
+        foreach (['water','sewer'] as $utility) {
+            $key='hookup_'.$utility;
+            if (array_key_exists($key,$effective)) $context[$utility.'_hookup']=llama_pricing_utility_bool($effective[$key]);
         }
+        $service=$effective['hookup_electric_service']??null;
+        if ($service==='none') {
+            $context['electric_hookup']=false;
+            $context['electric_service']='';
+        } elseif (in_array($service,['20a','30a','50a','20-30a','20-50a','30-50a','20-30-50a','unspecified'],true)) {
+            $context['electric_hookup']=true;
+            $context['electric_service']=$service==='unspecified'?'':($service==='20a'?'15/20 amp':str_replace('-','/',substr($service,0,-1)).' amp');
+        }
+        if (llama_pricing_utility_bool($effective['site_hookups_available']??null)===false) {
+            $context['electric_hookup']=false;$context['electric_service']='';
+            $context['water_hookup']=false;$context['sewer_hookup']=false;
+        }
+        $power=llama_pricing_utility_bool($context['electric_hookup']??null);
+        $water=llama_pricing_utility_bool($context['water_hookup']??null);
+        $sewer=llama_pricing_utility_bool($context['sewer_hookup']??null);
+        $context['hookup_status']=match(true) {
+            $power===true && $water===true && $sewer===true=>'full',
+            $power===true && $water===true=>'electric_water',
+            $power===true && $water===false && $sewer===false=>'electric_only',
+            $power===false && $water===true && $sewer===false=>'water_only',
+            $power===false && $water===false && $sewer===false=>'none',
+            default=>'',
+        };
         if (($o['pull_through'] ?? null) === true) $context['parking_style'] = 'pull_through';
         elseif (($o['back_in'] ?? null) === true) $context['parking_style'] = 'back_in';
         if (array_key_exists('site_loop', $o)) $context['pricing_loop'] = (string) $o['site_loop'];
