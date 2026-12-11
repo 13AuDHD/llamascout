@@ -397,3 +397,49 @@ check(count($screen['retained'])===2 && !$screen['review'],'Old aliases cannot r
 $records=llama_research_individual_source_records($siteStmt,$attrStmt,['ridb_site_id'=>'9102','ridb_source_group'=>$links],['251432']);
 check(array_keys($records)===[9102],'Only current source contributes new research facts');
 echo "Verified current inventory reconciliation regression passed\n";
+
+
+// Place-level evidence uses the same verified physical inventory after merge.
+require_once __DIR__.'/../../app/ridb-canonical.php';
+$inventoryFor=static function(int $place,string $facility,array $raws) use ($db):array {
+    $raws=array_column($raws,null,'CampsiteID');
+    $records=[];$rows=[];
+    foreach ($raws as $id=>$raw) {
+        $key='site:'.$id;
+        $records[$key]=$raw;
+        $rows[$key]=['ridb_campsite_id'=>(string)$id,'campsite_type'=>$raw['CampsiteType']];
+    }
+    $active=[];
+    foreach (llama_ridb_site_existing_rows($db,$place) as $row) {
+        if ((int)$row['is_active']===1) $active['site:'.$row['source_external_id']]=(int)$row['id'];
+    }
+    $screen=llama_ridb_site_import_screen($db,$place,$records,$facility);
+    return llama_ridb_canonical_inventory($records,$rows,$active,llama_ridb_site_links($db,$place),$facility,$screen['review']);
+};
+$inv=$inventoryFor(8,'251431',$aliases);
+check($inv['reason']===null && count($inv['sites'])===2 && count($inv['groups'][$kept])===3,'Verified aliases contribute one physical Site with three sources');
+$row=static fn(string $id,string $value):array=>['site_id'=>$id,'name'=>'Test','value'=>$value];
+$evidence=llama_ridb_canonical_group_evidence([
+    'picnic_table'=>[$row('9001','Yes'),$row('9002','No')],
+    'grill'=>[$row('9001','Yes'),$row('9004','No')],
+    'pets_allowed'=>[$row('9001','Yes'),$row('9003','Yes'),$row('9004','No')],
+    'campfire_allowed'=>[$row('9001','Yes')],
+    'checkin_time'=>[$row('9002','2 PM'),$row('9004','14:00')],
+],$inv['groups']);
+check(!isset($evidence['picnic_table']),'Contradictory aliases do not establish an amenity');
+check(llama_ridb_canonical_any_positive($evidence['grill']),'Amenity on one physical Site establishes availability');
+check(llama_ridb_canonical_consensus_bool($evidence['pets_allowed'])===null,'Mixed Site pet rules cannot become a uniform Place rule');
+check(!isset($evidence['campfire_allowed']),'Incomplete rule coverage cannot become a uniform Place rule');
+check(llama_ridb_canonical_consistent_time($evidence['checkin_time'])==='14:00','Equivalent clocks across physical Sites agree');
+check($inventoryFor(8,'251431',[$aliasA,$aliasC,$other])['reason']!==null,'Missing reviewed alias holds incomplete inventory');
+check($inventoryFor(8,'251431',[$aliasA,$relocated,$aliasC,$other])['reason']!==null,'Changed alias holds incomplete inventory');
+$inv=$inventoryFor(9,'251432',[$farA,$farB]);
+check($inv['reason']===null && count($inv['sites'])===1 && array_keys($inv['groups'][$modern])===['site:9102'],'Retired record cannot contribute current evidence');
+$evidence=llama_ridb_canonical_group_evidence([
+    'grill'=>[$row('9101','Yes')],
+    'pets_allowed'=>[$row('9101','No'),$row('9102','Yes')],
+],$inv['groups']);
+check(!isset($evidence['grill']) && llama_ridb_canonical_consensus_bool($evidence['pets_allowed'])===true,'Retired attributes excluded, current rule preserved');
+check($inventoryFor(9,'251432',[$farB])['reason']===null,'Retired source may disappear from cache');
+check($inventoryFor(9,'251432',[$farA])['reason']!==null,'Missing current primary holds inventory');
+echo "Reconciled Place physical inventory and current evidence regression passed\n";
