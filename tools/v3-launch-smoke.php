@@ -2433,7 +2433,8 @@ $check('Research Scout individual RIDB facts preserve target identity and reject
         && ($facts['site_length_feet']['value'] ?? null) === '40'
         && ($facts['vehicle_capacity']['value'] ?? null) === '2'
         && ($facts['site_accessible']['value'] ?? null) === '0','Explicit structured facts must survive');
-    foreach (['amenity_fire_ring','parking_surface','hookup_electric_service','tent_pad','site_width_feet'] as $key) {
+    $assert(($facts['hookup_electric_service']['value']??null)==='unspecified','Confirmed electricity without reported amperage remains an answer');
+    foreach (['amenity_fire_ring','parking_surface','tent_pad','site_width_feet'] as $key) {
         $assert(!isset($facts[$key]),'Conflicting or ambiguous structured fact must be omitted: '.$key);
     }
     $assert(llama_ridb_site_answer_value('feet','12 m') === null
