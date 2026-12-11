@@ -75,6 +75,30 @@ try {
                 )
             );
 
+        if (in_array($action,['reconciliation_preview','reconciliation_apply'],true)) {
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store');
+            try {
+                if (!preg_match('/^[0-9]{1,20}$/D',$selectedCampsiteId))
+                    throw new RuntimeException('Invalid source identifier.');
+                if ($action === 'reconciliation_preview') {
+                    $plan=llama_ridb_site_source_plan(db(),$ridbDb,$facilityId,$selectedCampsiteId);
+                    $result=llama_ridb_reconciliation_ready($plan);
+                } else {
+                    if (($_POST['confirm_physical_site']??'')!=='1')
+                        throw new RuntimeException('Confirm the selected merges first.');
+                    $result=['target'=>llama_ridb_site_source_confirm(db(),$ridbDb,$facilityId,$selectedCampsiteId,
+                        (string)($_POST['source_fingerprint']??''),(int)($adminUser['id']??0),true)];
+                }
+                echo json_encode(['success'=>true]+$result,JSON_THROW_ON_ERROR);
+            } catch (Throwable $e) {
+                http_response_code(422);
+                echo json_encode(['success'=>false,'message'=>$e instanceof PDOException
+                    ? 'Database constraint prevented this operation. Review the group individually.'
+                    : $e->getMessage()],JSON_INVALID_UTF8_SUBSTITUTE);
+            }
+            exit;
+        }
         if ($action === 'confirm_unnamed_picnic' && $selectedCampsiteId !== '') {
             if (($_POST['confirm_physical_site'] ?? '') !== '1') throw new RuntimeException('Confirm distinct physical identity first.');
             $site = llama_ridb_unnamed_picnic_confirm(db(),$ridbDb,$facilityId,$selectedCampsiteId,
@@ -458,6 +482,8 @@ $longitude =
 require __DIR__ . '/_header.php';
 ?>
 
+<?php require __DIR__ . '/partials/ridb-site-reconciliation.php'; ?>
+
 <?php if ($notice !== ''): ?>
 <section class="admin-panel">
     <div
@@ -517,7 +543,8 @@ require __DIR__ . '/_header.php';
                 </form>
             <?php endif; ?>
 
-            <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
+            <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicate Places</a>
+            <?php if (!empty($duplicateGroups)): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites</a><?php endif; ?>
 
             <form method="post">
                 <input
@@ -1040,28 +1067,6 @@ require __DIR__ . '/_header.php';
             <?= number_format(count($campsites)) ?>
         </span>
     </header>
-    <?php if (!empty($duplicateGroups)): ?>
-        <?php $unresolvedGroups = array_filter($duplicateGroups, static fn(array $g): bool =>
-            count($g)>1 && count(array_filter($g,static fn(array $row):bool=>!$row['retained']))>0); ?>
-        <?php if ($unresolvedGroups): ?>
-            <details open>
-                <summary><?= count($unresolvedGroups) ?> possible duplicate Site groups</summary>
-                <div class="admin-table-wrap"><table class="admin-table">
-                    <thead><tr><th>Source names and loops</th><th>Review</th></tr></thead>
-                    <tbody><?php foreach ($unresolvedGroups as $group): ?>
-                        <tr><td><?php foreach ($group as $entry): ?>
-                            <div><?= moderation_e($entry['name'].' ('.$entry['loop'].')') ?> · <?= $entry['owner'] === null ? 'Not imported' : (int)$entry['photos'].' photos' ?></div>
-                        <?php endforeach; ?></td>
-                        <td><?php foreach ($group as $entry): if (!$entry['retained'] && $sourceLinksReady): ?>
-                            <a class="admin-button is-secondary" href="<?= moderation_e($inspectionReturn.'&campsite='.rawurlencode($entry['id']).'&review_sources=1#ridb-source-review') ?>">Review / keep <?= moderation_e($entry['name']) ?></a>
-                        <?php endif; endforeach; ?></td></tr>
-                    <?php endforeach; ?></tbody>
-                </table></div>
-                <p>Groups are candidates only. The review verifies coordinates, stored answers and protected records before any merge.</p>
-            </details>
-        <?php endif; ?>
-    <?php endif; ?>
-
     <?php if (!$campsites): ?>
         <div class="admin-empty-state">
             <p>

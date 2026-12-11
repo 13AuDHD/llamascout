@@ -329,7 +329,23 @@ $db->exec("ALTER TABLE place_campsite_images ADD is_featured TINYINT NOT NULL DE
 $db->exec("INSERT INTO place_campsite_images (id,place_id,campsite_id,src,is_featured,sort_order) VALUES (81,8,$kept,'/keep.jpg',1,0),(82,8,$donor,'/donor.jpg',1,0)");
 $plan=llama_ridb_site_source_plan($db,$db,'251431','9003');
 check($plan['number_alias'] && count($plan['group'])===3 && $plan['target']===$kept && $plan['max_distance_m']<1,'Near-coordinate alias group and selected survivor');
-check(llama_ridb_site_source_confirm($db,$db,'251431','9003',$plan['fingerprint'],1)===$kept,'Alias consolidation confirmed');
+$recommendation=llama_ridb_reconciliation_recommend([
+    ['id'=>'9002','owner'=>$donor,'photos'=>0,'name'=>'035 - Electric'],
+    ['id'=>'9003','owner'=>$kept,'photos'=>2,'name'=>'B035'],
+    ['id'=>'9001','owner'=>null,'photos'=>null,'name'=>'035'],
+]);
+check($recommendation['id']==='9003','Reconciliation recommends existing photo-rich Site');
+$ready=llama_ridb_reconciliation_ready($plan);
+check($ready['donors']===1 && $ready['photos']===2 && $ready['distance_m']<1,'Batch preview reports verified merge and retained photos');
+$conflicted=$plan;
+$conflicted['conflicts']['facts.max_people']=['site:9001'=>4,'site:9003'=>8];
+$blocked=false;
+try { llama_ridb_reconciliation_ready($conflicted); } catch(RuntimeException $e) { $blocked=str_contains($e->getMessage(),'max people'); }
+check($blocked,'Unresolved source conflict cannot enter batch');
+$blocked=false;
+try { llama_ridb_site_source_confirm($db,$db,'251431','9003',str_repeat('0',64),1,true); } catch(RuntimeException $e) { $blocked=true; }
+check($blocked,'Stale batch fingerprint rejected');
+check(llama_ridb_site_source_confirm($db,$db,'251431','9003',$plan['fingerprint'],1,true)===$kept,'Alias consolidation confirmed through batch guard');
 check((int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=8')->fetchColumn()===2,'Only B alias merged; C Site preserved');
 check((int)$db->query("SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=$kept")->fetchColumn()===2,'Both photo rows retained');
 check((int)$db->query("SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=$kept AND is_featured=1")->fetchColumn()===1,'One hero retained');
