@@ -3150,6 +3150,29 @@ $check('RIDB environmental and accessibility facts retain source meaning without
         && llama_ridb_site_walking_distance('0 ft')==='at-vehicle','Walking distances require an exact unit');
 });
 
+$check('RIDB coverage verifies canonical answers rather than counting cached attributes', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-answer-coverage.php';
+    $field=llama_report_question('amenity_picnic_table');
+    $facts=['amenity_picnic_table'=>['value'=>'0']];
+    $key='amenity_picnic_table';
+    $compare=static fn($local,$override=[],$blocked=[])=>llama_ridb_coverage_compare($field,$facts,$blocked,$local,$override,$key);
+    $assert($compare([$key=>false])==='matched','Explicit negative is an answer');
+    $assert($compare([$key=>'0'])==='matched','Canonical boolean comparison');
+    $assert($compare([$key=>'1'])==='different','Source differs from stored baseline');
+    $assert($compare([])==='missing','Missing destination identified');
+    $assert($compare([$key=>'invalid'])==='stored_invalid','Invalid stored answer identified');
+    $assert($compare([$key=>'1'],[$key=>'1'])==='override_preserved','Manual override preserved');
+    $assert($compare([],[],[$key=>true])==='source_held','Conflicting source held');
+    $assert(llama_ridb_coverage_compare(null,$facts,[],[],[],$key)==='no_destination','Unregistered destination not counted as matched');
+    $rating=null;
+    foreach (llama_report_questions_for_scope('site',true) as $candidate) {
+        if (($candidate['type']??'')==='rating') { $rating=$candidate;break; }
+    }
+    $assert(is_array($rating),'An approved rating question exists');
+    $min=(string)llama_place_report_rating_min();
+    $assert(llama_ridb_coverage_value($rating,$min)['state']==='answered','Minimum rating on the configured scale is a valid answer');
+});
+
 $check('RIDB capacity and hookups use exact source consensus and equipment permissions', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/ridb-import.php';
     require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
