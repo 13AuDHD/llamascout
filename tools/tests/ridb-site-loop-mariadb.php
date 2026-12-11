@@ -479,3 +479,27 @@ check($db->query("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TA
 $db->exec("INSERT INTO place_facility_features(place_id,feature_key) VALUES (1001,'activity')");
 check($db->query("SELECT feature_value FROM place_facility_features WHERE place_id=1001")->fetchColumn()==='','Existing default preserved');
 echo "Long RIDB feature values migration regression passed\n";
+
+
+// RIDB can also provide long attribute labels and facility link titles.
+require_once __DIR__.'/../../app/ridb-safe-sync.php';
+$label=trim(str_repeat('Provider note: campsite access details. ',100));
+$payload=llama_ridb_import_site_payload(['CampsiteName'=>'Long label'],[
+    ['AttributeName'=>$label,'AttributeValue'=>$long]
+]);
+$overflow=false;
+try { llama_ridb_import_replace_site_features($db,999,'long-test',$payload['features']); }
+catch(PDOException $e) { $overflow=(int)($e->errorInfo[1]??0)===1406 && str_contains($e->getMessage(),"'qualifier'"); }
+check($overflow,'Old qualifier schema reproduces reported error');
+$db->exec("UPDATE place_facility_features SET qualifier='Original title' WHERE place_id=999");
+$migration=file_get_contents(__DIR__.'/../migrations/20261211_ridb_long_feature_qualifiers.sql');
+foreach ([1,2] as $_) foreach(explode(';',$migration) as $statement) {
+    if(trim($statement)!=='') $db->exec($statement);
+}
+llama_ridb_import_replace_site_features($db,999,'long-test',$payload['features']);
+$stored=$db->query("SELECT qualifier,feature_value FROM place_campsite_features WHERE campsite_id=999")->fetch(PDO::FETCH_ASSOC);
+check($stored['qualifier']===$label && $stored['feature_value']===$long,'Full attribute name and value stored together');
+llama_ridb_safe_replace_links($db,1002,'long-link',[['URL'=>'https://example.com/','Title'=>$label]]);
+check($db->query("SELECT qualifier FROM place_facility_features WHERE place_id=1002")->fetchColumn()===$label,'Long facility link title retained');
+check($db->query("SELECT qualifier FROM place_facility_features WHERE place_id=999")->fetchColumn()==='Original title','Existing title preserved');
+echo "Long RIDB qualifier migration regression passed\n";
