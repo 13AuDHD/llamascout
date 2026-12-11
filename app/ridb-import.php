@@ -774,7 +774,7 @@ function llama_ridb_import_site_payload(
 
     // Retain the existing raw-service storage representation for public readers.
     $serviceLabels=['20a'=>'20 amp','30a'=>'30 amp','50a'=>'50 amp',
-        '20-30a'=>'20/30 amp','30-50a'=>'30/50 amp','20-30-50a'=>'20/30/50 amp'];
+        '20-30a'=>'20/30 amp','20-50a'=>'20/50 amp','30-50a'=>'30/50 amp','20-30-50a'=>'20/30/50 amp'];
     $electricService=$serviceLabels[$hookups['service']??'']??null;
     $number = static fn(string $key,string $kind):?string => llama_ridb_site_consensus($mapped[$key]??[],$kind);
 
@@ -827,7 +827,7 @@ function llama_ridb_import_site_payload(
             'longitude' => $longitude,
         ],
         'facts' => $facts,
-        'features' => llama_ridb_import_site_features($attributes, $mapped),
+        'features' => array_merge(llama_ridb_import_site_features($attributes, $mapped),llama_ridb_site_equipment_features($site)),
     ];
 }
 
