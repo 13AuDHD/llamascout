@@ -31,6 +31,15 @@ usort($recommendations,static fn($a,$b)=>strnatcasecmp($a['loop'].' '.$a['name']
         <p>Existing Site identity migrations must be installed before merging.</p>
     <?php else: ?>
         <p>Check the entire inventory first. The system recommends a Site to keep, verifies GPS and stored data, and preserves all photos. Only verified groups can be merged together.</p>
+        <div class="ridb-reconcile-policy">
+            <label for="ridb-reconcile-policy"><strong>Which inventory is correct?</strong></label>
+            <select id="ridb-reconcile-policy" data-policy>
+                <option value="compare">Compare all source records</option>
+                <option value="current_prefix">Keep letter-prefixed Sites (current listing verified)</option>
+            </select>
+            <p data-policy-help hidden>Use this only after checking the current campground listing. Matching older numeric and Electric records will be retired; their original data is retained in source history. Current Site answers and GPS stay unchanged. Unmatched Sites and protected records will not be removed.</p>
+            <label data-policy-confirm-wrap hidden><input type="checkbox" data-policy-confirm> I verified that the letter-prefixed records are the current inventory for this campground.</label>
+        </div>
         <div class="ridb-reconcile-actions">
             <button type="button" class="admin-button" data-scan>Check all groups</button>
             <button type="button" class="admin-button" data-apply disabled>Merge selected Sites</button>
