@@ -2305,7 +2305,7 @@ $check('Stored RIDB Site amenities translate into normal questionnaire without r
     // Real RIDB names (including singular variants) must resolve through
     // both stored features and the cached-source coverage translator.
     foreach (['Fire Ring','Fire Rings','Campfire Ring','CAMPFIRE RINGS','Metal Fire Ring',
-        'Metal Campfire Rings'] as $name) {
+        'Metal Campfire Rings','Fire Pit','Fire Pits','Campfire Pit'] as $name) {
         foreach (['Yes'=>'1','No'=>'0','Unknown'=>null] as $raw=>$expectedRing) {
             $ringPayload=llama_ridb_import_site_payload(['CampsiteName'=>'26'],
                 [['AttributeName'=>$name,'AttributeValue'=>$raw]]);
@@ -2328,16 +2328,92 @@ $check('Stored RIDB Site amenities translate into normal questionnaire without r
         $fixture('picnic_table','Picnic Table','No'),
         $fixture('source_attribute','Accessible Picnic Table','Yes'),
         $fixture('fire_ring','Fire Pit','Yes'),
+        $fixture('fire_ring','Campfire Rings','No'),
         $fixture('potable_water','Water','Yes'),
-        $fixture('lake_access','Lake Access','Yes'),
         $fixture('grill','Grill','Yes','OpenStreetMap'),
         $fixture('lantern_post','Lantern Post','Yes','Recreation.gov / RIDB',0),
     ]];
     $out=llama_ridb_site_feature_answers($bad);
     $assert(isset($out['blocked']['amenity_picnic_table'],$out['blocked']['accessible_picnic_table'],$out['blocked']['amenity_fire_ring']),
         'Conflicting or ambiguous source evidence must be held');
-    $assert(!$out['facts'],'Do not guess water type, direct access, metal, or import unrelated/inactive feature rows');
+    $assert(!$out['facts'],'Do not guess water type, override conflicting rings, or import unrelated/inactive feature rows');
     $assert(($out['reasons']['amenity_picnic_table']??null)==='conflicting_values','Conflict diagnostic must be explicit');
+});
+
+$check('Normal RIDB import projects the full Site amenity set and accessible designation defaults', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-import.php';
+    require_once dirname(__DIR__).'/app/admin-place-sites.php';
+    require_once dirname(__DIR__).'/app/place-report/target-model.php';
+    require_once dirname(__DIR__).'/app/ridb-answer-coverage.php';
+    $raw=['CampsiteName'=>'27','CampsiteAccessible'=>true,'CampsiteType'=>'STANDARD ELECTRIC',
+        'ATTRIBUTES'=>[
+            ['AttributeName'=>'Picnic Tables','AttributeValue'=>2],
+            ['AttributeName'=>'Campfire Rings','AttributeValue'=>true],
+            ['AttributeName'=>'Bear Lockers','AttributeValue'=>'Y'],
+            ['AttributeName'=>'Drinking Water (Peak Season)','AttributeValue'=>'Yes'],
+            ['AttributeName'=>'Tent Platform','AttributeValue'=>'Yes'],
+            ['AttributeName'=>'Electric Hookup','AttributeValue'=>'30 amp'],
+            ['AttributeName'=>'Water Hookup','AttributeValue'=>'Yes'],
+            ['AttributeName'=>'Sewer Hookup','AttributeValue'=>false],
+            ['AttributeName'=>'Lake Access','AttributeValue'=>'Yes'],
+            ['AttributeName'=>'River Access','AttributeValue'=>'No'],
+            ['AttributeName'=>'Trail Access','AttributeValue'=>'Yes'],
+            ['AttributeName'=>'Accessible Pit Toilets','AttributeValue'=>'Yes'],
+        ]];
+    $rows=[
+        ['attribute_name'=>'Picnic Tables','attribute_value'=>'2'],
+        ['attribute_name'=>'Barbecue Grill','attribute_value'=>'Yes'],
+        ['attribute_name'=>'Lantern Poles','attribute_value'=>'Yes'],
+    ];
+    $make=static function(array $raw,array $rows):array {
+        $p=llama_ridb_import_site_payload($raw,$rows);
+        return $p['identity']+$p['facts']+['id'=>27,'source_provider'=>'ridb','source_external_id'=>'270',
+            'features'=>array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB','is_active'=>1],$p['features'])];
+    };
+    $site=$make($raw,$rows);
+    $admin=admin_place_campsite_imported_form_values($site);
+    $public=llama_place_report_with_campsite_baseline(['direct'=>[]],$site);
+    $expected=['site_accessible'=>'1','wheelchair_friendly'=>'1','step_free_access'=>'1',
+        'amenity_picnic_table'=>'1','accessible_picnic_table'=>'1','amenity_fire_ring'=>'1',
+        'amenity_grill'=>'1','amenity_bear_box'=>'1','amenity_lantern_post'=>'1',
+        'site_potable_water'=>'2','tent_pad'=>'1','site_hookups_available'=>'1',
+        'hookup_electric_service'=>'30a','hookup_water'=>'1','hookup_sewer'=>'0',
+        'site_lake_access'=>'1','site_river_access'=>'0','site_trail_access'=>'1',
+        'accessible_toilet'=>'1'];
+    foreach ($expected as $key=>$value) {
+        $assert(($admin[$key]??null)===$value,'Admin import missing '.$key);
+        $assert(($public['values'][$key]??null)===$value,'Public Site model missing '.$key);
+        $field=llama_report_question($key);
+        $assert(in_array('site',(array)($field['report_scopes']??[]),true),'Wrong Site scope: '.$key);
+        $assert(llama_ridb_coverage_value($field,$value)['state']==='answered','Question rejects imported value: '.$key);
+    }
+    $cached=llama_ridb_site_answer_extract([['raw'=>$raw,'attrs'=>$rows]]);
+    foreach (['amenity_picnic_table','amenity_fire_ring','amenity_grill','amenity_bear_box',
+        'amenity_lantern_post','wheelchair_friendly','step_free_access','accessible_picnic_table',
+        'site_potable_water','accessible_toilet','site_lake_access','site_river_access','site_trail_access'] as $key) {
+        $assert(($cached['facts'][$key]['value']??null)===$admin[$key],'Cache and Site disagree: '.$key);
+    }
+    $assert(count(llama_ridb_site_attribute_rows($raw,$rows))===14,'Embedded and normalized rows deduplicate');
+    $explicit=$rows;
+    $explicit[]=['AttributeName'=>'Wheelchair Accessible','AttributeValue'=>false];
+    $explicit[]=['AttributeName'=>'Step-Free Access','AttributeValue'=>'No'];
+    $explicit[]=['AttributeName'=>'Accessible Picnic Table','AttributeValue'=>'No'];
+    $answers=admin_place_campsite_imported_form_values($make($raw,$explicit));
+    foreach (['wheelchair_friendly','step_free_access','accessible_picnic_table'] as $key)
+        $assert($answers[$key]==='0','Explicit accessibility fact must beat default: '.$key);
+    $answers=admin_place_campsite_imported_form_values($make(['CampsiteAccessible'=>true],[]));
+    $assert(!isset($answers['accessible_picnic_table'],$answers['amenity_picnic_table'],$answers['accessible_toilet']),
+        'Do not fabricate a table or toilet from an accessible designation alone');
+    $answers=admin_place_campsite_imported_form_values($make(['CampsiteAccessible'=>false],
+        [['AttributeName'=>'Picnic Table','AttributeValue'=>'Yes']]));
+    $assert($answers['amenity_picnic_table']==='1' && !isset($answers['wheelchair_friendly'],$answers['step_free_access'],$answers['accessible_picnic_table']),
+        'Not designated accessible is not evidence of physical inaccessibility');
+    $conflict=$rows;
+    $conflict[]=['AttributeName'=>'Picnic Table','AttributeValue'=>'No'];
+    $answers=admin_place_campsite_imported_form_values($make($raw,$conflict));
+    $assert(!isset($answers['amenity_picnic_table'],$answers['accessible_picnic_table']),'Conflicting table evidence held across embedded and normalized records');
+    $overrides=admin_place_apply_site_overrides($admin,['wheelchair_friendly'=>false,'amenity_picnic_table'=>false]);
+    $assert($overrides['wheelchair_friendly']==='0' && $overrides['amenity_picnic_table']==='0','Manual answers retain precedence');
 });
 
 $check('Research Scout individual RIDB facts preserve target identity and reject ambiguous attributes', static function () use ($assert): void {
@@ -3159,7 +3235,7 @@ $check('RIDB environmental and accessibility facts retain source meaning without
     $assert(llama_place_report_campsite_answers($site,['site_shade'=>'2'])['site_shade']==='2','Direct Scout/Admin answer takes precedence');
     $v=llama_place_report_campsite_imported_form_values($make([['Shade','No'],['Accessibility','Yes'],['Hike In Distance to Site','75 ft']],['CampsiteAccessible'=>true]));
     $assert($v['site_shade']==='0' && $v['site_accessible']==='1','Explicit no shade and official ADA preserved');
-    $assert(!isset($v['wheelchair_friendly'],$v['step_free_access'],$v['walking_distance_from_vehicle']),'Designation and hike distance do not prove physical details');
+    $assert($v['wheelchair_friendly']==='1' && $v['step_free_access']==='1' && !isset($v['walking_distance_from_vehicle']), 'Accessible designation supplies defaults; hike distance is not vehicle distance');
     $v=llama_place_report_campsite_imported_form_values($make([['Shade','Full'],['Shade','None'],['Step Free Access','Yes'],['Step Free Access','No']]));
     $assert(!isset($v['site_shade'],$v['step_free_access']),'Contradictory environmental attributes withheld');
     foreach (['Yes','Partial','Unknown','Some'] as $shade)
