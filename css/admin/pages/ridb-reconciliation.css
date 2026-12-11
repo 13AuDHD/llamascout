@@ -18,3 +18,8 @@
 .ridb-reconcile-card details summary { cursor:pointer; font-size:.875rem; }
 .ridb-reconcile-reason { overflow-wrap:anywhere; }
 @media (max-width:650px) { .ridb-reconcile-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .ridb-reconcile-actions > button { flex:1 1 auto; } }
+
+.ridb-reconciliation [hidden] { display:none !important; }
+.ridb-reconcile-policy { display:grid; gap:.6rem; margin:1rem 0; }
+.ridb-reconcile-policy select { width:100%; max-width:32rem; }
+.ridb-reconcile-policy label { display:block; }
