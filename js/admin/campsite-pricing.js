@@ -368,7 +368,7 @@
         else if (noElectric) known.push('Non-electric');
         if (flag(site.water_hookup)) known.push('Water');
         if (flag(site.sewer_hookup)) known.push('Sewer');
-        let label = hookup || known.join(' + ') || 'Not reported';
+        let label = known.length === 3 && electric && flag(site.water_hookup) && flag(site.sewer_hookup) ? 'Full hookups' : (known.join(' + ') || hookup || 'Not reported');
         if (electric && site.electric && site.electric !== 'unknown') label += ' · ' + site.electric;
         return label;
     };
@@ -1106,8 +1106,12 @@
             updateSegments('[data-equipment]', state.site?.type || '');
             updateSegments('[data-capacity]', state.site?.type === 'group_site' ? 'group' : '');
             updateSegments('[data-layout]', state.site?.layout || '');
-            updateSegments('[data-utility]', state.site?.hookups === 'full' ? 'full'
-                : (state.site?.hookups?.includes('electric') ? 'electric' : ''));
+            const utilities = state.site;
+            const power = utilities?.electric_hookup;
+            const electric = [true,1,'1','yes'].includes(power);
+            const nonElectric = [false,0,'0','no'].includes(power);
+            updateSegments('[data-utility]', utilities?.hookups === 'full' || utilities?.hookup_status === 'full' ? 'full'
+                : (electric ? 'electric' : (nonElectric ? 'none' : '')));
             renderSeasons();
             renderEditor();
             status(data.rate_conflict

@@ -143,6 +143,22 @@ $resolvedUtilities = llama_pricing_enrich_sites($db,['id'=>1],$utilitySites,$uti
 check(array_column(array_column($resolvedUtilities,'pricing'),'amount') === [24.0,18.0,24.0,18.0],
     'Canonical override, unknown fallback, known imported power and explicit None resolve correctly');
 check(!array_key_exists('electric_hookup',$resolvedUtilities[1]), 'Pricing does not manufacture a verified hookup answer');
+$powerAnswer->execute([14,'hookup_electric_service','answered',json_encode('20-50a')]);
+$powerAnswer->execute([15,'hookup_electric_service','answered',json_encode('unspecified')]);
+$powerAnswer->execute([16,'site_hookups_available','answered','false']);
+$powerAnswer->execute([17,'hookup_electric_service','answered',json_encode('none')]);
+$powerAnswer->execute([17,'hookup_water','answered','true']);
+$powerAnswer->execute([17,'hookup_sewer','answered','false']);
+$contexts=llama_pricing_effective_site_contexts($db,1,[
+    ['id'=>14,'electric_hookup'=>false,'electric_service'=>'','hookup_status'=>'none'],
+    ['id'=>15],['id'=>16,'electric_hookup'=>true,'electric_service'=>'30 amp','hookup_status'=>'full'],
+    ['id'=>17,'electric_hookup'=>true,'electric_service'=>'50 amp','hookup_status'=>'full'],
+],$fullUtilityDoc);
+check($contexts[14]['electric_hookup']===true && $contexts[14]['electric_service']==='20/50 amp','Picker reads updated canonical amperage');
+check($contexts[15]['electric_hookup']===true && $contexts[15]['electric_service']==='','Unknown amperage still establishes electricity');
+check($contexts[16]['hookup_status']==='none' && $contexts[16]['electric_hookup']===false,'No hookups supersedes stale raw utilities');
+check($contexts[17]['hookup_status']==='water_only' && $contexts[17]['electric_service']==='','Water-only summary follows canonical answers');
+
 $many = array_map(static fn($i) => array_merge($site, ['id' => $i]), range(3, 402));
 check(count(llama_pricing_enrich_sites($db, ['id' => 1], $many, $loaded)) === 400, '400 Sites share one rate card');
 $unresolved = llama_pricing_enrich_sites($db, ['id' => 1], [$site], $loaded)[0];

@@ -42,7 +42,6 @@ function llama_ridb_site_answer_map(): array
         'tent_pad_present'=>['tent_pad','bool'],
         'water_hookup'=>['hookup_water','bool'],
         'sewer_hookup'=>['hookup_sewer','bool'],
-        'electric_hookup'=>['hookup_electric_service','electric'],
         'parking_surface'=>['parking_surface','surface'],
         'parking_length'=>['parking_length_feet','feet'],
         'site_length'=>['site_length_feet','feet'],
@@ -101,13 +100,15 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
     }
     if ($kind === 'electric') {
         if (llama_ridb_site_answer_value('bool',$raw)==='0') return 'none';
-        // No inferred amperage from a generic Yes.
-        if (!preg_match('~^(?:15|20|30|50)(?:\s*[/,+]\s*(?:15|20|30|50))*\s*(?:amp(?:s)?|a)?$~D',$value)) return null;
-        preg_match_all('/15|20|30|50/',$value,$amps);
-        $service = implode('-',array_values(array_intersect(['20','30','50'],array_map(static fn($a)=>$a==='15'?'20':$a,$amps[0])))).'a';
-        // The canonical catalog has no 20 + 50 only choice.
-        if (preg_match('/(?:15|20)/',$value) && str_contains($value,'50') && !str_contains($value,'30')) return null;
-        return $service;
+        // Strip repeated unit words, then accept only a complete list of
+        // supported amperages, not arbitrary numbers in descriptive notes.
+        $ampsText=preg_replace('/\b(?:amperes?|amps?|ampere|a)\b/i','',$value);
+        $ampsText=preg_replace('/(?<=\d)(?:amperes?|amps?|a)\b/i','',$ampsText);
+        $ampsText=preg_replace('/\b(?:and|or)\b|&/i','/',$ampsText);
+        $ampsText=trim($ampsText);
+        if (!preg_match('~^(?:15|20|30|50)(?:\s*[/,+-]\s*(?:15|20|30|50))*$~D',$ampsText)) return null;
+        preg_match_all('/15|20|30|50/',$ampsText,$amps);
+        return implode('-',array_values(array_intersect(['20','30','50'],array_map(static fn($a)=>$a==='15'?'20':$a,$amps[0])))).'a';
     }
     return null;
 }
@@ -178,12 +179,13 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         return ['amenity_fire_ring'=>llama_ridb_site_answer_value('amenity',$raw)
             ??(in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING','METAL CAMPFIRE RING','FIRE RING','FIRE PIT'],true)?'1':null)];
     }
-    if ($canonical==='electric_hookup') {
+    if (in_array($canonical,['electric_hookup','electricity_available','electric_amperage'],true)) {
         $service=llama_ridb_site_answer_value('electric',$raw);
-        // A generic Yes establishes presence, not an amperage choice.
-        return ['hookup_electric_service'=>$service];
+        return ['hookup_electric_service'=>$service??($bool==='1'?'unspecified':null),
+            'site_hookups_available'=>($bool==='1'||($service!==null&&$service!=='none'))?'1':null];
     }
-    if ($canonical==='full_hookup' && $bool==='1') return ['hookup_water'=>'1','hookup_sewer'=>'1','site_hookups_available'=>'1'];
+    if ($canonical==='hookups_available') return ['site_hookups_available'=>$bool];
+    if ($canonical==='full_hookup' && $bool==='1') return ['hookup_water'=>'1','hookup_sewer'=>'1','hookup_electric_service'=>'unspecified','site_hookups_available'=>'1'];
     $entry=llama_ridb_site_answer_map()[$canonical]??null;
     if ($entry===null) return [];
     [$key,$kind]=$entry;
@@ -194,13 +196,20 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
  * reported separately so one valid alias cannot conceal a disagreement. */
 function llama_ridb_site_answer_extract(array $records): array
 {
-    $values=[];
+    $values=[];$utilityRows=[];$siteTypes=[];$equipment=[];
     foreach ($records as $record) {
         $source=(string)($record['label']??'');
+        $siteTypes[]=(string)($record['raw']['CampsiteType']??$record['raw']['campsiteType']??'');
+        foreach (llama_ridb_site_equipment_features($record['raw']??[]) as $feature) $equipment[]=$feature+['source_provider'=>'ridb'];
         foreach (llama_ridb_site_attribute_rows($record['raw']??[],$record['attrs']??[]) as $attr) {
             $name=trim((string)($attr['attribute_name']??''));
             $raw=trim((string)($attr['attribute_value']??''));
             if ($name==='' || $raw==='') continue;
+            $canonical=llama_ridb_normalization_match($name)['canonical']??'';
+            if (in_array($canonical,llama_ridb_site_utility_keys(),true)) {
+                $utilityRows[$canonical][]=['name'=>$name,'value'=>$raw];
+                continue;
+            }
             foreach (llama_ridb_site_answer_entries($name,$raw) as $key=>$value) {
                 $values[$key][]=['value'=>$value,'evidence'=>$name.': '.$raw,'source_label'=>$source];
             }
@@ -229,6 +238,23 @@ function llama_ridb_site_answer_extract(array $records): array
         }
         $facts[$key]=$rows[0];
     }
+    // Resolve utilities jointly, rather than treating Yes and a separate
+    // exact amperage as conflicting answers to the same question.
+    $typeEvidence=array_values(array_unique(array_filter(array_map('llama_ridb_site_type_electric',$siteTypes),static fn($v)=>$v!==null)));
+    $type=count($typeEvidence)===1?($typeEvidence[0]==='1'?'ELECTRIC':'NONELECTRIC'):'';
+    $utility=llama_ridb_site_hookup_evidence($utilityRows,$type);
+    foreach (llama_ridb_site_utility_answers($utility) as $key=>$value) {
+        $facts[$key]=['value'=>$value,'evidence'=>'RIDB Site utility attributes / Site type','source_label'=>'RIDB Site'];
+    }
+    foreach (['electric'=>'hookup_electric_service','water'=>'hookup_water','sewer'=>'hookup_sewer'] as $utilityKey=>$answerKey) {
+        if (in_array($utilityKey,$utility['observed'],true) && !isset($facts[$answerKey])) {
+            $blocked[$answerKey]=true;$reasons[$answerKey]='conflicting_or_untranslatable_value';
+        }
+    }
+    $permissions=llama_ridb_site_equipment_permissions(['features'=>$equipment]);
+    if (isset($permissions['site_allowed_setups'])) $facts['site_allowed_setups']=[
+        'value'=>$permissions['site_allowed_setups'],'evidence'=>'RIDB permitted equipment: '.implode(', ',array_column($equipment,'feature_value')),
+        'source_label'=>'RIDB Site'];
     // An officially accessible RIDB Site supplies provider-derived defaults
     // for wheelchair/step-free access and a confirmed present picnic table.
     // Explicit Site details (including negatives/conflicts) take precedence.
@@ -331,19 +357,58 @@ function llama_ridb_site_consensus(array $rows,string $kind): ?string
     return count($values)===1?$values[0]:null;
 }
 
-/** Positive evidence for equipment, not assumed absence of omitted types. */
+/** The same RIDB equipment rows feed persistence and questionnaire coverage. */
+function llama_ridb_site_equipment_features(array $raw): array
+{
+    $features=[];
+    foreach (['PERMITTEDEQUIPMENT','PermittedEquipment','permittedEquipment'] as $key) {
+        $items=$raw[$key]??[];
+        if (!is_array($items)) continue;
+        if (isset($items['EquipmentName']) || isset($items['equipmentName'])) $items=[$items];
+        foreach ($items as $item) {
+            if (!is_array($item)) continue;
+            $name=trim((string)($item['EquipmentName']??$item['equipmentName']??''));
+            if ($name==='') continue;
+            $length=$item['MaxLength']??$item['maxLength']??null;
+            $qualifier=is_numeric($length)?'Maximum length: '.rtrim(rtrim(number_format((float)$length,2,'.',''),'0'),'.').' ft':null;
+            $features[serialize([$name,$qualifier])]=['feature_key'=>'permitted_equipment','feature_value'=>$name,'qualifier'=>$qualifier];
+        }
+    }
+    return array_values($features);
+}
+
+function llama_ridb_site_equipment_setup(string $name): ?string
+{
+    return match(llama_ridb_normalization_key($name)) {
+        'TENT','TENTS','GROUND TENT','TENT CAMPING','SMALL TENT','LARGE TENT','TENT SMALL','TENT LARGE'=>'ground_tent',
+        'ROOFTOP TENT','ROOF TOP TENT'=>'rooftop_tent',
+        'CAR','SUV','CAR SUV','CAR CAMPING','VEHICLE'=>'car_suv',
+        'VAN','CAMPER VAN','CAMPERVAN','CAMPING VAN','CLASS B','CLASS B MOTORHOME'=>'campervan',
+        'TRUCK CAMPER','PICKUP CAMPER','PICK UP CAMPER','SLIDE IN CAMPER'=>'truck_camper',
+        'RV','RV MOTORHOME','MOTORHOME','MOTOR HOME','CLASS A','CLASS C'=>'motorhome',
+        'TRAILER','TRAVEL TRAILER','CAMPING TRAILER','TRAVEL TRAILER CAMPING TRAILER'=>'travel_trailer',
+        'FIFTH WHEEL','FIFTH WHEEL TRAILER','5TH WHEEL','5TH WHEEL TRAILER'=>'fifth_wheel',
+        'POP UP','POPUP','POP UP CAMPER','POPUP CAMPER','POP UP TRAILER','TENT TRAILER'=>'pop_up_camper',
+        default=>null,
+    };
+}
+
+/** Positive permissions only; no invented setup from broad Site type. */
 function llama_ridb_site_equipment_permissions(array $site): array
 {
-    $answers=[];
+    $setups=[];
     foreach ($site['features']??[] as $feature) {
         if (($feature['feature_key']??'')!=='permitted_equipment' || (int)($feature['is_active']??1)!==1) continue;
         $provider=strtolower(trim((string)($feature['source_provider']??'')));
         if (!in_array($provider,['ridb','recreation.gov / ridb'],true)) continue;
-        $name=llama_ridb_normalization_key((string)($feature['feature_value']??''));
-        if (preg_match('/^TENTS?(?: |$)/',$name)) $answers['tent_camping_suitable']='1';
-        if (in_array($name,['RV','RV MOTORHOME','MOTORHOME','MOTOR HOME','CAMPER VAN'],true)) $answers['rv_suitable']='1';
-        if (in_array($name,['TRAILER','TRAVEL TRAILER','CAMPING TRAILER','TRAVEL TRAILER CAMPING TRAILER','FIFTH WHEEL','POP UP','POP UP CAMPER'],true)) $answers['trailer_suitable']='1';
+        $setup=llama_ridb_site_equipment_setup((string)($feature['feature_value']??''));
+        if ($setup!==null) $setups[$setup]=true;
     }
+    if (!$setups) return [];
+    $answers=['site_allowed_setups'=>array_keys($setups)];
+    sort($answers['site_allowed_setups'],SORT_STRING);
+    if (isset($setups['ground_tent']) || isset($setups['rooftop_tent'])) $answers['tent_camping_suitable']='1';
+    if (array_intersect(array_keys($setups),['campervan','truck_camper','motorhome','travel_trailer','fifth_wheel','pop_up_camper'])) $answers['rv_suitable']='1';
     return $answers;
 }
 
@@ -356,18 +421,41 @@ function llama_ridb_site_type_electric(string $raw): ?string
     return null;
 }
 
+function llama_ridb_site_utility_keys(): array
+{
+    return ['electric_hookup','electricity_available','electric_amperage','water_hookup','sewer_hookup','full_hookup','hookups_available'];
+}
+
+/** Canonical answer values shared by the Site and source coverage readers. */
+function llama_ridb_site_utility_answers(array $utility): array
+{
+    $answers=[];
+    foreach (['water','sewer'] as $key) if ($utility[$key]!==null) $answers['hookup_'.$key]=$utility[$key];
+    if ($utility['service']!==null) $answers['hookup_electric_service']=$utility['service'];
+    $values=[$utility['electric'],$utility['water'],$utility['sewer']];
+    if (in_array('1',$values,true)||$utility['parent']==='1') $answers['site_hookups_available']='1';
+    elseif ($values===['0','0','0']||$utility['parent']==='0') $answers['site_hookups_available']='0';
+    return $answers;
+}
+
 /** Shared structured hookup interpretation; reject conflicting explicit evidence. */
 function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
 {
     $evidence=['electric'=>[],'water'=>[],'sewer'=>[]];
     $services=[];
-    foreach ($mapped['electric_hookup']??[] as $row) {
+    foreach (array_merge($mapped['electric_hookup']??[],$mapped['electricity_available']??[]) as $row) {
         $raw=trim((string)($row['value']??''));
         if ($raw==='') continue;
         $bool=llama_ridb_site_answer_value('bool',$raw);
         $service=llama_ridb_site_answer_value('electric',$raw);
         $evidence['electric'][]=$bool??($service!==null?'1':null);
         if ($bool!=='1') $services[]=$service;
+    }
+    foreach ($mapped['electric_amperage']??[] as $row) {
+        $service=llama_ridb_site_answer_value('electric',(string)($row['value']??''));
+        if ($service!==null && $service!=='none') {
+            $services[]=$service;$evidence['electric'][]='1';
+        }
     }
     foreach (['water','sewer'] as $key) foreach ($mapped[$key.'_hookup']??[] as $row) {
         $raw=trim((string)($row['value']??''));
@@ -388,7 +476,16 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
     $result=[];
     foreach ($evidence as $key=>$values) $result[$key]=$consensus($values);
     $result['observed']=array_keys(array_filter($evidence));
-    $result['service']=$result['electric']==='0'?'none':($result['electric']==='1'?$consensus($services):null);
+    $result['service']=$result['electric']==='0'?'none':($result['electric']==='1'?($consensus($services)??(!$services?'unspecified':null)):null);
+    $parent=llama_ridb_site_consensus($mapped['hookups_available']??[],'bool');
+    $result['parent']=$parent;
+    if ($parent==='0' && !in_array('1',[$result['electric'],$result['water'],$result['sewer']],true)) {
+        foreach (['electric','water','sewer'] as $utility) {
+            if (!in_array($utility,$result['observed'],true)) $result[$utility]='0';
+        }
+        $result['service']=$result['electric']==='0'?'none':null;
+        $result['observed']=['electric','water','sewer'];
+    }
     return $result;
 }
 

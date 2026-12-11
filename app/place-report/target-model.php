@@ -69,7 +69,7 @@ function llama_place_report_with_campsite_baseline(array $resolved, array $site)
                     default => (string) $key,
                 };
                 if ((string) ($feature['feature_key'] ?? '') !== $sourceKey
-                    || (string) ($feature['feature_value'] ?? '') !== (string) $_value) {
+                    || (!is_array($_value) && (string) ($feature['feature_value'] ?? '') !== (string) $_value)) {
                     continue;
                 }
                 $featureProvider = trim((string) ($feature['source_provider'] ?? ''));

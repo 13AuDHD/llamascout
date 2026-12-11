@@ -79,8 +79,11 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
                     && !array_key_exists($fact['value'],$question['options']))) continue;
                 $parsed = llama_place_report_parse_answer(llama_report_question($key),$fact['value']);
                 if ($parsed['state'] !== 'answered') continue;
+                $answerLabel=is_array($parsed['value'])
+                    ? implode(', ',array_map(static fn($value)=>(string)($question['options'][$value]??$value),$parsed['value']))
+                    : (string)($question['options'][$fact['value']] ?? $parsed['value']);
                 $candidates[$key] = ['key'=>$key,'scope'=>'site','label'=>$question['label'],'value'=>$fact['value'],
-                    'answer_label'=>(string)($question['options'][$fact['value']] ?? $parsed['value']),
+                    'answer_label'=>$answerLabel,
                     'evidence'=>$fact['evidence'],'source_label'=>$fact['source_label'],
                     'source_url'=>'','external'=>false,'site_id'=>(int)$id,'site_label'=>$model['label'],
                     'ridb_site_id'=>$sourceId,'ridb_facility_id'=>$facility];

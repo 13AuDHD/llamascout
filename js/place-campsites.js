@@ -903,29 +903,15 @@
             ) === 'yes';
         }
 
-        if (filter === 'electric') {
-            return (
-                clean(
-                    site.hookup_status
-                ).includes('electric')
-                || clean(
-                    site.hookup_status
-                ) === 'full'
-                || yesNo(
-                    site.electric_hookup
-                ) === 'Yes'
-            );
-        }
-
-        if (filter === 'nonelectric') {
-            return (
-                clean(
-                    site.hookup_status
-                ) === 'none'
-                || yesNo(
-                    site.electric_hookup
-                ) === 'No'
-            );
+        if (filter === 'electric' || filter === 'nonelectric') {
+            // The server supplies the effective electrical answer. A known
+            // No must take precedence over a stale raw hookup summary.
+            const explicit = yesNo(site.electric_hookup);
+            const summary = clean(site.hookup_status);
+            const power = explicit === 'Yes' ? true : explicit === 'No' ? false
+                : ['full','electric_water','electric_only'].includes(summary) ? true
+                : ['none','water_only'].includes(summary) ? false : null;
+            return filter === 'electric' ? power === true : power === false;
         }
 
         if (filter === 'tent') {

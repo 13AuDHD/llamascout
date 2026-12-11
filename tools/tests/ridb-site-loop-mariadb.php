@@ -514,11 +514,12 @@ $db->exec("ALTER TABLE place_campsites ADD COLUMN IF NOT EXISTS map_feature_id B
 $db->exec("ALTER TABLE place_campsite_facts ADD COLUMN IF NOT EXISTS source_updated_at DATETIME NULL, ADD COLUMN IF NOT EXISTS source_url VARCHAR(255) NULL");
 $db->exec("ALTER TABLE place_campsite_features ADD COLUMN IF NOT EXISTS source_updated_at DATETIME NULL");
 $raw=['CampsiteID'=>'1006026301','CampsiteName'=>'1','CampsiteType'=>'STANDARD ELECTRIC',
-    'CampsiteAccessible'=>true,'ATTRIBUTES'=>[
+    'CampsiteAccessible'=>true,'PERMITTEDEQUIPMENT'=>array_map(static fn($name)=>['EquipmentName'=>$name,'MaxLength'=>30],['Trailer','Van','Pop up','RV/Motorhome','Tent']),'ATTRIBUTES'=>[
         ['AttributeName'=>'Picnic Tables','AttributeValue'=>2],
         ['AttributeName'=>'Fire Pit','AttributeValue'=>'Yes'],
         ['AttributeName'=>'Water Hookup','AttributeValue'=>false],
-        ['AttributeName'=>'Electric Hookup','AttributeValue'=>'30 amp'],
+        ['AttributeName'=>'Electric Hookup','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Electrical Amperage','AttributeValue'=>'30 amp / 50 amp'],
         ['AttributeName'=>'Sewer Hookup','AttributeValue'=>'No'],
         ['AttributeName'=>'Potable Water','AttributeValue'=>'Yes'],
         ['AttributeName'=>'Tent Platform','AttributeValue'=>'Yes'],
@@ -539,8 +540,13 @@ $values=admin_place_campsite_imported_form_values($loaded);
 foreach (['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1','amenity_fire_ring'=>'1',
     'amenity_grill'=>'1','amenity_lantern_post'=>'1','amenity_bear_box'=>'0',
     'wheelchair_friendly'=>'1','step_free_access'=>'1','site_accessible'=>'1',
-    'hookup_water'=>'0','hookup_sewer'=>'0','hookup_electric_service'=>'30a','site_hookups_available'=>'1',
+    'hookup_water'=>'0','hookup_sewer'=>'0','hookup_electric_service'=>'30-50a','site_hookups_available'=>'1',
     'site_potable_water'=>'1','tent_pad'=>'1','site_trail_access'=>'1'] as $key=>$value) {
     check(($values[$key]??null)===$value,'Real stored Site amenity missing: '.$key);
 }
-echo "Normal RIDB Site amenity database round-trip regression passed\n";
+check(($values['site_allowed_setups']??[])===['campervan','ground_tent','motorhome','pop_up_camper','travel_trailer'],'All actual imported equipment choices survive storage');
+check(count(array_filter($loaded['features'],static fn($f)=>$f['feature_key']==='permitted_equipment'))===5,'Normal writer stores each equipment row once');
+llama_ridb_complete_site_metadata($db,$id,'1006026301',$raw);
+$loaded=llama_place_campsite($db,9,$id);
+check(count(array_filter($loaded['features'],static fn($f)=>$f['feature_key']==='permitted_equipment'))===5,'Supplemental metadata does not duplicate equipment');
+echo "Normal RIDB Site amenity and equipment database round-trip regression passed\n";

@@ -339,72 +339,6 @@ function llama_ridb_complete_site_metadata(
         ];
     }
 
-    $equipment =
-        llama_ridb_complete_embedded_list(
-            $site,
-            [
-                'PERMITTEDEQUIPMENT',
-                'PermittedEquipment',
-                'permittedEquipment',
-            ]
-        );
-
-    foreach ($equipment as $index => $item) {
-        $name =
-            trim(
-                (string) (
-                    $item['EquipmentName']
-                    ?? $item['equipmentName']
-                    ?? ''
-                )
-            );
-
-        if ($name === '') {
-            continue;
-        }
-
-        $maxLength =
-            $item['MaxLength']
-            ?? $item['maxLength']
-            ?? null;
-
-        $qualifier = null;
-
-        if (
-            $maxLength !== null
-            && is_numeric($maxLength)
-        ) {
-            $qualifier =
-                'Maximum length: '
-                . rtrim(
-                    rtrim(
-                        number_format(
-                            (float) $maxLength,
-                            2,
-                            '.',
-                            ''
-                        ),
-                        '0'
-                    ),
-                    '.'
-                )
-                . ' ft';
-        }
-
-        $rows[] = [
-            'feature_key' =>
-                'permitted_equipment',
-            'feature_value' =>
-                $name,
-            'qualifier' =>
-                $qualifier,
-            'external_id' =>
-                $siteId
-                . ':equipment:'
-                . ($index + 1),
-        ];
-    }
-
     if (!$rows) return 0;
 
     $delete =
@@ -417,8 +351,7 @@ function llama_ridb_complete_site_metadata(
                     "ridb_type_of_use",
                     "ridb_reservable",
                     "ridb_created_date",
-                    "ridb_last_updated",
-                    "permitted_equipment"
+                    "ridb_last_updated"
                )'
         );
 

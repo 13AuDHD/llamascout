@@ -96,25 +96,7 @@ function llama_place_report_campsite_grade_form_value(mixed $value): ?string
 
 function llama_place_report_campsite_electric_service_form_value(mixed $value): ?string
 {
-    $text = preg_replace('/\s+/', '', strtolower(trim((string) $value))) ?? '';
-
-    if ($text === '') {
-        return null;
-    }
-
-    $has20 = str_contains($text, '20') || str_contains($text, '15');
-    $has30 = str_contains($text, '30');
-    $has50 = str_contains($text, '50');
-
-    return match (true) {
-        $has20 && $has30 && $has50 => '20-30-50a',
-        $has30 && $has50 => '30-50a',
-        $has20 && $has30 => '20-30a',
-        $has50 => '50a',
-        $has30 => '30a',
-        $has20 => '20a',
-        default => null,
-    };
+    return llama_ridb_site_answer_value('electric',(string)$value);
 }
 
 /**
@@ -293,7 +275,8 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $source=strtolower(trim((string)($feature['source_provider']??'')));
         $key=(string)($feature['feature_key']??'');
         if ((int)($feature['is_active']??1)!==1 || !in_array($source,['ridb','recreation.gov / ridb'],true)) continue;
-        if (in_array($key,['electric_hookup','water_hookup','sewer_hookup','full_hookup'],true)) {
+        if ($key==='source_attribute') $key=llama_ridb_normalization_match((string)($feature['qualifier']??''))['canonical']??$key;
+        if (in_array($key,llama_ridb_site_utility_keys(),true)) {
             $sourceUtilities[$key][]=['value'=>$feature['feature_value']??''];
         }
     }
@@ -311,6 +294,7 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $electric=$values['hookup_electric']??null;
         if (in_array('electric',$sourceHookups['observed'],true)) $electricService=$sourceHookups['service'];
         $hookupStatus=''; // Never revive a stale summary after resolving source evidence.
+        $values=array_replace($values,llama_ridb_site_utility_answers($sourceHookups));
     } else {
         $typeElectric=llama_ridb_site_type_electric($rawType);
         if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
@@ -322,6 +306,7 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         }
     }
     if ($electric==='0' && $electricService===null) $electricService='none';
+    if ($electric==='1' && $electricService===null && !$sourceUtilities) $electricService='unspecified';
     if ($electricService!==null && !($electric==='0' && $electricService!=='none')
         && !($electric==='1' && $electricService==='none')) {
         $values['hookup_electric_service']=$electricService;
@@ -380,20 +365,17 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         // "Tent Only" and "Walk-in Tent" do not permit an RV or trailer.
         $values['tent_camping_suitable'] = '1';
         $values['rv_suitable'] = '0';
-        $values['trailer_suitable'] = '0';
     } elseif ($isStandard) {
         // Standard, including "Standard Nonelectric", allows the usual
         // combination of tent, RV, trailer and vehicle camping.
         $values['tent_camping_suitable'] = '1';
         $values['rv_suitable'] = '1';
-        $values['trailer_suitable'] = '1';
     } elseif ($isRvOnly) {
         $values['rv_suitable'] = '1';
-        $values['trailer_suitable'] = '1';
     }
 
     foreach (llama_ridb_site_equipment_permissions($site) as $key=>$permission) {
-        if (!$isTentOnly || $key==='tent_camping_suitable') $values[$key]=$permission;
+        if ($key==='site_allowed_setups' || !$isTentOnly || $key==='tent_camping_suitable') $values[$key]=$permission;
     }
     if ($hasTentPermission || $hasTentPad) {
         $values['tent_camping_suitable'] = '1';
