@@ -275,7 +275,8 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $source=strtolower(trim((string)($feature['source_provider']??'')));
         $key=(string)($feature['feature_key']??'');
         if ((int)($feature['is_active']??1)!==1 || !in_array($source,['ridb','recreation.gov / ridb'],true)) continue;
-        if (in_array($key,['electric_hookup','electricity_available','electric_amperage','water_hookup','sewer_hookup','full_hookup','hookups_available'],true)) {
+        if ($key==='source_attribute') $key=llama_ridb_normalization_match((string)($feature['qualifier']??''))['canonical']??$key;
+        if (in_array($key,llama_ridb_site_utility_keys(),true)) {
             $sourceUtilities[$key][]=['value'=>$feature['feature_value']??''];
         }
     }
