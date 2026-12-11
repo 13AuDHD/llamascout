@@ -271,8 +271,8 @@ function llama_resource_submit(
         $existingPublishedCount = $resourceId > 0
             ? count(llama_resource_images($db, $resourceId))
             : 0;
-        if ($existingPublishedCount + count($keptPhotos) + count($submittedPhotos)
-            > llama_location_gallery_photo_limit('resource')) {
+        if (count($keptPhotos) + count($submittedPhotos)
+            > max(0, llama_location_gallery_photo_limit('resource') - $existingPublishedCount)) {
             throw new InvalidArgumentException(
                 'This Resource can hold 15 photos total. Remove a submission photo or choose fewer new photos.'
             );
@@ -282,7 +282,7 @@ function llama_resource_submit(
         // photos. The proposal is saved with the submission, never applied
         // here; moderation owns all changes to the public gallery.
         if ($publishedPhotoOrder !== []) {
-            if ($resourceId < 1 || count($publishedPhotoOrder) > llama_location_gallery_photo_limit('resource')) {
+            if ($resourceId < 1) {
                 throw new InvalidArgumentException('Published photo order is invalid for this Resource.');
             }
             foreach ($publishedPhotoOrder as $photoId) {
