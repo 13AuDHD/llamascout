@@ -371,7 +371,22 @@ function llama_ridb_normalization_definitions(): array
                 'Electric Hookup',
                 'Electric Hookups',
                 'ELECTRIC HOOKUPS',
+                'Electrical Hookup',
+                'Electrical Hookups',
+                'Electric Service',
+                'Electrical Service',
             ],
+        ],
+
+        'electric_amperage' => [
+            'label'=>'Electrical amperage','category'=>'Hookups','treatment'=>'direct',
+            'standard_basis'=>'RIDB campsite attribute',
+            'aliases'=>['Amps','Amperage','Electric Amps','Electrical Amps','Electric Amperage','Electrical Amperage','Amp Service'],
+        ],
+        'hookups_available' => [
+            'label'=>'Hookups available','category'=>'Hookups','treatment'=>'direct',
+            'standard_basis'=>'RIDB campsite attribute',
+            'aliases'=>['Hookups','Hookup','Hookups Available','Utility Hookups'],
         ],
 
         'water_hookup' => [
@@ -888,6 +903,7 @@ function llama_ridb_normalization_definitions(): array
             'standard_basis' => 'RIDB / agency campsite attribute',
             'aliases' => [
                 'Full Hookup',
+                'Full Hookups',
             ],
         ],
 
