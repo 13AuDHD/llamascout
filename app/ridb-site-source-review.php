@@ -49,7 +49,7 @@ function llama_ridb_site_review_values(array $payloads): array
 }
 
 /** Build a complete group from the local facility cache; never accept arbitrary IDs from POST. */
-function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId): array
+function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId, bool $currentInventory = false): array
 {
     if (!llama_ridb_site_links_ready($db) || !llama_ridb_site_loop_storage_ready($db))
         throw new RuntimeException('Install both Site identity migrations before confirming source links.');
@@ -80,6 +80,18 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     }
     if (count($group)<2 || count($group)>50) throw new RuntimeException('Review requires 2 to 50 matching source records.');
     ksort($group); ksort($payloads); ksort($rawSnapshots);
+    if ($currentInventory) {
+        $preferred=[];
+        foreach ($group as $key=>$raw) {
+            $ev=llama_ridb_site_source_evidence($raw,$facilityId);
+            if ($ev['kind']!=='site' || !ctype_digit($ev['label']) || !preg_match('/^[a-z]$/D',$ev['loop_key']))
+                throw new RuntimeException('Current-inventory policy requires an unambiguous numbered Site and loop.');
+            if (preg_match('/^[a-z][0-9]+$/iD',$ev['name'])) $preferred[]=$key;
+            elseif (!preg_match('/^[0-9]+(?:\s*-?\s*electric)?$/iD',$ev['name']))
+                throw new RuntimeException('An unrecognized old Site label needs review.');
+        }
+        if ($preferred!==['site:'.$selectedId]) throw new RuntimeException('Exactly one letter-prefixed current Site must be selected.');
+    }
     // Broaden grouping only for explicit numeric aliases. The prior exact
     // label/loop review still supports nonnumeric names and zero padding.
     $legacyKeys = [];
@@ -92,7 +104,7 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     $numberAlias = count($legacyKeys)>1 && preg_match('/^[a-z]$/D',$e['loop_key']) && ctype_digit($e['label']);
     $points = [];
     $maxDistance = 0.0;
-    if ($numberAlias) {
+    if ($numberAlias && !$currentInventory) {
         foreach ($payloads as $key=>$payload) {
             $point = [$payload['identity']['latitude']??null,$payload['identity']['longitude']??null];
             if (llama_ridb_site_point_distance($point,$point) === null)
@@ -125,6 +137,7 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
             $owners[$key] = (int)$row['id'];
         }
     }
+    if ($currentInventory && !isset($owners['site:'.$selectedId])) throw new RuntimeException('Import the current Site before retiring old records.');
     // Clicking a particular existing record selects the Site to keep.
     if ($owners) {
         $primary = isset($owners['site:' . $selectedId]) ? 'site:' . $selectedId : array_key_first($owners);
@@ -132,8 +145,8 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
         $target = $owners[$primary];
     }
     $donors = array_values(array_diff(array_unique(array_values($owners)),[$target]));
-    $merge = $donors ? llama_ridb_existing_merge_plan($db,$placeId,$target,$donors,$numberAlias) : [];
-    if ($numberAlias && $target !== null) {
+    $merge = $donors ? llama_ridb_existing_merge_plan($db,$placeId,$target,$donors,$numberAlias,$currentInventory) : [];
+    if ($numberAlias && !$currentInventory && $target !== null) {
         // Existing map locations must agree with the entire source cluster.
         $stored = $merge['sites'] ?? [];
         if (!$stored) {
@@ -190,12 +203,18 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
         }
     }
     $primaryEvidence = llama_ridb_site_source_evidence($group[$primaryKey],$facilityId);
+    if ($currentInventory) {
+        // Current listing plus stored survivor wins; older answers remain in snapshots.
+        $combined['payload']=$payloads[$primaryKey];
+        $combined['payload']['identity']=[];
+        $combined['payload']['facts']=[];
+    }
     $combined['payload']['identity']['site_code'] = $primaryEvidence['name'];
     $combined['payload']['identity']['site_name'] = $primaryEvidence['name'];
-    $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current,$merge],JSON_THROW_ON_ERROR));
+    $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current,$merge,$currentInventory],JSON_THROW_ON_ERROR));
     return $combined + ['place_id'=>$placeId,'facility_id'=>$facilityId,'primary_id'=>$selectedId,'target'=>$target,
         'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current,'merge'=>$merge,'owners'=>$owners,
-        'number_alias'=>$numberAlias,'max_distance_m'=>$maxDistance];
+        'number_alias'=>$numberAlias,'max_distance_m'=>$maxDistance,'current_inventory'=>$currentInventory];
 }
 
 /** Rank existing photo-rich records first, then explicit prefixed Site labels.
@@ -220,6 +239,12 @@ function llama_ridb_reconciliation_ready(array $plan): array
 {
     if ($plan['target']===null || empty($plan['merge']['donors']))
         throw new RuntimeException('No existing duplicate Sites to combine.');
+    if (!empty($plan['current_inventory'])) {
+        $photos=0;
+        foreach ($plan['merge']['related'] as $rows) $photos+=count($rows['place_campsite_images']??[]);
+        return ['fingerprint'=>$plan['fingerprint'],'primary_id'=>$plan['primary_id'],'target'=>$plan['target'],
+            'donors'=>count($plan['merge']['donors']),'photos'=>$photos,'distance_m'=>null,'current_inventory'=>true];
+    }
     $points=[]; $max=0.0;
     foreach ($plan['snapshots'] as $snapshot) {
         $i=$snapshot['payload']['identity'];
@@ -241,6 +266,7 @@ function llama_ridb_reconciliation_ready(array $plan): array
         $max=max($max,$d);
     }
     $conflicts=array_diff(array_keys($plan['conflicts']),['identity.point']);
+    if (!isset($plan['conflicts']['identity.site_type'])) $conflicts=array_diff($conflicts,['identity.raw_site_type']);
     if ($conflicts) {
         $labels=array_map(static fn($key)=>str_replace('_',' ',substr($key,strpos($key,'.')+1)), $conflicts);
         throw new RuntimeException('Conflicting source values: '.implode(', ',$labels).'.');
@@ -253,7 +279,7 @@ function llama_ridb_reconciliation_ready(array $plan): array
 }
 
 /** Verify preview again under the same Place lock used by all RIDB import writers. */
-function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId, string $fingerprint, int $userId, bool $batch = false): int
+function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId, string $fingerprint, int $userId, bool $batch = false, bool $currentInventory = false): int
 {
     if ($userId < 1) throw new InvalidArgumentException('Admin identity required.');
     $placeId = llama_ridb_import_find_place($db,$facilityId);
@@ -261,7 +287,7 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
     $db->beginTransaction();
     try {
         llama_ridb_site_lock_place($db,$placeId);
-        $plan = llama_ridb_site_source_plan($db,$ridbDb,$facilityId,$selectedId);
+        $plan = llama_ridb_site_source_plan($db,$ridbDb,$facilityId,$selectedId,$currentInventory);
         if ($plan['place_id'] !== $placeId || !hash_equals($plan['fingerprint'],$fingerprint))
             throw new RuntimeException('Source data or target changed. Review again before confirming.');
         if ($batch) llama_ridb_reconciliation_ready($plan);
@@ -274,15 +300,16 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
             else unset($payload[$section][$field]);
         }
         llama_ridb_existing_merge_apply($db,$placeId,$plan['merge']);
-        $siteId = llama_ridb_import_upsert_site($db,$placeId,$primary,$payload,$facilityId,$raw);
+        $siteId = $currentInventory ? $plan['target'] : llama_ridb_import_upsert_site($db,$placeId,$primary,$payload,$facilityId,$raw);
         if ($plan['target'] !== null && $siteId !== $plan['target']) throw new RuntimeException('Target identity changed.');
-        llama_ridb_import_upsert_site_facts($db,$siteId,$primary,$payload['facts']);
+        if (!$currentInventory) llama_ridb_import_upsert_site_facts($db,$siteId,$primary,$payload['facts']);
         $insert = $db->prepare('INSERT INTO place_campsite_ridb_sources
             (source_external_id,place_id,campsite_id,facility_id,source_snapshot,confirmed_by_user_id)
             VALUES (?,?,?,?,?,?)');
         foreach ($plan['snapshots'] as $key=>$snapshot) {
             $snapshot['conflicts'] = $plan['conflicts'];
-            if ($plan['number_alias']) $snapshot['review_kind']='numbered_site_alias';
+            if ($currentInventory) $snapshot['review_kind']='current_inventory_authority';
+            elseif ($plan['number_alias']) $snapshot['review_kind']='numbered_site_alias';
             $oldId = $plan['owners'][$key] ?? null;
             if ($plan['merge'] && $oldId !== null) {
                 $snapshot['previous_site'] = $plan['merge']['sites'][$oldId];
