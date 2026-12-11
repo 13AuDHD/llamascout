@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/location-photo-policy.php';
 require_once __DIR__ . '/badge-eligibility.php';
 
 /* =========================================================
@@ -1714,5 +1715,29 @@ function moderation_set_report_status(
         if (!$exists->fetchColumn()) {
             throw new RuntimeException('The Place report could not be found.');
         }
+    }
+}
+
+
+/** Site update evidence stays in the Site gallery, not its parent Place. */
+function moderation_attach_site_update_photos_transactional(
+    PDO $db, int $placeId, int $siteId, int $contributorId, int $updateId,
+    array $photos, array &$copiedPaths
+): void {
+    if (!$db->inTransaction()) throw new RuntimeException('Site photo approval requires a transaction.');
+    if (!$photos) return;
+    require_once __DIR__ . '/place-campsite-media.php';
+    llama_report_verified_target($db,$placeId,'site','campsite_record',$siteId);
+    llama_location_gallery_assert_room('site',count(llama_place_campsite_images($db,$placeId,$siteId)),count($photos));
+    foreach ($photos as $photo) {
+        $path = is_array($photo) ? moderation_photo_path($photo) : '';
+        if ($path === '' || !str_starts_with($path,'/uploads/place-updates/'.$updateId.'/')) {
+            throw new RuntimeException('Invalid Site update photo. Approval was cancelled.');
+        }
+        $copy = moderation_copy_photo_file($path,'/uploads/places/'.$placeId.'/sites/'.$siteId,(string)($photo['filename']??''));
+        if ($copy === null) throw new RuntimeException('Site update photo is missing. Approval was cancelled.');
+        $copiedPaths[]=$copy;
+        llama_place_campsite_image_insert($db,$placeId,$siteId,$copy,trim((string)($photo['alt']??'')) ?: null,
+            trim((string)($photo['caption']??'')) ?: null,$contributorId,'Llama Scout');
     }
 }
