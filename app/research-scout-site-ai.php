@@ -6,20 +6,21 @@ require_once __DIR__ . '/research-scout-individual-sites.php';
  * explicitly ambiguous repeated attributes are excluded from AI candidates. */
 function llama_research_site_ai_evidence(array $raw,array $attrs,array $fields,array $identity): array
 {
-    $map = llama_research_individual_attribute_map();
     $extra = [
         'parking_grade'=>['parking_grade'],'parking_type'=>['pull_through','back_in','double_driveway'],
         'hike_in_distance'=>['hike_in_distance_feet'],
     ];
-    $structured = llama_research_individual_extract($attrs,$raw);
-    foreach ($structured as $key=>$_) unset($fields[$key]);
+    $extracted = llama_ridb_site_answer_extract([['raw'=>$raw,'attrs'=>$attrs]]);
+    $structured = $extracted['facts'];
+    foreach ($structured + $extracted['blocked'] as $key=>$_) unset($fields[$key]);
     $groups = [];
     foreach ($attrs as $attr) {
         $name = trim((string)($attr['attribute_name'] ?? ''));
         $value = trim((string)($attr['attribute_value'] ?? ''));
         if ($name === '' || $value === '') continue;
         $canonical = llama_ridb_normalization_match($name)['canonical'] ?? '';
-        $keys = isset($map[$canonical]) ? [$map[$canonical][0]] : ($extra[$canonical] ?? []);
+        $keys = array_keys(llama_ridb_site_answer_entries($name,$value));
+        if (!$keys) $keys = $extra[$canonical] ?? [];
         foreach ($keys as $key) {
             $groups[$key][] = ['name'=>$name,'value'=>$value,'canonical'=>$canonical];
         }
@@ -53,7 +54,8 @@ function llama_research_site_ai_evidence(array $raw,array $attrs,array $fields,a
         $value = trim((string)($attr['attribute_value'] ?? ''));
         if ($name === '' || $value === '') continue;
         $canonical = llama_ridb_normalization_match($name)['canonical'] ?? '';
-        $keys = isset($map[$canonical]) ? [$map[$canonical][0]] : ($extra[$canonical] ?? []);
+        $keys = array_keys(llama_ridb_site_answer_entries($name,$value));
+        if (!$keys) $keys = $extra[$canonical] ?? [];
         if (array_intersect($keys,array_keys($fields))
             || in_array(strtolower($name),['site notes','campsite notes','site description','campsite description',
                 'site restrictions','campsite restrictions','important notices'],true)) {
@@ -66,7 +68,7 @@ function llama_research_site_ai_evidence(array $raw,array $attrs,array $fields,a
 /** One bounded AI context per physical Site, not per reservation record. */
 function llama_research_site_ai_group_evidence(array $records,array $fields,array $identity): array
 {
-    $combined = llama_research_individual_group_extract($records);
+    $combined = llama_ridb_site_answer_extract($records);
     foreach ($combined['facts'] + $combined['blocked'] as $key=>$_) unset($fields[$key]);
     $attrs = [];
     foreach ($records as $record) $attrs = array_merge($attrs,$record['attrs']);

@@ -221,7 +221,7 @@ $attrStmt = $db->prepare('SELECT attribute_name,attribute_value FROM ridb_campsi
 $model = ['ridb_site_id'=>'2001','ridb_source_group'=>llama_ridb_site_links($db,3)];
 $records = llama_research_individual_source_records($siteStmt,$attrStmt,$model,['123']);
 check(count($records)===2 && isset($records[2001],$records[2002]),'Only confirmed records read, not neighboring Site in another loop');
-$facts = llama_research_individual_group_extract($records);
+$facts = llama_ridb_site_answer_extract($records);
 check(isset($facts['blocked']['max_people']) && $facts['facts']['max_combined_length_feet']['value']==='45'
     && $facts['facts']['vehicle_capacity']['value']==='2','Embedded evidence from all confirmed aliases reconciled');
 $db->exec("UPDATE ridb_campsites SET source_json=JSON_SET(source_json,'$.Loop','OTHER') WHERE ridb_campsite_id='2002'");

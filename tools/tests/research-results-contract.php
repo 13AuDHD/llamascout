@@ -149,7 +149,7 @@ $records = [
         ['attribute_name'=>'Max Num of People','attribute_value'=>'6'],
         ['attribute_name'=>'Max Vehicle Length','attribute_value'=>'45']], 'label'=>'RIDB 102','facility'=>'55']
 ];
-$group = llama_research_individual_group_extract($records);
+$group = llama_ridb_site_answer_extract($records);
 $assert($group['facts']['max_combined_length_feet']['value']==='45' && $group['facts']['max_combined_length_feet']['source_label']==='RIDB 102',
     'Complementary alias fact and actual provenance retained.');
 $assert(isset($group['blocked']['max_people'],$group['blocked']['site_accessible']) && !isset($group['facts']['max_people']),

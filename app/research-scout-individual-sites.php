@@ -65,7 +65,7 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
             $records = llama_research_individual_source_records($siteStmt,$attrStmt,$model,$linked);
         } catch (InvalidArgumentException $e) { $statuses[$id] = $e->getMessage(); continue; }
         $facility = $records[$sourceId]['facility'];
-        $extracted = llama_research_individual_group_extract($records);
+        $extracted = llama_ridb_site_answer_extract($records);
         $facts = $extracted['facts'];
         $form = admin_place_site_applicability_input($model['values']);
         $form['type'] = (string)$model['place_type'];

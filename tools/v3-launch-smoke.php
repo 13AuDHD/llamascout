@@ -2273,6 +2273,53 @@ $check('Research Scout AI Site extraction excludes free facts and binds results 
         'Paid Site research requires authorization, nonce, budget and durable run initialization');
 });
 
+$check('Stored RIDB Site amenities translate into normal questionnaire without research or new storage', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/ridb-import.php';
+    require_once dirname(__DIR__) . '/app/place-report/campsite-baseline.php';
+    $source = [
+        ['Picnic Table','Yes'], ['Accessible Picnic Table','Yes'],
+        ['Grill','No'], ['Food Locker','Y'], ['Lantern Post','Yes'],
+        ['Potable Water (Seasonal)','Yes'], ['Direct Lake Access','Yes'],
+        ['Direct River Access','No'], ['Direct Trail Access','Yes'],
+        ['Metal Fire Ring','Yes'],
+    ];
+    $attrs = array_map(static fn($a)=>['AttributeName'=>$a[0],'AttributeValue'=>$a[1]],$source);
+    $payload = llama_ridb_import_site_payload(['CampsiteName'=>'25'], $attrs);
+    // Exact shape stored by the normal importer and read by the Site catalog.
+    $features = array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB','is_active'=>1],$payload['features']);
+    $site = ['source_provider'=>'ridb','features'=>$features];
+    $answers = llama_place_report_campsite_imported_form_values($site);
+    $expected = ['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1',
+        'amenity_grill'=>'0','amenity_bear_box'=>'1','amenity_lantern_post'=>'1',
+        'site_potable_water'=>'2','site_lake_access'=>'1','site_river_access'=>'0',
+        'site_trail_access'=>'1','amenity_fire_ring'=>'1'];
+    $cached = llama_ridb_site_answer_extract([['attrs'=>array_map(static fn($a)=>
+        ['attribute_name'=>$a[0],'attribute_value'=>$a[1]],$source)]]);
+    foreach ($expected as $key=>$value) {
+        $assert(($answers[$key]??null)===$value,'Normal Site baseline failed: '.$key);
+        $assert(($cached['facts'][$key]['value']??null)===$value,'Cached extractor disagrees: '.$key);
+        $field=llama_report_question($key);
+        $assert(in_array('site',(array)($field['report_scopes']??[]),true),'Wrong destination scope: '.$key);
+    }
+    $assert(llama_place_report_campsite_answers($site,['amenity_picnic_table'=>'0'])['amenity_picnic_table']==='0','Direct answer overrides imported evidence');
+    $fixture = static fn($key,$name,$value,$provider='Recreation.gov / RIDB',$active=1)=>
+        ['feature_key'=>$key,'qualifier'=>$name,'feature_value'=>$value,'source_provider'=>$provider,'is_active'=>$active];
+    $bad = ['features'=>[
+        $fixture('picnic_table','Picnic Table','No'),
+        $fixture('source_attribute','Accessible Picnic Table','Yes'),
+        $fixture('fire_ring','Fire Pit','Yes'),
+        $fixture('potable_water','Water','Yes'),
+        $fixture('lake_access','Lake Access','Yes'),
+        $fixture('grill','Grill','Yes','OpenStreetMap'),
+        $fixture('lantern_post','Lantern Post','Yes','Recreation.gov / RIDB',0),
+    ]];
+    $out=llama_ridb_site_feature_answers($bad);
+    $assert(isset($out['blocked']['amenity_picnic_table'],$out['blocked']['accessible_picnic_table'],$out['blocked']['amenity_fire_ring']),
+        'Conflicting or ambiguous source evidence must be held');
+    $assert(!$out['facts'],'Do not guess water type, direct access, metal, or import unrelated/inactive feature rows');
+    $assert(($out['reasons']['amenity_picnic_table']??null)==='conflicting_values','Conflict diagnostic must be explicit');
+});
+
 $check('Research Scout individual RIDB facts preserve target identity and reject ambiguous attributes', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-individual-sites.php';
     $attr = static fn(string $name,string $value): array => ['attribute_name'=>$name,'attribute_value'=>$value];
@@ -2289,12 +2336,12 @@ $check('Research Scout individual RIDB facts preserve target identity and reject
     foreach (['amenity_fire_ring','parking_surface','hookup_electric_service','tent_pad','site_width_feet'] as $key) {
         $assert(!isset($facts[$key]),'Conflicting or ambiguous structured fact must be omitted: '.$key);
     }
-    $assert(llama_research_individual_value('feet','12 m') === null
-        && llama_research_individual_value('electric','20/50 amp') === null
-        && llama_research_individual_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
-    $assert(llama_research_individual_value('electric','30 amp') === '30a'
-        && llama_research_individual_value('electric','30/50 amp') === '30-50a'
-        && llama_research_individual_value('electric','20, 30, 50 amps') === '20-30-50a',
+    $assert(llama_ridb_site_answer_value('feet','12 m') === null
+        && llama_ridb_site_answer_value('electric','20/50 amp') === null
+        && llama_ridb_site_answer_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
+    $assert(llama_ridb_site_answer_value('electric','30 amp') === '30a'
+        && llama_ridb_site_answer_value('electric','30/50 amp') === '30-50a'
+        && llama_ridb_site_answer_value('electric','20, 30, 50 amps') === '20-30-50a',
         'Explicit supported amperage values must survive validation');
     $item = ['key'=>'amenity_picnic_table','scope'=>'site','label'=>'Picnic Table','value'=>'1',
         'answer_label'=>'Yes','evidence'=>'Picnic Table: Yes','source_label'=>'Cached RIDB facility #123 / Site #456',
