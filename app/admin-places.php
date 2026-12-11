@@ -1455,30 +1455,7 @@ function admin_place_add_photos(
     string $photoToken,
     array $photos
 ): int {
-    $existing = admin_place_images(
-        $db,
-        $placeId
-    );
-
-    $remaining =
-        max(
-            0,
-            30 - count($existing)
-        );
-
-    if ($remaining < 1) {
-        throw new RuntimeException(
-            'This Place already has the maximum of 30 photos.'
-        );
-    }
-
-    if (count($photos) > $remaining) {
-        throw new RuntimeException(
-            'You can add only ' .
-            $remaining .
-            ' more photos.'
-        );
-    }
+    $existing = admin_place_images($db, $placeId);
 
     $committed = [];
 
@@ -1487,7 +1464,7 @@ function admin_place_add_photos(
 
         $committed =
             llama_photo_commit_stage(
-                'add-place',
+                'admin-place',
                 $actorUserId,
                 $photoToken,
                 $photos,
