@@ -139,9 +139,13 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         default=>null,
     };
     if ($directAccess!==null) return [$directAccess=>$bool];
-    // The current questionnaire specifically asks for a metal fire ring.
-    // Generic fire pits and positive generic rings do not identify material.
-    if ($nameKey==='METAL FIRE RING' || $nameKey==='METAL FIRE RINGS') return ['amenity_fire_ring'=>$bool];
+    // Llama Scout treats an explicit RIDB ring as its metal campfire ring
+    // amenity. A generic fire pit or campfire permission is not a ring.
+    if (in_array($nameKey,['FIRE RING','FIRE RINGS','CAMPFIRE RING','CAMPFIRE RINGS',
+        'METAL FIRE RING','METAL FIRE RINGS','METAL CAMPFIRE RING','METAL CAMPFIRE RINGS'],true)) {
+        return ['amenity_fire_ring'=>$bool??(in_array(llama_ridb_normalization_key($raw),
+            ['METAL','METAL FIRE RING','METAL CAMPFIRE RING'],true)?'1':null)];
+    }
     if ($canonical==='fire_ring') {
         return ['amenity_fire_ring'=>$bool==='0' ? '0' :
             (in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING'],true)?'1':null)];
