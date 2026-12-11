@@ -60,6 +60,7 @@ function llama_ridb_site_loop_key(mixed $value): string
 {
     $key = llama_ridb_site_candidate_label($value);
     $key = preg_replace('/^loop\s+|\s+loop$/u', '', $key) ?? $key;
+    if (preg_match('/^([a-z]) (?:tent only|rv or tent|rv only|tent or rv)$/D', $key, $m)) $key = $m[1];
     if (preg_match('/^\d+$/D', $key)) $key = ltrim($key, '0') ?: '0';
     return in_array($key, ['', 'loop', 'n a', 'na', 'none', 'unknown', 'not applicable', 'unspecified', 'null'], true)
         ? '' : $key;
