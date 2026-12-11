@@ -3076,6 +3076,42 @@ $check('One owner-verified photo gallery editor for Places, Sites and Resources'
         'Legacy Resource hero buttons must not duplicate the gallery editor');
 });
 
+$check('RIDB capacity and hookups use exact source consensus and equipment permissions', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-import.php';
+    require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
+    $make=static function(array $rows,string $type='STANDARD ELECTRIC'): array {
+        $attrs=array_map(static fn($row)=>['AttributeName'=>$row[0],'AttributeValue'=>$row[1]],$rows);
+        $payload=llama_ridb_import_site_payload(['CampsiteName'=>'25','CampsiteType'=>$type,'CampsiteAccessible'=>'false'],$attrs);
+        $site=$payload['identity']+$payload['facts']+['source_provider'=>'ridb',
+            'features'=>array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB'],$payload['features'])];
+        return [$payload,llama_place_report_campsite_imported_form_values($site),$site];
+    };
+    [$p,$v]=$make([['Electric Hookup','Yes'],['Electric Hookups','30/50 amp'],
+        ['Water Hookup','No'],['Sewer Hookup','No'],['Max Num of People','6'],
+        ['Maximum Number of People','6'],['Max Num of Vehicles','12'],['Site Width','14.5 ft'],
+        ['Site Length','30-40 feet'],['Driveway Length','12 m']]);
+    $assert($p['facts']['max_people']===6 && $v['vehicle_capacity']==='12','Exact capacity survives without cap');
+    $assert($v['site_width_feet']==='14.5' && !isset($v['site_length_feet'],$v['parking_length_feet']),'Ranges and wrong units are not exact lengths');
+    $assert($v['site_hookups_available']==='1' && $v['hookup_electric_service']==='30-50a'
+        && $v['hookup_water']==='0' && $v['hookup_sewer']==='0','Electric presence and explicit amperage agree');
+    $assert($v['site_accessible']==='0','String false does not designate accessible');
+    [$p,$v]=$make([['Electric Hookup','No'],['Max Num of People','4'],['Maximum Number of People','6']]);
+    $assert($p['facts']['max_people']===null && !isset($v['max_people'],$v['hookup_electric_service'],$v['site_hookups_available']),'Conflict must survive importer and baseline');
+    [$p,$v]=$make([], 'STANDARD ELECTRIC');
+    $assert($v['site_hookups_available']==='1' && !isset($v['hookup_electric_service'],$v['hookup_water'],$v['hookup_sewer']),'Electric classification does not invent amps or other hookups');
+    [$p,$v]=$make([], 'STANDARD NONELECTRIC');
+    $assert($v['hookup_electric_service']==='none' && !isset($v['site_hookups_available']),'Nonelectric alone does not rule out water or sewer');
+    [$p,$v]=$make([['Full Hookup','Yes']],'STANDARD');
+    $assert($v['site_hookups_available']==='1' && $v['hookup_water']==='1' && $v['hookup_sewer']==='1' && !isset($v['hookup_electric_service']),'Full hookup does not invent amps');
+    [$p,$v]=$make([['Sewer Hookup','Yes']],'STANDARD');
+    $assert($v['site_hookups_available']==='1','Sewer-only evidence is still a hookup');
+    $equipment=static fn($name)=>['feature_key'=>'permitted_equipment','feature_value'=>$name,'source_provider'=>'Recreation.gov / RIDB'];
+    $site=['site_type'=>'group_site','features'=>[$equipment('Motorhome'),$equipment('Travel Trailer')]];
+    $v=llama_place_report_campsite_imported_form_values($site);
+    $assert($v['rv_suitable']==='1' && $v['trailer_suitable']==='1' && !isset($v['tent_camping_suitable']),'Equipment permissions are independent and positive only');
+    $assert(llama_place_report_campsite_answers($site,['rv_suitable'=>'0'])['rv_suitable']==='0','Direct answer remains authoritative');
+});
+
 $check('RIDB length limits use distinct exact source measurements', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
     $ridb='Recreation.gov / RIDB';
