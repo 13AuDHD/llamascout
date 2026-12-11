@@ -65,7 +65,7 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     $rawSnapshots = [];
     foreach ($all as $key=>$raw) {
         $other = llama_ridb_site_source_evidence($raw,$facilityId);
-        if ($other['management'] || $other['scope'] !== $e['scope'] || $other['label'] !== $e['label']
+        if ($other['management'] || $other['kind'] !== $e['kind'] || $other['scope'] !== $e['scope'] || $other['label'] !== $e['label']
             || $other['loop_key'] !== $e['loop_key']) continue;
         $id = substr($key,5);
         if (!preg_match('/^[0-9]{1,20}$/D',$id)
@@ -133,6 +133,24 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     }
     $donors = array_values(array_diff(array_unique(array_values($owners)),[$target]));
     $merge = $donors ? llama_ridb_existing_merge_plan($db,$placeId,$target,$donors,$numberAlias) : [];
+    if ($numberAlias && $target !== null) {
+        // Existing map locations must agree with the entire source cluster.
+        $stored = $merge['sites'] ?? [];
+        if (!$stored) {
+            $q=$db->prepare('SELECT * FROM place_campsites WHERE id=? AND place_id=?');
+            $q->execute([$target,$placeId]);
+            $stored=[$target=>$q->fetch(PDO::FETCH_ASSOC)];
+        }
+        foreach ($stored as $row) {
+            $point=[$row['latitude']??null,$row['longitude']??null];
+            if ($point===[null,null]) continue;
+            foreach ($points as $sourcePoint) {
+                $distance=llama_ridb_site_point_distance($point,$sourcePoint);
+                if ($distance===null || $distance>3.0)
+                    throw new RuntimeException('An existing Site pin disagrees with the source locations. No records changed.');
+            }
+        }
+    }
     foreach ($existing as $row) if (!in_array((int)$row['id'],array_values($owners),true)) $outside[] = $row;
     $outside = llama_ridb_site_review_rows($outside,$links);
     $remaining = array_diff_key($all,$group);
@@ -141,6 +159,12 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     $collision = llama_ridb_site_collision_review($remaining,$outside,$facilityId);
     if (isset($collision[$primaryKey])) throw new RuntimeException('Another unresolved Site matches this group; no consolidation performed.');
     $combined = llama_ridb_site_review_values($payloads);
+    if ($numberAlias && $target === null && $points) {
+        // Use the explicitly chosen source's original coordinate pair, never
+        // an invented midpoint, after checking the whole cluster.
+        [$combined['payload']['identity']['latitude'],$combined['payload']['identity']['longitude']]=$points[$primaryKey];
+        unset($combined['conflicts']['identity.point']);
+    }
     // Explicitly compare current stored identity and facts; never overwrite them.
     $current = [];
     if ($target !== null) {
@@ -203,6 +227,7 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
             VALUES (?,?,?,?,?,?)');
         foreach ($plan['snapshots'] as $key=>$snapshot) {
             $snapshot['conflicts'] = $plan['conflicts'];
+            if ($plan['number_alias']) $snapshot['review_kind']='numbered_site_alias';
             $oldId = $plan['owners'][$key] ?? null;
             if ($plan['merge'] && $oldId !== null) {
                 $snapshot['previous_site'] = $plan['merge']['sites'][$oldId];
