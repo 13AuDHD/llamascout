@@ -106,21 +106,8 @@ function llama_ridb_import_presence_bool(mixed $value): ?bool {
 }
 
 function llama_ridb_import_time(mixed $value): ?string {
-    $text = strtoupper(trim((string) $value));
-
-    if ($text === '') {
-        return null;
-    }
-
-    foreach (['g:i A', 'g A', 'h:i A', 'H:i:s', 'H:i'] as $format) {
-        $date = DateTimeImmutable::createFromFormat('!' . $format, $text);
-
-        if ($date instanceof DateTimeImmutable) {
-            return $date->format('H:i:s');
-        }
-    }
-
-    return null;
+    $time=llama_ridb_exact_time($value);
+    return $time===null?null:$time.':00';
 }
 
 function llama_ridb_import_datetime(mixed $value): ?string {
@@ -663,8 +650,6 @@ function llama_ridb_import_site_features(
         'tent_pad_present',
         'tent_pad_length',
         'tent_pad_width',
-        'checkin_time',
-        'checkout_time',
         'proximity_to_water',
         'shade',
         'privacy',
@@ -808,8 +793,8 @@ function llama_ridb_import_site_payload(
         'electric_service' => $electricService,
         'water_hookup' => $water,
         'sewer_hookup' => $sewer,
-        'checkin_time' => llama_ridb_import_time(llama_ridb_import_first($mapped, 'checkin_time')),
-        'checkout_time' => llama_ridb_import_time(llama_ridb_import_first($mapped, 'checkout_time')),
+        'checkin_time' => ($v=$number('checkin_time','time'))===null?null:$v.':00',
+        'checkout_time' => ($v=$number('checkout_time','time'))===null?null:$v.':00',
         'proximity_to_water' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'proximity_to_water')),
         'shade_source_value' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'shade')),
         'privacy_source_value' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'privacy')),
