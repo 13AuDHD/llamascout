@@ -1717,10 +1717,10 @@ function admin_place_delete_image(
         throw $exception;
     }
 
-    llama_photo_delete_owned_permanent_path(
-        $path,
-        ['uploads/places']
-    );
+    require_once __DIR__ . '/photo-gallery-management.php';
+    if (!llama_photo_gallery_path_in_use($db, $path)) {
+        llama_photo_delete_owned_permanent_path($path, ['uploads/places']);
+    }
 }
 
 
