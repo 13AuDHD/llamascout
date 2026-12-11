@@ -16,7 +16,7 @@ function llama_resource_submission_photos(array $data, int $submissionId): array
         throw new InvalidArgumentException('Invalid Resource submission photo list.');
     }
     if (count($raw) > llama_location_gallery_photo_limit('resource')) {
-        throw new InvalidArgumentException('A Resource can have up to 10 photos.');
+        throw new InvalidArgumentException('A Resource can have up to 15 photos.');
     }
 
     $photos = [];
@@ -74,8 +74,8 @@ function llama_resource_publish_submission_photos(
     if (!$db->inTransaction()) {
         throw new RuntimeException('Resource photo approval requires a database transaction.');
     }
-    $remaining = llama_location_gallery_photo_limit('resource')
-        - count(llama_resource_images($db, $resourceId));
+    $remaining = max(0, llama_location_gallery_photo_limit('resource')
+        - count(llama_resource_images($db, $resourceId)));
     if (count($photos) > $remaining) {
         throw new InvalidArgumentException(
             'This Resource has room for only ' . max(0, $remaining)
