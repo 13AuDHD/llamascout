@@ -63,7 +63,7 @@
         root.classList.add('llama-photo-uploader');
 
         const context = String(root.dataset.photoContext || '').trim();
-        const maxPhotos = Math.max(1, Number(root.dataset.photoMax || 5));
+        const maxPhotos = root.dataset.photoMax === 'unlimited' ? null : Math.max(0, Number(root.dataset.photoMax || 5));
         const csrfToken = String(root.dataset.photoCsrf || '').trim();
         const endpoint = String(
             root.dataset.photoEndpoint || '/photo-upload.php'
@@ -135,7 +135,7 @@
                         class="llama-photo-count"
                         data-photo-count
                     >
-                        0 of ${maxPhotos}
+                        ${maxPhotos === null ? '0 selected' : `0 of ${maxPhotos}`}
                     </span>
                 </div>
 
@@ -162,7 +162,7 @@
 
                         <small>
                             Tap to choose files or drop photos here.
-                            Up to ${maxPhotos} photos, 15 MB each.
+                            ${maxPhotos === null ? 'No gallery photo limit' : `Up to ${maxPhotos} photos`}, 15 MB each.
                         </small>
                     </span>
                 </label>
@@ -809,7 +809,7 @@
             syncHidden();
 
             count.textContent =
-                `${photos.length} of ${maxPhotos}`;
+                maxPhotos === null ? `${photos.length} selected` : `${photos.length} of ${maxPhotos}`;
 
             empty.hidden =
                 photos.length > 0;
@@ -1081,7 +1081,7 @@
             }
 
             if (
-                photos.length +
+                maxPhotos !== null && photos.length +
                 selected.length >
                 maxPhotos
             ) {
