@@ -228,10 +228,12 @@ if ($campsites) {
         $held = $screen['review'];
         $groupCounts = [];
         $groupKeys = [];
+        $duplicateGroups = [];
         foreach ($cachedRows as $key=>$raw) {
             $evidence = llama_ridb_site_source_evidence($raw,$facilityId);
             if ($evidence['management'] || $evidence['scope']==='' || $evidence['label']==='' || $evidence['loop_key']==='') continue;
-            $groupKey = json_encode([$evidence['label'],$evidence['loop_key']]);
+            $groupKey = json_encode([$evidence['label'],$evidence['loop_key'],$evidence['kind']]);
+            $duplicateGroups[$groupKey][] = ['id'=>substr($key,5),'name'=>$evidence['name'],'loop'=>$evidence['loop'], 'retained'=>isset($screen['retained'][$key])];
             $groupKeys[$key] = $groupKey;
             $groupCounts[$groupKey] = ($groupCounts[$groupKey] ?? 0) + 1;
         }
@@ -1027,11 +1029,30 @@ require __DIR__ . '/_header.php';
         </div>
 
         <span>
-            <?= number_format(
-                count($campsites)
-            ) ?>
+            <?= number_format(count($campsites)) ?>
         </span>
     </header>
+    <?php if (!empty($duplicateGroups)): ?>
+        <?php $unresolvedGroups = array_filter($duplicateGroups, static fn(array $g): bool =>
+            count($g)>1 && count(array_filter($g,static fn(array $row):bool=>!$row['retained']))>0); ?>
+        <?php if ($unresolvedGroups): ?>
+            <details open>
+                <summary><?= count($unresolvedGroups) ?> possible duplicate Site groups</summary>
+                <div class="admin-table-wrap"><table class="admin-table">
+                    <thead><tr><th>Source names and loops</th><th>Review</th></tr></thead>
+                    <tbody><?php foreach ($unresolvedGroups as $group): ?>
+                        <tr><td><?php foreach ($group as $entry): ?>
+                            <div><?= moderation_e($entry['name'].' ('.$entry['loop'].')') ?></div>
+                        <?php endforeach; ?></td>
+                        <td><?php foreach ($group as $entry): if (!$entry['retained'] && $sourceLinksReady): ?>
+                            <a class="admin-button is-secondary" href="<?= moderation_e($inspectionReturn.'&campsite='.rawurlencode($entry['id']).'&review_sources=1#ridb-source-review') ?>">Review / keep <?= moderation_e($entry['name']) ?></a>
+                        <?php endif; endforeach; ?></td></tr>
+                    <?php endforeach; ?></tbody>
+                </table></div>
+                <p>Groups are candidates only. The review verifies coordinates, stored answers and protected records before any merge.</p>
+            </details>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <?php if (!$campsites): ?>
         <div class="admin-empty-state">
