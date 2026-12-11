@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/ridb-site-answers.php';
+
 /**
  * Public Site reservation-method labels, never a live availability claim.
  *
@@ -63,9 +65,13 @@ function llama_public_site_booking_methods(
         $ridb->execute([
             'ridb_reservable', 'Recreation.gov / RIDB', ...$chunk,
         ]);
+        $sourceFlags = [];
         foreach ($ridb->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-            if (llama_site_booking_ridb_reservable($row['feature_value'] ?? null)) {
-                $methods[(int) $row['campsite_id']] = 'reservable';
+            $sourceFlags[(int)$row['campsite_id']][] = ['value'=>$row['feature_value']??''];
+        }
+        foreach ($sourceFlags as $id=>$rows) {
+            if (llama_ridb_site_consensus($rows,'reservation')==='reservable') {
+                $methods[$id]='reservable';
             }
         }
 

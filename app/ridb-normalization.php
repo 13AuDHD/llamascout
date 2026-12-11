@@ -416,6 +416,7 @@ function llama_ridb_normalization_definitions(): array
             'standard_basis' => 'Federal Camping Data Standard: FIRES',
             'aliases' => [
                 'Campfire Allowed',
+                'Campfires Allowed',
                 'Fires Allowed',
             ],
         ],
@@ -459,6 +460,14 @@ function llama_ridb_normalization_definitions(): array
                 'Picnic Tables',
                 'PICNIC TABLES',
             ],
+        ],
+
+        'food_storage_required' => [
+            'label' => 'Food storage required',
+            'category' => 'Rules',
+            'treatment' => 'direct',
+            'standard_basis' => 'Explicit source rule, not equipment presence',
+            'aliases' => ['Food Storage Required','Bear Box Required','Bear Locker Required'],
         ],
 
         'food_storage' => [
@@ -1359,4 +1368,19 @@ function llama_ridb_normalization_treatment_label(
         default =>
             'Review before import',
     };
+}
+
+
+/** Exact clock times only; reject overflow, ranges, and nonzero seconds. */
+function llama_ridb_exact_time(mixed $raw): ?string
+{
+    if (!is_scalar($raw) || is_bool($raw)) return null;
+    $text=strtoupper(trim((string)$raw));
+    if (preg_match('/^(1[0-2]|0?[1-9])(?::([0-5][0-9]))?\s*(AM|PM)$/D',$text,$m)) {
+        return sprintf('%02d:%02d', ((int)$m[1]%12)+($m[3]==='PM'?12:0),(int)($m[2]??0));
+    }
+    if (preg_match('/^([01]?[0-9]|2[0-3]):([0-5][0-9])(?::00)?$/D',$text,$m)) {
+        return sprintf('%02d:%02d',(int)$m[1],(int)$m[2]);
+    }
+    return null;
 }
