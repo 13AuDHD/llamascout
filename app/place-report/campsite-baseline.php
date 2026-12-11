@@ -294,7 +294,7 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $electric=$values['hookup_electric']??null;
         if (in_array('electric',$sourceHookups['observed'],true)) $electricService=$sourceHookups['service'];
         $hookupStatus=''; // Never revive a stale summary after resolving source evidence.
-        if ($sourceHookups['parent']==='1') $values['site_hookups_available']='1';
+        $values=array_replace($values,llama_ridb_site_utility_answers($sourceHookups));
     } else {
         $typeElectric=llama_ridb_site_type_electric($rawType);
         if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
