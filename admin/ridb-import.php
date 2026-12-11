@@ -329,16 +329,20 @@ require __DIR__ . '/_header.php';
 <header class="admin-panel-header">
     <div>
         <p>Production import</p>
-        <h2>RIDB to Llama Scout</h2>
+        <h2><?= $coverageOnly ? 'Cached extraction coverage' : 'RIDB to Llama Scout' ?></h2>
     </div>
 </header>
 
+<?php if ($coverageOnly): ?>
+<p>Read-only comparison of the local RIDB cache and existing questionnaire answers. No download or import is performed.</p>
+<?php else: ?>
 <p>
     New facilities receive a complete RIDB import. Existing imported
     Places use a conservative source synchronization that refreshes RIDB-owned
     facility and campsite data while preserving existing human-entered Place
     fields, amenity answers, Scout observations, and Scout photos.
 </p>
+<?php endif; ?>
 
 <div class="admin-user-form-actions">
 <a class="admin-button is-secondary" href="/nps-place-import.php">Import NPS campgrounds</a>
@@ -562,10 +566,7 @@ require __DIR__ . '/_header.php';
 <?php endif; ?>
 <?php endif; ?>
 
-<?php if (
-    ($_SERVER['REQUEST_METHOD'] ?? '')
-    !== 'POST'
-): ?>
+<?php if (!$coverageOnly && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'): ?>
 <section class="admin-panel">
 <div class="admin-empty-state">
     <h3>Select facilities from the RIDB catalog.</h3>
