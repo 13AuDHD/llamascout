@@ -132,8 +132,7 @@ if ($posted) {
         } catch (JsonException) {
             throw new InvalidArgumentException('Invalid published Resource photo order. Reload and try again.');
         }
-        if (!is_array($publishedOrder) || !array_is_list($publishedOrder)
-            || count($publishedOrder) > llama_location_gallery_photo_limit('resource')) {
+        if (!is_array($publishedOrder) || !array_is_list($publishedOrder)) {
             throw new InvalidArgumentException('Invalid published Resource photo order.');
         }
         $contributionResourceInput['_published_photo_order'] = $publishedOrder;
