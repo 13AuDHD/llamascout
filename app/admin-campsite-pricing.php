@@ -385,7 +385,7 @@ function admin_cpr_snapshot(PDO $db, int $placeId, int $siteId): array
     ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
 
     return [
-        'site' => $site,
+        'site' => array_replace($site,array_intersect_key($context,array_flip(['hookup_status','electric_service','electric_hookup','water_hookup','sewer_hookup']))),
         'unit' => $unit,
         'document' => $document,
         'seasons' => $seasons,
