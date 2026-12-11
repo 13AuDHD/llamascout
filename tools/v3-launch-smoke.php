@@ -2437,7 +2437,7 @@ $check('Research Scout individual RIDB facts preserve target identity and reject
         $assert(!isset($facts[$key]),'Conflicting or ambiguous structured fact must be omitted: '.$key);
     }
     $assert(llama_ridb_site_answer_value('feet','12 m') === null
-        && llama_ridb_site_answer_value('electric','20/50 amp') === null
+        && llama_ridb_site_answer_value('electric','20/50 amp') === '20-50a'
         && llama_ridb_site_answer_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
     $assert(llama_ridb_site_answer_value('electric','30 amp') === '30a'
         && llama_ridb_site_answer_value('electric','30/50 amp') === '30-50a'
@@ -3309,18 +3309,53 @@ $check('RIDB capacity and hookups use exact source consensus and equipment permi
     [$p,$v]=$make([['Electric Hookup','No'],['Max Num of People','4'],['Maximum Number of People','6']]);
     $assert($p['facts']['max_people']===null && !isset($v['max_people'],$v['hookup_electric_service'],$v['site_hookups_available']),'Conflict must survive importer and baseline');
     [$p,$v]=$make([], 'STANDARD ELECTRIC');
-    $assert($v['site_hookups_available']==='1' && !isset($v['hookup_electric_service'],$v['hookup_water'],$v['hookup_sewer']),'Electric classification does not invent amps or other hookups');
+    $assert($v['site_hookups_available']==='1' && $v['hookup_electric_service']==='unspecified' && !isset($v['hookup_water'],$v['hookup_sewer']),'Electric classification does not invent amps or other hookups');
     [$p,$v]=$make([], 'STANDARD NONELECTRIC');
     $assert($v['hookup_electric_service']==='none' && !isset($v['site_hookups_available']),'Nonelectric alone does not rule out water or sewer');
     [$p,$v]=$make([['Full Hookup','Yes']],'STANDARD');
-    $assert($v['site_hookups_available']==='1' && $v['hookup_water']==='1' && $v['hookup_sewer']==='1' && !isset($v['hookup_electric_service']),'Full hookup does not invent amps');
+    $assert($v['site_hookups_available']==='1' && $v['hookup_water']==='1' && $v['hookup_sewer']==='1' && $v['hookup_electric_service']==='unspecified','Full hookup does not invent amps');
     [$p,$v]=$make([['Sewer Hookup','Yes']],'STANDARD');
     $assert($v['site_hookups_available']==='1','Sewer-only evidence is still a hookup');
     $equipment=static fn($name)=>['feature_key'=>'permitted_equipment','feature_value'=>$name,'source_provider'=>'Recreation.gov / RIDB'];
     $site=['site_type'=>'group_site','features'=>[$equipment('Motorhome'),$equipment('Travel Trailer')]];
     $v=llama_place_report_campsite_imported_form_values($site);
-    $assert($v['rv_suitable']==='1' && $v['trailer_suitable']==='1' && !isset($v['tent_camping_suitable']),'Equipment permissions are independent and positive only');
+    $assert($v['rv_suitable']==='1' && $v['site_allowed_setups']===['motorhome','travel_trailer'] && !isset($v['tent_camping_suitable'],$v['trailer_suitable']),'Equipment permissions are independent and positive only');
     $assert(llama_place_report_campsite_answers($site,['rv_suitable'=>'0'])['rv_suitable']==='0','Direct answer remains authoritative');
+});
+
+$check('RIDB equipment and hookup evidence reach the approved questionnaire together', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-import.php';
+    require_once dirname(__DIR__).'/app/admin-place-sites.php';
+    require_once dirname(__DIR__).'/app/place-report/target-model.php';
+    require_once dirname(__DIR__).'/app/ridb-answer-coverage.php';
+    $raw=['CampsiteName'=>'25','CampsiteType'=>'STANDARD ELECTRIC','PERMITTEDEQUIPMENT'=>array_map(
+        static fn($name)=>['EquipmentName'=>$name,'MaxLength'=>25],
+        ['Tent','Roof Top Tent','Car / SUV','Van','Truck Camper','RV/Motorhome','Travel Trailer','Fifth Wheel','Pop up','Travel Trailer'])];
+    $attrs=[['AttributeName'=>'Electricity Hookup','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Amperage','AttributeValue'=>'20 amp + 50 amps'],
+        ['AttributeName'=>'Water Hookup','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Sewer Hookup','AttributeValue'=>'No']];
+    $payload=llama_ridb_import_site_payload($raw,$attrs);
+    $site=$payload['identity']+$payload['facts']+['id'=>25,'source_provider'=>'Recreation.gov / RIDB',
+        'features'=>array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB','is_active'=>1],$payload['features'])];
+    $answers=admin_place_campsite_imported_form_values($site);
+    $public=llama_place_report_with_campsite_baseline(['direct'=>[]],$site);
+    $setups=array_keys(llama_report_question('site_allowed_setups')['options']);
+    $setups=array_values(array_diff($setups,['not_applicable']));sort($setups,SORT_STRING);
+    $expected=['site_allowed_setups'=>$setups,'site_hookups_available'=>'1','hookup_electric_service'=>'20-50a',
+        'hookup_water'=>'1','hookup_sewer'=>'0'];
+    $cached=llama_ridb_site_answer_extract([['raw'=>$raw,'attrs'=>$attrs]]);
+    foreach ($expected as $key=>$value) {
+        $assert(($answers[$key]??null)===$value,'Admin missing '.$key);
+        $assert(($public['values'][$key]??null)===$value,'Public model missing '.$key);
+        $assert(llama_ridb_coverage_compare(llama_report_question($key),$cached['facts'],$cached['blocked'],$answers,[],$key)==='matched','Coverage differs '.$key);
+    }
+    $assert(llama_place_report_campsite_answers($site,['site_allowed_setups'=>['ground_tent']])['site_allowed_setups']===['ground_tent'],'Manual setup selection wins');
+    $assert(llama_ridb_site_answer_value('electric','30amp / 50A')==='30-50a','Repeated unit notation');
+    $assert(llama_ridb_site_answer_value('electric','20-30-50a')==='20-30-50a','Canonical service notation');
+    $assert(llama_ridb_site_answer_value('electric','20 minutes from highway')===null,'Do not parse prose as electrical service');
+    $none=llama_ridb_import_site_payload(['CampsiteType'=>'STANDARD'],[['AttributeName'=>'Hookups','AttributeValue'=>'No']]);
+    $assert($none['identity']['hookup_status']==='none','Explicit no hookups establishes no utilities');
 });
 
 $check('RIDB length limits use distinct exact source measurements', static function () use ($assert): void {
@@ -5891,7 +5926,7 @@ $check('RIDB Site Info uses one canonical Loop and Type of Use group', static fu
     $standardValues = llama_place_report_campsite_imported_form_values($standard);
     $assert(($standardValues['tent_camping_suitable'] ?? '') === '1'
         && ($standardValues['rv_suitable'] ?? '') === '1'
-        && ($standardValues['trailer_suitable'] ?? '') === '1',
+        && !isset($standardValues['trailer_suitable']),
         'Standard Nonelectric must support Tent, RV and Trailer');
     $tentOnly = [
         'site_type' => 'tent_site',
@@ -5901,7 +5936,7 @@ $check('RIDB Site Info uses one canonical Loop and Type of Use group', static fu
     $tentValues = llama_place_report_campsite_imported_form_values($tentOnly);
     $assert(($tentValues['tent_camping_suitable'] ?? '') === '1'
         && ($tentValues['rv_suitable'] ?? '') === '0'
-        && ($tentValues['trailer_suitable'] ?? '') === '0',
+        && !isset($tentValues['trailer_suitable']),
         'Tent Only walk-in Site must not approve RV or Trailer');
     $assert(llama_place_report_campsite_answers(
         $imported, ['tent_camping_suitable' => '0']
