@@ -416,6 +416,7 @@ function llama_ridb_normalization_definitions(): array
             'standard_basis' => 'Federal Camping Data Standard: FIRES',
             'aliases' => [
                 'Campfire Allowed',
+                'Campfires Allowed',
                 'Fires Allowed',
             ],
         ],
