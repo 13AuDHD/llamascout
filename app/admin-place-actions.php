@@ -51,6 +51,23 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         return ['notice' => $notice, 'error' => $error, 'action' => $action];
     }
 
+    if ($action === 'promote-site-photo') {
+        try {
+            $result = admin_place_promote_site_photo($db,$actorUserId,$placeId,
+                (int)($_POST['site_id']??0),(int)($_POST['image_id']??0));
+            admin_place_background_save_respond(200, [
+                'success'=>true,'message'=>'Site photo promoted to Place Hero.',
+                'uploaded_by'=>$result['uploaded_by'],
+                'csrf_token'=>moderation_csrf_token(),
+            ]);
+        } catch (Throwable $e) {
+            admin_place_background_save_respond(422, [
+                'success'=>false,'message'=>$e instanceof PDOException
+                    ? 'Photo promotion failed. No changes were saved.' : $e->getMessage(),
+            ]);
+        }
+    }
+
     if (in_array($action,['preview-site-inventory','import-site-inventory'],true)) {
         require_once __DIR__.'/site-inventory-import.php';
         $rv=(string)($_POST['inventory_rv']??'');
