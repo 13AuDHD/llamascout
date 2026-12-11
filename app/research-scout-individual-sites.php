@@ -13,6 +13,10 @@ function llama_research_individual_source_records(PDOStatement $siteStmt,PDOStat
     $ids = $group ? array_map(static fn($key)=>substr($key,5),array_keys($group)) : [$primary];
     $records = []; $total = 0;
     foreach ($ids as $id) {
+        if ($id!==$primary && $group) {
+            $snapshot=json_decode((string)($group['site:'.$id]['source_snapshot']??''),true);
+            if (($snapshot['review_kind']??'')==='current_inventory_authority') continue;
+        }
         if (!preg_match('/^[0-9]{1,20}$/D',$id)) throw new InvalidArgumentException('Invalid RIDB source ID');
         $siteStmt->execute([$id]);
         $found = $siteStmt->fetchAll(PDO::FETCH_ASSOC);
