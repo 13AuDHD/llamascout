@@ -2281,7 +2281,7 @@ $check('Stored RIDB Site amenities translate into normal questionnaire without r
         ['Grill','No'], ['Food Locker','Y'], ['Lantern Post','Yes'],
         ['Potable Water (Seasonal)','Yes'], ['Direct Lake Access','Yes'],
         ['Direct River Access','No'], ['Direct Trail Access','Yes'],
-        ['Metal Fire Ring','Yes'],
+        ['Campfire Rings','Yes'],
     ];
     $attrs = array_map(static fn($a)=>['AttributeName'=>$a[0],'AttributeValue'=>$a[1]],$source);
     $payload = llama_ridb_import_site_payload(['CampsiteName'=>'25'], $attrs);
@@ -2302,6 +2302,26 @@ $check('Stored RIDB Site amenities translate into normal questionnaire without r
         $assert(in_array('site',(array)($field['report_scopes']??[]),true),'Wrong destination scope: '.$key);
     }
     $assert(llama_place_report_campsite_answers($site,['amenity_picnic_table'=>'0'])['amenity_picnic_table']==='0','Direct answer overrides imported evidence');
+    // Real RIDB names (including singular variants) must resolve through
+    // both stored features and the cached-source coverage translator.
+    foreach (['Fire Ring','Fire Rings','Campfire Ring','CAMPFIRE RINGS','Metal Fire Ring',
+        'Metal Campfire Rings'] as $name) {
+        foreach (['Yes'=>'1','No'=>'0','Unknown'=>null] as $raw=>$expectedRing) {
+            $ringPayload=llama_ridb_import_site_payload(['CampsiteName'=>'26'],
+                [['AttributeName'=>$name,'AttributeValue'=>$raw]]);
+            $ringSite=['source_provider'=>'ridb','features'=>array_map(
+                static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB','is_active'=>1],$ringPayload['features'])];
+            $ringAnswers=llama_place_report_campsite_imported_form_values($ringSite);
+            $assert(($ringAnswers['amenity_fire_ring']??null)===$expectedRing,'Stored ring answer failed: '.$name.' '.$raw);
+            $assert((llama_ridb_site_answer_entries($name,$raw)['amenity_fire_ring']??null)===$expectedRing,
+                'Cached ring mapping differs: '.$name.' '.$raw);
+        }
+    }
+    $assert(llama_ridb_site_answer_entries('Campfires Allowed','Yes')===['campfire_allowed'=>'1'],
+        'Campfire permission is not ring presence');
+    $assert(llama_place_report_campsite_answers($site,['amenity_fire_ring'=>'0'])['amenity_fire_ring']==='0',
+        'Manual ring answer overrides provider evidence');
+
     $fixture = static fn($key,$name,$value,$provider='Recreation.gov / RIDB',$active=1)=>
         ['feature_key'=>$key,'qualifier'=>$name,'feature_value'=>$value,'source_provider'=>$provider,'is_active'=>$active];
     $bad = ['features'=>[
