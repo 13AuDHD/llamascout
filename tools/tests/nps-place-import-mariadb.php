@@ -566,3 +566,30 @@ verify(!isset($siteAnswers[(int)$siteRows[0]['id']]['hookup_water'],$siteAnswers
 $again=llama_import_focus_preview($db,$rw,$rose,'rv-park-resort',0,$url);
 verify((bool)$again['blockers'],'Replayed new Place cannot duplicate the import.');
 echo "PASS: Alpen Rose consolidated Place and Site publication, correct signed coordinates, canonical readback, prerequisite rollback and duplicate protection on MariaDB.\n";
+
+
+// Exercise actual promotion and capacity on the imported Alpen Rose fixture.
+require_once dirname(__DIR__,2).'/app/admin-place-report.php';
+$db->exec("CREATE TABLE place_campsite_images (id INT AUTO_INCREMENT PRIMARY KEY,place_id INT,campsite_id INT,src VARCHAR(2048),alt_text VARCHAR(255),caption TEXT,is_featured TINYINT,sort_order INT,uploaded_by INT,source_provider VARCHAR(100),source_external_id VARCHAR(128),source_url VARCHAR(2048),source_credit VARCHAR(255),source_updated_at DATETIME NULL) ENGINE=InnoDB");
+$siteA=(int)$siteRows[0]['id'];$siteB=(int)$siteRows[1]['id'];
+$add=$db->prepare('INSERT INTO place_images (place_id,src,alt_text,is_featured,sort_order,uploaded_by) VALUES (?,?,?,?,?,?)');
+for($i=0;$i<20;$i++) $add->execute([$roseId,'/uploads/places/'.$roseId.'/fixture-'.$i.'.jpg','Existing',$i===0?1:0,$i,1]);
+$add=$db->prepare('INSERT INTO place_campsite_images (place_id,campsite_id,src,alt_text,caption,is_featured,sort_order,uploaded_by,source_credit,source_url) VALUES (?,?,?,?,?,?,?,?,?,?)');
+$path='/uploads/places/'.$roseId.'/sites/'.$siteA.'/contributor.jpg';
+$add->execute([$roseId,$siteA,$path,'Mountain view','Evening light',1,0,42,'Example photographer','https://example.com/credit']);
+$photoId=(int)$db->lastInsertId();
+$add->execute([$roseId,$siteA,'/uploads/places/other-site-photo.jpg','Site view',null,0,1,43,null,null]);
+$add->execute([$roseId,$siteB,'/uploads/places/sibling.jpg','Sibling',null,1,0,44,null,null]);
+verify(llama_location_gallery_room($db,$roseId,'place','place',$roseId)===0,'Imported galleries over 15 have no contributor capacity.');
+$rejected=false;try { admin_place_promote_site_photo($db,1,$roseId,$siteB,$photoId); } catch(InvalidArgumentException $e) { $rejected=true; }
+verify($rejected,'Foreign Site photo rejected.');
+$promotion=admin_place_promote_site_photo($db,1,$roseId,$siteA,$photoId);
+verify($promotion['uploaded_by']===42,'Original uploader retained.');
+$hero=$db->query('SELECT * FROM place_images WHERE place_id='.$roseId.' AND is_featured=1')->fetchAll(PDO::FETCH_ASSOC);
+verify(count($hero)===1 && $hero[0]['src']===$path && (int)$hero[0]['uploaded_by']===42 && $hero[0]['photo_credit']==='Example photographer' && $hero[0]['photo_caption']==='Evening light','Promoted hero preserves path and attribution.');
+verify((int)$db->query('SELECT COUNT(*) FROM place_images WHERE place_id='.$roseId)->fetchColumn()===21,'Admin promotion can exceed contributor cap.');
+verify((int)$db->query('SELECT COUNT(*) FROM place_campsite_images WHERE id='.$photoId)->fetchColumn()===0,'Original Site gallery row moved.');
+verify((int)$db->query('SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id='.$siteA.' AND is_featured=1')->fetchColumn()===1,'Remaining Site has a hero.');
+verify((int)$db->query('SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id='.$siteB.' AND is_featured=1')->fetchColumn()===1,'Sibling gallery untouched.');
+verify((int)$db->query("SELECT COUNT(*) FROM admin_audit_log WHERE action='place.site_photo_promoted'")->fetchColumn()===1,'Promotion audited.');
+echo "PASS: Site photo promotion above cap, ownership, attribution and hero ordering.\n";
