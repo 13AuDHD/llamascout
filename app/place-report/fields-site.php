@@ -358,10 +358,12 @@ function llama_place_report_add_site_fields(
         'allow_unknown' => true,
         'options' => [
             'none' => 'None',
+            'unspecified' => 'Electricity available (amperage not reported)',
             '20a' => '15 / 20 amp',
             '30a' => '30 amp',
             '50a' => '50 amp',
             '20-30a' => '15 / 20 + 30 amp',
+            '20-50a' => '15 / 20 + 50 amp',
             '30-50a' => '30 + 50 amp',
             '20-30-50a' => '15 / 20 + 30 + 50 amp',
         ],
