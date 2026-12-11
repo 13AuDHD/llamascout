@@ -83,7 +83,7 @@
 
     const uploader =
         form.querySelector(
-            '[data-photo-uploader]'
+            '[data-contribution-place-photo-panel] [data-photo-context="admin-place"], [data-photo-context="admin-place"]'
         );
 
     if (!uploader) {
@@ -180,7 +180,7 @@
 
     let existingShell =
         photoBody.querySelector(
-            '.add-place-existing-photos'
+            '[data-admin-existing-gallery], .add-place-existing-photos'
         );
 
     if (!existingShell) {
@@ -218,7 +218,7 @@
 
     const grid =
         existingShell.querySelector(
-            '.add-place-existing-photo-grid'
+            '[data-admin-existing-photo-grid], .add-place-existing-photo-grid'
         );
 
     if (!grid) {
@@ -234,6 +234,8 @@
     const gallery = window.LlamaPhotoGallery?.mount(grid, {
         removeName: 'remove_existing_photo_ids[]',
         onChange: () => syncGalleryEdits(),
+        eagerPreviews: 12,
+        viewPhotoLink: true,
     });
     if (!gallery) return;
     const photoEdits = () => {
@@ -500,12 +502,16 @@
             const target =
                 currentTarget();
 
+            existingShell.hidden = false;
+            grid.hidden = false;
             grid.replaceChildren();
             renderedTargetKey = currentTargetKey();
             photoOwnerField.value = renderedTargetKey || '';
             galleryField.value = '';
 
             if (!target) {
+                const title = existingShell.querySelector('strong');
+                if (title) title.textContent = 'Photos already attached';
                 setUploaderSupported(
                     false,
                     null
@@ -710,8 +716,18 @@
         true
     );
 
+    // The Site picker also publishes programmatic selection events; wait for
+    // the final tab/owner and never discard edits by rendering the same owner.
+    const refreshSelectedOwner = () => queueMicrotask(() => {
+        if (renderedTargetKey !== currentTargetKey()) render();
+    });
+    form.addEventListener('llama:campsite-selected', refreshSelectedOwner);
+    form.addEventListener('llama:admin-site-context-changed', refreshSelectedOwner);
     form.addEventListener('llama:photo-uploader-ready', (event) => {
-        if (event.detail?.context === 'admin-place') render();
+        if (event.detail?.context === 'admin-place') {
+            setUploaderSupported(Boolean(currentTarget()?.supported !== false && currentTarget()), currentTarget());
+            refreshSelectedOwner();
+        }
     });
 
     // Stop tab switches *before* the shared tab controller changes the
@@ -726,9 +742,7 @@
         }
     }, true);
 
-    shell?.addEventListener('llama:contribution-mode', () => {
-        queueMicrotask(render);
-    });
+    shell?.addEventListener('llama:contribution-mode', refreshSelectedOwner);
 
     // Include only actual edits in the normal atomic Place Report save.
     form.addEventListener('llama:admin-place-report-save-starting', syncGalleryEdits);
