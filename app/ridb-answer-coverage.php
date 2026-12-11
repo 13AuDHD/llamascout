@@ -49,29 +49,11 @@ function llama_ridb_coverage_attribute(string $name,string $value,array $outcome
     return ['status'=>$status,'category'=>$match['category']??'Unrecognized attributes','destinations'=>$states];
 }
 
-function llama_ridb_coverage_cached_attributes(array $raw,array $rows): array
-{
-    $embedded=$raw['ATTRIBUTES']??$raw['Attributes']??$raw['attributes']??[];
-    if (is_array($embedded)) foreach ($embedded as $attribute) {
-        if (!is_array($attribute)) continue;
-        $rows[]=['attribute_name'=>llama_ridb_record_value($attribute,['AttributeName','AttributeKey','attributeName'],''),
-            'attribute_value'=>llama_ridb_record_value($attribute,['AttributeValue','AttributeText','attributeValue'],'')];
-    }
-    $unique=[];
-    foreach ($rows as $row) {
-        $name=trim((string)($row['attribute_name']??''));
-        $value=trim((string)($row['attribute_value']??''));
-        if ($name==='') continue;
-        $unique[serialize([$name,$value])]=['attribute_name'=>$name,'attribute_value'=>$value];
-    }
-    return array_values($unique);
-}
-
 function llama_ridb_coverage_raw_summary(array $records,array $attrs,array $owners,array $outcomes,array $identity): array
 {
     $result=['total'=>0,'counts'=>[],'groups'=>[]];
     foreach ($records as $key=>$raw) {
-        foreach (llama_ridb_coverage_cached_attributes($raw,$attrs[$key]??[]) as $row) {
+        foreach (llama_ridb_site_attribute_rows($raw,$attrs[$key]??[]) as $row) {
             $name=$row['attribute_name'];$value=$row['attribute_value'];
             $owner=$owners[$key]??null;
             $item=llama_ridb_coverage_attribute($name,$value,$outcomes[$owner]??[],$identity[$key]??'identity_held');
@@ -150,7 +132,7 @@ function llama_ridb_answer_coverage(PDO $db,PDO $cache,int $placeId,string $faci
         $source=[];
         foreach ($keys as $key=>$_) {
             $raw=$records[$key];
-            $attributes=llama_ridb_coverage_cached_attributes($raw,$attrs[$key]??[]);
+            $attributes=llama_ridb_site_attribute_rows($raw,$attrs[$key]??[]);
             $source[]=['raw'=>$raw,'attrs'=>$attributes,'label'=>$key];
         }
         $extracted=llama_ridb_site_answer_extract($source);
