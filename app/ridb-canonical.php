@@ -74,30 +74,7 @@ function llama_ridb_canonical_presence(mixed $value): ?bool
 
 function llama_ridb_canonical_time(mixed $value): ?string
 {
-    $text = strtoupper(trim((string) $value));
-
-    if ($text === '') {
-        return null;
-    }
-
-    foreach ([
-        'g:i A',
-        'g A',
-        'h:i A',
-        'H:i:s',
-        'H:i',
-    ] as $format) {
-        $date = DateTimeImmutable::createFromFormat(
-            '!' . $format,
-            $text
-        );
-
-        if ($date instanceof DateTimeImmutable) {
-            return $date->format('H:i');
-        }
-    }
-
-    return null;
+    return llama_ridb_exact_time($value);
 }
 
 function llama_ridb_canonical_cached_facility(
@@ -410,6 +387,7 @@ function llama_ridb_canonical_consistent_time(
             ?? null
         );
 
+        if ($time === null && trim((string)($row['value']??''))!=='') return null;
         if ($time !== null) {
             $times[$time] = true;
         }
@@ -1034,7 +1012,7 @@ function llama_ridb_canonical_sync_place(
 
     $foodStorage =
         llama_ridb_canonical_consensus_bool(
-            $evidence['food_storage']
+            $evidence['food_storage_required']
                 ?? []
         );
 
