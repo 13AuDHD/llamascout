@@ -457,7 +457,7 @@ $db->exec("CREATE TABLE place_facility_features (
     qualifier VARCHAR(255),source_provider VARCHAR(80),source_external_id VARCHAR(80),
     sort_order INT,is_active TINYINT NOT NULL DEFAULT 1
 ) ENGINE=InnoDB");
-$long=str_repeat('Campsite source description — café. ', 120);
+$long=trim(str_repeat('Campsite source description — café. ', 120));
 $features=llama_ridb_import_site_payload(['CampsiteName'=>'Long text'],[
     ['AttributeName'=>'Additional Site Notes','AttributeValue'=>$long]
 ])['features'];
