@@ -80,6 +80,32 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     }
     if (count($group)<2 || count($group)>50) throw new RuntimeException('Review requires 2 to 50 matching source records.');
     ksort($group); ksort($payloads); ksort($rawSnapshots);
+    // Broaden grouping only for explicit numeric aliases. The prior exact
+    // label/loop review still supports nonnumeric names and zero padding.
+    $legacyKeys = [];
+    foreach ($group as $raw) {
+        $legacyKeys[json_encode([
+            llama_ridb_site_candidate_label(llama_ridb_site_identity_value($raw,['CampsiteName','campsiteName'])),
+            llama_ridb_site_candidate_label(llama_ridb_site_source_loop($raw))
+        ],JSON_THROW_ON_ERROR)] = true;
+    }
+    $numberAlias = count($legacyKeys)>1 && preg_match('/^[a-z]$/D',$e['loop_key']) && ctype_digit($e['label']);
+    $points = [];
+    $maxDistance = 0.0;
+    if ($numberAlias) {
+        foreach ($payloads as $key=>$payload) {
+            $point = [$payload['identity']['latitude']??null,$payload['identity']['longitude']??null];
+            if (llama_ridb_site_point_distance($point,$point) === null)
+                throw new RuntimeException('Numbered aliases need complete source coordinates before merging. No records changed.');
+            foreach ($points as $other) {
+                $distance = llama_ridb_site_point_distance($point,$other);
+                if ($distance === null || $distance > 3.0)
+                    throw new RuntimeException('Numbered aliases are more than 3 metres apart. Verify their physical locations before merging.');
+                $maxDistance=max($maxDistance,$distance);
+            }
+            $points[$key]=$point;
+        }
+    }
     $links = llama_ridb_site_links($db,$placeId);
     // Never expand or rewrite a confirmed group without a new explicit reconciliation workflow.
     foreach ($group as $key=>$raw) {
@@ -106,7 +132,7 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
         $target = $owners[$primary];
     }
     $donors = array_values(array_diff(array_unique(array_values($owners)),[$target]));
-    $merge = $donors ? llama_ridb_existing_merge_plan($db,$placeId,$target,$donors) : [];
+    $merge = $donors ? llama_ridb_existing_merge_plan($db,$placeId,$target,$donors,$numberAlias) : [];
     foreach ($existing as $row) if (!in_array((int)$row['id'],array_values($owners),true)) $outside[] = $row;
     $outside = llama_ridb_site_review_rows($outside,$links);
     $remaining = array_diff_key($all,$group);
@@ -144,7 +170,8 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
     $combined['payload']['identity']['site_name'] = $primaryEvidence['name'];
     $fingerprint = hash('sha256',json_encode([$placeId,$facilityId,$selectedId,$target,$rawSnapshots,$current,$merge],JSON_THROW_ON_ERROR));
     return $combined + ['place_id'=>$placeId,'facility_id'=>$facilityId,'primary_id'=>$selectedId,'target'=>$target,
-        'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current,'merge'=>$merge,'owners'=>$owners];
+        'group'=>$group,'snapshots'=>$rawSnapshots,'fingerprint'=>$fingerprint,'current'=>$current,'merge'=>$merge,'owners'=>$owners,
+        'number_alias'=>$numberAlias,'max_distance_m'=>$maxDistance];
 }
 
 /** Verify preview again under the same Place lock used by all RIDB import writers. */
