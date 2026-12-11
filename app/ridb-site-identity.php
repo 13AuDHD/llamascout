@@ -332,7 +332,15 @@ function llama_ridb_site_link_matches(array $link, array $raw, string $facilityI
         }
         return true;
     }
-    return !$b['management'] && $a['scope'] !== '' && $a['scope'] === $b['scope']
+    if (($snapshot['review_kind'] ?? '') === 'numbered_site_alias') {
+        $point=static fn(array $r):array=>[
+            llama_ridb_site_identity_value($r,['CampsiteLatitude','Latitude','latitude','campsiteLatitude']),
+            llama_ridb_site_identity_value($r,['CampsiteLongitude','Longitude','longitude','campsiteLongitude'])
+        ];
+        $distance=llama_ridb_site_point_distance($point($snapshot['raw']),$point($raw));
+        if ($distance===null || $distance>3.0) return false;
+    }
+    return !$b['management'] && $a['kind']===$b['kind'] && $a['scope'] !== '' && $a['scope'] === $b['scope']
         && $a['label'] !== '' && $a['label'] === $b['label']
         && $a['loop_key'] !== '' && $a['loop_key'] === $b['loop_key'];
 }
