@@ -485,9 +485,9 @@ function moderation_attach_place_photos_transactional(
         $placeId
     ]);
 
-    $hasAnyImage =
-        ((int) $existingStmt->fetchColumn())
-        > 0;
+    $existingCount = (int) $existingStmt->fetchColumn();
+    llama_location_gallery_assert_room('place', $existingCount, count($photos));
+    $hasAnyImage = $existingCount > 0;
 
     $expectedCount =
         count(
@@ -618,6 +618,7 @@ function moderation_attach_area_photos_transactional(
         throw new RuntimeException('Area photo approval requires an active transaction.');
     }
     llama_report_verified_target($db, $placeId, 'area', 'map_feature', $areaId);
+    llama_location_gallery_assert_room('area', count(llama_place_area_images($db, $placeId, $areaId)), count($photos));
     $newPaths = [];
     $prefix = '/uploads/place-updates/' . $updateId . '/';
     foreach ($photos as $photo) {
@@ -705,7 +706,9 @@ function moderation_attach_place_photos(
         'SELECT COUNT(*) FROM place_images WHERE place_id = ?'
     );
     $existingStmt->execute([$placeId]);
-    $hasAnyImage = ((int) $existingStmt->fetchColumn()) > 0;
+    $existingCount = (int) $existingStmt->fetchColumn();
+    llama_location_gallery_assert_room('place', $existingCount, count($photos));
+    $hasAnyImage = $existingCount > 0;
 
     $added = 0;
 
@@ -1120,7 +1123,7 @@ function moderation_attach_first_site_photos_transactional(
     $photos = llama_place_report_first_site_photos(['site_photos' => $photos], $submissionId);
     if (count(llama_place_campsite_images($db, $placeId, $siteId)) + count($photos)
         > llama_location_gallery_photo_limit('site')) {
-        throw new RuntimeException('The first Site would exceed its 10-photo gallery.');
+        throw new RuntimeException('The first Site would exceed its 15-photo gallery.');
     }
     $newPaths = [];
     foreach ($photos as $photo) {
