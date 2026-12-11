@@ -89,6 +89,25 @@ if ($pairRequested) {
     }
 }
 
+$coverageOnly=($_SERVER['REQUEST_METHOD']??'')==='GET' && ($_GET['view']??'')==='coverage';
+if ($coverageOnly) {
+    try {
+        $facilityId=(string)($facilityIds[0]??'');
+        if (count($facilityIds)!==1 || !preg_match('/^[0-9]{1,20}$/D',$facilityId))
+            throw new InvalidArgumentException('Select an imported RIDB facility.');
+        $mainDb=db();$ridbDb=ridb_db();
+        $placeId=llama_ridb_import_find_place($mainDb,$facilityId);
+        if ($placeId===null) throw new InvalidArgumentException('Import this facility before checking questionnaire coverage.');
+        $returnUrl='/ridb-facility.php?id='.rawurlencode($facilityId);
+        $returnToInspector=true;
+        $results[]=['facility_id'=>$facilityId,'place_id'=>$placeId,'ok'=>true,
+            'answer_coverage'=>llama_ridb_answer_coverage($mainDb,$ridbDb,$placeId,$facilityId)];
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'ridb.answer.coverage.read');
+        $error=$e instanceof InvalidArgumentException?$e->getMessage():'Coverage could not be read. See Admin Error Log.';
+    }
+}
+
 if (
     ($_SERVER['REQUEST_METHOD'] ?? '')
     === 'POST'
@@ -340,27 +359,10 @@ require __DIR__ . '/_header.php';
         <section class="admin-panel"><p>Import saved. Questionnaire verification unavailable for Facility <?= moderation_e((string)$result['facility_id']) ?>. See Admin Error Log.</p></section>
     <?php elseif (isset($result['answer_coverage'])): ?>
         <?php $coverage=$result['answer_coverage']; ?>
-        <section class="admin-panel">
-            <header class="admin-panel-header"><div><p>RIDB <?= moderation_e((string)$result['facility_id']) ?> · Place #<?= (int)$result['place_id'] ?></p><h2>Verified questionnaire answers</h2></div></header>
-            <p>Current saved and derived answers, not a count of newly written answers. Site totals cover local answers on active RIDB Sites in this Place; inherited answers are not counted again.</p>
-            <div class="admin-integration-table-wrap"><table class="admin-integration-table"><thead><tr><th>Place answers</th><th>RIDB Sites</th><th>Site baseline answers</th><th>Site overrides</th><th>Invalid stored answers</th></tr></thead><tbody><tr>
-                <td><?= number_format($coverage['place_answers']) ?></td><td><?= number_format($coverage['sites']) ?></td><td><?= number_format($coverage['site_baseline_answers']) ?></td><td><?= number_format($coverage['site_override_answers']) ?></td><td><?= number_format($coverage['place_invalid']+$coverage['site_invalid']) ?></td>
-            </tr></tbody></table></div>
-            <?php if ($coverage['source_status']!=='verified'): ?>
-                <p>Source comparison held: <?= moderation_e(str_replace('_',' ',$coverage['source_status'])) ?>. Local totals above are still available.</p>
-            <?php else: ?>
-                <p>Compared <?= number_format($coverage['compared_sites']) ?> physical Sites from this facility. Only deterministic Site mappings are included, not all cached attributes or Place-only mappings.</p>
-                <?php $labels=['matched'=>'Matches source','override_preserved'=>'Override preserved','missing'=>'Missing','different'=>'Different','stored_invalid'=>'Invalid stored value','source_held'=>'Source conflict / unsupported','source_invalid'=>'Invalid source answer','no_destination'=>'No active Site question']; ?>
-                <div class="admin-integration-table-wrap"><table class="admin-integration-table"><thead><tr><th>Question</th><?php foreach ($labels as $label): ?><th><?= moderation_e($label) ?></th><?php endforeach; ?></tr></thead><tbody>
-                    <tr><th>Total</th><?php foreach ($labels as $key=>$label): ?><td><?= number_format($coverage['outcomes'][$key]??0) ?></td><?php endforeach; ?></tr>
-                    <?php foreach ($coverage['questions'] as $question): ?>
-                        <tr><td><?= moderation_e($question['label']) ?><small><?= moderation_e($question['section']) ?></small></td><?php foreach ($labels as $key=>$label): ?><td><?= number_format($question['counts'][$key]??0) ?></td><?php endforeach; ?></tr>
-                    <?php endforeach; ?>
-                </tbody></table></div>
-            <?php endif; ?>
-        </section>
+        <?php require __DIR__ . '/partials/ridb-answer-coverage.php'; ?>
     <?php endif; ?>
 <?php endforeach; ?>
+<?php if (!$coverageOnly): ?>
 <section class="admin-panel">
 <div class="admin-integration-table-wrap">
 <table class="admin-integration-table">
@@ -557,6 +559,7 @@ require __DIR__ . '/_header.php';
 </table>
 </div>
 </section>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php if (
