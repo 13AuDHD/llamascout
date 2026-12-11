@@ -128,7 +128,8 @@ function llama_ridb_site_answer_extract(array $records): array
     }
     $facts=[];$blocked=[];$reasons=[];
     foreach ($values as $key=>$rows) {
-        $distinct=array_unique(array_column($rows,'value'),SORT_REGULAR);
+        $distinct=[];
+        foreach ($rows as $row) if (!in_array($row['value'],$distinct,true)) $distinct[]=$row['value'];
         if (count($distinct)>1 || $rows[0]['value']===null) {
             $blocked[$key]=true;
             $reasons[$key]=count($distinct)>1?'conflicting_values':'untranslatable_value';
