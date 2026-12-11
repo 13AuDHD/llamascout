@@ -166,28 +166,18 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         return ['site_potable_water'=>$value];
     }
     $directAccess=match($nameKey) {
-        'DIRECT LAKE ACCESS','LAKE ACCESS FROM SITE'=>'site_lake_access',
-        'DIRECT RIVER ACCESS','RIVER ACCESS FROM SITE'=>'site_river_access',
-        'DIRECT TRAIL ACCESS','TRAIL ACCESS FROM SITE'=>'site_trail_access',
+        'DIRECT LAKE ACCESS','LAKE ACCESS FROM SITE','LAKE ACCESS AT SITE','LAKE ACCESS'=>'site_lake_access',
+        'DIRECT RIVER ACCESS','RIVER ACCESS FROM SITE','RIVER ACCESS AT SITE','RIVER ACCESS'=>'site_river_access',
+        'DIRECT TRAIL ACCESS','TRAIL ACCESS FROM SITE','TRAIL ACCESS AT SITE','TRAIL ACCESS'=>'site_trail_access',
         default=>null,
     };
     if ($directAccess!==null) return [$directAccess=>$bool];
     // Owner policy: imported RIDB rings/pits are developed fire-ring
     // equipment. This does not apply to manually scouted rock rings.
-    if ($canonical==='fire_ring' || in_array($nameKey,['FIRE RING','FIRE RINGS','CAMPFIRE RING','CAMPFIRE RINGS',
-        'METAL FIRE RING','METAL FIRE RINGS','METAL CAMPFIRE RING','METAL CAMPFIRE RINGS','CAMPFIRE PIT','CAMPFIRE PITS','FIRE PITS'],true)) {
+    if ($canonical==='fire_ring') {
         return ['amenity_fire_ring'=>llama_ridb_site_answer_value('amenity',$raw)
             ??(in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING','METAL CAMPFIRE RING','FIRE RING','FIRE PIT'],true)?'1':null)];
     }
-    // These are individual Site attributes, not facility-wide amenity flags.
-    $amenity=match($nameKey) {
-        'PICNIC TABLE AT SITE','SITE PICNIC TABLE','PICNIC TABLES AT SITE','PICNIC TABLE PROVIDED'=>'amenity_picnic_table',
-        'BARBECUE','BARBECUE GRILL','BARBECUE GRILLS','BBQ GRILL','BBQ GRILLS','CHARCOAL GRILL','CHARCOAL GRILLS'=>'amenity_grill',
-        'BEAR LOCKER','BEAR LOCKERS','BEAR BOXES','FOOD LOCKERS','FOOD STORAGE LOCKERS'=>'amenity_bear_box',
-        'LANTERN POLES','LANTERN HANGER','LANTERN HANGERS'=>'amenity_lantern_post',
-        default=>null,
-    };
-    if ($amenity!==null) return [$amenity=>llama_ridb_site_answer_value('amenity',$raw)];
     if ($canonical==='electric_hookup') {
         $service=llama_ridb_site_answer_value('electric',$raw);
         // A generic Yes establishes presence, not an amperage choice.
@@ -207,7 +197,7 @@ function llama_ridb_site_answer_extract(array $records): array
     $values=[];
     foreach ($records as $record) {
         $source=(string)($record['label']??'');
-        foreach ($record['attrs']??[] as $attr) {
+        foreach (llama_ridb_site_attribute_rows($record['raw']??[],$record['attrs']??[]) as $attr) {
             $name=trim((string)($attr['attribute_name']??''));
             $raw=trim((string)($attr['attribute_value']??''));
             if ($name==='' || $raw==='') continue;
@@ -316,7 +306,7 @@ function llama_ridb_site_feature_answers(array $site): array
         $attrs[]=['attribute_name'=>'Shade','attribute_value'=>$site['shade_source_value']];
     }
     $raw=[];
-    if (in_array(strtolower(trim((string)($site['source_provider']??''))),['ridb','recreation.gov / ridb'],true)) {
+    if (in_array(strtolower(trim((string)($site['identity_source_provider']??$site['source_provider']??''))),['ridb','recreation.gov / ridb'],true)) {
         $accessible=strtolower(trim((string)($site['accessible_status']??'')));
         if (in_array($accessible,['yes','no'],true)) $raw['CampsiteAccessible']=$accessible;
     }
