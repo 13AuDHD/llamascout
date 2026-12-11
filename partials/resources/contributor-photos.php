@@ -122,7 +122,7 @@ $photoContext = !empty($contributionResourceId) ? 'update-resource' : 'add-resou
                  data-photo-save-action="Submit <?= $e($facilityLabel) ?> for Review"
                  data-photo-help="Photos are attached to this <?= $e($facilityLabel) ?> submission and reviewed before they appear publicly."></div>
         <?php else: ?>
-            <p>All 10 <?= $e($facilityLabel) ?> photo positions are occupied. Remove an existing
+            <p>This <?= $e($facilityLabel) ?> gallery has no space for additional contributor photos. Remove an existing
                submission photo before adding another.</p>
         <?php endif; ?>
     </div>
