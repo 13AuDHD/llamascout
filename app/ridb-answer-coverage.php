@@ -8,6 +8,7 @@ require_once __DIR__.'/ridb-canonical.php';
  * false, zero and an explicit empty selection are real answers. */
 function llama_ridb_coverage_value(array $field,mixed $value): array
 {
+    if ($value===null) return ['state'=>'unanswered','value'=>null];
     try {
         return llama_place_report_parse_answer($field,llama_place_report_answer_form_value($field,$value));
     } catch (InvalidArgumentException $e) {
@@ -70,6 +71,7 @@ function llama_ridb_answer_coverage(PDO $db,PDO $cache,int $placeId,string $faci
         if (llama_ridb_site_management_record($raw)) continue;
         $key='site:'.(string)$row['ridb_campsite_id'];$records[$key]=$raw;$rows[$key]=$row;
     }
+    if (!$records) { $summary['source_status']='no_cached_sites';return $summary; }
     $active=[];
     foreach ($localById as $id=>$site) $active['site:'.$site['source_external_id']]=$id;
     $screen=llama_ridb_site_import_screen($db,$placeId,$records,$facilityId);
@@ -82,7 +84,14 @@ function llama_ridb_answer_coverage(PDO $db,PDO $cache,int $placeId,string $faci
         $source=[];
         foreach ($keys as $key=>$_) {
             $raw=$records[$key];
-            $source[]=['raw'=>$raw,'attrs'=>$attrs[$key]??[],'label'=>$key];
+            $attributes=$attrs[$key]??[];
+            $embedded=$raw['ATTRIBUTES']??$raw['Attributes']??$raw['attributes']??[];
+            if (is_array($embedded)) foreach ($embedded as $attribute) {
+                if (!is_array($attribute)) continue;
+                $attributes[]=['attribute_name'=>llama_ridb_record_value($attribute,['AttributeName','AttributeKey','attributeName'],''),
+                    'attribute_value'=>llama_ridb_record_value($attribute,['AttributeValue','AttributeText','attributeValue'],'')];
+            }
+            $source[]=['raw'=>$raw,'attrs'=>$attributes,'label'=>$key];
         }
         $extracted=llama_ridb_site_answer_extract($source);
         $site=$localById[$id];$summary['compared_sites']++;
