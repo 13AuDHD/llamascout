@@ -443,3 +443,39 @@ check(!isset($evidence['grill']) && llama_ridb_canonical_consensus_bool($evidenc
 check($inventoryFor(9,'251432',[$farB])['reason']===null,'Retired source may disappear from cache');
 check($inventoryFor(9,'251432',[$farA])['reason']!==null,'Missing current primary holds inventory');
 echo "Reconciled Place physical inventory and current evidence regression passed\n";
+
+
+// Reproduce the production feature_value overflow, then verify full text
+// round-trips through the actual RIDB writers after the schema migration.
+$db->exec("ALTER TABLE place_campsite_features MODIFY id INT NOT NULL AUTO_INCREMENT,
+    ADD feature_value VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT 'Source value',
+    ADD qualifier VARCHAR(255), ADD source_provider VARCHAR(80), ADD source_external_id VARCHAR(80),
+    ADD sort_order INT, ADD is_active TINYINT NOT NULL DEFAULT 1");
+$db->exec("CREATE TABLE place_facility_features (
+    id INT AUTO_INCREMENT PRIMARY KEY, place_id BIGINT UNSIGNED, feature_key VARCHAR(80),
+    feature_value VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+    qualifier VARCHAR(255),source_provider VARCHAR(80),source_external_id VARCHAR(80),
+    sort_order INT,is_active TINYINT NOT NULL DEFAULT 1
+) ENGINE=InnoDB");
+$long=str_repeat('Campsite source description — café. ', 120);
+$features=llama_ridb_import_site_payload(['CampsiteName'=>'Long text'],[
+    ['AttributeName'=>'Additional Site Notes','AttributeValue'=>$long]
+])['features'];
+$overflow=false;
+try { llama_ridb_import_replace_site_features($db,999,'long-test',$features); }
+catch(PDOException $e) { $overflow=(int)($e->errorInfo[1]??0)===1406; }
+check($overflow,'Old feature schema reproduces overflow');
+$db->exec("INSERT INTO place_facility_features(place_id,feature_key,feature_value) VALUES (999,'activity','Existing')");
+$migration=file_get_contents(__DIR__.'/../migrations/20261211_ridb_long_feature_values.sql');
+foreach ([1,2] as $_) foreach(explode(';',$migration) as $statement) {
+    if(trim($statement)!=='') $db->exec($statement);
+}
+llama_ridb_import_replace_site_features($db,999,'long-test',$features);
+llama_ridb_import_replace_facility_features($db,1000,'long-facility',[['ActivityName'=>$long]]);
+check($db->query("SELECT feature_value FROM place_campsite_features WHERE campsite_id=999")->fetchColumn()===$long,'Long Site attribute stored intact');
+check($db->query("SELECT feature_value FROM place_facility_features WHERE place_id=1000")->fetchColumn()===$long,'Long facility value stored intact');
+check($db->query("SELECT feature_value FROM place_facility_features WHERE place_id=999")->fetchColumn()==='Existing','Existing feature preserved');
+check($db->query("SELECT COLUMN_COMMENT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='place_campsite_features' AND COLUMN_NAME='feature_value'")->fetchColumn()==='Source value','Column comment preserved');
+$db->exec("INSERT INTO place_facility_features(place_id,feature_key) VALUES (1001,'activity')");
+check($db->query("SELECT feature_value FROM place_facility_features WHERE place_id=1001")->fetchColumn()==='','Existing default preserved');
+echo "Long RIDB feature values migration regression passed\n";
