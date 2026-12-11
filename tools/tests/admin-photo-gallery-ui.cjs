@@ -21,6 +21,7 @@ const photo = (id, owner, alt, featured = false) => ({
 });
 const placeKey = 'place:place:12';
 const siteKey = 'site:campsite_record:9';
+const eightSiteKey = 'site:campsite_record:10';
 const config = {
     place_id: 12,
     targets: {
@@ -32,6 +33,10 @@ const config = {
                 photo(12, 'place', 'Road'),
                 photo(13, 'place', 'Forest'),
             ],
+        },
+        [eightSiteKey]: {
+            label:'Site 10', scope:'site', source:'campsite_record', id:10, supported:true,max:null,
+            photos:Array.from({length:8},(_,i)=>photo(101+i,'site10','Site 10 photo '+(i+1),i===0)),
         },
         [siteKey]: {
             label: 'Site 9', scope: 'site', source: 'campsite_record',
@@ -53,13 +58,17 @@ const html = `<!doctype html><html><body>
         <input name="photo_stage_token">
         <input name="photos_json" value="[]">
         <select data-admin-campsite-selector><option value="">Select Site</option>
-            <option value="campsite_record:9">Site 9</option></select>
+            <option value="campsite_record:9">Site 9</option><option value="campsite_record:10">Site 10</option></select>
         <script type="application/json" data-admin-place-photo-targets>${JSON.stringify(config)}</script>
-        <section class="contribution-section">
+        <details open class="contribution-section" data-contribution-place-photo-panel>
             <div class="contribution-section-body">
+                <div class="add-place-existing-photos" data-admin-existing-gallery>
+                    <strong>Photos already attached</strong><p data-admin-photo-target-help></p>
+                    <div class="add-place-existing-photo-grid admin-photo-gallery" data-admin-existing-photo-grid></div>
+                </div>
                 <div data-photo-uploader data-photo-context="admin-place"></div>
             </div>
-        </section>
+        </details>
         <button type="button" data-place-report-admin-save>Save Place Report</button>
     </form>
 </div></body></html>`;
@@ -222,6 +231,35 @@ Promise.resolve().then(async () => {
     await Promise.resolve();
     assert.deepEqual(ids(),[99,12,13],'Parent gallery has promoted hero without a reload');
     assert.equal(d.querySelectorAll('[data-promote-site-photo]').length,0,'Place photos have no promotion control');
+    // The actual Site selection controller can change the native picker and
+    // emit a custom event without an ordinary change event.
+    query('[data-contribution-mode="place"]').setAttribute('aria-pressed','false');
+    query('[data-contribution-mode="site"]').setAttribute('aria-pressed','true');
+    selector.value='campsite_record:10';
+    form.dispatchEvent(new w.CustomEvent('llama:campsite-selected'));
+    await Promise.resolve();
+    assert.deepEqual(ids(),[101,102,103,104,105,106,107,108],'All eight selected Site photos are rendered, not just a count');
+    assert.equal(query('[name="admin_photo_owner"]').value,eightSiteKey);
+    assert.match(query('[data-admin-existing-gallery] strong').textContent,/\(8\)/);
+    assert.equal(query('[data-admin-existing-gallery]').hidden,false);
+    assert.equal(query('[data-admin-existing-photo-grid]').hidden,false);
+    for(const card of cards()){
+        assert.equal(card.querySelector('img').src,card.querySelector('a.admin-attached-photo-link').href);
+        assert.equal(card.querySelector('img').loading,'eager','Small Site galleries load immediately');
+        assert.ok(card.querySelector('img').src.startsWith('https://llamascout.com/uploads/places/12/site10-'));
+        assert.ok(card.querySelector('[data-admin-photo-caption]'));
+        assert.ok(card.querySelector('[data-admin-photo-remove]'));
+        assert.ok(card.querySelector('[data-promote-site-photo]'));
+    }
+    const failed=cards()[0].querySelector('img');
+    failed.dispatchEvent(new w.Event('error'));
+    assert.equal(cards()[0].querySelector('.admin-attached-photo-unavailable').hidden,false,'Unavailable preview is visibly identified');
+    const editedCaption=cards()[0].querySelector('[data-admin-photo-caption]');
+    editedCaption.value='Keep this unsaved caption';
+    editedCaption.dispatchEvent(new w.Event('input',{bubbles:true}));
+    form.dispatchEvent(new w.CustomEvent('llama:admin-site-context-changed'));
+    await Promise.resolve();
+    assert.equal(cards()[0].querySelector('[data-admin-photo-caption]').value,'Keep this unsaved caption','Repeated Site context event preserves edits');
     dom.window.close();
     console.log('PASS: shared inline Place/Site gallery order, Hero, captions, removal, scoped payloads, save confirmation and switch guard');
 }).catch(error => {

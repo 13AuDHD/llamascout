@@ -228,6 +228,12 @@ function admin_place_photo_url(
         return '';
     }
 
+    // Older Site imports can store an external URL with a leading slash.
+    // Resolve the actual HTTPS source, not a nonexistent local upload path.
+    if (preg_match('~^/+https?://~i', $src)) {
+        $src = ltrim($src, '/');
+    }
+
     if (
         preg_match(
             '#^https?://#i',
