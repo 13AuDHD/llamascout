@@ -1,0 +1,177 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/ridb-normalization.php';
+
+/** Exact mapped structured attributes; do not interpret free-text observations. */
+function llama_ridb_site_answer_map(): array
+{
+    return [
+        'picnic_table'=>['amenity_picnic_table','bool'],
+        'fire_ring'=>['amenity_fire_ring','bool'],
+        'grill'=>['amenity_grill','bool'],
+        'food_storage'=>['amenity_bear_box','bool'],
+        'lantern_post'=>['amenity_lantern_post','bool'],
+        'tent_pad_present'=>['tent_pad','bool'],
+        'water_hookup'=>['hookup_water','bool'],
+        'sewer_hookup'=>['hookup_sewer','bool'],
+        'electric_hookup'=>['hookup_electric_service','electric'],
+        'parking_surface'=>['parking_surface','surface'],
+        'parking_length'=>['parking_length_feet','feet'],
+        'site_length'=>['site_length_feet','feet'],
+        'site_width'=>['site_width_feet','feet'],
+        'overhead_clearance'=>['overhead_clearance_feet','feet'],
+        'max_vehicle_length'=>['max_combined_length_feet','feet'],
+        'max_motorhome_length'=>['max_motorhome_length_feet','feet'],
+        'max_trailer_length'=>['max_trailer_length_feet','feet'],
+        'tent_pad_length'=>['tent_pad_length_feet','feet'],
+        'tent_pad_width'=>['tent_pad_width_feet','feet'],
+        'max_people'=>['max_people','count'],
+        'max_vehicles'=>['vehicle_capacity','count'],
+    ];
+}
+
+function llama_ridb_site_answer_value(string $kind,string $raw): ?string
+{
+    $value = strtolower(trim($raw));
+    if ($kind === 'bool') {
+        if (in_array($value,['y','yes','true','1','present','available'],true)) return '1';
+        if (in_array($value,['n','no','false','0','none','not present','not available'],true)) return '0';
+        return null;
+    }
+    if ($kind === 'seasonal_water') {
+        if ($value === 'seasonal') return '2';
+        return llama_ridb_site_answer_value('bool',$raw);
+    }
+    if ($kind === 'feet' || $kind === 'count') {
+        $pattern = $kind === 'feet' ? '/^(\d+(?:\.\d+)?)\s*(?:ft\.?|feet|foot|\\x27)?$/D' : '/^(\d+)$/D';
+        if (!preg_match($pattern,$value,$matches) || (float)$matches[1] <= 0 || (float)$matches[1]>10000) return null;
+        return (string)(0+$matches[1]);
+    }
+    if ($kind === 'surface') {
+        // Do not collapse mixed or qualified surface descriptions to the first match.
+        return in_array($value,['concrete','paved','asphalt','gravel','graded gravel','packed dirt','hard packed dirt',
+            'dirt','sand','rock','grass','mixed'],true) ? llama_place_report_campsite_surface_form_value($raw) : null;
+    }
+    if ($kind === 'electric') {
+        if (in_array($value,['no','false','0','none','not available'],true)) return 'none';
+        // No inferred amperage from a generic Yes.
+        if (!preg_match('~^(?:15|20|30|50)(?:\s*[/,+]\s*(?:15|20|30|50))*\s*(?:amp(?:s)?|a)?$~D',$value)) return null;
+        $service = llama_place_report_campsite_electric_service_form_value($raw);
+        // The canonical catalog has no 20 + 50 only choice.
+        if (preg_match('/(?:15|20)/',$value) && str_contains($value,'50') && !str_contains($value,'30')) return null;
+        return $service;
+    }
+    return null;
+}
+
+
+/** One source attribute can establish more than one exact questionnaire fact.
+ * This contract is shared by the stored Site baseline and cached RIDB research.
+ * Generic proximity and administrative metadata are not individual amenities.
+ */
+function llama_ridb_site_answer_entries(string $name, string $raw): array
+{
+    $nameKey=llama_ridb_normalization_key($name);
+    $canonical=llama_ridb_normalization_match($name)['canonical']??'';
+    $bool=llama_ridb_site_answer_value('bool',$raw);
+    if ($nameKey==='ACCESSIBLE PICNIC TABLE' || $nameKey==='ACCESSIBLE PICNIC TABLES') {
+        return $bool==='1' ? ['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1']
+            : ['accessible_picnic_table'=>$bool];
+    }
+    if (in_array($nameKey,['POTABLE WATER','DRINKING WATER','POTABLE WATER SEASONAL','DRINKING WATER SEASONAL'],true)) {
+        $value=llama_ridb_site_answer_value('seasonal_water',$raw);
+        if ($value==='1' && str_ends_with($nameKey,'SEASONAL')) $value='2';
+        return ['site_potable_water'=>$value];
+    }
+    $directAccess=match($nameKey) {
+        'DIRECT LAKE ACCESS','LAKE ACCESS FROM SITE'=>'site_lake_access',
+        'DIRECT RIVER ACCESS','RIVER ACCESS FROM SITE'=>'site_river_access',
+        'DIRECT TRAIL ACCESS','TRAIL ACCESS FROM SITE'=>'site_trail_access',
+        default=>null,
+    };
+    if ($directAccess!==null) return [$directAccess=>$bool];
+    // The current questionnaire specifically asks for a metal fire ring.
+    // Generic fire pits and positive generic rings do not identify material.
+    if ($nameKey==='METAL FIRE RING' || $nameKey==='METAL FIRE RINGS') return ['amenity_fire_ring'=>$bool];
+    if ($canonical==='fire_ring') {
+        return ['amenity_fire_ring'=>$bool==='0' ? '0' :
+            (in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING'],true)?'1':null)];
+    }
+    $entry=llama_ridb_site_answer_map()[$canonical]??null;
+    if ($entry===null) return [];
+    [$key,$kind]=$entry;
+    return [$key=>llama_ridb_site_answer_value($kind,$raw)];
+}
+
+/** A blank source is not an answer. Explicit invalid values and conflicts are
+ * reported separately so one valid alias cannot conceal a disagreement. */
+function llama_ridb_site_answer_extract(array $records): array
+{
+    $values=[];
+    foreach ($records as $record) {
+        $source=(string)($record['label']??'');
+        foreach ($record['attrs']??[] as $attr) {
+            $name=trim((string)($attr['attribute_name']??''));
+            $raw=trim((string)($attr['attribute_value']??''));
+            if ($name==='' || $raw==='') continue;
+            foreach (llama_ridb_site_answer_entries($name,$raw) as $key=>$value) {
+                $values[$key][]=['value'=>$value,'evidence'=>$name.': '.$raw,'source_label'=>$source];
+            }
+        }
+        $accessible=$record['raw']['CampsiteAccessible']??$record['raw']['campsiteAccessible']??null;
+        if (is_bool($accessible)||is_string($accessible)||is_int($accessible)) {
+            $raw=is_bool($accessible)?($accessible?'true':'false'):(string)$accessible;
+            $values['site_accessible'][]=['value'=>llama_ridb_site_answer_value('bool',$raw),
+                'evidence'=>'CampsiteAccessible: '.$raw,'source_label'=>$source];
+        }
+    }
+    $facts=[];$blocked=[];$reasons=[];
+    foreach ($values as $key=>$rows) {
+        $distinct=array_unique(array_column($rows,'value'),SORT_REGULAR);
+        if (count($distinct)>1 || $rows[0]['value']===null) {
+            $blocked[$key]=true;
+            $reasons[$key]=count($distinct)>1?'conflicting_values':'untranslatable_value';
+            continue;
+        }
+        $facts[$key]=$rows[0];
+    }
+    // A positive accessible-table answer cannot survive a conflicting or
+    // negative parent table answer.
+    if (($facts['accessible_picnic_table']['value']??null)==='1'
+        && ($facts['amenity_picnic_table']['value']??null)!=='1') {
+        unset($facts['accessible_picnic_table']);
+        $blocked['accessible_picnic_table']=true;
+        $reasons['accessible_picnic_table']='conflicting_parent';
+    }
+    return ['facts'=>$facts,'blocked'=>$blocked,'reasons'=>$reasons];
+}
+
+/** Only exact individual Site amenities are added to the existing baseline.
+ * Existing structured dimensions and hookup facts still use their canonical
+ * columns until the next migration-free parser audit. */
+function llama_ridb_site_feature_answer_keys(): array
+{
+    return ['amenity_picnic_table','accessible_picnic_table','amenity_fire_ring',
+        'amenity_grill','amenity_bear_box','amenity_lantern_post','site_potable_water',
+        'site_lake_access','site_river_access','site_trail_access'];
+}
+
+function llama_ridb_site_feature_answers(array $site): array
+{
+    $attrs=[];
+    foreach ($site['features']??[] as $feature) {
+        if ((int)($feature['is_active']??1)!==1) continue;
+        $provider=strtolower(trim((string)($feature['source_provider']??'')));
+        if (!in_array($provider,['ridb','recreation.gov / ridb'],true)) continue;
+        $name=trim((string)($feature['qualifier']??''));
+        $canonical=llama_ridb_normalization_match($name)['canonical']??null;
+        $key=(string)($feature['feature_key']??'');
+        if ($name==='' || ($key!=='source_attribute' && $key!==$canonical)) continue;
+        $attrs[]=['attribute_name'=>$name,'attribute_value'=>$feature['feature_value']??''];
+    }
+    $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>[]]]);
+    $keys=array_fill_keys(llama_ridb_site_feature_answer_keys(),true);
+    foreach (['facts','blocked','reasons'] as $part) $result[$part]=array_intersect_key($result[$part],$keys);
+    return $result;
+}
