@@ -201,6 +201,8 @@ $siteIdentityLoopReady = false;
 $sourceReview = null;
 $sourceReviewError = '';
 $sourceLinksReady = false;
+$duplicateGroups = [];
+$photoCounts = [];
 if ($campsites) {
     try {
         $mainDb = db();
@@ -210,8 +212,13 @@ if ($campsites) {
         $knownSiteIds = [];
         foreach ($existingSites as $existingSite) {
             if (($existingSite['source_provider'] ?? '') === 'ridb') {
-                $knownSiteIds['site:' . (string)$existingSite['source_external_id']] = true;
+                $knownSiteIds['site:' . (string)$existingSite['source_external_id']] = (int)$existingSite['id'];
             }
+        }
+        if ($placeId !== null) {
+            $q = $mainDb->prepare('SELECT campsite_id,COUNT(*) FROM place_campsite_images WHERE place_id=? GROUP BY campsite_id');
+            $q->execute([$placeId]);
+            $photoCounts = $q->fetchAll(PDO::FETCH_KEY_PAIR);
         }
         $cachedRows = [];
         foreach ($campsites as $siteRow) {
@@ -228,10 +235,13 @@ if ($campsites) {
         $held = $screen['review'];
         $groupCounts = [];
         $groupKeys = [];
+        $duplicateGroups = [];
         foreach ($cachedRows as $key=>$raw) {
             $evidence = llama_ridb_site_source_evidence($raw,$facilityId);
             if ($evidence['management'] || $evidence['scope']==='' || $evidence['label']==='' || $evidence['loop_key']==='') continue;
-            $groupKey = json_encode([$evidence['label'],$evidence['loop_key']]);
+            $groupKey = json_encode([$evidence['label'],$evidence['loop_key'],$evidence['kind']]);
+            $ownerId = $screen['retained'][$key] ?? $knownSiteIds[$key] ?? null;
+            $duplicateGroups[$groupKey][] = ['id'=>substr($key,5),'name'=>$evidence['name'],'loop'=>$evidence['loop'], 'retained'=>isset($screen['retained'][$key]),'owner'=>$ownerId,'photos'=>$ownerId !== null ? (int)($photoCounts[$ownerId] ?? 0) : null];
             $groupKeys[$key] = $groupKey;
             $groupCounts[$groupKey] = ($groupCounts[$groupKey] ?? 0) + 1;
         }
@@ -1027,11 +1037,30 @@ require __DIR__ . '/_header.php';
         </div>
 
         <span>
-            <?= number_format(
-                count($campsites)
-            ) ?>
+            <?= number_format(count($campsites)) ?>
         </span>
     </header>
+    <?php if (!empty($duplicateGroups)): ?>
+        <?php $unresolvedGroups = array_filter($duplicateGroups, static fn(array $g): bool =>
+            count($g)>1 && count(array_filter($g,static fn(array $row):bool=>!$row['retained']))>0); ?>
+        <?php if ($unresolvedGroups): ?>
+            <details open>
+                <summary><?= count($unresolvedGroups) ?> possible duplicate Site groups</summary>
+                <div class="admin-table-wrap"><table class="admin-table">
+                    <thead><tr><th>Source names and loops</th><th>Review</th></tr></thead>
+                    <tbody><?php foreach ($unresolvedGroups as $group): ?>
+                        <tr><td><?php foreach ($group as $entry): ?>
+                            <div><?= moderation_e($entry['name'].' ('.$entry['loop'].')') ?> · <?= $entry['owner'] === null ? 'Not imported' : (int)$entry['photos'].' photos' ?></div>
+                        <?php endforeach; ?></td>
+                        <td><?php foreach ($group as $entry): if (!$entry['retained'] && $sourceLinksReady): ?>
+                            <a class="admin-button is-secondary" href="<?= moderation_e($inspectionReturn.'&campsite='.rawurlencode($entry['id']).'&review_sources=1#ridb-source-review') ?>">Review / keep <?= moderation_e($entry['name']) ?></a>
+                        <?php endif; endforeach; ?></td></tr>
+                    <?php endforeach; ?></tbody>
+                </table></div>
+                <p>Groups are candidates only. The review verifies coordinates, stored answers and protected records before any merge.</p>
+            </details>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <?php if (!$campsites): ?>
         <div class="admin-empty-state">
@@ -1160,10 +1189,15 @@ require __DIR__ . '/_header.php';
             <p><strong>Keep Site #<?= (int)$sourceReview['target'] ?>.</strong>
                 Merge and remove duplicate Site IDs <?= moderation_e(implode(', ', $sourceReview['merge']['donors'])) ?>.
                 Compatible facts, photos and source features will move to the retained Site.
+                No photo is deleted.
                 If you want to keep a different Site, open its source record's Review source group instead.</p>
         <?php endif; ?>
+        <?php if ($sourceReview['number_alias'] ?? false): ?>
+            <p>Numbered Site aliases: all source coordinates are within <?= moderation_e(number_format($sourceReview['max_distance_m'],2)) ?> metres of each other.
+                Check that the records represent the same physical Site, not separate units.</p>
+        <?php endif; ?>
         <div class="admin-table-wrap"><table class="admin-table">
-            <thead><tr><th>RIDB ID</th><th>Site</th><th>Loop</th><th>Type</th><th>Coordinates</th></tr></thead>
+            <thead><tr><th>RIDB ID</th><th>Site</th><th>Loop</th><th>Type</th><th>Coordinates</th><th>Existing photos</th></tr></thead>
             <tbody>
             <?php foreach ($sourceReview['group'] as $key=>$raw): ?>
                 <?php $point = $sourceReview['snapshots'][$key]['payload']['identity']; ?>
@@ -1171,7 +1205,13 @@ require __DIR__ . '/_header.php';
                     <td><?= moderation_e(llama_ridb_site_identity_value($raw,['CampsiteName','campsiteName'])) ?></td>
                     <td><?= moderation_e(llama_ridb_site_source_loop($raw)) ?></td>
                     <td><?= moderation_e((string)($point['raw_site_type'] ?? '')) ?></td>
-                    <td><?= moderation_e(isset($point['latitude'],$point['longitude']) ? $point['latitude'].', '.$point['longitude'] : 'Not supplied') ?></td></tr>
+                    <td><?= moderation_e(isset($point['latitude'],$point['longitude']) ? $point['latitude'].', '.$point['longitude'] : 'Not supplied') ?></td>
+                    <?php $owner = $sourceReview['owners'][$key] ?? null; ?>
+                    <td><?= $owner === null ? 'Not imported' : (int)($photoCounts[$owner] ?? 0) ?>
+                        <?php if ($owner !== null): ?>
+                        <a href="/place.php?id=<?= (int)$sourceReview['place_id'] ?>&amp;site_id=<?= (int)$owner ?>#photos" target="_blank" rel="noopener">View Site #<?= (int)$owner ?></a>
+                        <?php endif; ?>
+                    </td></tr>
             <?php endforeach; ?>
             </tbody>
         </table></div>

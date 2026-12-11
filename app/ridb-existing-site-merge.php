@@ -50,7 +50,7 @@ function llama_ridb_merge_fill(array &$keep, array $from, array $fields, string 
 /** Preview exact existing rows and refuse ambiguous or unsupported merges.
  * Original rows are snapshotted into the existing source association ledger.
  * No new tables, no separate review screen, no edits to immutable reports. */
-function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, array $donors): array
+function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, array $donors, bool $closeNumberAliases = false): array
 {
     if (!$donors) return [];
     if ($target < 1 || in_array($target,$donors,true)) throw new InvalidArgumentException('Choose one Site to keep.');
@@ -95,7 +95,7 @@ function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, arra
         if ($b !== [null,null]) {
             if ($a === [null,null] && $b[0] !== null && $b[1] !== null) {
                 [$keep['latitude'],$keep['longitude']] = $b;
-            } elseif ($a !== $b) {
+            } elseif ($a !== $b && (!$closeNumberAliases || ($distance=llama_ridb_site_point_distance($a,$b)) === null || $distance>3.0)) {
                 throw new RuntimeException('Existing Sites have different or incomplete coordinates. Correct their map locations before merging.');
             }
         }
@@ -145,6 +145,18 @@ function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, arra
         }
     }
 
+    // Require all existing complete points to agree pairwise for aliases;
+    // never use a chain of neighboring points as proof of identity.
+    if ($closeNumberAliases) {
+        $points=[];
+        foreach ($sites as $row) {
+            $p=[$row['latitude']??null,$row['longitude']??null];
+            if ($p===[null,null]) continue;
+            if (llama_ridb_site_point_distance($p,$p)===null) throw new RuntimeException('Existing Site has incomplete coordinates.');
+            foreach ($points as $other) if (llama_ridb_site_point_distance($p,$other)>3.0) throw new RuntimeException('Existing Site locations disagree.');
+            $points[]=$p;
+        }
+    }
     $pricing = null;
     if (isset($schema['place_rules']['rate_cards_json'])) {
         $stmt = $db->prepare('SELECT rate_cards_json FROM place_rules WHERE place_id=?'
@@ -202,5 +214,17 @@ function llama_ridb_existing_merge_apply(PDO $db, int $placeId, array $plan): vo
         $stmt = $db->prepare('DELETE FROM place_campsites WHERE id=? AND place_id=? AND is_active=1');
         $stmt->execute([$id,$placeId]);
         if ($stmt->rowCount()!==1) throw new RuntimeException('Duplicate Site changed; review again.');
+    }
+    // Keep the survivor's existing hero and order, append all donor photos.
+    $schema=llama_ridb_merge_schema($db);
+    if (isset($schema['place_campsite_images']['is_featured'],$schema['place_campsite_images']['sort_order'])) {
+        $rows=[];
+        foreach (array_merge([$target],$plan['donors']) as $id) {
+            $photos=$plan['related'][$id]['place_campsite_images']??[];
+            usort($photos,static fn($a,$b)=>[(int)$b['is_featured'],(int)$a['sort_order'],(int)$a['id']] <=> [(int)$a['is_featured'],(int)$b['sort_order'],(int)$b['id']]);
+            array_push($rows,...$photos);
+        }
+        $q=$db->prepare('UPDATE place_campsite_images SET is_featured=?,sort_order=? WHERE campsite_id=? AND id=?');
+        foreach ($rows as $i=>$photo) $q->execute([$i===0?1:0,$i,$target,$photo['id']]);
     }
 }
