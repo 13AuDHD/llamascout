@@ -154,8 +154,9 @@ function llama_ridb_safe_cached_attributes(
         );
 
         if ($decoded) {
+            // A partial provider JSON record must not conceal the normalized
+            // cache name/value. The payload collector deduplicates both.
             $rows[] = $decoded;
-            continue;
         }
 
         $rows[] = [
@@ -177,7 +178,9 @@ function llama_ridb_safe_cached_attributes(
         ];
     }
 
-    return $rows;
+    return array_map(static fn($row)=>[
+        'AttributeName'=>$row['attribute_name'],'AttributeValue'=>$row['attribute_value'],
+    ],llama_ridb_site_attribute_rows([],$rows));
 }
 
 function llama_ridb_safe_fill_place_core(
