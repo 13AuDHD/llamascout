@@ -293,8 +293,8 @@ if (
                     'ok' => false,
                     'error' =>
                         ($exception instanceof PDOException && (int)($exception->errorInfo[1]??0)===1406
-                            && str_contains($exception->getMessage(),"'feature_value'"))
-                        ? 'A RIDB feature value exceeds the database column limit. Apply the 20261211_ridb_long_feature_values.sql migration to the primary Llama Scout database, then retry this facility. Source text has not been shortened.'
+                            && (str_contains($exception->getMessage(),"'feature_value'") || str_contains($exception->getMessage(),"'qualifier'")))
+                        ? 'A RIDB feature value exceeds the database column limit. Apply the 20261211_ridb_long_feature_values.sql and 20261211_ridb_long_feature_qualifiers.sql migrations to the primary Llama Scout database, then retry this facility. Source text has not been shortened.'
                         : $exception->getMessage(),
                 ];
             }
