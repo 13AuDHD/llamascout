@@ -99,7 +99,10 @@ try {
     [$rateDoc, $rateDate] = llama_pricing_public_night(
         llama_pricing_document($db, $place), $season, $_GET['season'] ?? null
     );
-    $sites = llama_pricing_enrich_sites($db, $place, $sites, $rateDoc, $rateDate);
+    $pricingContexts = $canRead && ($_GET['mode'] ?? '') === 'catalog'
+        ? llama_pricing_effective_site_contexts($db,$placeId,$sites,$rateDoc)
+        : null;
+    $sites = llama_pricing_enrich_sites($db, $place, $sites, $rateDoc, $rateDate,false,$pricingContexts);
 
     $bookingMethods = llama_public_site_booking_methods(
         $db,
@@ -162,6 +165,9 @@ try {
         $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id'),(string)($place['type'] ?? $publicPlace['type'] ?? '')) : [];
 
         foreach ($sites as $site) {
+            // Public filter flags are official-only; Complete Access can
+            // use the same effective Site context as pricing.
+            $utilitySite=$canRead?($pricingContexts[(int)$site['id']]??$site):llama_pricing_site_utility_context($site);
             if (!$canRead) {
                 $officialDetails =
                     llama_site_public_catalog_details(
@@ -391,9 +397,9 @@ try {
                     // Public-facing campground basics only. No GPS,
                     // community observations or detailed Scout Report data.
                     'parking_style' => (string) ($site['parking_style'] ?? ''),
-                    'hookup_status' => (string) ($site['hookup_status'] ?? ''),
+                    'hookup_status' => (string) ($utilitySite['hookup_status'] ?? ''),
                     'accessible_status' => (string) ($site['accessible_status'] ?? ''),
-                    'electric_hookup' => $site['electric_hookup'] ?? null,
+                    'electric_hookup' => $utilitySite['electric_hookup'] ?? null,
                     'max_vehicle_length_ft' =>
                         isset($officialDetailKeys['max_vehicle_length_ft'])
                             ? ($site['max_vehicle_length_ft'] ?? null)
@@ -472,9 +478,9 @@ try {
                 'site_name' => (string) ($site['site_name'] ?? ''),
                 'site_type' => (string) ($site['site_type'] ?? ''),
                 'parking_style' => (string) ($site['parking_style'] ?? ''),
-                'hookup_status' => (string) ($site['hookup_status'] ?? ''),
+                'hookup_status' => (string) ($utilitySite['hookup_status'] ?? ''),
                 'accessible_status' => (string) ($site['accessible_status'] ?? ''),
-                'electric_hookup' => $site['electric_hookup'] ?? null,
+                'electric_hookup' => $utilitySite['electric_hookup'] ?? null,
                 'is_closed' => (bool) ($site['is_closed'] ?? false),
                 'place_verified_closed' => (bool) ($site['place_verified_closed'] ?? false),
                 'operating_status' => $site['operating_status'] ?? null,
