@@ -3076,6 +3076,42 @@ $check('One owner-verified photo gallery editor for Places, Sites and Resources'
         'Legacy Resource hero buttons must not duplicate the gallery editor');
 });
 
+$check('RIDB Site rules, exact times and reservation evidence reach normal answers', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-import.php';
+    require_once dirname(__DIR__).'/app/ridb-canonical.php';
+    require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
+    $attrs=array_map(static fn($row)=>['AttributeName'=>$row[0],'AttributeValue'=>$row[1]],[
+        ['Pets Allowed','Yes'],['Campfires Allowed','No'],['Food Locker','Yes'],
+        ['Food Storage Required','No'],['Check-in Time','2:30 PM'],['Check-out Time','11 AM'],
+    ]);
+    $p=llama_ridb_import_site_payload(['CampsiteName'=>'25'],$attrs);
+    $site=$p['identity']+$p['facts']+['source_provider'=>'ridb',
+        'features'=>array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB'],$p['features'])];
+    $site['features'][]=['feature_key'=>'ridb_reservable','feature_value'=>'Yes','source_provider'=>'Recreation.gov / RIDB'];
+    $v=llama_place_report_campsite_imported_form_values($site);
+    foreach (['pets_allowed'=>'1','campfire_allowed'=>'0','food_storage_required'=>'0',
+        'amenity_bear_box'=>'1','check_in_begins'=>'14:30','checkout_ends'=>'11:00',
+        'check_in_required'=>'1','check_out_required'=>'1','site_reservation_method'=>'reservable'] as $key=>$value) {
+        $assert(($v[$key]??null)===$value,'Incorrect imported Site rule: '.$key);
+    }
+    $assert(!isset($v['reservation_required']),'Reservable does not mean required');
+    $assert(llama_place_report_campsite_answers($site,['pets_allowed'=>'0'])['pets_allowed']==='0','Direct answer wins');
+    $x=llama_ridb_site_answer_extract([['attrs'=>[['attribute_name'=>'Food Locker','attribute_value'=>'Yes']],
+        'raw'=>['CampsiteReservable'=>false]]]);
+    $assert(!isset($x['facts']['food_storage_required']) && $x['facts']['site_reservation_method']['value']==='not_reservable','Do not infer mandatory storage or FCFS');
+    $x=llama_ridb_site_answer_extract([['attrs'=>[
+        ['attribute_name'=>'Checkin Time','attribute_value'=>'2 PM'],
+        ['attribute_name'=>'Check-in Time','attribute_value'=>'3 PM']],'raw'=>['CampsiteReservable'=>true]],
+        ['raw'=>['CampsiteReservable'=>false]]]);
+    $assert(isset($x['blocked']['check_in_begins'],$x['blocked']['site_reservation_method']) && !isset($x['facts']['check_in_required']),'Conflicting rules withheld');
+    $assert(llama_ridb_exact_time('25:00')===null && llama_ridb_exact_time('12:75 PM')===null
+        && llama_ridb_exact_time('12 AM')==='00:00' && llama_ridb_exact_time('12 PM')==='12:00','Exact clock parsing');
+    $assert(llama_ridb_canonical_consistent_time([['value'=>'2 PM'],['value'=>'25:00']])===null,'Invalid Place source cannot be ignored');
+    $assert(llama_ridb_site_consensus([['value'=>'Yes'],['value'=>'No']],'reservation')===null,'Conflicting booking flags held');
+    $legacy=llama_place_report_campsite_imported_form_values(['source_provider'=>'ridb','checkin_time'=>'15:00:00']);
+    $assert(($legacy['check_in_begins']??null)==='15:00','Existing stored clock recovered');
+});
+
 $check('RIDB capacity and hookups use exact source consensus and equipment permissions', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/ridb-import.php';
     require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
