@@ -3150,6 +3150,20 @@ $check('RIDB environmental and accessibility facts retain source meaning without
         && llama_ridb_site_walking_distance('0 ft')==='at-vehicle','Walking distances require an exact unit');
 });
 
+$check('RIDB raw attribute audit accounts for distinct cached evidence', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-answer-coverage.php';
+    $records=['site:1'=>['ATTRIBUTES'=>[['AttributeName'=>'Picnic Table','AttributeValue'=>'Yes']]],'site:2'=>[],'site:3'=>[],'site:4'=>[]];
+    $row=static fn($n,$v)=>['attribute_name'=>$n,'attribute_value'=>$v];
+    $attrs=['site:1'=>[$row('Picnic Table','Yes'),$row('Picnic Table','Yes'),$row('Privacy','Yes'),$row('Unmapped Example','Something'),$row('Grill',''),$row('Accessible Picnic Table','Yes')],
+        'site:2'=>[$row('Picnic Table','No')],'site:3'=>[$row('Grill','Yes')],'site:4'=>[$row('Grill','Yes')]];
+    $report=llama_ridb_coverage_raw_summary($records,$attrs,['site:1'=>10],
+        [10=>['amenity_picnic_table'=>'matched','accessible_picnic_table'=>'missing']],
+        ['site:1'=>'current','site:2'=>'retired','site:3'=>'non_site']);
+    $assert($report['total']===8 && array_sum($report['counts'])===8,'Each distinct attribute counted exactly once');
+    foreach (['matched','recognized_not_compared','unmapped','empty','mixed','retired','non_site','identity_held'] as $status)
+        $assert(($report['counts'][$status]??0)===1,'Expected audit outcome: '.$status);
+});
+ 
 $check('RIDB coverage verifies canonical answers rather than counting cached attributes', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/ridb-answer-coverage.php';
     $field=llama_report_question('amenity_picnic_table');
