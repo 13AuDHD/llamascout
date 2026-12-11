@@ -663,9 +663,6 @@ function llama_ridb_import_site_features(
         'tent_pad_present',
         'tent_pad_length',
         'tent_pad_width',
-        'electric_hookup',
-        'water_hookup',
-        'sewer_hookup',
         'checkin_time',
         'checkout_time',
         'proximity_to_water',
@@ -777,14 +774,6 @@ function llama_ridb_import_site_payload(
 
     $accessible = llama_ridb_import_bool($accessibleRaw);
     $accessibleStatus = $accessible===null?'unknown':($accessible?'yes':'no');
-
-    $rawType = trim(
-        (string) llama_ridb_record_value(
-            $site,
-            ['CampsiteType', 'CampsiteTypeDescription', 'campsiteType'],
-            ''
-        )
-    );
 
     $siteName = trim(
         (string) llama_ridb_record_value(
