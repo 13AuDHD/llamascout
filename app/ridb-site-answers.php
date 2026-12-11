@@ -3,6 +3,31 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ridb-normalization.php';
 
+/** Combine both RIDB Site attribute representations, preserving explicit
+ * false and conflicting values. The normal importer and coverage use this
+ * same source set. */
+function llama_ridb_site_attribute_rows(array $raw,array $rows): array
+{
+    foreach (['ATTRIBUTES','Attributes','attributes'] as $key) {
+        $embedded=$raw[$key]??null;
+        if (!is_array($embedded) || !$embedded) continue;
+        if (isset($embedded['AttributeName']) || isset($embedded['AttributeKey']) || isset($embedded['attributeName'])) $embedded=[$embedded];
+        foreach ($embedded as $attribute) if (is_array($attribute)) $rows[]=$attribute;
+    }
+    $unique=[];
+    foreach ($rows as $row) {
+        if (!is_array($row)) continue;
+        $name=$row['AttributeName']??$row['AttributeKey']??$row['attributeName']??$row['attribute_name']??'';
+        $value=$row['AttributeValue']??$row['AttributeText']??$row['attributeValue']??$row['attribute_value']??'';
+        if (!is_scalar($name) || !is_scalar($value)) continue;
+        $name=trim((string)$name);
+        $value=is_bool($value)?($value?'Yes':'No'):trim((string)$value);
+        if ($name==='') continue;
+        $unique[serialize([$name,$value])]=['attribute_name'=>$name,'attribute_value'=>$value];
+    }
+    return array_values($unique);
+}
+
 /** Exact mapped structured attributes; do not interpret free-text observations. */
 function llama_ridb_site_answer_map(): array
 {
@@ -10,11 +35,10 @@ function llama_ridb_site_answer_map(): array
         'pets_allowed'=>['pets_allowed','bool'],
         'campfire_allowed'=>['campfire_allowed','bool'],
         'food_storage_required'=>['food_storage_required','bool'],
-        'picnic_table'=>['amenity_picnic_table','bool'],
-        'fire_ring'=>['amenity_fire_ring','bool'],
-        'grill'=>['amenity_grill','bool'],
-        'food_storage'=>['amenity_bear_box','bool'],
-        'lantern_post'=>['amenity_lantern_post','bool'],
+        'picnic_table'=>['amenity_picnic_table','amenity'],
+        'grill'=>['amenity_grill','amenity'],
+        'food_storage'=>['amenity_bear_box','amenity'],
+        'lantern_post'=>['amenity_lantern_post','amenity'],
         'tent_pad_present'=>['tent_pad','bool'],
         'water_hookup'=>['hookup_water','bool'],
         'sewer_hookup'=>['hookup_sewer','bool'],
@@ -40,6 +64,13 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
     if ($kind === 'bool') {
         if (in_array($value,['y','yes','true','1','present','available'],true)) return '1';
         if (in_array($value,['n','no','false','0','none','not present','not available'],true)) return '0';
+        return null;
+    }
+    if ($kind === 'amenity') {
+        $bool=llama_ridb_site_answer_value('bool',$raw);
+        if ($bool!==null) return $bool;
+        // A positive equipment count is affirmative evidence, not a rating.
+        if (preg_match('/^\d+$/D',$value)) return (float)$value>0?'1':'0';
         return null;
     }
     if ($kind === 'time') {
@@ -101,15 +132,15 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         };
         return ['site_shade'=>$shade];
     }
-    // An official ADA designation is separate from these physical details.
-    // Generic Accessibility, Privacy and Quiet Area descriptions are not
-    // evidence for any particular mobility or day/night sensory answer.
+    // Explicit physical details take precedence over designation-derived
+    // defaults. Generic privacy and quiet-area descriptions are not ratings.
     $physical=match($nameKey) {
-        'WHEELCHAIR FRIENDLY','WHEELCHAIR ACCESSIBLE'=>'wheelchair_friendly',
+        'WHEELCHAIR FRIENDLY','WHEELCHAIR ACCESSIBLE','WHEELCHAIR USABLE','WHEELCHAIR USEABLE'=>'wheelchair_friendly',
         'OUTDOOR MOBILITY DEVICE FRIENDLY','OUTDOOR MOBILITY DEVICE ACCESSIBLE'=>'mobility_device_friendly',
         'FLAT WALKING SURFACE'=>'flat_walking_surface',
-        'STEP FREE ACCESS'=>'step_free_access',
-        'ACCESSIBLE TOILET AT SITE','SITE ACCESSIBLE TOILET'=>'accessible_toilet',
+        'STEP FREE ACCESS','STEP FREE','NO STEPS'=>'step_free_access',
+        'ACCESSIBLE TOILET AT SITE','SITE ACCESSIBLE TOILET','ACCESSIBLE TOILET','ACCESSIBLE TOILETS',
+        'ACCESSIBLE PIT TOILETS','ACCESSIBLE FLUSH TOILETS','ACCESSIBLE VAULT TOILETS'=>'accessible_toilet',
         default=>null,
     };
     if ($physical!==null) return [$physical=>$bool];
@@ -122,14 +153,16 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
             ? ['check_in_begins'=>$time]
             : ['checkout_ends'=>$time];
     }
+    if (in_array($nameKey,['CAMPSITEACCESSIBLE','CAMPSITE ACCESSIBLE','ADA ACCESSIBLE','ADA ACCESSIBLE SITE','ACCESSIBLE SITE'],true)) return ['site_accessible'=>$bool];
     if ($nameKey==='CAMPSITERESERVABLE') return ['site_reservation_method'=>llama_ridb_site_answer_value('reservation',$raw)];
-    if ($nameKey==='ACCESSIBLE PICNIC TABLE' || $nameKey==='ACCESSIBLE PICNIC TABLES') {
-        return $bool==='1' ? ['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1']
-            : ['accessible_picnic_table'=>$bool];
+    if (in_array($nameKey,['ACCESSIBLE PICNIC TABLE','ACCESSIBLE PICNIC TABLES','ADA PICNIC TABLE','ADA PICNIC TABLES'],true)) {
+        $present=llama_ridb_site_answer_value('amenity',$raw);
+        return $present==='1' ? ['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1']
+            : ['accessible_picnic_table'=>$present];
     }
-    if (in_array($nameKey,['POTABLE WATER','DRINKING WATER','POTABLE WATER SEASONAL','DRINKING WATER SEASONAL'],true)) {
+    if (in_array($nameKey,['POTABLE WATER','DRINKING WATER','POTABLE WATER SEASONAL','DRINKING WATER SEASONAL','DRINKING WATER HAND PUMP','DRINKING WATER PEAK SEASON','POTABLE WATER PEAK SEASON'],true)) {
         $value=llama_ridb_site_answer_value('seasonal_water',$raw);
-        if ($value==='1' && str_ends_with($nameKey,'SEASONAL')) $value='2';
+        if ($value==='1' && (str_ends_with($nameKey,'SEASONAL') || str_ends_with($nameKey,'PEAK SEASON'))) $value='2';
         return ['site_potable_water'=>$value];
     }
     $directAccess=match($nameKey) {
@@ -139,17 +172,22 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         default=>null,
     };
     if ($directAccess!==null) return [$directAccess=>$bool];
-    // Llama Scout treats an explicit RIDB ring as its metal campfire ring
-    // amenity. A generic fire pit or campfire permission is not a ring.
-    if (in_array($nameKey,['FIRE RING','FIRE RINGS','CAMPFIRE RING','CAMPFIRE RINGS',
-        'METAL FIRE RING','METAL FIRE RINGS','METAL CAMPFIRE RING','METAL CAMPFIRE RINGS'],true)) {
-        return ['amenity_fire_ring'=>$bool??(in_array(llama_ridb_normalization_key($raw),
-            ['METAL','METAL FIRE RING','METAL CAMPFIRE RING'],true)?'1':null)];
+    // Owner policy: imported RIDB rings/pits are developed fire-ring
+    // equipment. This does not apply to manually scouted rock rings.
+    if ($canonical==='fire_ring' || in_array($nameKey,['FIRE RING','FIRE RINGS','CAMPFIRE RING','CAMPFIRE RINGS',
+        'METAL FIRE RING','METAL FIRE RINGS','METAL CAMPFIRE RING','METAL CAMPFIRE RINGS','CAMPFIRE PIT','CAMPFIRE PITS','FIRE PITS'],true)) {
+        return ['amenity_fire_ring'=>llama_ridb_site_answer_value('amenity',$raw)
+            ??(in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING','METAL CAMPFIRE RING','FIRE RING','FIRE PIT'],true)?'1':null)];
     }
-    if ($canonical==='fire_ring') {
-        return ['amenity_fire_ring'=>$bool==='0' ? '0' :
-            (in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING'],true)?'1':null)];
-    }
+    // These are individual Site attributes, not facility-wide amenity flags.
+    $amenity=match($nameKey) {
+        'PICNIC TABLE AT SITE','SITE PICNIC TABLE','PICNIC TABLES AT SITE','PICNIC TABLE PROVIDED'=>'amenity_picnic_table',
+        'BARBECUE','BARBECUE GRILL','BARBECUE GRILLS','BBQ GRILL','BBQ GRILLS','CHARCOAL GRILL','CHARCOAL GRILLS'=>'amenity_grill',
+        'BEAR LOCKER','BEAR LOCKERS','BEAR BOXES','FOOD LOCKERS','FOOD STORAGE LOCKERS'=>'amenity_bear_box',
+        'LANTERN POLES','LANTERN HANGER','LANTERN HANGERS'=>'amenity_lantern_post',
+        default=>null,
+    };
+    if ($amenity!==null) return [$amenity=>llama_ridb_site_answer_value('amenity',$raw)];
     if ($canonical==='electric_hookup') {
         $service=llama_ridb_site_answer_value('electric',$raw);
         // A generic Yes establishes presence, not an amperage choice.
@@ -201,6 +239,18 @@ function llama_ridb_site_answer_extract(array $records): array
         }
         $facts[$key]=$rows[0];
     }
+    // An officially accessible RIDB Site supplies provider-derived defaults
+    // for wheelchair/step-free access and a confirmed present picnic table.
+    // Explicit Site details (including negatives/conflicts) take precedence.
+    if (($facts['site_accessible']['value']??null)==='1') {
+        foreach (['wheelchair_friendly','step_free_access','accessible_picnic_table'] as $key) {
+            if (isset($values[$key])) continue;
+            if ($key==='accessible_picnic_table' && ($facts['amenity_picnic_table']['value']??null)!=='1') continue;
+            $facts[$key]=array_replace($facts['site_accessible'],[
+                'value'=>'1','evidence'=>'RIDB accessible Site designation (inferred default)'
+                    .($key==='accessible_picnic_table'?'; '.$facts['amenity_picnic_table']['evidence']:'')]);
+        }
+    }
     // A positive accessible-table answer cannot survive a conflicting or
     // negative parent table answer.
     if (($facts['accessible_picnic_table']['value']??null)==='1'
@@ -222,7 +272,7 @@ function llama_ridb_site_answer_extract(array $records): array
  * columns until the next migration-free parser audit. */
 function llama_ridb_site_feature_answer_keys(): array
 {
-    return ['amenity_picnic_table','accessible_picnic_table','amenity_fire_ring',
+    return ['site_accessible','amenity_picnic_table','accessible_picnic_table','amenity_fire_ring',
         'amenity_grill','amenity_bear_box','amenity_lantern_post','site_potable_water',
         'site_lake_access','site_river_access','site_trail_access',
         'pets_allowed','campfire_allowed','food_storage_required','check_in_required','check_in_begins',
@@ -265,7 +315,12 @@ function llama_ridb_site_feature_answers(array $site): array
         && trim((string)($site['shade_source_value']??''))!=='') {
         $attrs[]=['attribute_name'=>'Shade','attribute_value'=>$site['shade_source_value']];
     }
-    $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>[]]]);
+    $raw=[];
+    if (in_array(strtolower(trim((string)($site['source_provider']??''))),['ridb','recreation.gov / ridb'],true)) {
+        $accessible=strtolower(trim((string)($site['accessible_status']??'')));
+        if (in_array($accessible,['yes','no'],true)) $raw['CampsiteAccessible']=$accessible;
+    }
+    $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>$raw]]);
     $keys=array_fill_keys(llama_ridb_site_feature_answer_keys(),true);
     foreach (['facts','blocked','reasons'] as $part) $result[$part]=array_intersect_key($result[$part],$keys);
     return $result;
