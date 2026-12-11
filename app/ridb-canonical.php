@@ -199,6 +199,91 @@ function llama_ridb_canonical_evidence(
     return $evidence;
 }
 
+/** Select only current evidence for each verified physical Site. A retired
+ * alias is identity history, not a second Site or a current observation. */
+function llama_ridb_canonical_inventory(array $records,array $rows,array $active,array $links,string $facilityId,array $review): array
+{
+    if ($review) return ['sites'=>[],'groups'=>[],'reason'=>'unresolved_identity'];
+    $sites=[]; $groups=[];
+    foreach ($records as $key=>$raw) {
+        $link=$links[$key]??null;
+        if ($link!==null) {
+            if (!llama_ridb_site_link_matches($link,$raw,$facilityId) || !(int)$link['is_active'])
+                return ['sites'=>[],'groups'=>[],'reason'=>'invalid_link'];
+            $primary='site:'.(string)$link['primary_id'];
+            if (!isset($records[$primary],$active[$primary]) || $active[$primary] !== (int)$link['campsite_id'])
+                return ['sites'=>[],'groups'=>[],'reason'=>'missing_primary'];
+            $snapshot=json_decode((string)$link['source_snapshot'],true);
+            if ($key!==$primary && ($snapshot['review_kind']??'')==='current_inventory_authority') continue;
+            $owner=$active[$primary];
+        } else {
+            if (!isset($active[$key])) return ['sites'=>[],'groups'=>[],'reason'=>'missing_site'];
+            $primary=$key; $owner=$active[$key];
+        }
+        $sites[$owner]=$rows[$primary];
+        $groups[$owner][$key]=true;
+    }
+    // Missing nonhistorical members must not make a confirmed group appear
+    // unanimous. Retired aliases are deliberately allowed to disappear.
+    foreach ($links as $key=>$link) {
+        if ((string)$link['facility_id']!==$facilityId || !(int)$link['is_active']) continue;
+        $snapshot=json_decode((string)$link['source_snapshot'],true);
+        $historical=$key!=='site:'.(string)$link['primary_id']
+            && ($snapshot['review_kind']??'')==='current_inventory_authority';
+        if (!$historical && !isset($records[$key]))
+            return ['sites'=>[],'groups'=>[],'reason'=>'incomplete_group'];
+    }
+    return ['sites'=>array_values($sites),'groups'=>$groups,'reason'=>null];
+}
+
+/** Pool current aliases by physical Site, not by external record. A positive
+ * amenity on one Site establishes availability at the Place; contradictory
+ * aliases on that same Site do not. Shared rules require coverage of every
+ * physical Site and matching values across all of them. */
+function llama_ridb_canonical_group_evidence(array $evidence,array $groups): array
+{
+    $owners=[];
+    foreach ($groups as $id=>$keys) foreach ($keys as $key=>$_) $owners[$key]=$id;
+    $uniform=['pets_allowed','campfire_allowed','food_storage_required','checkin_time','checkout_time',
+        'max_people','overhead_clearance','parking_length','site_length','site_width','tent_pad_length',
+        'tent_pad_width','hike_in_distance','tent_pad_present','double_driveway','parking_surface',
+        'parking_grade','site_rating','condition_rating','location_rating','capacity_size_rating'];
+    $out=[];
+    foreach ($evidence as $canonical=>$rows) {
+        $bySite=[];
+        foreach ($rows as $row) {
+            $key='site:'.(string)$row['site_id'];
+            if (isset($owners[$key])) $bySite[$owners[$key]][]=$row;
+        }
+        $requiresAll=in_array($canonical,$uniform,true);
+        if ($requiresAll && count($bySite)!==count($groups)) continue;
+        $accepted=[]; $valid=true;
+        foreach ($bySite as $siteRows) {
+            if ($requiresAll) {
+                // Do not turn missing or unparseable source values into agreement.
+                foreach ($siteRows as $row) {
+                    if (trim((string)$row['value'])==='') { $valid=false; break; }
+                }
+                if (!$valid) break;
+                array_push($accepted,...$siteRows);
+            } else {
+                $signs=[];
+                foreach ($siteRows as $row) {
+                    $presence=llama_ridb_canonical_presence($row['value']);
+                    if ($presence!==null) $signs[(int)$presence]=true;
+                }
+                if (count($signs)>1) continue;
+                if (isset($signs[1])) {
+                    foreach ($siteRows as $row)
+                        if (llama_ridb_canonical_presence($row['value'])===true) $accepted[]=$row;
+                }
+            }
+        }
+        if ($valid && $accepted) $out[$canonical]=$accepted;
+    }
+    return $out;
+}
+
 function llama_ridb_canonical_any_positive(
     array $rows
 ): bool {
@@ -228,6 +313,7 @@ function llama_ridb_canonical_consensus_bool(
             ?? null
         );
 
+        if ($value === null && trim((string)($row['value']??''))!=='') return null;
         if ($value === true) {
             $yes = true;
         } elseif ($value === false) {
@@ -235,6 +321,7 @@ function llama_ridb_canonical_consensus_bool(
         }
     }
 
+    if ($yes && $no) return null;
     if ($yes) {
         return true;
     }
@@ -612,37 +699,19 @@ function llama_ridb_canonical_sync_place(
         $sourceRecords[$key] = $raw;
         $sites[$key] = $sourceRow;
     }
-    $stmt = $mainDb->prepare("SELECT source_external_id FROM place_campsites
+    $stmt = $mainDb->prepare("SELECT id,source_external_id FROM place_campsites
         WHERE place_id = ? AND source_provider = 'ridb' AND is_active = 1");
     $stmt->execute([$placeId]);
     $activeIds = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $activeIds['site:' . (string)$id] = true;
-    $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $activeIds['site:'.(string)$row['source_external_id']]=(int)$row['id'];
     $links = llama_ridb_site_links($mainDb,$placeId);
-    // Confirmed groups count as physical Sites, not external records. Until
-    // group-wide attribute reconciliation is available, avoid promoting
-    // potentially contradictory source attributes to Place-level answers.
-    $linkedGroups = [];
-    $invalidLink = false;
-    $unlinkedRecords = $sourceRecords;
-    $unlinkedSites = $sites;
-    foreach ($sourceRecords as $key=>$raw) {
-        if (!isset($links[$key])) continue;
-        $link = $links[$key];
-        if (!llama_ridb_site_link_matches($link,$raw,$facilityId) || !(int)$link['is_active']) {
-            $invalidLink = true;
-            continue;
-        }
-        $linkedGroups[(int)$link['campsite_id']] = $sites[$key];
-        unset($unlinkedRecords[$key],$unlinkedSites[$key]);
-    }
-    $unresolved = llama_ridb_site_collision_review($unlinkedRecords, [], $loopFacility);
-    // The ordinary screening also catches newly arrived records that collide
-    // with a confirmed group. Never publish a partial total.
     $screen = llama_ridb_site_import_screen($mainDb,$placeId,$sourceRecords,$facilityId);
-    if ($invalidLink || $unresolved || $screen['review'] || array_diff_key($unlinkedSites, $activeIds)) $sites = [];
-    else $sites = array_merge(array_values($unlinkedSites),array_values($linkedGroups));
-    $evidence = $sites && !$linkedGroups ? llama_ridb_canonical_evidence($ridbDb,$facilityId,$unlinkedSites) : [];
+    $inventory=llama_ridb_canonical_inventory($sourceRecords,$sites,$activeIds,$links,$facilityId,$screen['review']);
+    $sites=$inventory['sites'];
+    $allowed=[];
+    foreach ($inventory['groups'] as $keys) $allowed+=$keys;
+    $evidence=$allowed ? llama_ridb_canonical_group_evidence(
+        llama_ridb_canonical_evidence($ridbDb,$facilityId,$allowed),$inventory['groups']) : [];
 
     $amenities = [];
     $details = [];
@@ -949,7 +1018,7 @@ function llama_ridb_canonical_sync_place(
     $hasTentSite = false;
     $hasRvSite = false;
 
-    foreach ($linkedGroups ? [] : $sites as $site) {
+    foreach ($sites as $site) {
         $type = llama_ridb_normalization_key(
             (string) (
                 $site['campsite_type']
@@ -1085,6 +1154,8 @@ function llama_ridb_canonical_sync_place(
     );
 
     return [
+        'inventory_status' => $inventory['reason'] ?? 'verified',
+        'physical_site_count' => count($sites),
         'amenities' => array_keys($amenities),
         'details' => array_keys($details),
         'rules' => array_keys($rules),
