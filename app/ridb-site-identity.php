@@ -21,6 +21,40 @@ function llama_ridb_site_identity_value(array $row, array $keys): string
     return '';
 }
 
+/** Only explicit lettered loop descriptions are aliases; arbitrary named
+ * loops, group sites and other nonnumeric identifiers remain untouched. */
+function llama_ridb_site_number_evidence(string $name, string $loop): ?array
+{
+    $raw = llama_ridb_site_candidate_label($name);
+    $key = llama_ridb_site_loop_key($loop);
+    if (!preg_match('/^([a-z])?\s*([0-9]+)(?:\s+electric)?$/D', $raw, $m)) return null;
+    $prefix = $m[1] ?? '';
+    $number = ltrim($m[2], '0') ?: '0';
+    // A prefix alone does not establish a loop: preserve it as an unresolved
+    // candidate rather than silently assign the record to that loop.
+    if ($prefix !== '' && $prefix !== $key) return ['label'=>$number,'loop_key'=>'','ambiguous'=>true];
+    if (!preg_match('/^[a-z]$/D', $key)) {
+        // A service suffix alone is only a collision signal, not proof.
+        if (str_ends_with($raw,' electric')) return ['label'=>$number,'loop_key'=>'','ambiguous'=>true];
+        return null;
+    }
+    return ['label'=>$number,'loop_key'=>$key,'ambiguous'=>false];
+}
+
+/** Compare real WGS84 coordinates, never estimate missing points. */
+function llama_ridb_site_point_distance(array $a, array $b): ?float
+{
+    foreach ([$a,$b] as $p) {
+        if (count($p)!==2 || !is_numeric($p[0]) || !is_numeric($p[1])
+            || abs((float)$p[0])>90 || abs((float)$p[1])>180
+            || ((float)$p[0]===0.0 && (float)$p[1]===0.0)) return null;
+    }
+    $lat1=deg2rad((float)$a[0]); $lat2=deg2rad((float)$b[0]);
+    $dlat=$lat2-$lat1; $dlon=deg2rad((float)$b[1]-(float)$a[1]);
+    $h=sin($dlat/2)**2+cos($lat1)*cos($lat2)*sin($dlon/2)**2;
+    return 6371008.8*2*asin(sqrt(max(0.0,min(1.0,$h))));
+}
+
 /** A source loop is evidence only when its name is meaningful. */
 function llama_ridb_site_loop_key(mixed $value): string
 {
@@ -73,9 +107,12 @@ function llama_ridb_site_source_evidence(array $row, ?string $facilityId): array
     $scope = trim((string)$facilityId);
     $rawScope = trim(llama_ridb_site_identity_value($row, ['FacilityID','ParentFacilityID','facilityID','parentFacilityID']));
     if ($scope === '' || strlen($scope) > 64 || ($rawScope !== '' && $rawScope !== $scope)) $scope = '';
-    return ['name'=>$name, 'label'=>llama_ridb_site_candidate_label($name), 'loop'=>$loop,
-        'loop_key'=>llama_ridb_site_loop_key($loop), 'scope'=>$scope,
-        'management'=>llama_ridb_site_management_record($row), 'kind'=>llama_ridb_site_record_kind($row)];
+    $kind = llama_ridb_site_record_kind($row);
+    $number = $kind === 'site' ? llama_ridb_site_number_evidence($name,$loop) : null;
+    return ['name'=>$name, 'label'=>$number['label'] ?? llama_ridb_site_candidate_label($name), 'loop'=>$loop,
+        'loop_key'=>$number['loop_key'] ?? llama_ridb_site_loop_key($loop), 'scope'=>$scope,
+        'number_ambiguous'=>$number['ambiguous'] ?? false,
+        'management'=>in_array($kind,['management','payment','camp_host'],true), 'kind'=>$kind];
 }
 
 /** Only a verified, truly unnamed picnic record may use the explicit single-source review. */
@@ -134,7 +171,10 @@ function llama_ridb_site_collision_review(array $incoming, array $existing, ?str
         if ($raw !== null && $raw['management']) continue; // preserve existing row, do not import/update it
         $storedScope = $isRidb ? trim((string)($row['ridb_source_facility_id'] ?? '')) : '';
         $storedLoop = $isRidb ? llama_ridb_site_loop_key($row['ridb_source_loop'] ?? '') : '';
-        $storedLabel = $isRidb ? llama_ridb_site_candidate_label($row['ridb_source_site_label'] ?? '') : '';
+        $storedName = $isRidb ? (string)($row['ridb_source_site_label'] ?? '') : '';
+        $storedNumber = llama_ridb_site_number_evidence($storedName,(string)($row['ridb_source_loop'] ?? ''));
+        $storedLabel = $storedNumber['label'] ?? llama_ridb_site_candidate_label($storedName);
+        if (!empty($storedNumber['ambiguous'])) $storedLoop = '';
         $evidence = ['scope'=>'','loop_key'=>''];
         // Only a current exact source record corroborates a distinct loop. An old
         // record absent from this batch might be a renamed/replaced reservation.
@@ -164,7 +204,7 @@ function llama_ridb_site_collision_review(array $incoming, array $existing, ?str
                 : ($evidence['kind'] === 'camp_host' ? 'Camp Host record; Resource rather than guest Site' : 'Management record; not imported as a public Site');
         } elseif (isset($known[$key])) {
             continue;
-        } elseif (count($variants) !== 1 || $evidence['label'] === '') {
+        } elseif (count($variants) !== 1 || $evidence['label'] === '' || !empty($evidence['number_ambiguous'])) {
             $reason = count($variants) === 1 && $evidence['kind'] === 'picnic'
                 ? 'Unnamed picnic Site; distinct physical identity requires corroboration'
                 : 'Missing or inconsistent Site identifier or loop';
