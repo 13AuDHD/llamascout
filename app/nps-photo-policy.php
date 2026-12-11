@@ -47,7 +47,7 @@ function llama_nps_photo_eligible(array $image): bool
 }
 
 /** Caller holds the Place lock in a transaction. Preserve the existing hero,
- * photo order, exact URLs and all curated rows; cap the gallery at 30. */
+ * photo order, exact URLs and all curated rows. Admin imports are uncapped. */
 function llama_nps_photo_append(PDO $db,int $placeId,array $images,int $actor,?string $sourceUrl): int
 {
     if (!$db->inTransaction() || $placeId<1 || $actor<1) throw new InvalidArgumentException('Authorized Place transaction required.');
@@ -56,7 +56,7 @@ function llama_nps_photo_append(PDO $db,int $placeId,array $images,int $actor,?s
     $q->execute([$placeId]);
     $existing=$q->fetchAll(PDO::FETCH_ASSOC);
     $seen=array_fill_keys(array_column($existing,'src'),true);
-    $order=0;$featured=false;$count=count($existing);
+    $order=0;$featured=false;
     foreach ($existing as $row) {
         $order=max($order,(int)$row['sort_order']+1);
         $featured=$featured || !empty($row['is_featured']);
@@ -67,7 +67,6 @@ function llama_nps_photo_append(PDO $db,int $placeId,array $images,int $actor,?s
         VALUES (?,?,?,?,?,?,?,?,?)');
     $added=0;
     foreach ($images as $image) {
-        if ($count+$added>=30) break;
         $url=$image['url'];
         if (isset($seen[$url]) || !llama_nps_photo_eligible($image)) continue;
         $q->execute([$placeId,$url,$image['alt'] ?? null,$featured?0:1,$order++,$actor,$image['credit'],$image['caption'] ?? null,$sourceUrl]);
