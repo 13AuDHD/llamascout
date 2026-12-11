@@ -581,6 +581,48 @@
             }
 
             gallery.render(photos);
+            if (target.scope === 'site' && target.source === 'campsite_record') {
+                grid.querySelectorAll('[data-admin-photo-id]').forEach(card => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'admin-button is-secondary';
+                    button.textContent = 'Promote to Place Hero';
+                    button.dataset.promoteSitePhoto = card.dataset.adminPhotoId;
+                    button.addEventListener('click', async () => {
+                        if (savingPhotos || stagedPhotoCount() || hasPendingGalleryEdits()) {
+                            photoSaveStatus.textContent = 'Save pending photo edits and uploads before promoting.';
+                            return;
+                        }
+                        if (!window.confirm('Move this photo to the Place gallery and make it the Hero image?')) return;
+                        const data = new FormData();
+                        data.set('place_admin_action','promote-site-photo');
+                        data.set('place_id',String(placeId));
+                        data.set('site_id',String(target.id));
+                        data.set('image_id',card.dataset.adminPhotoId);
+                        data.set('csrf_token',String(csrfField?.value || ''));
+                        button.disabled = true;
+                        savingPhotos = true;
+                        try {
+                            const response = await fetch('/place.php?id='+encodeURIComponent(placeId), {
+                                method:'POST',body:data,credentials:'same-origin',headers:{Accept:'application/json'}
+                            });
+                            const result = await response.json();
+                            if (!response.ok || !result.success) throw new Error(result.message || 'Promotion failed.');
+                            const oldIndex = target.photos.findIndex(p => Number(p.id)===Number(card.dataset.adminPhotoId));
+                            if (oldIndex >= 0) target.photos.splice(oldIndex,1);
+                            // Reload both authoritative galleries; do not invent the new Place image ID.
+                            window.alert(result.message + (result.uploaded_by ? ' Original contributor user ID: ' + result.uploaded_by + '.' : ''));
+                            window.location.reload();
+                        } catch (error) {
+                            photoSaveStatus.textContent = 'Photo not promoted: '+String(error?.message || 'Unknown error.');
+                        } finally {
+                            savingPhotos = false;
+                            button.disabled = false;
+                        }
+                    });
+                    card.append(button);
+                });
+            }
             syncGalleryEdits();
         };
 
