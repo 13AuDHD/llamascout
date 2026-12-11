@@ -211,7 +211,7 @@ function llama_resource_submit(
         throw new InvalidArgumentException('The Resource photo upload session is missing. Upload the photos again.');
     }
     if (count($submittedPhotos) > llama_location_gallery_photo_limit('resource')) {
-        throw new InvalidArgumentException('A Resource can have up to 10 photos.');
+        throw new InvalidArgumentException('A Resource can have up to 15 photos.');
     }
 
     $db->beginTransaction();
@@ -274,7 +274,7 @@ function llama_resource_submit(
         if ($existingPublishedCount + count($keptPhotos) + count($submittedPhotos)
             > llama_location_gallery_photo_limit('resource')) {
             throw new InvalidArgumentException(
-                'This Resource can hold 10 photos total. Remove a submission photo or choose fewer new photos.'
+                'This Resource can hold 15 photos total. Remove a submission photo or choose fewer new photos.'
             );
         }
 
