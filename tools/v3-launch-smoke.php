@@ -3164,7 +3164,12 @@ $check('RIDB coverage verifies canonical answers rather than counting cached att
     $assert($compare([$key=>'1'],[$key=>'1'])==='override_preserved','Manual override preserved');
     $assert($compare([],[],[$key=>true])==='source_held','Conflicting source held');
     $assert(llama_ridb_coverage_compare(null,$facts,[],[],[],$key)==='no_destination','Unregistered destination not counted as matched');
-    $assert(llama_ridb_coverage_value(llama_report_question('site_shade'),'0')['state']==='answered','Zero shade is a valid answer');
+    $rating=null;
+    foreach (llama_report_questions_for_scope('site',true) as $candidate) {
+        if (($candidate['type']??'')==='rating') { $rating=$candidate;break; }
+    }
+    $assert(is_array($rating),'An approved rating question exists');
+    $assert(llama_ridb_coverage_value($rating,'0')['state']==='answered','Zero is a valid rating answer');
 });
 
 $check('RIDB capacity and hookups use exact source consensus and equipment permissions', static function () use ($assert): void {
