@@ -50,7 +50,7 @@ function llama_ridb_merge_fill(array &$keep, array $from, array $fields, string 
 /** Preview exact existing rows and refuse ambiguous or unsupported merges.
  * Original rows are snapshotted into the existing source association ledger.
  * No new tables, no separate review screen, no edits to immutable reports. */
-function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, array $donors, bool $closeNumberAliases = false): array
+function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, array $donors, bool $closeNumberAliases = false, bool $currentInventory = false): array
 {
     if (!$donors) return [];
     if ($target < 1 || in_array($target,$donors,true)) throw new InvalidArgumentException('Choose one Site to keep.');
@@ -89,7 +89,11 @@ function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, arra
         if (!empty($row['map_feature_id']) && (int)$row['map_feature_id'] !== (int)($keep['map_feature_id'] ?? 0)) {
             throw new RuntimeException('A duplicate has a separate mapped feature. Resolve its map link before merging.');
         }
-        llama_ridb_merge_fill($keep,$row,$identityFields,'Site');
+        if (!$currentInventory) {
+        // Different raw labels are harmless when the normalized Site type agrees.
+        $fields=$identityFields;
+        if (!empty($keep['site_type']) && $keep['site_type']===$row['site_type']) $fields=array_values(array_diff($fields,['raw_site_type']));
+        llama_ridb_merge_fill($keep,$row,$fields,'Site');
         $a = [$keep['latitude'] ?? null,$keep['longitude'] ?? null];
         $b = [$row['latitude'] ?? null,$row['longitude'] ?? null];
         if ($b !== [null,null]) {
@@ -104,6 +108,14 @@ function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, arra
             $factDonor = $id;
         } else {
             llama_ridb_merge_fill($keepFacts,$facts[$id],$factsFields,'Site facts');
+        }
+        }
+        if ($currentInventory) {
+            // Old provider features are retained in the source snapshot, not published as current facts.
+            foreach ($related[$id]['place_campsite_features'] ?? [] as $feature) {
+                if (!in_array($feature['source_provider']??'', ['ridb','Recreation.gov / RIDB'],true))
+                    throw new RuntimeException('An old Site has non-RIDB features. Review before retiring it.');
+            }
         }
         $visibilityCount += count($related[$id]['place_site_visibility'] ?? []);
         if ($visibilityCount > 1) throw new RuntimeException('Multiple Site privacy overrides exist. Resolve them before merging.');
@@ -147,7 +159,7 @@ function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, arra
 
     // Require all existing complete points to agree pairwise for aliases;
     // never use a chain of neighboring points as proof of identity.
-    if ($closeNumberAliases) {
+    if ($closeNumberAliases && !$currentInventory) {
         $points=[];
         foreach ($sites as $row) {
             $p=[$row['latitude']??null,$row['longitude']??null];
@@ -177,7 +189,7 @@ function llama_ridb_existing_merge_plan(PDO $db, int $placeId, int $target, arra
         }
     }
     return ['target'=>$target,'donors'=>$donors,'sites'=>$sites,'facts'=>$facts,'related'=>$related,
-        'identity'=>$keep,'combined_facts'=>$keepFacts,'fact_donor'=>$factDonor,'pricing'=>$pricing];
+        'identity'=>$keep,'combined_facts'=>$keepFacts,'fact_donor'=>$factDonor,'pricing'=>$pricing,'current_inventory'=>$currentInventory];
 }
 
 /** Run only from the locked, fingerprint-checked source confirmation. */
@@ -204,8 +216,13 @@ function llama_ridb_existing_merge_apply(PDO $db, int $placeId, array $plan): vo
     foreach ($plan['donors'] as $id) {
         foreach ($plan['related'][$id] ?? [] as $table=>$rows) {
             if (!$rows) continue;
-            $stmt = $db->prepare('UPDATE '.$table.' SET campsite_id=? WHERE campsite_id=?');
-            $stmt->execute([$target,$id]);
+            if (!empty($plan['current_inventory']) && $table==='place_campsite_features') {
+                $stmt=$db->prepare('DELETE FROM place_campsite_features WHERE campsite_id=?');
+                $stmt->execute([$id]);
+            } else {
+                $stmt = $db->prepare('UPDATE '.$table.' SET campsite_id=? WHERE campsite_id=?');
+                $stmt->execute([$target,$id]);
+            }
             if ($stmt->rowCount()!==count($rows)) throw new RuntimeException('Related records changed; review again.');
         }
         $stmt = $db->prepare('DELETE FROM place_campsite_facts WHERE campsite_id=?');

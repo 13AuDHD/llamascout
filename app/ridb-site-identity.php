@@ -332,6 +332,14 @@ function llama_ridb_site_link_matches(array $link, array $raw, string $facilityI
         }
         return true;
     }
+    if (($snapshot['review_kind'] ?? '') === 'current_inventory_authority') {
+        // Retired aliases are historical, not current research facts. Hold a
+        // changed source identity instead of creating a new Site on refresh.
+        foreach ([['CampsiteName','campsiteName'],['Loop','loop','CampsiteLoop','campsiteLoop']] as $keys) {
+            if (llama_ridb_site_candidate_label(llama_ridb_site_identity_value($snapshot['raw'],$keys))
+                !== llama_ridb_site_candidate_label(llama_ridb_site_identity_value($raw,$keys))) return false;
+        }
+    }
     if (($snapshot['review_kind'] ?? '') === 'numbered_site_alias') {
         $point=static fn(array $r):array=>[
             llama_ridb_site_identity_value($r,['CampsiteLatitude','Latitude','latitude','campsiteLatitude']),
