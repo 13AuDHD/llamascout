@@ -362,3 +362,38 @@ $blocked=false;
 try { llama_ridb_site_source_plan($db,$db,'251432','9101'); } catch(RuntimeException $e) { $blocked=str_contains($e->getMessage(),'3 metres'); }
 check($blocked,'Distant aliases never merged merely because names agree');
 echo "Numbered Site aliases and photo-preserving merge regression passed\n";
+
+
+// Admin verifies the current listing: old coordinates and classifications
+// are historical rather than reasons to keep a duplicate public Site.
+$old=llama_ridb_import_upsert_site($db,9,'9101',llama_ridb_import_site_payload($farA,[]),'251432',$farA);
+$modern=llama_ridb_import_upsert_site($db,9,'9102',llama_ridb_import_site_payload($farB,[]),'251432',$farB);
+$db->exec("UPDATE place_campsites SET raw_site_type='RV NONELECTRIC',site_type='rv_site' WHERE id=$old");
+llama_ridb_import_upsert_site_facts($db,$old,'9101',['max_people'=>4]);
+llama_ridb_import_upsert_site_facts($db,$modern,'9102',['max_people'=>8]);
+$db->exec("INSERT INTO place_campsite_images (id,place_id,campsite_id,src,is_featured,sort_order) VALUES (91,9,$old,'/old.jpg',1,0),(92,9,$modern,'/current.jpg',1,0)");
+$before=$db->query("SELECT * FROM place_campsites WHERE id=$modern")->fetch(PDO::FETCH_ASSOC);
+$blocked=false;
+try { llama_ridb_site_source_plan($db,$db,'251432','9101',true); } catch(RuntimeException $e) { $blocked=true; }
+check($blocked,'Current-inventory policy cannot select a legacy numeric Site');
+$db->exec("INSERT INTO scout_reports VALUES (91,9,'site','campsite_record',$old)");
+$blocked=false;
+try { llama_ridb_site_source_plan($db,$db,'251432','9102',true); } catch(RuntimeException $e) { $blocked=str_contains($e->getMessage(),'scout_reports'); }
+check($blocked,'Current-inventory policy still protects contributed reports');
+$db->exec("DELETE FROM scout_reports WHERE id=91");
+$plan=llama_ridb_site_source_plan($db,$db,'251432','9102',true);
+$ready=llama_ridb_reconciliation_ready($plan);
+check($ready['current_inventory'] && $ready['donors']===1 && $ready['photos']===2,'Current listing authority handles old GPS and raw-type conflicts');
+check(llama_ridb_site_source_confirm($db,$db,'251432','9102',$plan['fingerprint'],1,true,true)===$modern,'Current Site survives');
+check($db->query("SELECT * FROM place_campsites WHERE id=$modern")->fetch(PDO::FETCH_ASSOC)===$before,'Current identity and coordinates remain unchanged');
+check((int)$db->query("SELECT max_people FROM place_campsite_facts WHERE campsite_id=$modern")->fetchColumn()===8,'Current facts remain unchanged');
+check((int)$db->query("SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=$modern")->fetchColumn()===2,'Old and current photos preserved');
+check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=9")->fetchColumn()===1,'Old Site removed from inventory');
+$links=llama_ridb_site_links($db,9);
+$historical=json_decode($links['site:9101']['source_snapshot'],true);
+check($historical['review_kind']==='current_inventory_authority' && (int)$historical['previous_facts']['max_people']===4,'Old conflicting answers kept in history');
+$screen=llama_ridb_site_import_screen($db,9,[$farA,$farB],'251432');
+check(count($screen['retained'])===2 && !$screen['review'],'Old aliases cannot reappear on refresh');
+$records=llama_research_individual_source_records($siteStmt,$attrStmt,['ridb_site_id'=>'9102','ridb_source_group'=>$links],['251432']);
+check(array_keys($records)===[9102],'Only current source contributes new research facts');
+echo "Verified current inventory reconciliation regression passed\n";
