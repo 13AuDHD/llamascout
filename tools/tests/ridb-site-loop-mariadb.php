@@ -306,3 +306,43 @@ $records = llama_research_individual_source_records($siteStmt,$attrStmt,
     ['ridb_site_id'=>'10240762','ridb_source_group'=>['site:10240762'=>$links['site:10240762']]],['10215934']);
 check(count($records)===1 && isset($records['10240762']),'Research reads confirmed unnamed picnic exact source');
 echo "Unnamed picnic identity MariaDB regression passed\n";
+
+
+// Oregon Inlet-style naming variants: numeric, service suffix and loop-prefixed.
+// Synthetic coordinates exercise the distance boundary; not live campground data.
+$db->exec("INSERT INTO places VALUES (8),(9)");
+$db->exec("INSERT INTO place_external_sources VALUES (8,'ridb','251431'),(9,'ridb','251432')");
+$aliasA=['CampsiteID'=>'9001','CampsiteName'=>'035','Loop'=>'B','CampsiteType'=>'STANDARD ELECTRIC','CampsiteLatitude'=>35.8000000,'CampsiteLongitude'=>-75.5400000];
+$aliasB=array_replace($aliasA,['CampsiteID'=>'9002','CampsiteName'=>'035 - Electric','CampsiteLatitude'=>35.8000040]);
+$aliasC=array_replace($aliasA,['CampsiteID'=>'9003','CampsiteName'=>'B035','Loop'=>'B - RV or Tent']);
+$other=array_replace($aliasA,['CampsiteID'=>'9004','CampsiteName'=>'C035','Loop'=>'C - RV or Tent','CampsiteLatitude'=>35.8002]);
+$aliases=[$aliasA,$aliasB,$aliasC,$other];
+$screen=llama_ridb_site_collision_review($aliases,[],'251431');
+check(array_keys($screen)===['site:9001','site:9002','site:9003'],'Three same-loop aliases held; different loop eligible');
+$ambiguous=array_replace($aliasC,['CampsiteID'=>'9005','Loop'=>'C']);
+check(isset(llama_ridb_site_collision_review([$ambiguous],[],'251431')['site:9005']),'Contradictory prefix and loop held');
+foreach($aliases as $raw) $insert->execute([$raw['CampsiteID'],'251431',json_encode($raw)]);
+$kept=llama_ridb_import_upsert_site($db,8,'9003',llama_ridb_import_site_payload($aliasC,[]),'251431',$aliasC);
+$donor=llama_ridb_import_upsert_site($db,8,'9002',llama_ridb_import_site_payload($aliasB,[]),'251431',$aliasB);
+$distinct=llama_ridb_import_upsert_site($db,8,'9004',llama_ridb_import_site_payload($other,[]),'251431',$other);
+$db->exec("ALTER TABLE place_campsite_images ADD is_featured TINYINT NOT NULL DEFAULT 0, ADD sort_order INT NOT NULL DEFAULT 0");
+$db->exec("INSERT INTO place_campsite_images (id,place_id,campsite_id,src,is_featured,sort_order) VALUES (81,8,$kept,'/keep.jpg',1,0),(82,8,$donor,'/donor.jpg',1,0)");
+$plan=llama_ridb_site_source_plan($db,$db,'251431','9003');
+check($plan['number_alias'] && count($plan['group'])===3 && $plan['target']===$kept && $plan['max_distance_m']<1,'Near-coordinate alias group and selected survivor');
+check(llama_ridb_site_source_confirm($db,$db,'251431','9003',$plan['fingerprint'],1)===$kept,'Alias consolidation confirmed');
+check((int)$db->query('SELECT COUNT(*) FROM place_campsites WHERE place_id=8')->fetchColumn()===2,'Only B alias merged; C Site preserved');
+check((int)$db->query("SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=$kept")->fetchColumn()===2,'Both photo rows retained');
+check((int)$db->query("SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=$kept AND is_featured=1")->fetchColumn()===1,'One hero retained');
+check((int)$db->query("SELECT id FROM place_campsite_images WHERE campsite_id=$kept AND is_featured=1")->fetchColumn()===81,'Original survivor hero retained');
+$screen=llama_ridb_site_import_screen($db,8,$aliases,'251431');
+check(count($screen['retained'])===3 && !$screen['review'],'Reviewed aliases cannot recreate duplicates');
+$relocated=array_replace($aliasB,['CampsiteLatitude'=>35.801]);
+$screen=llama_ridb_site_import_screen($db,8,[$aliasA,$relocated,$aliasC,$other],'251431');
+check(isset($screen['review']['site:9002'])&&!isset($screen['retained']['site:9002']),'Relocated alias is held');
+$farA=array_replace($aliasA,['CampsiteID'=>'9101']);
+$farB=array_replace($aliasC,['CampsiteID'=>'9102','CampsiteLatitude'=>35.801]);
+foreach([$farA,$farB] as $raw) $insert->execute([$raw['CampsiteID'],'251432',json_encode($raw)]);
+$blocked=false;
+try { llama_ridb_site_source_plan($db,$db,'251432','9101'); } catch(RuntimeException $e) { $blocked=str_contains($e->getMessage(),'3 metres'); }
+check($blocked,'Distant aliases never merged merely because names agree');
+echo "Numbered Site aliases and photo-preserving merge regression passed\n";
