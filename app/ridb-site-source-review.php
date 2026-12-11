@@ -198,8 +198,62 @@ function llama_ridb_site_source_plan(PDO $db, PDO $ridbDb, string $facilityId, s
         'number_alias'=>$numberAlias,'max_distance_m'=>$maxDistance];
 }
 
+/** Rank existing photo-rich records first, then explicit prefixed Site labels.
+ * Ranking chooses a recommendation, not proof of physical identity. */
+function llama_ridb_reconciliation_recommend(array $group): array
+{
+    usort($group,static function(array $a,array $b):int {
+        $rank=static fn(array $r):array=>[
+            $r['owner']!==null ? 0 : 1,
+            -(int)($r['photos']??0),
+            preg_match('/^[A-Za-z][0-9]+$/D',trim($r['name'])) ? 0 : 1,
+            (string)$r['id']
+        ];
+        return $rank($a)<=>$rank($b);
+    });
+    return $group[0];
+}
+
+/** Strict batch eligibility: no inferred position, unresolved field or protected
+ * record. Individual review remains available for everything else. */
+function llama_ridb_reconciliation_ready(array $plan): array
+{
+    if ($plan['target']===null || empty($plan['merge']['donors']))
+        throw new RuntimeException('No existing duplicate Sites to combine.');
+    $points=[]; $max=0.0;
+    foreach ($plan['snapshots'] as $snapshot) {
+        $i=$snapshot['payload']['identity'];
+        $p=[$i['latitude']??null,$i['longitude']??null];
+        if (llama_ridb_site_point_distance($p,$p)===null)
+            throw new RuntimeException('Missing source GPS coordinates.');
+        $points[]=$p;
+    }
+    foreach ($plan['merge']['sites'] as $row) {
+        $p=[$row['latitude']??null,$row['longitude']??null];
+        if ($p===[null,null]) continue;
+        if (llama_ridb_site_point_distance($p,$p)===null)
+            throw new RuntimeException('Incomplete existing Site GPS coordinates.');
+        $points[]=$p;
+    }
+    foreach ($points as $i=>$p) foreach (array_slice($points,0,$i) as $other) {
+        $d=llama_ridb_site_point_distance($p,$other);
+        if ($d===null || $d>3.0) throw new RuntimeException('GPS locations disagree by more than 3 metres.');
+        $max=max($max,$d);
+    }
+    $conflicts=array_diff(array_keys($plan['conflicts']),['identity.point']);
+    if ($conflicts) {
+        $labels=array_map(static fn($key)=>str_replace('_',' ',substr($key,strpos($key,'.')+1)), $conflicts);
+        throw new RuntimeException('Conflicting source values: '.implode(', ',$labels).'.');
+    }
+    $photos=0;
+    foreach ($plan['merge']['related'] as $rows) $photos+=count($rows['place_campsite_images']??[]);
+    return ['fingerprint'=>$plan['fingerprint'],'primary_id'=>$plan['primary_id'],
+        'target'=>$plan['target'],'donors'=>count($plan['merge']['donors']),
+        'photos'=>$photos,'distance_m'=>round($max,2)];
+}
+
 /** Verify preview again under the same Place lock used by all RIDB import writers. */
-function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId, string $fingerprint, int $userId): int
+function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId, string $selectedId, string $fingerprint, int $userId, bool $batch = false): int
 {
     if ($userId < 1) throw new InvalidArgumentException('Admin identity required.');
     $placeId = llama_ridb_import_find_place($db,$facilityId);
@@ -210,6 +264,7 @@ function llama_ridb_site_source_confirm(PDO $db, PDO $ridbDb, string $facilityId
         $plan = llama_ridb_site_source_plan($db,$ridbDb,$facilityId,$selectedId);
         if ($plan['place_id'] !== $placeId || !hash_equals($plan['fingerprint'],$fingerprint))
             throw new RuntimeException('Source data or target changed. Review again before confirming.');
+        if ($batch) llama_ridb_reconciliation_ready($plan);
         $primary = $plan['primary_id'];
         $raw = $plan['group']['site:' . $primary];
         $payload = $plan['payload'];
