@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
-require_once __DIR__ . '/ridb-normalization.php';
+require_once __DIR__ . '/ridb-site-answers.php';
 require_once __DIR__ . '/ridb-site-identity.php';
 
 function llama_ridb_import_text(mixed $value): ?string {
@@ -663,9 +663,6 @@ function llama_ridb_import_site_features(
         'tent_pad_present',
         'tent_pad_length',
         'tent_pad_width',
-        'electric_hookup',
-        'water_hookup',
-        'sewer_hookup',
         'checkin_time',
         'checkout_time',
         'proximity_to_water',
@@ -755,45 +752,28 @@ function llama_ridb_import_site_payload(
     $mapped = llama_ridb_import_attribute_map($attributes);
 
     $parkingRaw = llama_ridb_import_first($mapped, 'parking_type');
-    $electricRaw = llama_ridb_import_first($mapped, 'electric_hookup');
-    $waterRaw = llama_ridb_import_first($mapped, 'water_hookup');
-    $sewerRaw = llama_ridb_import_first($mapped, 'sewer_hookup');
-
-    $electric = llama_ridb_import_presence_bool($electricRaw);
-    $water = llama_ridb_import_bool($waterRaw);
-    $sewer = llama_ridb_import_bool($sewerRaw);
-
-    $hookupStatus = null;
-
-    if ($electric === true && $water === true && $sewer === true) {
-        $hookupStatus = 'full';
-    } elseif ($electric === true && $water === true) {
-        $hookupStatus = 'electric_water';
-    } elseif ($electric === true) {
-        $hookupStatus = 'electric_only';
-    } elseif ($water === true) {
-        $hookupStatus = 'water_only';
-    } elseif ($electric === false && $water === false && $sewer === false) {
-        $hookupStatus = 'none';
-    }
+    $rawType = trim((string)llama_ridb_record_value($site,['CampsiteType','CampsiteTypeDescription','campsiteType'],''));
+    $hookups = llama_ridb_site_hookup_evidence($mapped,$rawType);
+    $asBool = static fn(?string $v):?bool => $v===null?null:$v==='1';
+    $electric=$asBool($hookups['electric']);
+    $water=$asBool($hookups['water']);
+    $sewer=$asBool($hookups['sewer']);
+    $hookupStatus = match(true) {
+        $electric===true && $water===true && $sewer===true => 'full',
+        $electric===true && $water===true && $sewer===false => 'electric_water',
+        $electric===true && $water===false && $sewer===false => 'electric_only',
+        $electric===false && $water===true && $sewer===false => 'water_only',
+        $electric===false && $water===false && $sewer===false => 'none',
+        default=>null,
+    };
 
     $accessibleRaw = llama_ridb_record_value(
         $site,
         ['CampsiteAccessible', 'campsiteAccessible']
     );
 
-    $accessibleStatus =
-        $accessibleRaw === null
-            ? 'unknown'
-            : (!empty($accessibleRaw) ? 'yes' : 'no');
-
-    $rawType = trim(
-        (string) llama_ridb_record_value(
-            $site,
-            ['CampsiteType', 'CampsiteTypeDescription', 'campsiteType'],
-            ''
-        )
-    );
+    $accessible = llama_ridb_import_bool($accessibleRaw);
+    $accessibleStatus = $accessible===null?'unknown':($accessible?'yes':'no');
 
     $siteName = trim(
         (string) llama_ridb_record_value(
@@ -803,27 +783,27 @@ function llama_ridb_import_site_payload(
         )
     );
 
-    $electricService = null;
-
-    if ($electricRaw !== null && preg_match('/\d/', $electricRaw) === 1) {
-        $electricService = $electricRaw;
-    }
+    // Retain the existing raw-service storage representation for public readers.
+    $serviceLabels=['20a'=>'20 amp','30a'=>'30 amp','50a'=>'50 amp',
+        '20-30a'=>'20/30 amp','30-50a'=>'30/50 amp','20-30-50a'=>'20/30/50 amp'];
+    $electricService=$serviceLabels[$hookups['service']??'']??null;
+    $number = static fn(string $key,string $kind):?string => llama_ridb_site_consensus($mapped[$key]??[],$kind);
 
     $facts = [
-        'site_length_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'site_length')),
-        'site_width_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'site_width')),
-        'driveway_length_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'parking_length')),
+        'site_length_ft' => ($v=$number('site_length','feet'))===null?null:(float)$v,
+        'site_width_ft' => ($v=$number('site_width','feet'))===null?null:(float)$v,
+        'driveway_length_ft' => ($v=$number('parking_length','feet'))===null?null:(float)$v,
         'driveway_grade' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'parking_grade')),
         'driveway_surface' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'parking_surface')),
-        'overhead_clearance_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'overhead_clearance')),
+        'overhead_clearance_ft' => ($v=$number('overhead_clearance','feet'))===null?null:(float)$v,
         'max_vehicle_length_ft' => llama_ridb_combined_length($mapped['max_vehicle_length'] ?? []),
-        'max_people' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'max_people')),
-        'max_vehicles' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'max_vehicles')),
-        'min_people' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'min_people')),
-        'min_vehicles' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'min_vehicles')),
-        'tent_pad' => llama_ridb_import_bool(llama_ridb_import_first($mapped, 'tent_pad_present')),
-        'tent_pad_length_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'tent_pad_length')),
-        'tent_pad_width_ft' => llama_ridb_import_number(llama_ridb_import_first($mapped, 'tent_pad_width')),
+        'max_people' => ($v=$number('max_people','count'))===null?null:(int)$v,
+        'max_vehicles' => ($v=$number('max_vehicles','count'))===null?null:(int)$v,
+        'min_people' => ($v=$number('min_people','count'))===null?null:(int)$v,
+        'min_vehicles' => ($v=$number('min_vehicles','count'))===null?null:(int)$v,
+        'tent_pad' => $asBool($number('tent_pad_present','bool')),
+        'tent_pad_length_ft' => ($v=$number('tent_pad_length','feet'))===null?null:(float)$v,
+        'tent_pad_width_ft' => ($v=$number('tent_pad_width','feet'))===null?null:(float)$v,
         'electric_hookup' => $electric,
         'electric_service' => $electricService,
         'water_hookup' => $water,
@@ -834,7 +814,7 @@ function llama_ridb_import_site_payload(
         'shade_source_value' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'shade')),
         'privacy_source_value' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'privacy')),
         'quiet_area_source_value' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'quiet_area')),
-        'max_horses' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'max_horses')),
+        'max_horses' => ($v=$number('max_horses','count'))===null?null:(int)$v,
         'bed_type' => llama_ridb_import_text(llama_ridb_import_first($mapped, 'bed_type')),
         'bed_count' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'bed_count')),
         'bedroom_count' => llama_ridb_import_int(llama_ridb_import_first($mapped, 'bedroom_count')),

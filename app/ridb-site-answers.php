@@ -43,8 +43,12 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
         if ($value === 'seasonal') return '2';
         return llama_ridb_site_answer_value('bool',$raw);
     }
-    if ($kind === 'feet' || $kind === 'count') {
-        $pattern = $kind === 'feet' ? '/^(\d+(?:\.\d+)?)\s*(?:ft\.?|feet|foot|\\x27)?$/D' : '/^(\d+)$/D';
+    if ($kind === 'feet') {
+        $feet=llama_ridb_length_feet($raw);
+        return $feet===null?null:(string)$feet;
+    }
+    if ($kind === 'count') {
+        $pattern = '/^(\\d+)$/D';
         if (!preg_match($pattern,$value,$matches) || (float)$matches[1] <= 0 || (float)$matches[1]>10000) return null;
         return (string)(0+$matches[1]);
     }
@@ -54,10 +58,11 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
             'dirt','sand','rock','grass','mixed'],true) ? llama_place_report_campsite_surface_form_value($raw) : null;
     }
     if ($kind === 'electric') {
-        if (in_array($value,['no','false','0','none','not available'],true)) return 'none';
+        if (llama_ridb_site_answer_value('bool',$raw)==='0') return 'none';
         // No inferred amperage from a generic Yes.
         if (!preg_match('~^(?:15|20|30|50)(?:\s*[/,+]\s*(?:15|20|30|50))*\s*(?:amp(?:s)?|a)?$~D',$value)) return null;
-        $service = llama_place_report_campsite_electric_service_form_value($raw);
+        preg_match_all('/15|20|30|50/',$value,$amps);
+        $service = implode('-',array_values(array_intersect(['20','30','50'],array_map(static fn($a)=>$a==='15'?'20':$a,$amps[0])))).'a';
         // The canonical catalog has no 20 + 50 only choice.
         if (preg_match('/(?:15|20)/',$value) && str_contains($value,'50') && !str_contains($value,'30')) return null;
         return $service;
@@ -98,6 +103,12 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         return ['amenity_fire_ring'=>$bool==='0' ? '0' :
             (in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING'],true)?'1':null)];
     }
+    if ($canonical==='electric_hookup') {
+        $service=llama_ridb_site_answer_value('electric',$raw);
+        // A generic Yes establishes presence, not an amperage choice.
+        return ['hookup_electric_service'=>$service];
+    }
+    if ($canonical==='full_hookup' && $bool==='1') return ['hookup_water'=>'1','hookup_sewer'=>'1','site_hookups_available'=>'1'];
     $entry=llama_ridb_site_answer_map()[$canonical]??null;
     if ($entry===null) return [];
     [$key,$kind]=$entry;
@@ -174,5 +185,81 @@ function llama_ridb_site_feature_answers(array $site): array
     $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>[]]]);
     $keys=array_fill_keys(llama_ridb_site_feature_answer_keys(),true);
     foreach (['facts','blocked','reasons'] as $part) $result[$part]=array_intersect_key($result[$part],$keys);
+    return $result;
+}
+
+
+/** Consensus over every nonempty source row, not the first attribute. */
+function llama_ridb_site_consensus(array $rows,string $kind): ?string
+{
+    $values=[];
+    foreach ($rows as $row) {
+        $raw=trim((string)($row['value']??''));
+        if ($raw==='') continue;
+        $value=llama_ridb_site_answer_value($kind,$raw);
+        if ($value===null) return null;
+        if (!in_array($value,$values,true)) $values[]=$value;
+    }
+    return count($values)===1?$values[0]:null;
+}
+
+/** Positive evidence for equipment, not assumed absence of omitted types. */
+function llama_ridb_site_equipment_permissions(array $site): array
+{
+    $answers=[];
+    foreach ($site['features']??[] as $feature) {
+        if (($feature['feature_key']??'')!=='permitted_equipment' || (int)($feature['is_active']??1)!==1) continue;
+        $provider=strtolower(trim((string)($feature['source_provider']??'')));
+        if (!in_array($provider,['ridb','recreation.gov / ridb'],true)) continue;
+        $name=llama_ridb_normalization_key((string)($feature['feature_value']??''));
+        if (preg_match('/^TENTS?(?: |$)/',$name)) $answers['tent_camping_suitable']='1';
+        if (in_array($name,['RV','RV MOTORHOME','MOTORHOME','MOTOR HOME','CAMPER VAN'],true)) $answers['rv_suitable']='1';
+        if (in_array($name,['TRAILER','TRAVEL TRAILER','CAMPING TRAILER','TRAVEL TRAILER CAMPING TRAILER','FIFTH WHEEL','POP UP','POP UP CAMPER'],true)) $answers['trailer_suitable']='1';
+    }
+    return $answers;
+}
+
+/** Site type is explicit electricity evidence, not a water/sewer claim. */
+function llama_ridb_site_type_electric(string $raw): ?string
+{
+    $type=llama_ridb_normalization_key($raw);
+    if (preg_match('/\b(?:NON ?ELECTRIC|NO ELECTRIC)\b/',$type)) return '0';
+    if (preg_match('/\bELECTRIC\b/',$type)) return '1';
+    return null;
+}
+
+/** Shared structured hookup interpretation; reject conflicting explicit evidence. */
+function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
+{
+    $evidence=['electric'=>[],'water'=>[],'sewer'=>[]];
+    $services=[];
+    foreach ($mapped['electric_hookup']??[] as $row) {
+        $raw=trim((string)($row['value']??''));
+        if ($raw==='') continue;
+        $bool=llama_ridb_site_answer_value('bool',$raw);
+        $service=llama_ridb_site_answer_value('electric',$raw);
+        $evidence['electric'][]=$bool??($service!==null?'1':null);
+        if ($bool!=='1') $services[]=$service;
+    }
+    foreach (['water','sewer'] as $key) foreach ($mapped[$key.'_hookup']??[] as $row) {
+        $raw=trim((string)($row['value']??''));
+        if ($raw!=='') $evidence[$key][]=llama_ridb_site_answer_value('bool',$raw);
+    }
+    foreach ($mapped['full_hookup']??[] as $row) {
+        if (llama_ridb_site_answer_value('bool',(string)($row['value']??''))==='1') {
+            foreach ($evidence as &$values) $values[]='1';
+            unset($values);
+        }
+    }
+    $type=llama_ridb_site_type_electric($rawType);
+    if ($type!==null) $evidence['electric'][]=$type;
+    $consensus=static function(array $values):?string {
+        if (!$values || in_array(null,$values,true) || count(array_unique($values))!==1) return null;
+        return $values[0];
+    };
+    $result=[];
+    foreach ($evidence as $key=>$values) $result[$key]=$consensus($values);
+    $result['observed']=array_keys(array_filter($evidence));
+    $result['service']=$result['electric']==='0'?'none':($result['electric']==='1'?$consensus($services):null);
     return $result;
 }
