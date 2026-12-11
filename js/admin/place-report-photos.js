@@ -432,8 +432,8 @@
             target
         ) => {
             const savedCount = Array.isArray(target?.photos) ? target.photos.length : 0;
-            const max = Math.max(1, Number(target?.max || 10));
-            const canAdd = supported && savedCount < max;
+            const max = target?.max === null ? null : Math.max(1, Number(target?.max || 15));
+            const canAdd = supported && (max === null || savedCount < max);
             uploader.dataset.photoTargetSupported = canAdd ? 'true' : 'false';
             const input = photoInput();
             const drop = photoDrop();
@@ -475,7 +475,9 @@
 
             if (description) {
                 if (supported) {
-                    description.textContent = canAdd
+                    description.textContent = max === null
+                        ? savedCount + ' attached. Admin uploads have no gallery limit.'
+                        : canAdd
                         ? savedCount + ' attached. Add up to '
                             + (max - savedCount) + ' more photo(s) to '
                             + String(target?.label || 'this gallery') + '.'
