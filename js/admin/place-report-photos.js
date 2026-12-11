@@ -602,22 +602,29 @@
                         data.set('csrf_token',String(csrfField?.value || ''));
                         button.disabled = true;
                         savingPhotos = true;
+                        const reportSaveWasDisabled = Boolean(reportSaveButton?.disabled);
+                        if (reportSaveButton) reportSaveButton.disabled = true;
+                        updatePhotoSaveButton();
                         try {
                             const response = await fetch('/place.php?id='+encodeURIComponent(placeId), {
                                 method:'POST',body:data,credentials:'same-origin',headers:{Accept:'application/json'}
                             });
                             const result = await response.json();
                             if (!response.ok || !result.success) throw new Error(result.message || 'Promotion failed.');
-                            const oldIndex = target.photos.findIndex(p => Number(p.id)===Number(card.dataset.adminPhotoId));
-                            if (oldIndex >= 0) target.photos.splice(oldIndex,1);
-                            // Reload both authoritative galleries; do not invent the new Place image ID.
-                            window.alert(result.message + (result.uploaded_by ? ' Original contributor user ID: ' + result.uploaded_by + '.' : ''));
-                            window.location.reload();
+                            if (!Array.isArray(result.site_gallery) || !Array.isArray(result.place_gallery)) throw new Error('Promotion saved but gallery refresh was incomplete. Reload before editing photos.');
+                            if (csrfField && result.csrf_token) csrfField.value = String(result.csrf_token);
+                            target.photos = result.site_gallery;
+                            const parent = targets['place:place:'+placeId];
+                            if (parent) parent.photos = result.place_gallery;
+                            render();
+                            photoSaveStatus.textContent = result.message + (result.uploaded_by ? ' Original contributor user ID: ' + result.uploaded_by + '.' : '');
                         } catch (error) {
                             photoSaveStatus.textContent = 'Photo not promoted: '+String(error?.message || 'Unknown error.');
                         } finally {
                             savingPhotos = false;
                             button.disabled = false;
+                            if (reportSaveButton) reportSaveButton.disabled = reportSaveWasDisabled;
+                            updatePhotoSaveButton();
                         }
                     });
                     card.append(button);
