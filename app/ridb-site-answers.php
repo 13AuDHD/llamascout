@@ -7,6 +7,9 @@ require_once __DIR__ . '/ridb-normalization.php';
 function llama_ridb_site_answer_map(): array
 {
     return [
+        'pets_allowed'=>['pets_allowed','bool'],
+        'campfire_allowed'=>['campfire_allowed','bool'],
+        'food_storage_required'=>['food_storage_required','bool'],
         'picnic_table'=>['amenity_picnic_table','bool'],
         'fire_ring'=>['amenity_fire_ring','bool'],
         'grill'=>['amenity_grill','bool'],
@@ -38,6 +41,14 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
         if (in_array($value,['y','yes','true','1','present','available'],true)) return '1';
         if (in_array($value,['n','no','false','0','none','not present','not available'],true)) return '0';
         return null;
+    }
+    if ($kind === 'time') {
+        return llama_ridb_exact_time($raw);
+    }
+    if ($kind === 'reservation') {
+        return match (llama_ridb_site_answer_value('bool',$raw)) {
+            '1'=>'reservable', '0'=>'not_reservable', default=>null,
+        };
     }
     if ($kind === 'seasonal_water') {
         if ($value === 'seasonal') return '2';
@@ -80,6 +91,13 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
     $nameKey=llama_ridb_normalization_key($name);
     $canonical=llama_ridb_normalization_match($name)['canonical']??'';
     $bool=llama_ridb_site_answer_value('bool',$raw);
+    if ($canonical==='checkin_time' || $canonical==='checkout_time') {
+        $time=llama_ridb_site_answer_value('time',$raw);
+        return $canonical==='checkin_time'
+            ? ['check_in_begins'=>$time]
+            : ['checkout_ends'=>$time];
+    }
+    if ($nameKey==='CAMPSITERESERVABLE') return ['site_reservation_method'=>llama_ridb_site_answer_value('reservation',$raw)];
     if ($nameKey==='ACCESSIBLE PICNIC TABLE' || $nameKey==='ACCESSIBLE PICNIC TABLES') {
         return $bool==='1' ? ['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1']
             : ['accessible_picnic_table'=>$bool];
@@ -130,6 +148,12 @@ function llama_ridb_site_answer_extract(array $records): array
                 $values[$key][]=['value'=>$value,'evidence'=>$name.': '.$raw,'source_label'=>$source];
             }
         }
+        $reservable=$record['raw']['CampsiteReservable']??$record['raw']['campsiteReservable']??null;
+        if (is_bool($reservable)||is_string($reservable)||is_int($reservable)) {
+            $raw=is_bool($reservable)?($reservable?'true':'false'):(string)$reservable;
+            $values['site_reservation_method'][]=['value'=>llama_ridb_site_answer_value('reservation',$raw),
+                'evidence'=>'CampsiteReservable: '.$raw,'source_label'=>$source];
+        }
         $accessible=$record['raw']['CampsiteAccessible']??$record['raw']['campsiteAccessible']??null;
         if (is_bool($accessible)||is_string($accessible)||is_int($accessible)) {
             $raw=is_bool($accessible)?($accessible?'true':'false'):(string)$accessible;
@@ -156,6 +180,11 @@ function llama_ridb_site_answer_extract(array $records): array
         $blocked['accessible_picnic_table']=true;
         $reasons['accessible_picnic_table']='conflicting_parent';
     }
+    // A documented check-in/out time establishes a timed check-in/out
+    // requirement; it says nothing about whether a staffed desk is involved.
+    foreach (['check_in_begins'=>'check_in_required','checkout_ends'=>'check_out_required'] as $time=>$parent) {
+        if (isset($facts[$time])) $facts[$parent]=array_replace($facts[$time],['value'=>'1']);
+    }
     return ['facts'=>$facts,'blocked'=>$blocked,'reasons'=>$reasons];
 }
 
@@ -166,7 +195,9 @@ function llama_ridb_site_feature_answer_keys(): array
 {
     return ['amenity_picnic_table','accessible_picnic_table','amenity_fire_ring',
         'amenity_grill','amenity_bear_box','amenity_lantern_post','site_potable_water',
-        'site_lake_access','site_river_access','site_trail_access'];
+        'site_lake_access','site_river_access','site_trail_access',
+        'pets_allowed','campfire_allowed','food_storage_required','check_in_required','check_in_begins',
+        'check_out_required','checkout_ends','site_reservation_method'];
 }
 
 function llama_ridb_site_feature_answers(array $site): array
@@ -179,8 +210,19 @@ function llama_ridb_site_feature_answers(array $site): array
         $name=trim((string)($feature['qualifier']??''));
         $canonical=llama_ridb_normalization_match($name)['canonical']??null;
         $key=(string)($feature['feature_key']??'');
-        if ($name==='' || ($key!=='source_attribute' && $key!==$canonical)) continue;
+        if ($key==='ridb_reservable') { $name='CampsiteReservable'; }
+        elseif ($name==='' || ($key!=='source_attribute' && $key!==$canonical)) continue;
         $attrs[]=['attribute_name'=>$name,'attribute_value'=>$feature['feature_value']??''];
+    }
+    // Older imports stored the time only in the structured facts row.
+    // Do not fall back to that lossy summary when original source rows exist.
+    foreach (['checkin_time'=>'Check-in Time','checkout_time'=>'Check-out Time'] as $key=>$name) {
+        $found=false;
+        foreach ($attrs as $attr) {
+            if ((llama_ridb_normalization_match($attr['attribute_name'])['canonical']??'')===$key) { $found=true; break; }
+        }
+        if (!$found && in_array(strtolower(trim((string)($site['source_provider']??''))),['ridb','recreation.gov / ridb'],true)
+            && trim((string)($site[$key]??''))!=='') $attrs[]=['attribute_name'=>$name,'attribute_value'=>$site[$key]];
     }
     $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>[]]]);
     $keys=array_fill_keys(llama_ridb_site_feature_answer_keys(),true);
