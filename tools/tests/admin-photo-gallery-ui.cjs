@@ -26,7 +26,7 @@ const config = {
     targets: {
         [placeKey]: {
             label: 'Entire Place', scope: 'place', source: 'place',
-            id: 12, supported: true, max: 10,
+            id: 12, supported: true, max: null,
             photos: [
                 photo(11, 'place', 'Entrance', true),
                 photo(12, 'place', 'Road'),
@@ -35,7 +35,7 @@ const config = {
         },
         [siteKey]: {
             label: 'Site 9', scope: 'site', source: 'campsite_record',
-            id: 9, supported: true, max: 10,
+            id: 9, supported: true, max: null,
             photos: [
                 photo(81, 'site', 'Campfire setup', true),
                 photo(82, 'site', 'Table'),
@@ -178,7 +178,7 @@ selector.value = 'campsite_record:9';
 query('[data-contribution-mode="place"]').setAttribute('aria-pressed', 'false');
 query('[data-contribution-mode="site"]').setAttribute('aria-pressed', 'true');
 query('[data-contribution-tabs]').dispatchEvent(new w.CustomEvent('llama:contribution-mode'));
-Promise.resolve().then(() => {
+Promise.resolve().then(async () => {
     assert.deepEqual(ids(), [81, 82], 'Site gallery must load only Site photos');
     assert.equal(hero().dataset.adminPhotoId, '81', 'Site has its own hero');
     assert.ok(query('[data-admin-photo-hero]').textContent.includes('Hero'));
@@ -200,6 +200,28 @@ Promise.resolve().then(() => {
     assert.equal(allowed, false, 'Unsaved Site photo edits must block unconfirmed tab switches');
     assert.equal(payload().target, siteKey);
 
+    assert.equal(d.querySelectorAll('[data-promote-site-photo]').length,2,'Promotion offered only for saved Site photos');
+    // Restore original Site caption so promotion does not discard unsaved edits.
+    siteCaption.value = 'Table';
+    siteCaption.dispatchEvent(new w.Event('input',{bubbles:true}));
+    w.confirm=()=>true;
+    w.fetch=async (url,opts)=>{
+        assert.equal(opts.body.get('place_admin_action'),'promote-site-photo');
+        assert.equal(opts.body.get('site_id'),'9');
+        assert.equal(opts.body.get('image_id'),'81');
+        return {ok:true,json:async()=>({success:true,message:'Promoted',uploaded_by:42,
+            place_gallery:[photo(99,'place','Campfire setup',true),photo(12,'place','Updated site road'),photo(13,'place','Forest')],
+            site_gallery:[photo(82,'site','Table',true)]})};
+    };
+    query('[data-promote-site-photo="81"]').click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(ids(),[82],'Promotion refreshes only the selected Site gallery');
+    query('[data-contribution-mode="place"]').setAttribute('aria-pressed','true');
+    query('[data-contribution-mode="site"]').setAttribute('aria-pressed','false');
+    query('[data-contribution-tabs]').dispatchEvent(new w.CustomEvent('llama:contribution-mode'));
+    await Promise.resolve();
+    assert.deepEqual(ids(),[99,12,13],'Parent gallery has promoted hero without a reload');
+    assert.equal(d.querySelectorAll('[data-promote-site-photo]').length,0,'Place photos have no promotion control');
     dom.window.close();
     console.log('PASS: shared inline Place/Site gallery order, Hero, captions, removal, scoped payloads, save confirmation and switch guard');
 }).catch(error => {

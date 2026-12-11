@@ -1296,6 +1296,27 @@ $e =
                     'label'=>'All Sites (Admin / Owner)'];
             }
 
+            // Capacity is target-specific; read each gallery class once for this Place.
+            $photoCounts = ['place' => [], 'site' => [], 'area' => []];
+            $q = $db->prepare('SELECT COUNT(*) FROM place_images WHERE place_id=?');
+            $q->execute([$placeId]);
+            $photoCounts['place'][$placeId] = (int)$q->fetchColumn();
+            foreach (['site'=>['place_campsite_images','campsite_id'],'area'=>['place_area_images','area_feature_id']] as $photoScope => [$table,$column]) {
+                if (!array_filter($availableReportTargets,static fn($t)=>$t['scope']===$photoScope)) continue;
+                $q = $db->prepare('SELECT '.$column.',COUNT(*) FROM '.$table.' WHERE place_id=? GROUP BY '.$column);
+                $q->execute([$placeId]);
+                $photoCounts[$photoScope] = $q->fetchAll(PDO::FETCH_KEY_PAIR);
+            }
+            foreach ($availableReportTargets as &$photoTarget) {
+                $scope = $photoTarget['scope'];
+                $source = $photoTarget['source'];
+                $supported = ($scope==='place' && $source==='place') || ($scope==='site' && $source==='campsite_record') || ($scope==='area' && $source==='map_feature');
+                $used = (int)($photoCounts[$scope][$photoTarget['id']] ?? 0);
+                $pending = $isNeedsChanges && $scope===$reportTargetScope && $source===$reportTargetSource && (int)$photoTarget['id']===$reportTargetId ? count($editPhotos ?? []) : 0;
+                $photoTarget['photo_remaining'] = $supported ? max(0,min(5-$pending,llama_location_gallery_photo_limit($scope)-$used-$pending)) : 0;
+            }
+            unset($photoTarget);
+
             // Preserve canonical typed answers when a moderator requests
             // changes or a POST fails validation. Multi-select sets (including
             // []), explicit No/0 and Unknown must not disappear on re-render.
@@ -1631,11 +1652,12 @@ $e =
                         data-photo-uploader
                         data-photo-context="update-place"
                         data-photo-max="5"
+                        data-photo-dynamic-cap="1"
                         data-photo-csrf="<?= $e(
                             llama_photo_csrf_token()
                         ) ?>"
                         data-photo-title="Photos from this visit"
-                        data-photo-help="Add up to 5 current photos showing what changed. Signs, gates, roads, closures, amenities, and obstructions are especially useful."
+                        data-photo-help="Add current photos showing what changed, up to the available gallery space (5 per update). Signs, gates, roads, closures, amenities, and obstructions are especially useful."
                     ></div>
 
 

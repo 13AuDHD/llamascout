@@ -112,7 +112,8 @@ function llama_resource_image_insert(
     int $resourceId,
     string $src,
     ?string $altText,
-    ?int $uploadedBy
+    ?int $uploadedBy,
+    bool $adminOverride = false
 ): int {
     if ($resourceId < 1) {
         throw new InvalidArgumentException(
@@ -126,9 +127,9 @@ function llama_resource_image_insert(
             $resourceId
         );
 
-    if (count($existing) >= llama_location_gallery_photo_limit('resource')) {
+    if (!$adminOverride && count($existing) >= llama_location_gallery_photo_limit('resource')) {
         throw new InvalidArgumentException(
-            'A Resource can have up to 10 photos.'
+            'A Resource can have up to 15 photos.'
         );
     }
 

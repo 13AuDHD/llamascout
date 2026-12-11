@@ -432,8 +432,8 @@
             target
         ) => {
             const savedCount = Array.isArray(target?.photos) ? target.photos.length : 0;
-            const max = Math.max(1, Number(target?.max || 10));
-            const canAdd = supported && savedCount < max;
+            const max = target?.max === null ? null : Math.max(1, Number(target?.max || 15));
+            const canAdd = supported && (max === null || savedCount < max);
             uploader.dataset.photoTargetSupported = canAdd ? 'true' : 'false';
             const input = photoInput();
             const drop = photoDrop();
@@ -475,7 +475,9 @@
 
             if (description) {
                 if (supported) {
-                    description.textContent = canAdd
+                    description.textContent = max === null
+                        ? savedCount + ' attached. Admin uploads have no gallery limit.'
+                        : canAdd
                         ? savedCount + ' attached. Add up to '
                             + (max - savedCount) + ' more photo(s) to '
                             + String(target?.label || 'this gallery') + '.'
@@ -579,6 +581,55 @@
             }
 
             gallery.render(photos);
+            if (target.scope === 'site' && target.source === 'campsite_record') {
+                grid.querySelectorAll('[data-admin-photo-id]').forEach(card => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'admin-button is-secondary';
+                    button.textContent = 'Promote to Place Hero';
+                    button.dataset.promoteSitePhoto = card.dataset.adminPhotoId;
+                    button.addEventListener('click', async () => {
+                        if (savingPhotos || stagedPhotoCount() || hasPendingGalleryEdits()) {
+                            photoSaveStatus.textContent = 'Save pending photo edits and uploads before promoting.';
+                            return;
+                        }
+                        if (!window.confirm('Move this photo to the Place gallery and make it the Hero image?')) return;
+                        const data = new FormData();
+                        data.set('place_admin_action','promote-site-photo');
+                        data.set('place_id',String(placeId));
+                        data.set('site_id',String(target.id));
+                        data.set('image_id',card.dataset.adminPhotoId);
+                        data.set('csrf_token',String(csrfField?.value || ''));
+                        button.disabled = true;
+                        savingPhotos = true;
+                        const reportSaveWasDisabled = Boolean(reportSaveButton?.disabled);
+                        if (reportSaveButton) reportSaveButton.disabled = true;
+                        updatePhotoSaveButton();
+                        try {
+                            const response = await fetch('/place.php?id='+encodeURIComponent(placeId), {
+                                method:'POST',body:data,credentials:'same-origin',headers:{Accept:'application/json'}
+                            });
+                            const result = await response.json();
+                            if (!response.ok || !result.success) throw new Error(result.message || 'Promotion failed.');
+                            if (!Array.isArray(result.site_gallery) || !Array.isArray(result.place_gallery)) throw new Error('Promotion saved but gallery refresh was incomplete. Reload before editing photos.');
+                            if (csrfField && result.csrf_token) csrfField.value = String(result.csrf_token);
+                            target.photos = result.site_gallery;
+                            const parent = targets['place:place:'+placeId];
+                            if (parent) parent.photos = result.place_gallery;
+                            render();
+                            photoSaveStatus.textContent = result.message + (result.uploaded_by ? ' Original contributor user ID: ' + result.uploaded_by + '.' : '');
+                        } catch (error) {
+                            photoSaveStatus.textContent = 'Photo not promoted: '+String(error?.message || 'Unknown error.');
+                        } finally {
+                            savingPhotos = false;
+                            button.disabled = false;
+                            if (reportSaveButton) reportSaveButton.disabled = reportSaveWasDisabled;
+                            updatePhotoSaveButton();
+                        }
+                    });
+                    card.append(button);
+                });
+            }
             syncGalleryEdits();
         };
 

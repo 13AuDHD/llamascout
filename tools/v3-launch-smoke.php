@@ -2704,17 +2704,25 @@ $check('Published long Place descriptions remain readable without weakening subm
     $saved = llama_place_report_build_data(['description'=>$imported,'name'=>'Mather Campground updated'], $base);
     $assert($saved['description'] === $imported && $saved['name'] === 'Mather Campground updated', 'Unchanged imported text does not block unrelated edits');
 });
-$check('Location galleries use one permanent 10-photo limit', static function () use ($assert): void {
+$check('Contributor galleries use a 15-photo limit and staff staging is uncapped', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/location-photo-policy.php';
     require_once dirname(__DIR__) . '/app/photo-staging.php';
-    foreach (['place', 'site', 'resource'] as $scope) {
-        $assert(llama_location_gallery_photo_limit($scope) === 10,
+    foreach (['place', 'site', 'area', 'resource'] as $scope) {
+        $assert(llama_location_gallery_photo_limit($scope) === 15,
             'Gallery photo limit changed for ' . $scope);
     }
-    foreach (['add-place', 'admin-place', 'admin-resource'] as $context) {
-        $assert((int) llama_photo_context_config($context)['max'] === 10,
+    foreach (['add-place', 'add-site', 'add-resource', 'update-resource'] as $context) {
+        $assert((int) llama_photo_context_config($context)['max'] === 15,
             'Staging cap does not match the gallery cap: ' . $context);
     }
+    foreach (['admin-place','admin-resource'] as $context) {
+        $assert(llama_photo_context_config($context)['max'] === null, 'Admin staging must have no photo count cap.');
+    }
+    llama_location_gallery_assert_room('place', 14, 1);
+    llama_location_gallery_assert_room('place', 25, 0);
+    $full = false;
+    try { llama_location_gallery_assert_room('place', 15, 1); } catch (InvalidArgumentException $e) { $full = true; }
+    $assert($full, 'Contributors cannot exceed the gallery cap.');
     $rejected = false;
     try {
         llama_location_gallery_photo_limit('unknown');
@@ -2728,19 +2736,19 @@ $check('Location galleries use one permanent 10-photo limit', static function ()
     $adminPlaces = file_get_contents(dirname(__DIR__) . '/app/admin-place-report.php');
     $assert(is_string($resourceMedia) && str_contains($resourceMedia, "llama_location_gallery_photo_limit('resource')"),
         'Resource DB insert does not enforce shared photo cap');
-    $assert(is_string($adminResources) && str_contains($adminResources, "llama_location_gallery_photo_limit('resource')"),
-        'Resource photo processing does not enforce shared photo cap');
-    $assert(is_string($adminPlaces) && str_contains($adminPlaces, "llama_location_gallery_photo_limit(\$scope)"),
-        'Place and Site gallery saves do not enforce the shared photo cap');
+    $assert(is_string($adminResources) && str_contains($adminResources, 'admin_resource_attach_staged_photos'),
+        'Resource admin attachment is available');
+    $assert(is_string($adminPlaces) && str_contains($adminPlaces, 'admin_place_promote_site_photo'),
+        'Admin Site promotion is available');
 });
 
-$check('Resource contributor photos use moderated evidence and existing ten-photo gallery', static function () use ($assert): void {
+$check('Resource contributor photos use moderated evidence and existing fifteen-photo gallery', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/resource-submission-photos.php';
 
-    $assert((int) llama_photo_context_config('add-resource')['max'] === 10,
-        'New Resource staging must support 10 photos');
-    $assert((int) llama_photo_context_config('update-resource')['max'] === 10,
-        'Resource Update staging must support 10 photos');
+    $assert((int) llama_photo_context_config('add-resource')['max'] === 15,
+        'New Resource staging must support 15 photos');
+    $assert((int) llama_photo_context_config('update-resource')['max'] === 15,
+        'Resource Update staging must support 15 photos');
 
     $first = '/uploads/resource-submissions/42/example-1.jpg';
     $second = '/uploads/resource-submissions/42/example-2.jpg';
@@ -2802,10 +2810,10 @@ $check('First Site photos remain separate from new Place photo evidence', static
     require_once dirname(__DIR__) . '/app/photo-staging.php';
     require_once dirname(__DIR__) . '/app/place-drafts.php';
 
-    $assert((int) llama_photo_context_config('add-site')['max'] === 10,
-        'The first Site staging context must allow 10 photos');
-    $assert((int) llama_photo_context_config('add-place')['max'] === 10,
-        'The Place uploader cap changed');
+    $assert((int) llama_photo_context_config('add-site')['max'] === 15,
+        'The first Site staging context must allow 15 photos');
+    $assert((int) llama_photo_context_config('add-place')['max'] === 15,
+        'The Place uploader must allow 15 photos');
     $sitePhoto = '/uploads/place-submissions/42/site-photos/one.jpg';
     $photos = llama_place_report_first_site_photos([
         'photos' => [['path' => '/uploads/place-submissions/42/place.jpg']],
@@ -2816,12 +2824,18 @@ $check('First Site photos remain separate from new Place photo evidence', static
     $assert(llama_place_report_first_site_photos([], 42) === [],
         'Old Place submissions must remain valid without Site photos');
 
+    $atLimit = array_map(static fn (int $i): array => [
+        'path' => '/uploads/place-submissions/42/site-photos/photo-' . $i . '.jpg',
+    ], range(1, 15));
+    $assert(count(llama_place_report_first_site_photos(['site_photos' => $atLimit], 42)) === 15,
+        'Fifteen distinct Site photos must be accepted');
+    $overLimit = array_merge($atLimit, [['path' => '/uploads/place-submissions/42/site-photos/photo-16.jpg']]);
     foreach ([
         [['path' => '/uploads/place-submissions/42/place.jpg']],
         [['path' => '/uploads/place-submissions/43/site-photos/one.jpg']],
         [['path' => '/uploads/place-submissions/42/site-photos/../place.jpg']],
         [['path' => $sitePhoto], ['path' => $sitePhoto]],
-        array_fill(0, 11, ['path' => $sitePhoto]),
+        $overLimit,
     ] as $invalidPhotos) {
         $rejected = false;
         try {

@@ -412,6 +412,9 @@ function llama_scoped_update_submit(
             ?? '[]'
         );
 
+    if (count($submittedPhotos) > llama_location_gallery_room($db,$placeId,$payload['scope'],$payload['source'],(int)$payload['id'])) {
+        throw new InvalidArgumentException('There is not enough room in the selected gallery for these photos.');
+    }
     if (
         count($submittedPhotos)
         > 5
@@ -768,6 +771,9 @@ function llama_scoped_update_resubmit(
             ?? '[]'
         );
 
+    if (count($existingPhotos) + count($submittedPhotos) > llama_location_gallery_room($db,$placeId,$payload['scope'],$payload['source'],(int)$payload['id'])) {
+        throw new InvalidArgumentException('There is not enough room in the selected gallery for these photos.');
+    }
     if (
         count($existingPhotos)
         + count($submittedPhotos)
@@ -1300,16 +1306,12 @@ function llama_scoped_update_approve(
             $photos,
             $copiedPhotoPaths
         );
-    } else {
-        // Other target types keep their existing publication path.
-        moderation_attach_place_photos_transactional(
-            $db,
-            $placeId,
-            (int) $update['user_id'],
-            $photos,
-            '/uploads/place-updates/' . $updateId . '/',
-            $copiedPhotoPaths
+    } elseif ($scope === 'site' && $source === 'campsite_record') {
+        moderation_attach_site_update_photos_transactional(
+            $db,$placeId,$targetId,(int)$update['user_id'],$updateId,$photos,$copiedPhotoPaths
         );
+    } elseif ($photos) {
+        throw new RuntimeException('A saved canonical Site or Area is required to publish these photos.');
     }
 
     $reportPhotoPaths =

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/place-report.php';
+require_once __DIR__ . '/location-photo-policy.php';
 require_once __DIR__ . '/points.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/place-report/contact-links.php';
@@ -990,6 +991,9 @@ function llama_place_update_submit(
         );
 
 
+    if (count($submittedPhotos) > min(5,llama_location_gallery_room($db,$placeId,'place','place',$placeId))) {
+        throw new InvalidArgumentException('There is not enough room in the Place gallery for these photos.');
+    }
     if (
         !$proposed
         && !$submittedPhotos
@@ -1364,6 +1368,9 @@ function llama_place_update_resubmit(
         );
 
 
+    if (count($existingPhotos) + count($submittedPhotos) > min(5,llama_location_gallery_room($db,$placeId,'place','place',$placeId))) {
+        throw new InvalidArgumentException('There is not enough room in the Place gallery for these photos.');
+    }
     if (
         !$proposed
         && !$existingPhotos

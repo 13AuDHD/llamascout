@@ -1187,17 +1187,6 @@ function admin_resource_attach_staged_photos(
         throw new InvalidArgumentException('This Resource does not exist.');
     }
 
-    $existing = llama_resource_images($db, $resourceId);
-    $remaining = max(
-        0,
-        llama_location_gallery_photo_limit('resource') - count($existing)
-    );
-    if (count($photos) > $remaining) {
-        throw new InvalidArgumentException(
-            'This Resource has room for only ' . $remaining . ' more photos.'
-        );
-    }
-
     $committed = llama_photo_commit_stage(
         'admin-resource',
         $actorUserId,
@@ -1213,7 +1202,8 @@ function admin_resource_attach_staged_photos(
             $resourceId,
             (string) $photo['path'],
             trim((string) ($photo['alt'] ?? '')) ?: null,
-            $actorUserId
+            $actorUserId,
+            true
         );
     }
 
@@ -1242,27 +1232,13 @@ function admin_resource_add_photos(
         );
     }
 
-    $existing =
-        llama_resource_images(
-            $db,
-            $resourceId
-        );
-
-    $remaining =
-        llama_location_gallery_photo_limit('resource') - count($existing);
-
-    if ($remaining < 1) {
-        throw new InvalidArgumentException(
-            'This Resource already has the maximum of 10 photos.'
-        );
-    }
 
     $saved =
         llama_store_uploaded_photos(
             $files,
             $actorUserId,
             'resources',
-            $remaining
+            PHP_INT_MAX
         );
 
     $inserted = 0;
@@ -1290,7 +1266,8 @@ function admin_resource_add_photos(
                     $resource['name']
                     ?? 'Resource'
                 ),
-                $actorUserId
+                $actorUserId,
+                true
             );
 
             $inserted++;

@@ -1621,6 +1621,7 @@ function llama_place_report_submit_new_place(
             ?? '[]'
         );
 
+    llama_location_gallery_assert_room('place', 0, count($submittedPhotos));
     if ($submittedPhotos && $photoToken === '') {
         throw new InvalidArgumentException(
             'The photo upload session is missing. Please upload the photos again.'
@@ -1635,7 +1636,7 @@ function llama_place_report_submit_new_place(
         );
     }
     if (count($submittedSitePhotos) > llama_location_gallery_photo_limit('site')) {
-        throw new InvalidArgumentException('The first Site can have up to 10 photos.');
+        throw new InvalidArgumentException('The first Site can have up to 15 photos.');
     }
 
     llama_place_report_validate_new_place_minimum(
@@ -1919,11 +1920,11 @@ function llama_place_report_resubmit_new_place(
         throw new InvalidArgumentException('The first Site photo session is missing. Upload the Site photos again.');
     }
     if (count($keptSitePhotos) + count($submittedSitePhotos) > llama_location_gallery_photo_limit('site')) {
-        throw new InvalidArgumentException('The first Site can have up to 10 photos.');
+        throw new InvalidArgumentException('The first Site can have up to 15 photos.');
     }
 
     if (count($keptPhotos) + count($submittedPhotos) > llama_location_gallery_photo_limit('place')) {
-        throw new InvalidArgumentException('This Place can have up to 10 photos.');
+        throw new InvalidArgumentException('This Place can have up to 15 photos.');
     }
 
     llama_place_report_validate_new_place_minimum(

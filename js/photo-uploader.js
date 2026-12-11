@@ -63,7 +63,8 @@
         root.classList.add('llama-photo-uploader');
 
         const context = String(root.dataset.photoContext || '').trim();
-        const maxPhotos = Math.max(1, Number(root.dataset.photoMax || 5));
+        const readMaxPhotos = () => root.dataset.photoMax === 'unlimited' ? null : Math.max(0, Number(root.dataset.photoMax || 5));
+        let maxPhotos = readMaxPhotos();
         const csrfToken = String(root.dataset.photoCsrf || '').trim();
         const endpoint = String(
             root.dataset.photoEndpoint || '/photo-upload.php'
@@ -135,7 +136,7 @@
                         class="llama-photo-count"
                         data-photo-count
                     >
-                        0 of ${maxPhotos}
+                        ${maxPhotos === null ? '0 selected' : `0 of ${maxPhotos}`}
                     </span>
                 </div>
 
@@ -162,7 +163,7 @@
 
                         <small>
                             Tap to choose files or drop photos here.
-                            Up to ${maxPhotos} photos, 15 MB each.
+                            <span data-photo-limit-label>${maxPhotos === null ? 'No gallery photo limit' : `Up to ${maxPhotos} photos`}, 15 MB each.</span>
                         </small>
                     </span>
                 </label>
@@ -809,7 +810,7 @@
             syncHidden();
 
             count.textContent =
-                `${photos.length} of ${maxPhotos}`;
+                maxPhotos === null ? `${photos.length} selected` : `${photos.length} of ${maxPhotos}`;
 
             empty.hidden =
                 photos.length > 0;
@@ -1081,7 +1082,7 @@
             }
 
             if (
-                photos.length +
+                maxPhotos !== null && photos.length +
                 selected.length >
                 maxPhotos
             ) {
@@ -1170,6 +1171,13 @@
             }
         };
 
+        root.addEventListener('llama:photo-capacity-changed', () => {
+            maxPhotos = readMaxPhotos();
+            count.textContent = maxPhotos === null ? photos.length+' selected' : photos.length+' of '+maxPhotos;
+            const label = root.querySelector('[data-photo-limit-label]');
+            if (label) label.textContent = maxPhotos === 0 ? 'This gallery has no room for additional contributor photos.' : 'Up to '+maxPhotos+' photos, 15 MB each.';
+            if (maxPhotos !== null && photos.length > maxPhotos) setStatus('Remove staged photos before submitting to this gallery.',true);
+        });
         fileInput.addEventListener(
             'change',
             () => uploadFiles(
@@ -1230,6 +1238,11 @@
         form.addEventListener(
             'submit',
             (event) => {
+                if (maxPhotos !== null && photos.length > maxPhotos) {
+                    event.preventDefault();
+                    setStatus('Remove staged photos to fit the available gallery space.', true);
+                    return;
+                }
                 if (busy) {
                     event.preventDefault();
 

@@ -59,7 +59,7 @@ $placeNotes = admin_place_notes($db, $placeId);
 $placeAuditHistory = admin_place_audit_history($db, $placeId);
 $llamaScouted = admin_place_llama_scouted_state($db, $placeId);
 $operationalCounts = admin_place_operational_counts($db, $placeId);
-$remainingPhotos = max(0, llama_location_gallery_photo_limit('place') - count($images));
+
 $siteIdentityState =
     llama_place_site_identity_normalize_place(
         $db,
@@ -203,7 +203,7 @@ $adminPlacePhotoTargets[
     'source' => 'place',
     'id' => $placeId,
     'supported' => true,
-    'max' => llama_location_gallery_photo_limit('place'),
+    'max' => null,
     'photos' =>
         $serializePhotos(
             $images
@@ -254,7 +254,7 @@ foreach ($adminPlaceAreas as $area) {
         'source' => $source,
         'id' => $scopeId,
         'supported' => true,
-        'max' => 10,
+        'max' => null,
         'photos' =>
             $serializePhotos(
                 admin_place_report_target_images(
@@ -283,7 +283,7 @@ foreach ($adminPlaceCampsites as $site) {
         'source' => 'campsite_record',
         'id' => $siteId,
         'supported' => true,
-        'max' => llama_location_gallery_photo_limit('site'),
+        'max' => null,
         'photos' => $serializePhotos($siteGalleries[$siteId] ?? []),
     ];
 }
@@ -341,7 +341,7 @@ $placeReportShowLocate = true;
 $placeReportShowNameSuggestion = true;
 $placeReportPhotoEndpoint = '/photo-upload.php';
 $placeReportPhotoCsrf = llama_photo_csrf_token();
-$placeReportPhotoMax = 10;
+$placeReportPhotoMax = 'unlimited';
 $placeReportPhotoTitle = 'Place photos';
 $placeReportPhotoHelp = 'Add photos to the selected Place, Resource, or Site.';
 ?>

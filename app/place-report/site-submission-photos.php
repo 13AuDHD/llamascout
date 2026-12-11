@@ -14,7 +14,7 @@ function llama_place_report_first_site_photos(array $data, int $submissionId): a
     $photos = $data['site_photos'] ?? [];
     if (!is_array($photos) || !array_is_list($photos)
         || count($photos) > llama_location_gallery_photo_limit('site')) {
-        throw new InvalidArgumentException('First Site photos must be a list of up to 10.');
+        throw new InvalidArgumentException('First Site photos must be a list of up to 15.');
     }
 
     $prefix = '/uploads/place-submissions/' . $submissionId . '/site-photos/';

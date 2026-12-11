@@ -37,8 +37,8 @@ function llama_photo_contexts(): array
         'add-site' => ['max' => llama_location_gallery_photo_limit('site'), 'label' => 'First Site photos'],
         'update-place' => ['max' => 5, 'label' => 'Update photos'],
         'place-report' => ['max' => 5, 'label' => 'Report photos'],
-        'admin-place' => ['max' => llama_location_gallery_photo_limit('place'), 'label' => 'Admin Place and Site photos'],
-        'admin-resource' => ['max' => llama_location_gallery_photo_limit('resource'), 'label' => 'Resource photos'],
+        'admin-place' => ['max' => null, 'label' => 'Admin Place and Site photos'],
+        'admin-resource' => ['max' => null, 'label' => 'Resource photos'],
         'add-resource' => ['max' => llama_location_gallery_photo_limit('resource'), 'label' => 'New Resource photos'],
         'update-resource' => ['max' => llama_location_gallery_photo_limit('resource'), 'label' => 'Resource update photos'],
         'profile-images' => ['max' => 5, 'label' => 'Profile images'],
@@ -416,9 +416,12 @@ function llama_photo_stage_upload(
         throw new InvalidArgumentException('Choose at least one photo.');
     }
 
-    $maxPhotos = (int) $config['max'];
+    $maxPhotos = $config['max'];
+    if ($maxPhotos === null && !llama_photo_context_allowed($context, $userId)) {
+        throw new InvalidArgumentException('Admin photo permission required.');
+    }
 
-    if (count($existing) + count($uploads) > $maxPhotos) {
+    if ($maxPhotos !== null && count($existing) + count($uploads) > $maxPhotos) {
         throw new InvalidArgumentException(
             'You can include up to ' . $maxPhotos . ' photos here.'
         );

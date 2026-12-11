@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/location-photo-policy.php';
 require_once __DIR__ . '/badge-eligibility.php';
 
 /* =========================================================
@@ -485,9 +486,9 @@ function moderation_attach_place_photos_transactional(
         $placeId
     ]);
 
-    $hasAnyImage =
-        ((int) $existingStmt->fetchColumn())
-        > 0;
+    $existingCount = (int) $existingStmt->fetchColumn();
+    llama_location_gallery_assert_room('place', $existingCount, count($photos));
+    $hasAnyImage = $existingCount > 0;
 
     $expectedCount =
         count(
@@ -618,6 +619,7 @@ function moderation_attach_area_photos_transactional(
         throw new RuntimeException('Area photo approval requires an active transaction.');
     }
     llama_report_verified_target($db, $placeId, 'area', 'map_feature', $areaId);
+    llama_location_gallery_assert_room('area', count(llama_place_area_images($db, $placeId, $areaId)), count($photos));
     $newPaths = [];
     $prefix = '/uploads/place-updates/' . $updateId . '/';
     foreach ($photos as $photo) {
@@ -705,7 +707,9 @@ function moderation_attach_place_photos(
         'SELECT COUNT(*) FROM place_images WHERE place_id = ?'
     );
     $existingStmt->execute([$placeId]);
-    $hasAnyImage = ((int) $existingStmt->fetchColumn()) > 0;
+    $existingCount = (int) $existingStmt->fetchColumn();
+    llama_location_gallery_assert_room('place', $existingCount, count($photos));
+    $hasAnyImage = $existingCount > 0;
 
     $added = 0;
 
@@ -1120,7 +1124,7 @@ function moderation_attach_first_site_photos_transactional(
     $photos = llama_place_report_first_site_photos(['site_photos' => $photos], $submissionId);
     if (count(llama_place_campsite_images($db, $placeId, $siteId)) + count($photos)
         > llama_location_gallery_photo_limit('site')) {
-        throw new RuntimeException('The first Site would exceed its 10-photo gallery.');
+        throw new RuntimeException('The first Site would exceed its 15-photo gallery.');
     }
     $newPaths = [];
     foreach ($photos as $photo) {
@@ -1711,5 +1715,29 @@ function moderation_set_report_status(
         if (!$exists->fetchColumn()) {
             throw new RuntimeException('The Place report could not be found.');
         }
+    }
+}
+
+
+/** Site update evidence stays in the Site gallery, not its parent Place. */
+function moderation_attach_site_update_photos_transactional(
+    PDO $db, int $placeId, int $siteId, int $contributorId, int $updateId,
+    array $photos, array &$copiedPaths
+): void {
+    if (!$db->inTransaction()) throw new RuntimeException('Site photo approval requires a transaction.');
+    if (!$photos) return;
+    require_once __DIR__ . '/place-campsite-media.php';
+    llama_report_verified_target($db,$placeId,'site','campsite_record',$siteId);
+    llama_location_gallery_assert_room('site',count(llama_place_campsite_images($db,$placeId,$siteId)),count($photos));
+    foreach ($photos as $photo) {
+        $path = is_array($photo) ? moderation_photo_path($photo) : '';
+        if ($path === '' || !str_starts_with($path,'/uploads/place-updates/'.$updateId.'/')) {
+            throw new RuntimeException('Invalid Site update photo. Approval was cancelled.');
+        }
+        $copy = moderation_copy_photo_file($path,'/uploads/places/'.$placeId.'/sites/'.$siteId,(string)($photo['filename']??''));
+        if ($copy === null) throw new RuntimeException('Site update photo is missing. Approval was cancelled.');
+        $copiedPaths[]=$copy;
+        llama_place_campsite_image_insert($db,$placeId,$siteId,$copy,trim((string)($photo['alt']??'')) ?: null,
+            trim((string)($photo['caption']??'')) ?: null,$contributorId,'Llama Scout');
     }
 }

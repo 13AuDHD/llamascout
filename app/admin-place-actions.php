@@ -51,6 +51,30 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         return ['notice' => $notice, 'error' => $error, 'action' => $action];
     }
 
+    if ($action === 'promote-site-photo') {
+        try {
+            $result = admin_place_promote_site_photo($db,$actorUserId,$placeId,
+                (int)($_POST['site_id']??0),(int)($_POST['image_id']??0));
+            $serialize = static fn(array $image): array => [
+                'id'=>(int)$image['id'],'src'=>(string)$image['src'],
+                'url'=>admin_place_photo_url($image),'alt'=>(string)($image['alt_text']??''),
+                'sort_order'=>(int)$image['sort_order'],'is_featured'=>(int)$image['is_featured'],
+            ];
+            admin_place_background_save_respond(200, [
+                'success'=>true,'message'=>'Site photo promoted to Place Hero.',
+                'uploaded_by'=>$result['uploaded_by'],
+                'place_gallery'=>array_map($serialize,admin_place_images($db,$placeId)),
+                'site_gallery'=>array_map($serialize,llama_place_campsite_images($db,$placeId,(int)$_POST['site_id'])),
+                'csrf_token'=>moderation_csrf_token(),
+            ]);
+        } catch (Throwable $e) {
+            admin_place_background_save_respond(422, [
+                'success'=>false,'message'=>$e instanceof PDOException
+                    ? 'Photo promotion failed. No changes were saved.' : $e->getMessage(),
+            ]);
+        }
+    }
+
     if (in_array($action,['preview-site-inventory','import-site-inventory'],true)) {
         require_once __DIR__.'/site-inventory-import.php';
         $rv=(string)($_POST['inventory_rv']??'');

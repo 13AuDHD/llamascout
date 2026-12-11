@@ -870,6 +870,12 @@
             for (const control of panel.querySelectorAll('input,select,textarea,button')) control.disabled = bulk;
         }
 
+        const photoUploader = form?.querySelector('[data-photo-dynamic-cap]');
+        if (photoUploader && Number.isInteger(t.photo_remaining)) {
+            photoUploader.dataset.photoMax = String(t.photo_remaining);
+            photoUploader.dispatchEvent(new CustomEvent('llama:photo-capacity-changed'));
+        }
+
         placeFields.hidden = scoped;
         scopedFields.hidden = !scoped;
         if (switched) {

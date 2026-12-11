@@ -786,7 +786,7 @@ function llama_place_draft_save(PDO $db, int $userId, int $draftId, array $input
             );
         }
         if (count($savedSitePhotos) > llama_location_gallery_photo_limit('site')) {
-            throw new InvalidArgumentException('The first Site has more than 10 draft photos.');
+            throw new InvalidArgumentException('The first Site has more than 15 draft photos.');
         }
         $formData['_draft_site_photos'] = $savedSitePhotos;
         $photosJson = json_encode(

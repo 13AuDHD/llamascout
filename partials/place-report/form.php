@@ -96,14 +96,8 @@ $placeReportPhotoCsrf =
         ?? ''
     );
 
-$placeReportPhotoMax =
-    max(
-        1,
-        (int) (
-            $placeReportPhotoMax
-            ?? 10
-        )
-    );
+$placeReportPhotoMax = ($placeReportPhotoMax ?? null) === 'unlimited' && $placeReportMode === 'moderator'
+    ? 'unlimited' : max(0, (int) ($placeReportPhotoMax ?? llama_location_gallery_photo_limit('place')));
 
 $placeReportPhotoTitle =
     (string) (
@@ -1716,7 +1710,7 @@ if ($placeReportShowPhotos):
             <?php if (count((array) ($placeReportExistingSitePhotos ?? [])) < 10): ?>
             <div data-photo-uploader
                  data-photo-context="add-site"
-                 data-photo-max="<?= 10 - count((array) ($placeReportExistingSitePhotos ?? [])) ?>"
+                 data-photo-max="<?= max(0, llama_location_gallery_photo_limit('site') - count((array) ($placeReportExistingSitePhotos ?? []))) ?>"
                  data-photo-token-field="site_photo_stage_token"
                  data-photo-field="site_photos_json"
                  data-photo-csrf="<?= $e($placeReportPhotoCsrf) ?>"
