@@ -545,6 +545,9 @@ require __DIR__ . '/_header.php';
                 </form>
             <?php endif; ?>
 
+            <?php if (!empty($placeId)): ?>
+                <a class="admin-button is-secondary" href="/ridb-import.php?view=coverage&amp;id=<?= rawurlencode($facilityId) ?>">Extraction coverage</a>
+            <?php endif; ?>
             <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicate Places</a>
             <?php if (!empty($duplicateGroups)): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites</a><?php endif; ?>
 
