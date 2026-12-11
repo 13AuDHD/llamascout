@@ -81,14 +81,16 @@ try {
             try {
                 if (!preg_match('/^[0-9]{1,20}$/D',$selectedCampsiteId))
                     throw new RuntimeException('Invalid source identifier.');
+                $currentInventory=($_POST['policy']??'')==='current_prefix';
+                if ($currentInventory && ($_POST['confirm_current_inventory']??'')!=='1') throw new RuntimeException('Confirm the current listing policy first.');
                 if ($action === 'reconciliation_preview') {
-                    $plan=llama_ridb_site_source_plan(db(),$ridbDb,$facilityId,$selectedCampsiteId);
+                    $plan=llama_ridb_site_source_plan(db(),$ridbDb,$facilityId,$selectedCampsiteId,$currentInventory);
                     $result=llama_ridb_reconciliation_ready($plan);
                 } else {
                     if (($_POST['confirm_physical_site']??'')!=='1')
                         throw new RuntimeException('Confirm the selected merges first.');
                     $result=['target'=>llama_ridb_site_source_confirm(db(),$ridbDb,$facilityId,$selectedCampsiteId,
-                        (string)($_POST['source_fingerprint']??''),(int)($adminUser['id']??0),true)];
+                        (string)($_POST['source_fingerprint']??''),(int)($adminUser['id']??0),true,$currentInventory)];
                 }
                 echo json_encode(['success'=>true]+$result,JSON_THROW_ON_ERROR);
             } catch (Throwable $e) {
