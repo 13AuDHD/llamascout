@@ -1160,10 +1160,15 @@ require __DIR__ . '/_header.php';
             <p><strong>Keep Site #<?= (int)$sourceReview['target'] ?>.</strong>
                 Merge and remove duplicate Site IDs <?= moderation_e(implode(', ', $sourceReview['merge']['donors'])) ?>.
                 Compatible facts, photos and source features will move to the retained Site.
+                No photo is deleted.
                 If you want to keep a different Site, open its source record's Review source group instead.</p>
         <?php endif; ?>
+        <?php if ($sourceReview['number_alias'] ?? false): ?>
+            <p>Numbered Site aliases: all source coordinates are within <?= moderation_e(number_format($sourceReview['max_distance_m'],2)) ?> metres of each other.
+                Check that the records represent the same physical Site, not separate units.</p>
+        <?php endif; ?>
         <div class="admin-table-wrap"><table class="admin-table">
-            <thead><tr><th>RIDB ID</th><th>Site</th><th>Loop</th><th>Type</th><th>Coordinates</th></tr></thead>
+            <thead><tr><th>RIDB ID</th><th>Site</th><th>Loop</th><th>Type</th><th>Coordinates</th><th>Existing photos</th></tr></thead>
             <tbody>
             <?php foreach ($sourceReview['group'] as $key=>$raw): ?>
                 <?php $point = $sourceReview['snapshots'][$key]['payload']['identity']; ?>
@@ -1171,7 +1176,13 @@ require __DIR__ . '/_header.php';
                     <td><?= moderation_e(llama_ridb_site_identity_value($raw,['CampsiteName','campsiteName'])) ?></td>
                     <td><?= moderation_e(llama_ridb_site_source_loop($raw)) ?></td>
                     <td><?= moderation_e((string)($point['raw_site_type'] ?? '')) ?></td>
-                    <td><?= moderation_e(isset($point['latitude'],$point['longitude']) ? $point['latitude'].', '.$point['longitude'] : 'Not supplied') ?></td></tr>
+                    <td><?= moderation_e(isset($point['latitude'],$point['longitude']) ? $point['latitude'].', '.$point['longitude'] : 'Not supplied') ?></td>
+                    <?php $owner = $sourceReview['owners'][$key] ?? null; ?>
+                    <td><?= $owner === null ? 'Not imported' : (int)count($sourceReview['merge']['related'][$owner]['place_campsite_images'] ?? []) ?>
+                        <?php if ($owner !== null): ?>
+                        <a href="/place.php?id=<?= (int)$sourceReview['place_id'] ?>&amp;site_id=<?= (int)$owner ?>#photos" target="_blank" rel="noopener">View Site #<?= (int)$owner ?></a>
+                        <?php endif; ?>
+                    </td></tr>
             <?php endforeach; ?>
             </tbody>
         </table></div>
