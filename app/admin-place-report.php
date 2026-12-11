@@ -628,37 +628,7 @@ function admin_place_add_photos_in_report_transaction(
             $target
         );
 
-    $limit = $scope === 'area'
-        ? 10
-        : llama_location_gallery_photo_limit($scope);
-
-    $remaining =
-        max(
-            0,
-            $limit - count($existing)
-        );
-
-    if ($remaining < 1) {
-        throw new RuntimeException(
-            match ($scope) {
-                'site' =>
-                    'This Site already has the maximum of 10 photos.',
-                'area' =>
-                    'This Area already has the maximum of 10 photos.',
-                default =>
-                    'This Place already has the maximum of 10 photos.',
-            }
-        );
-    }
-
-    if (count($photos) > $remaining) {
-        throw new RuntimeException(
-            'You can add only '
-            . $remaining
-            . ' more photos here.'
-        );
-    }
-
+    // The authenticated Admin editor has no gallery count cap.
     if ($scope === 'site') {
         $campsiteId =
             (int) (
