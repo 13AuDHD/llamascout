@@ -92,7 +92,7 @@ function llama_ridb_answer_coverage(PDO $db,PDO $cache,int $placeId,string $faci
     $siteCount=0;$baselineCount=0;$overrideCount=0;$invalidCount=0;
     $localById=[];
     foreach ($catalog as $site) {
-        if (strtolower($site['source_provider'])!=='ridb') continue;
+        if (!in_array(strtolower(trim((string)$site['source_provider'])),['ridb','recreation.gov / ridb'],true)) continue;
         $id=(int)$site['scope_id'];$localById[$id]=$site;$siteCount++;
         foreach ($site['form_values'] as $key=>$value) {
             $field=$fields[$key]??null;
