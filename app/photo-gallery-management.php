@@ -16,7 +16,7 @@ function llama_photo_gallery_validate_snapshot(
     if ($raw === '') {
         return null;
     }
-    if (strlen($raw) > 65536) {
+    if (strlen($raw) > max(65536, count($existingImages) * 4096 + 1024)) {
         throw new InvalidArgumentException('Photo gallery changes are too large.');
     }
     $payload = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
