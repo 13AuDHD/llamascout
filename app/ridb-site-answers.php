@@ -91,6 +91,31 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
     $nameKey=llama_ridb_normalization_key($name);
     $canonical=llama_ridb_normalization_match($name)['canonical']??'';
     $bool=llama_ridb_site_answer_value('bool',$raw);
+    // Only exact endpoints of the approved 0–5 shade scale are established
+    // by these categorical source values. Partial/yes has no exact rating.
+    if ($canonical==='shade') {
+        $shade=match(llama_ridb_normalization_key($raw)) {
+            'NONE','NO SHADE','NO','UNSHADED'=>'0',
+            'FULL','FULL SHADE','HEAVY','HEAVY SHADE'=>'5',
+            default=>null,
+        };
+        return ['site_shade'=>$shade];
+    }
+    // An official ADA designation is separate from these physical details.
+    // Generic Accessibility, Privacy and Quiet Area descriptions are not
+    // evidence for any particular mobility or day/night sensory answer.
+    $physical=match($nameKey) {
+        'WHEELCHAIR FRIENDLY','WHEELCHAIR ACCESSIBLE'=>'wheelchair_friendly',
+        'OUTDOOR MOBILITY DEVICE FRIENDLY','OUTDOOR MOBILITY DEVICE ACCESSIBLE'=>'mobility_device_friendly',
+        'FLAT WALKING SURFACE'=>'flat_walking_surface',
+        'STEP FREE ACCESS'=>'step_free_access',
+        'ACCESSIBLE TOILET AT SITE','SITE ACCESSIBLE TOILET'=>'accessible_toilet',
+        default=>null,
+    };
+    if ($physical!==null) return [$physical=>$bool];
+    if (in_array($nameKey,['WALKING DISTANCE FROM VEHICLE','WALKING DISTANCE FROM PARKED VEHICLE'],true)) {
+        return ['walking_distance_from_vehicle'=>llama_ridb_site_walking_distance($raw)];
+    }
     if ($canonical==='checkin_time' || $canonical==='checkout_time') {
         $time=llama_ridb_site_answer_value('time',$raw);
         return $canonical==='checkin_time'
@@ -197,7 +222,9 @@ function llama_ridb_site_feature_answer_keys(): array
         'amenity_grill','amenity_bear_box','amenity_lantern_post','site_potable_water',
         'site_lake_access','site_river_access','site_trail_access',
         'pets_allowed','campfire_allowed','food_storage_required','check_in_required','check_in_begins',
-        'check_out_required','checkout_ends','site_reservation_method'];
+        'check_out_required','checkout_ends','site_reservation_method',
+        'site_shade','wheelchair_friendly','mobility_device_friendly','flat_walking_surface',
+        'step_free_access','accessible_toilet','walking_distance_from_vehicle'];
 }
 
 function llama_ridb_site_feature_answers(array $site): array
@@ -223,6 +250,16 @@ function llama_ridb_site_feature_answers(array $site): array
         }
         if (!$found && in_array(strtolower(trim((string)($site['source_provider']??''))),['ridb','recreation.gov / ridb'],true)
             && trim((string)($site[$key]??''))!=='') $attrs[]=['attribute_name'=>$name,'attribute_value'=>$site[$key]];
+    }
+    // Older imports retained shade in a dedicated source-value column.
+    // Original attributes, when present, take precedence over that summary.
+    $hasShade=false;
+    foreach ($attrs as $attr) {
+        if ((llama_ridb_normalization_match($attr['attribute_name'])['canonical']??'')==='shade') { $hasShade=true; break; }
+    }
+    if (!$hasShade && in_array(strtolower(trim((string)($site['source_provider']??''))),['ridb','recreation.gov / ridb'],true)
+        && trim((string)($site['shade_source_value']??''))!=='') {
+        $attrs[]=['attribute_name'=>'Shade','attribute_value'=>$site['shade_source_value']];
     }
     $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>[]]]);
     $keys=array_fill_keys(llama_ridb_site_feature_answer_keys(),true);
@@ -304,4 +341,24 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
     $result['observed']=array_keys(array_filter($evidence));
     $result['service']=$result['electric']==='0'?'none':($result['electric']==='1'?$consensus($services):null);
     return $result;
+}
+
+
+/** Only explicit vehicle-to-Site distance, with a stated unit. Do not
+ * reinterpret hike length, driveway length, or proximity to water. */
+function llama_ridb_site_walking_distance(string $raw): ?string
+{
+    $text=strtolower(trim($raw));
+    if (in_array($text,['at vehicle','beside vehicle','at / beside vehicle'],true)) return 'at-vehicle';
+    if (!preg_match('/^(\d+(?:\.\d+)?)\s*(ft\.?|feet|foot|m|meters?|metres?)$/D',$text,$m)) return null;
+    $feet=(float)$m[1]*(in_array($m[2],['ft','ft.','feet','foot'],true)?1:1/0.3048);
+    if (!is_finite($feet)) return null;
+    return match(true) {
+        $feet===0.0=>'at-vehicle',
+        $feet<50=>'under-50-ft',
+        $feet<100=>'50-100-ft',
+        $feet<250=>'100-250-ft',
+        $feet<500=>'250-500-ft',
+        default=>'500-plus-ft',
+    };
 }
