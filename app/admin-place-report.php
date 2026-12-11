@@ -1289,3 +1289,74 @@ function admin_place_save_report_metadata(PDO $db, int $placeId, array $place, a
     $params[] = $placeId;
     $db->prepare('UPDATE places SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
 }
+
+
+/** Promote an existing Site gallery image to the parent Place and make it Hero.
+ * Keep the permanent file path and the original uploader; immutable reports
+ * continue to point to the same evidence. This is not a new upload.
+ */
+function admin_place_promote_site_photo(PDO $db, int $actor, int $placeId, int $siteId, int $photoId): array
+{
+    if ($db->inTransaction() || min($actor, $placeId, $siteId, $photoId) < 1) {
+        throw new InvalidArgumentException('Choose a valid saved Site photo.');
+    }
+    require_once __DIR__ . '/nps-photo-policy.php';
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $lock = $db->prepare('SELECT id FROM place_campsites WHERE id=? AND place_id=? AND is_active=1 FOR UPDATE');
+        $lock->execute([$siteId, $placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Site not found on this Place.');
+        $q = $db->prepare('SELECT * FROM place_campsite_images WHERE id=? AND campsite_id=? AND place_id=? FOR UPDATE');
+        $q->execute([$photoId, $siteId, $placeId]);
+        $photo = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$photo) throw new InvalidArgumentException('Site photo not found. Reload the gallery.');
+        $src = trim((string)$photo['src']);
+        if ($src === '') throw new InvalidArgumentException('This photo has no image path.');
+        $q = $db->prepare('SELECT id FROM place_images WHERE place_id=? AND src=? FOR UPDATE');
+        $q->execute([$placeId, $src]);
+        if ($q->fetchColumn()) throw new InvalidArgumentException('This photo is already in the Place gallery.');
+        $credit = trim((string)($photo['source_credit'] ?? ''));
+        $caption = trim((string)($photo['caption'] ?? ''));
+        $url = trim((string)($photo['source_url'] ?? ''));
+        $hasAttribution = llama_place_photo_attribution_ready($db);
+        if (!$hasAttribution && ($credit !== '' || $caption !== '' || $url !== '')) {
+            throw new RuntimeException('Place photo attribution storage is required to preserve this photo’s metadata.');
+        }
+        // Shift existing images in gallery order, then insert the new hero.
+        $q = $db->prepare('SELECT id FROM place_images WHERE place_id=? ORDER BY is_featured DESC,sort_order,id FOR UPDATE');
+        $q->execute([$placeId]);
+        $ids = $q->fetchAll(PDO::FETCH_COLUMN);
+        $update = $db->prepare('UPDATE place_images SET is_featured=0,sort_order=? WHERE id=? AND place_id=?');
+        foreach ($ids as $i => $id) $update->execute([$i+1, $id, $placeId]);
+        $fields = 'place_id,src,alt_text,is_featured,sort_order,uploaded_by';
+        $args = [$placeId,$src,$photo['alt_text'],1,0,$photo['uploaded_by']];
+        if ($hasAttribution) {
+            $fields .= ',photo_credit,photo_caption,photo_source_url';
+            array_push($args,$credit ?: null,$caption ?: null,$url ?: null);
+        }
+        $q = $db->prepare('INSERT INTO place_images ('.$fields.') VALUES ('.implode(',',array_fill(0,count($args),'?')).')');
+        $q->execute($args);
+        $newId = (int)$db->lastInsertId();
+        $q = $db->prepare('DELETE FROM place_campsite_images WHERE id=? AND campsite_id=? AND place_id=?');
+        $q->execute([$photoId,$siteId,$placeId]);
+        if ($q->rowCount() !== 1) throw new RuntimeException('Site photo changed during promotion.');
+        $q = $db->prepare('SELECT id FROM place_campsite_images WHERE place_id=? AND campsite_id=? ORDER BY is_featured DESC,sort_order,id FOR UPDATE');
+        $q->execute([$placeId,$siteId]);
+        $ids = $q->fetchAll(PDO::FETCH_COLUMN);
+        $update = $db->prepare('UPDATE place_campsite_images SET is_featured=?,sort_order=? WHERE id=? AND place_id=? AND campsite_id=?');
+        foreach ($ids as $i => $id) $update->execute([$i===0?1:0,$i,$id,$placeId,$siteId]);
+        admin_users_audit($db,$actor,null,'place.site_photo_promoted','Promoted Site photo to Place Hero.',[
+            'place_id'=>$placeId,'site_id'=>$siteId,'site_photo_id'=>$photoId,'place_photo_id'=>$newId,
+            'uploaded_by'=>$photo['uploaded_by'],'source_provider'=>$photo['source_provider']??null,
+            'source_external_id'=>$photo['source_external_id']??null,'source_updated_at'=>$photo['source_updated_at']??null
+        ]);
+        $db->commit();
+        return ['id'=>$newId,'uploaded_by'=>(int)($photo['uploaded_by']??0)];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
