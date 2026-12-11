@@ -30,12 +30,10 @@ function llama_ridb_site_number_evidence(string $name, string $loop): ?array
     if (!preg_match('/^([a-z])?\s*([0-9]+)(?:\s+electric)?$/D', $raw, $m)) return null;
     $prefix = $m[1] ?? '';
     $number = ltrim($m[2], '0') ?: '0';
-    // A prefix alone does not establish a loop: preserve it as an unresolved
-    // candidate rather than silently assign the record to that loop.
+    // A prefix alone does not establish a loop. Without an explicit lettered
+    // loop, keep the complete identifier (A24 and B24 are distinct labels).
+    // Never strip a prefix or assign a guessed loop to such a record.
     if (!preg_match('/^[a-z]$/D', $key)) {
-        // Do not reinterpret ordinary prefixed labels in named loops.
-        // Missing-loop prefixes are unresolved, not assigned a guessed loop.
-        if ($prefix !== '' && $key === '') return ['label'=>$number,'loop_key'=>'','ambiguous'=>true];
         if ($prefix === '' && str_ends_with($raw,' electric')) return ['label'=>$number,'loop_key'=>'','ambiguous'=>true];
         return null;
     }
