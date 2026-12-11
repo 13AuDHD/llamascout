@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/place-report.php';
-require_once dirname(__DIR__) . '/ridb-normalization.php';
+require_once dirname(__DIR__) . '/ridb-site-answers.php';
 
 function llama_place_report_campsite_feature_value(array $site, string $key): mixed
 {
@@ -386,6 +386,13 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         && preg_match('/-?\d+(?:\.\d+)?/', (string) $hike, $match) === 1
     ) {
         $values['hike_in_distance_feet'] = $match[0];
+    }
+
+    // Existing and newly imported feature rows become target-local answers.
+    // No additional report, research run, cache download or write is required.
+    $extracted = llama_ridb_site_feature_answers($site);
+    foreach ($extracted['facts'] as $key=>$fact) {
+        $values[$key] = $fact['value'];
     }
 
     return $values;
