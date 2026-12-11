@@ -108,7 +108,7 @@ $placeReportPhotoTitle =
 $placeReportPhotoHelp =
     (string) (
         $placeReportPhotoHelp
-        ?? 'Add up to 10 current photos. Signs, gates, washouts, road conditions, parking areas, and obstructions are especially useful. Location metadata is removed before permanent storage.'
+        ?? 'Add up to 15 current photos. Signs, gates, washouts, road conditions, parking areas, and obstructions are especially useful. Location metadata is removed before permanent storage.'
     );
 
 
@@ -1573,7 +1573,35 @@ if ($placeReportShowPhotos):
         <div class="contribution-section-body">
 
 
-            <?php if (
+            <?php if ($placeReportPhotoContext === 'admin-place' && isset($adminPlacePhotoTargets)): ?>
+                <?php
+                $initialPhotoOwner = in_array((string) ($_GET['mode'] ?? ''), ['facility','area'], true)
+                    ? 'area:' . (string) ($selectedFacility ?? '')
+                    : (!empty($placeReportSelectedSite) ? 'site:' . $placeReportSelectedSite : 'place:place:' . $placeId);
+                $initialGallery = $adminPlacePhotoTargets[$initialPhotoOwner] ?? null;
+                $initialImages = (array) ($initialGallery['photos'] ?? []);
+                ?>
+                <div class="add-place-existing-photos" data-admin-existing-gallery>
+                    <strong>Photos already attached (<?= count($initialImages) ?>)</strong>
+                    <p data-admin-photo-target-help><?= $e($initialGallery
+                        ? 'Showing photos attached to ' . $initialGallery['label'] . '.'
+                        : 'Choose one saved Site or Resource to see its photos.') ?></p>
+                    <div class="add-place-existing-photo-grid admin-photo-gallery" data-admin-existing-photo-grid>
+                        <?php foreach ($initialImages as $index => $photo): ?>
+                            <article class="add-place-existing-photo admin-attached-photo">
+                                <div class="admin-attached-photo-preview">
+                                    <img src="<?= $e($photo['url']) ?>" alt="<?= $e($photo['alt']) ?>"
+                                         loading="<?= $index < 12 ? 'eager' : 'lazy' ?>" draggable="false">
+                                    <?php if ($index === 0): ?><span class="admin-attached-photo-hero">Hero</span><?php endif; ?>
+                                </div>
+                                <?php if ($photo['url'] !== ''): ?>
+                                    <a href="<?= $e($photo['url']) ?>" target="_blank" rel="noopener noreferrer">View photo</a>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            <?php elseif (
                 $placeReportExistingPhotos
             ): ?>
 
@@ -1695,7 +1723,7 @@ if ($placeReportShowPhotos):
         <div class="contribution-section-body">
             <p>Photos here belong to the first Site on this Place, not the Place gallery.
                They will follow the first Site through review and publication.
-               Up to 10 photos. The Place still needs its own current photo.</p>
+               Up to 15 photos. The Place still needs its own current photo.</p>
             <?php foreach ((array) ($placeReportExistingSitePhotos ?? []) as $sitePhoto): ?>
                 <?php $sitePhotoPath = llama_place_report_photo_path($sitePhoto); ?>
                 <?php if ($sitePhotoPath !== ''): ?>
@@ -1707,7 +1735,7 @@ if ($placeReportShowPhotos):
                     </label>
                 <?php endif; ?>
             <?php endforeach; ?>
-            <?php if (count((array) ($placeReportExistingSitePhotos ?? [])) < 10): ?>
+            <?php if (count((array) ($placeReportExistingSitePhotos ?? [])) < llama_location_gallery_photo_limit('site')): ?>
             <div data-photo-uploader
                  data-photo-context="add-site"
                  data-photo-max="<?= max(0, llama_location_gallery_photo_limit('site') - count((array) ($placeReportExistingSitePhotos ?? []))) ?>"
