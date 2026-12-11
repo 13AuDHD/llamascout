@@ -3169,7 +3169,8 @@ $check('RIDB coverage verifies canonical answers rather than counting cached att
         if (($candidate['type']??'')==='rating') { $rating=$candidate;break; }
     }
     $assert(is_array($rating),'An approved rating question exists');
-    $assert(llama_ridb_coverage_value($rating,'0')['state']==='answered','Zero is a valid rating answer');
+    $min=(string)llama_place_report_rating_min();
+    $assert(llama_ridb_coverage_value($rating,$min)['state']==='answered','Minimum rating on the configured scale is a valid answer');
 });
 
 $check('RIDB capacity and hookups use exact source consensus and equipment permissions', static function () use ($assert): void {
