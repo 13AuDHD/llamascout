@@ -2289,12 +2289,12 @@ $check('Research Scout individual RIDB facts preserve target identity and reject
     foreach (['amenity_fire_ring','parking_surface','hookup_electric_service','tent_pad','site_width_feet'] as $key) {
         $assert(!isset($facts[$key]),'Conflicting or ambiguous structured fact must be omitted: '.$key);
     }
-    $assert(llama_research_individual_value('feet','12 m') === null
-        && llama_research_individual_value('electric','20/50 amp') === null
-        && llama_research_individual_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
-    $assert(llama_research_individual_value('electric','30 amp') === '30a'
-        && llama_research_individual_value('electric','30/50 amp') === '30-50a'
-        && llama_research_individual_value('electric','20, 30, 50 amps') === '20-30-50a',
+    $assert(llama_ridb_site_answer_value('feet','12 m') === null
+        && llama_ridb_site_answer_value('electric','20/50 amp') === null
+        && llama_ridb_site_answer_value('bool','sometimes') === null,'Do not guess units, amperage or presence');
+    $assert(llama_ridb_site_answer_value('electric','30 amp') === '30a'
+        && llama_ridb_site_answer_value('electric','30/50 amp') === '30-50a'
+        && llama_ridb_site_answer_value('electric','20, 30, 50 amps') === '20-30-50a',
         'Explicit supported amperage values must survive validation');
     $item = ['key'=>'amenity_picnic_table','scope'=>'site','label'=>'Picnic Table','value'=>'1',
         'answer_label'=>'Yes','evidence'=>'Picnic Table: Yes','source_label'=>'Cached RIDB facility #123 / Site #456',
