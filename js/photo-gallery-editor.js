@@ -33,7 +33,7 @@
             refreshHero();
             onChange();
         };
-        const createCard = photo => {
+        const createCard = (photo, index) => {
             const id = Number(photo.id);
             const card = document.createElement('article');
             card.className = 'add-place-existing-photo admin-attached-photo';
@@ -43,7 +43,7 @@
             preview.className = 'admin-attached-photo-preview';
             const img = document.createElement('img');
             img.alt = String(photo.alt || '');
-            img.loading = 'lazy';
+            img.loading = index < (options.eagerPreviews || 0) ? 'eager' : 'lazy';
             img.draggable = false;
             const unavailable = document.createElement('span');
             unavailable.className = 'admin-attached-photo-unavailable';
@@ -101,13 +101,22 @@
                 changed();
             });
             card.append(preview, remove, caption);
+            if (options.viewPhotoLink && photoUrl) {
+                const link = document.createElement('a');
+                link.href = photoUrl;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = 'View photo';
+                link.className = 'admin-attached-photo-link';
+                card.append(link);
+            }
             return card;
         };
         const render = photos => {
             grid.replaceChildren();
             (Array.isArray(photos) ? photos : [])
                 .filter(p => p && Number(p.id) > 0)
-                .forEach(p => grid.append(createCard(p)));
+                .forEach((p, i) => grid.append(createCard(p, i)));
             refreshHero();
         };
         const snapshot = originalPhotos => {
