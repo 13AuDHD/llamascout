@@ -410,9 +410,9 @@ $inventoryFor=static function(int $place,string $facility,array $raws) use ($db)
         $rows[$key]=['ridb_campsite_id'=>(string)$id,'campsite_type'=>$raw['CampsiteType']];
     }
     $active=[];
-    foreach (llama_ridb_site_existing_rows($db,$place) as $row) {
-        if ((int)$row['is_active']===1) $active['site:'.$row['source_external_id']]=(int)$row['id'];
-    }
+    $stmt=$db->prepare("SELECT id,source_external_id FROM place_campsites WHERE place_id=? AND source_provider='ridb' AND is_active=1");
+    $stmt->execute([$place]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $active['site:'.$row['source_external_id']]=(int)$row['id'];
     $screen=llama_ridb_site_import_screen($db,$place,$records,$facility);
     return llama_ridb_canonical_inventory($records,$rows,$active,llama_ridb_site_links($db,$place),$facility,$screen['review']);
 };
