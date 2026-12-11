@@ -380,11 +380,11 @@ function llama_ridb_site_equipment_features(array $raw): array
 function llama_ridb_site_equipment_setup(string $name): ?string
 {
     return match(llama_ridb_normalization_key($name)) {
-        'TENT','TENTS','GROUND TENT','TENT CAMPING'=>'ground_tent',
+        'TENT','TENTS','GROUND TENT','TENT CAMPING','SMALL TENT','LARGE TENT','TENT SMALL','TENT LARGE'=>'ground_tent',
         'ROOFTOP TENT','ROOF TOP TENT'=>'rooftop_tent',
         'CAR','SUV','CAR SUV','CAR CAMPING','VEHICLE'=>'car_suv',
-        'VAN','CAMPER VAN','CAMPERVAN','CAMPING VAN','CLASS B'=>'campervan',
-        'TRUCK CAMPER','PICKUP CAMPER','SLIDE IN CAMPER'=>'truck_camper',
+        'VAN','CAMPER VAN','CAMPERVAN','CAMPING VAN','CLASS B','CLASS B MOTORHOME'=>'campervan',
+        'TRUCK CAMPER','PICKUP CAMPER','PICK UP CAMPER','SLIDE IN CAMPER'=>'truck_camper',
         'RV','RV MOTORHOME','MOTORHOME','MOTOR HOME','CLASS A','CLASS C'=>'motorhome',
         'TRAILER','TRAVEL TRAILER','CAMPING TRAILER','TRAVEL TRAILER CAMPING TRAILER'=>'travel_trailer',
         'FIFTH WHEEL','FIFTH WHEEL TRAILER','5TH WHEEL','5TH WHEEL TRAILER'=>'fifth_wheel',
@@ -443,13 +443,19 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
 {
     $evidence=['electric'=>[],'water'=>[],'sewer'=>[]];
     $services=[];
-    foreach (array_merge($mapped['electric_hookup']??[],$mapped['electricity_available']??[],$mapped['electric_amperage']??[]) as $row) {
+    foreach (array_merge($mapped['electric_hookup']??[],$mapped['electricity_available']??[]) as $row) {
         $raw=trim((string)($row['value']??''));
         if ($raw==='') continue;
         $bool=llama_ridb_site_answer_value('bool',$raw);
         $service=llama_ridb_site_answer_value('electric',$raw);
         $evidence['electric'][]=$bool??($service!==null?'1':null);
         if ($bool!=='1') $services[]=$service;
+    }
+    foreach ($mapped['electric_amperage']??[] as $row) {
+        $service=llama_ridb_site_answer_value('electric',(string)($row['value']??''));
+        if ($service!==null && $service!=='none') {
+            $services[]=$service;$evidence['electric'][]='1';
+        }
     }
     foreach (['water','sewer'] as $key) foreach ($mapped[$key.'_hookup']??[] as $row) {
         $raw=trim((string)($row['value']??''));
