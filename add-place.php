@@ -478,7 +478,7 @@ $placeReportShowFieldHelp = true;
 $placeReportPhotoCsrf = llama_photo_csrf_token();
 $placeReportPhotoTitle = 'Photos of this Place';
 $placeReportPhotoHelp =
-    'Add up to 10 current photos. Signs, gates, washouts, road conditions, parking areas, and obstructions are especially useful. Location metadata is removed before storage.';
+    'Add up to 15 current photos. Signs, gates, washouts, road conditions, parking areas, and obstructions are especially useful. Location metadata is removed before storage.';
 
 
 ?>
