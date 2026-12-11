@@ -651,7 +651,6 @@ function llama_ridb_import_site_features(
         'tent_pad_length',
         'tent_pad_width',
         'proximity_to_water',
-        'shade',
         'privacy',
         'quiet_area',
         'max_horses',

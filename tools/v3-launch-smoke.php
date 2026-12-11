@@ -3112,6 +3112,44 @@ $check('RIDB Site rules, exact times and reservation evidence reach normal answe
     $assert(($legacy['check_in_begins']??null)==='15:00','Existing stored clock recovered');
 });
 
+$check('RIDB environmental and accessibility facts retain source meaning without invented ratings', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/ridb-import.php';
+    require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
+    require_once dirname(__DIR__).'/app/place-report/target-model.php';
+    $make=static function(array $rows,array $raw=[]):array {
+        $attrs=array_map(static fn($a)=>['AttributeName'=>$a[0],'AttributeValue'=>$a[1]],$rows);
+        $p=llama_ridb_import_site_payload($raw+['CampsiteName'=>'25'],$attrs);
+        return $p['identity']+$p['facts']+['source_provider'=>'ridb','source_external_id'=>'123','id'=>25,
+            'features'=>array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB'],$p['features'])];
+    };
+    $site=$make([['Shade','Full'],['Privacy','Yes'],['Quiet Area','Yes'],['Proximity to Water','Near'],
+        ['Wheelchair Accessible','Yes'],['Step Free Access','No'],['Flat Walking Surface','Yes'],
+        ['Outdoor Mobility Device Friendly','No'],['Accessible Toilet at Site','Yes'],
+        ['Walking Distance from Vehicle','20 m']],['CampsiteAccessible'=>false]);
+    $v=llama_place_report_campsite_imported_form_values($site);
+    foreach (['site_shade'=>'5','wheelchair_friendly'=>'1','step_free_access'=>'0','flat_walking_surface'=>'1',
+        'mobility_device_friendly'=>'0','accessible_toilet'=>'1','walking_distance_from_vehicle'=>'50-100-ft',
+        'site_accessible'=>'0'] as $key=>$value) {
+        $assert(($v[$key]??null)===$value,'Incorrect imported environmental/accessibility fact: '.$key);
+    }
+    foreach (['daytime_privacy','nighttime_privacy','daytime_noise','nighttime_noise','site_lake_access','site_river_access','tree_cover'] as $key)
+        $assert(!isset($v[$key]),'Do not infer '.$key);
+    $resolved=llama_place_report_with_campsite_baseline(['direct'=>[]],$site);
+    $assert(($resolved['provenance']['site_shade']['imported']??false)===true,'Shade remains provider-attributed baseline, not a Scout rating');
+    $assert(llama_place_report_campsite_answers($site,['site_shade'=>'2'])['site_shade']==='2','Direct Scout/Admin answer takes precedence');
+    $v=llama_place_report_campsite_imported_form_values($make([['Shade','No'],['Accessibility','Yes'],['Hike In Distance to Site','75 ft']],['CampsiteAccessible'=>true]));
+    $assert($v['site_shade']==='0' && $v['site_accessible']==='1','Explicit no shade and official ADA preserved');
+    $assert(!isset($v['wheelchair_friendly'],$v['step_free_access'],$v['walking_distance_from_vehicle']),'Designation and hike distance do not prove physical details');
+    $v=llama_place_report_campsite_imported_form_values($make([['Shade','Full'],['Shade','None'],['Step Free Access','Yes'],['Step Free Access','No']]));
+    $assert(!isset($v['site_shade'],$v['step_free_access']),'Contradictory environmental attributes withheld');
+    foreach (['Yes','Partial','Unknown','Some'] as $shade)
+        $assert(!isset(llama_place_report_campsite_imported_form_values($make([['Shade',$shade]]))['site_shade']),'Ambiguous shade not assigned a score');
+    $legacy=llama_place_report_campsite_imported_form_values(['source_provider'=>'ridb','shade_source_value'=>'Full']);
+    $assert(($legacy['site_shade']??null)==='5','Existing stored shade recovered without reimport');
+    $assert(llama_ridb_site_walking_distance('50-100 ft')===null && llama_ridb_site_walking_distance('75')===null
+        && llama_ridb_site_walking_distance('0 ft')==='at-vehicle','Walking distances require an exact unit');
+});
+
 $check('RIDB capacity and hookups use exact source consensus and equipment permissions', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/ridb-import.php';
     require_once dirname(__DIR__).'/app/place-report/campsite-baseline.php';
