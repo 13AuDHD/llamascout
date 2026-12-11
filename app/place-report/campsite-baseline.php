@@ -284,18 +284,35 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         }
     }
 
-    $electricService = llama_place_report_campsite_electric_service_form_value(
-        $site['electric_service'] ?? null
-    );
-
-    if ($electricService !== null) {
-        $values['hookup_electric_service'] = $electricService;
-    }
-
+    $electricService = llama_ridb_site_answer_value('electric',(string)($site['electric_service']??''));
     $hookupStatus = strtolower(trim((string) ($site['hookup_status'] ?? '')));
-
-    if ($hookupStatus !== '') {
-        $values['site_hookups_available'] = $hookupStatus === 'none' ? '0' : '1';
+    $electric = $values['hookup_electric'] ?? null;
+    $provider = strtolower(trim((string)($site['source_provider']??'')));
+    $typeElectric = in_array($provider,['ridb','recreation.gov / ridb'],true)
+        ? llama_ridb_site_type_electric((string)($site['raw_site_type']??'')) : null;
+    if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
+        unset($values['hookup_electric']);
+        $electric=null; $electricService=null;
+    } elseif ($electric===null && $typeElectric!==null) {
+        $electric=$typeElectric;
+        $values['hookup_electric']=$electric;
+    }
+    if ($electric==='0' && $electricService===null) $electricService='none';
+    if ($electricService!==null && !($electric==='0' && $electricService!=='none')
+        && !($electric==='1' && $electricService==='none')) {
+        $values['hookup_electric_service']=$electricService;
+    }
+    // Status is a summary, not proof of unavailable individual utilities.
+    $utilityValues=[$electric,$values['hookup_water']??null,$values['hookup_sewer']??null];
+    if (in_array('1',$utilityValues,true) || ($electricService!==null && $electricService!=='none')) {
+        $values['site_hookups_available']='1';
+    } elseif ($utilityValues===['0','0','0']) {
+        $values['site_hookups_available']='0';
+    } elseif (in_array($hookupStatus,['full','electric_water','electric_only','water_only'],true)
+        && !in_array('0',$utilityValues,true)) {
+        $values['site_hookups_available']='1';
+    } elseif ($hookupStatus==='none' && !in_array('1',$utilityValues,true)) {
+        $values['site_hookups_available']='0';
     }
 
     $parkingStyle = strtolower(trim((string) ($site['parking_style'] ?? '')));
@@ -351,6 +368,9 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $values['trailer_suitable'] = '1';
     }
 
+    foreach (llama_ridb_site_equipment_permissions($site) as $key=>$permission) {
+        if (!$isTentOnly || $key==='tent_camping_suitable') $values[$key]=$permission;
+    }
     if ($hasTentPermission || $hasTentPad) {
         $values['tent_camping_suitable'] = '1';
     }
