@@ -2378,8 +2378,12 @@ $check('Normal RIDB import projects the full Site amenity set and accessible des
         'amenity_grill'=>'1','amenity_bear_box'=>'1','amenity_lantern_post'=>'1',
         'site_potable_water'=>'2','tent_pad'=>'1','site_hookups_available'=>'1',
         'hookup_electric_service'=>'30a','hookup_water'=>'1','hookup_sewer'=>'0',
-        'site_lake_access'=>'1','site_river_access'=>'0','site_trail_access'=>'1',
-        'accessible_toilet'=>'1'];
+        'site_lake_access'=>'1','site_river_access'=>'0','site_trail_access'=>'1'];
+    // Accessible toilet is a legacy Site field, not an approved question.
+    // Preserve the evidence without reviving an obsolete questionnaire card
+    // or claiming that an individual Site has a shared Place restroom.
+    $assert(($admin['accessible_toilet']??null)==='1' && llama_report_question('accessible_toilet')===null,
+        'Legacy toilet evidence must not masquerade as an approved Site question');
     foreach ($expected as $key=>$value) {
         $assert(($admin[$key]??null)===$value,'Admin import missing '.$key);
         $assert(($public['values'][$key]??null)===$value,'Public Site model missing '.$key);
