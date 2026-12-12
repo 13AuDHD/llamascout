@@ -2286,6 +2286,7 @@
                                     </span>
 
                                     <span class="place-campsite-row-badges">
+                                        <span class="place-campsite-status-pills">
                                         ${closureStatus(site)
                                             ? '<span class="place-campsite-closed-badge">🚫 Closed</span>'
                                             : site.reservation_method === 'first_come'
@@ -2301,6 +2302,7 @@
                                         ${site.accessible_pill === true
                                             ? '<span class="place-campsite-status-badge is-accessible">Accessible</span>'
                                             : ''}
+                                        </span>
                                         ${siteUtilityIcons(site)}
                                     </span>
 
