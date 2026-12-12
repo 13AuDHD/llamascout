@@ -159,6 +159,48 @@ check($contexts[15]['electric_hookup']===true && $contexts[15]['electric_service
 check($contexts[16]['hookup_status']==='none' && $contexts[16]['electric_hookup']===false,'No hookups supersedes stale raw utilities');
 check($contexts[17]['hookup_status']==='water_only' && $contexts[17]['electric_service']==='','Water-only summary follows canonical answers');
 
+// Exercise a campground-sized hot path with unrelated imported amenities.
+$feature=static fn($key,$name,$value)=>['feature_key'=>$key,'qualifier'=>$name,'feature_value'=>$value,'source_provider'=>'Recreation.gov / RIDB','is_active'=>1];
+$fixture=['source_provider'=>'ridb','raw_site_type'=>'STANDARD ELECTRIC','accessible_status'=>'yes','features'=>[
+    $feature('electric_hookup','Electric Hookup','Yes'),
+    $feature('electric_amperage','Amperage','30/50 amps'),
+    $feature('water_hookup','Water Hookup','Yes'),
+    $feature('sewer_hookup','Sewer Hookup','No'),
+    $feature('picnic_table','Picnic Tables','Yes'),
+    $feature('fire_ring','Campfire Rings','Yes'),
+    $feature('source_attribute','Unmapped attribute','Some source text'),
+]];
+$fixture['features']=array_merge($fixture['features'],array_fill(0,20,$feature('source_attribute','Unrelated attribute','Unrelated value')));
+$utilityKeys=array_flip(['hookup_electric','hookup_water','hookup_sewer','hookup_electric_service','site_hookups_available']);
+$full=llama_place_report_campsite_imported_form_values($fixture);
+$only=llama_place_report_campsite_utility_values($fixture);
+check($only===array_intersect_key($full,$utilityKeys),'Utility-only projection preserves full questionnaire values');
+check($only['hookup_electric_service']==='30-50a' && $only['site_hookups_available']==='1','Preserve actual amperage and parent answer');
+$context=llama_pricing_site_utility_context($fixture,['hookup_electric_service'=>'20a']);
+check($context['electric_service']==='15/20 amp' && $context['electric_hookup']===true,'Preserve manual overrides in optimized path');
+$start=hrtime(true);
+for($i=0;$i<400;$i++) llama_place_report_campsite_imported_form_values($fixture);
+$fullMs=(hrtime(true)-$start)/1e6;
+$start=hrtime(true);
+for($i=0;$i<400;$i++) llama_place_report_campsite_utility_values($fixture);
+$utilityMs=(hrtime(true)-$start)/1e6;
+printf("400 Site fixture projections: full %.2f ms; utilities only %.2f ms\n",$fullMs,$utilityMs);
+// Compare the fixed dictionary against the original rebuilding algorithm,
+// without a machine-dependent absolute runtime threshold.
+$definitions=llama_ridb_normalization_definitions();
+$start=hrtime(true);
+for($i=0;$i<1000;$i++) {
+    $legacy=[];
+    foreach($definitions as $canonical=>$definition)
+        foreach($definition['aliases']??[] as $alias) $legacy[llama_ridb_normalization_key($alias)]=$canonical;
+    $legacyMatch=$legacy['ELECTRIC HOOKUP']??null;
+}
+$legacyMs=(hrtime(true)-$start)/1e6;
+$start=hrtime(true);
+for($i=0;$i<1000;$i++) $cachedMatch=llama_ridb_normalization_match('Electric Hookup')['canonical']??null;
+$cachedMs=(hrtime(true)-$start)/1e6;
+check($cachedMatch==='electric_hookup' && $cachedMatch===$legacyMatch && $legacy===llama_ridb_normalization_alias_index(),'Cached catalog preserves all aliases');
+printf("1000 normalization lookups: rebuilding %.2f ms; cached %.2f ms\n",$legacyMs,$cachedMs);
 $many = array_map(static fn($i) => array_merge($site, ['id' => $i]), range(3, 402));
 check(count(llama_pricing_enrich_sites($db, ['id' => 1], $many, $loaded)) === 400, '400 Sites share one rate card');
 $unresolved = llama_pricing_enrich_sites($db, ['id' => 1], [$site], $loaded)[0];

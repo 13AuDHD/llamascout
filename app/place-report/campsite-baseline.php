@@ -179,6 +179,86 @@ function llama_place_report_campsite_length_values(array $site): array
     return $result;
 }
 
+/** Resolve only imported utility answers; used by both pricing and the full questionnaire. */
+function llama_place_report_campsite_utility_values(array $site): array
+{
+    $values=[];
+    foreach (
+        [
+            'hookup_electric' => 'electric_hookup',
+            'hookup_water' => 'water_hookup',
+            'hookup_sewer' => 'sewer_hookup',
+        ]
+        as $fieldKey => $siteKey
+    ) {
+        $value = llama_place_report_campsite_bool_form_value($site[$siteKey] ?? null);
+
+        if ($value !== null) {
+            $values[$fieldKey] = $value;
+        }
+    }
+
+    $electricService = llama_ridb_site_answer_value('electric',(string)($site['electric_service']??''));
+    $hookupStatus = strtolower(trim((string) ($site['hookup_status'] ?? '')));
+    $electric = $values['hookup_electric'] ?? null;
+    $provider = strtolower(trim((string)($site['source_provider']??'')));
+    $sourceUtilities=[];
+    foreach ($site['features']??[] as $feature) {
+        $source=strtolower(trim((string)($feature['source_provider']??'')));
+        $key=(string)($feature['feature_key']??'');
+        if ((int)($feature['is_active']??1)!==1 || !in_array($source,['ridb','recreation.gov / ridb'],true)) continue;
+        if ($key==='source_attribute') $key=llama_ridb_normalization_match((string)($feature['qualifier']??''))['canonical']??$key;
+        if (in_array($key,llama_ridb_site_utility_keys(),true)) {
+            $sourceUtilities[$key][]=['value'=>$feature['feature_value']??''];
+        }
+    }
+    $rawType=in_array($provider,['ridb','recreation.gov / ridb'],true)?(string)($site['raw_site_type']??''):'';
+    if ($sourceUtilities) {
+        // Fresh source evidence takes precedence over lossy provider-owned
+        // summary columns. Direct Scout/Admin answers are resolved afterwards.
+        $sourceHookups=llama_ridb_site_hookup_evidence($sourceUtilities,$rawType);
+        foreach (['electric','water','sewer'] as $utility) {
+            if (!in_array($utility,$sourceHookups['observed'],true)) continue;
+            $field='hookup_'.$utility;
+            unset($values[$field]);
+            if ($sourceHookups[$utility]!==null) $values[$field]=$sourceHookups[$utility];
+        }
+        $electric=$values['hookup_electric']??null;
+        if (in_array('electric',$sourceHookups['observed'],true)) $electricService=$sourceHookups['service'];
+        $hookupStatus=''; // Never revive a stale summary after resolving source evidence.
+        $values=array_replace($values,llama_ridb_site_utility_answers($sourceHookups));
+    } else {
+        $typeElectric=llama_ridb_site_type_electric($rawType);
+        if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
+            unset($values['hookup_electric']);
+            $electric=null; $electricService=null; $hookupStatus='';
+        } elseif ($electric===null && $typeElectric!==null) {
+            $electric=$typeElectric;
+            $values['hookup_electric']=$electric;
+        }
+    }
+    if ($electric==='0' && $electricService===null) $electricService='none';
+    if ($electric==='1' && $electricService===null && !$sourceUtilities) $electricService='unspecified';
+    if ($electricService!==null && !($electric==='0' && $electricService!=='none')
+        && !($electric==='1' && $electricService==='none')) {
+        $values['hookup_electric_service']=$electricService;
+    }
+    // Status is a summary, not proof of unavailable individual utilities.
+    $utilityValues=[$electric,$values['hookup_water']??null,$values['hookup_sewer']??null];
+    if (in_array('1',$utilityValues,true) || ($electricService!==null && $electricService!=='none')) {
+        $values['site_hookups_available']='1';
+    } elseif ($utilityValues===['0','0','0']) {
+        $values['site_hookups_available']='0';
+    } elseif (in_array($hookupStatus,['full','electric_water','electric_only','water_only'],true)
+        && !in_array('0',$utilityValues,true)) {
+        $values['site_hookups_available']='1';
+    } elseif ($hookupStatus==='none' && !in_array('1',$utilityValues,true)) {
+        $values['site_hookups_available']='0';
+    }
+
+    return $values;
+}
+
 function llama_place_report_campsite_imported_form_values(array $site): array
 {
     $values = llama_place_report_campsite_length_values($site);
@@ -250,79 +330,9 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $values['parking_grade'] = $grade;
     }
 
-    foreach (
-        [
-            'tent_pad' => 'tent_pad',
-            'hookup_electric' => 'electric_hookup',
-            'hookup_water' => 'water_hookup',
-            'hookup_sewer' => 'sewer_hookup',
-        ]
-        as $fieldKey => $siteKey
-    ) {
-        $value = llama_place_report_campsite_bool_form_value($site[$siteKey] ?? null);
-
-        if ($value !== null) {
-            $values[$fieldKey] = $value;
-        }
-    }
-
-    $electricService = llama_ridb_site_answer_value('electric',(string)($site['electric_service']??''));
-    $hookupStatus = strtolower(trim((string) ($site['hookup_status'] ?? '')));
-    $electric = $values['hookup_electric'] ?? null;
-    $provider = strtolower(trim((string)($site['source_provider']??'')));
-    $sourceUtilities=[];
-    foreach ($site['features']??[] as $feature) {
-        $source=strtolower(trim((string)($feature['source_provider']??'')));
-        $key=(string)($feature['feature_key']??'');
-        if ((int)($feature['is_active']??1)!==1 || !in_array($source,['ridb','recreation.gov / ridb'],true)) continue;
-        if ($key==='source_attribute') $key=llama_ridb_normalization_match((string)($feature['qualifier']??''))['canonical']??$key;
-        if (in_array($key,llama_ridb_site_utility_keys(),true)) {
-            $sourceUtilities[$key][]=['value'=>$feature['feature_value']??''];
-        }
-    }
-    $rawType=in_array($provider,['ridb','recreation.gov / ridb'],true)?(string)($site['raw_site_type']??''):'';
-    if ($sourceUtilities) {
-        // Fresh source evidence takes precedence over lossy provider-owned
-        // summary columns. Direct Scout/Admin answers are resolved afterwards.
-        $sourceHookups=llama_ridb_site_hookup_evidence($sourceUtilities,$rawType);
-        foreach (['electric','water','sewer'] as $utility) {
-            if (!in_array($utility,$sourceHookups['observed'],true)) continue;
-            $field='hookup_'.$utility;
-            unset($values[$field]);
-            if ($sourceHookups[$utility]!==null) $values[$field]=$sourceHookups[$utility];
-        }
-        $electric=$values['hookup_electric']??null;
-        if (in_array('electric',$sourceHookups['observed'],true)) $electricService=$sourceHookups['service'];
-        $hookupStatus=''; // Never revive a stale summary after resolving source evidence.
-        $values=array_replace($values,llama_ridb_site_utility_answers($sourceHookups));
-    } else {
-        $typeElectric=llama_ridb_site_type_electric($rawType);
-        if ($typeElectric!==null && $electric!==null && $electric!==$typeElectric) {
-            unset($values['hookup_electric']);
-            $electric=null; $electricService=null; $hookupStatus='';
-        } elseif ($electric===null && $typeElectric!==null) {
-            $electric=$typeElectric;
-            $values['hookup_electric']=$electric;
-        }
-    }
-    if ($electric==='0' && $electricService===null) $electricService='none';
-    if ($electric==='1' && $electricService===null && !$sourceUtilities) $electricService='unspecified';
-    if ($electricService!==null && !($electric==='0' && $electricService!=='none')
-        && !($electric==='1' && $electricService==='none')) {
-        $values['hookup_electric_service']=$electricService;
-    }
-    // Status is a summary, not proof of unavailable individual utilities.
-    $utilityValues=[$electric,$values['hookup_water']??null,$values['hookup_sewer']??null];
-    if (in_array('1',$utilityValues,true) || ($electricService!==null && $electricService!=='none')) {
-        $values['site_hookups_available']='1';
-    } elseif ($utilityValues===['0','0','0']) {
-        $values['site_hookups_available']='0';
-    } elseif (in_array($hookupStatus,['full','electric_water','electric_only','water_only'],true)
-        && !in_array('0',$utilityValues,true)) {
-        $values['site_hookups_available']='1';
-    } elseif ($hookupStatus==='none' && !in_array('1',$utilityValues,true)) {
-        $values['site_hookups_available']='0';
-    }
+    $tentPad = llama_place_report_campsite_bool_form_value($site['tent_pad'] ?? null);
+    if ($tentPad !== null) $values['tent_pad']=$tentPad;
+    $values=array_replace($values,llama_place_report_campsite_utility_values($site));
 
     $parkingStyle = strtolower(trim((string) ($site['parking_style'] ?? '')));
 
