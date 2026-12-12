@@ -313,3 +313,106 @@ const loopIds = vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEli
 assert.equal(JSON.stringify(loopIds),'["1","2"]','Only eligible Sites in selected loop');
 loopContext.pickerLoop='';
 assert.equal(JSON.stringify(vm.runInNewContext(browser.slice(loopStart,loopEnd)+'; pickerEligibleIds()', {...loopContext})),'["1","2","3","5"]','All loops retains normal Select All');
+
+
+// Run the actual batch save + Place/season reload handlers with a mocked DOM
+// and transport. No production requests, DB changes or browser dependency.
+async function verifyBulkSaveRetention() {
+    const extract=(start,end)=>{
+        const a=browser.indexOf(start),b=browser.indexOf(end,a+start.length);
+        assert.ok(a>=0 && b>a,start);
+        return browser.slice(a,b);
+    };
+    const nodes=new Map();
+    const $=id=>{
+        if (!nodes.has(id)) nodes.set(id,{
+            value:'',scrollTop:0,options:[],disabled:false,validity:{valid:true},
+            replaceChildren(){this.options=[];this.value='';},
+            append(o){if(!this.options.length)this.value=o.value;this.options.push(o);},
+            addEventListener(event,handler){this[event]=handler;},
+        });
+        return nodes.get(id);
+    };
+    const sites=Array.from({length:125},(_,i)=>({id:i+1,label:'Site '+(i+1),listed:true,loop:'Pine'}));
+    sites.push({id:126,label:'Other loop',listed:true,loop:'Oak'});
+    const fresh=sites.map(s=>s.id===124?{...s,listed:false}:s.id===125?{...s,loop:'Oak'}:s);
+    const state={place:{id:7,name:'Test'},reportPlaceId:7,sites,seasons:[{id:1,name:'Peak'},{id:2,name:'Off peak'}],
+        bulk:{version:'old',rate_version:'old-rate',rates_editable:true,statuses:{}},
+        bulkIds:new Set(sites.slice(0,125).map(s=>String(s.id))),bulkRequest:0,placeRequest:0,siteRequest:0,searchRequest:0,
+        seasonId:2,selectedChoice:'multiple'};
+    $('site').value='multiple';
+    $('bulk-season').value='2';
+    $('bulk-sites').scrollTop=700;
+    $('bulk-method').value='fcfs';
+    $('bulk-rate-weekday').value='30';
+    const messages=[],requests=[];
+    let sent,failPost=false,failReload=false;
+    const noop=()=>{};
+    const ctx={$,state,URL,endpoint:'/campsite-pricing.php',
+        pickerLoop:'pine',pickerPlaceId:'7',pickerSort:'price',pickerDirection:-1,
+        isMultiple:()=>$('site').value==='multiple',detailed:()=>true,profileDirty:()=>false,reportDirty:()=>false,
+        bulkLabels:{fcfs:'First come'},bulkRateKeys:['weekday','weekend','holiday','vehicle'],
+        bulkRatePatch:()=>Object.fromEntries(['weekday','weekend','holiday','vehicle'].map(k=>[k,$('bulk-rate-'+k).value]).filter(([,v])=>v!=='')),
+        clearBulkRates:()=>{for(const k of ['weekday','weekend','holiday','vehicle'])$('bulk-rate-'+k).value='';},
+        bulkMessage:(s,error)=>messages.push({s,error}),status:noop,setEditorEnabled:noop,
+        bulkEligible:id=>Object.hasOwn(state.bulk?.statuses||{},String(id)),
+        pickerSites:()=>state.sites.filter(s=>s.loop.toLowerCase()==='pine'),
+        renderBulkSites:()=>{$('bulk-sites').scrollTop=0;},renderFeePolicies:noop,renderOccupancyPricing:noop,
+        renderReservationRules:noop,renderProfile:noop,clearResults:noop,clearReportFacts:noop,
+        resetSiteSelection:()=>{throw new Error('A same-Place save must not reset the picker');},
+        acceptReportFacts:noop,renderLoopFilter:noop,setSiteSummary:noop,renderSeasons:noop,renderEditor:noop,
+        formatRange:()=>'',document:{createElement:()=>({})},
+        window:{confirm:()=>true,location:{href:'https://example.com/campsite-pricing.php'},history:{replaceState:noop}},
+        fetch:async (url,options)=>{
+            sent=JSON.parse(options.body);
+            return {ok:!failPost,json:async()=>failPost?{message:'Conflict'}:{success:true,availability:{},updated:125}};
+        },
+        api:async params=>{
+            requests.push(params);
+            if(failReload)throw new Error('Network unavailable');
+            if(params.ajax==='place')return {place:{id:7,name:'Test'},sites:fresh,seasons:state.seasons};
+            return {availability:{version:'fresh-'+params.season_id,rate_version:'fresh-rate',rates_editable:true,
+                statuses:Object.fromEntries(fresh.filter(s=>s.listed&&s.id!==123).map(s=>[String(s.id),'fcfs']))}};
+        },
+    };
+    vm.runInNewContext(
+        extract('    const loadBulk = ','    const choosePickerSite = ')+
+        extract('    const loadPlace = ','    const loadSelectedSite = ')+
+        extract("    $('bulk-save').addEventListener",'    const matchingId = ')+
+        "this.reloadSeason = loadBulk;",ctx);
+    await $('bulk-save').click();
+    assert.equal(sent.site_ids.length,125,'Save exact original batch');
+    assert.equal(sent.season_id,2);
+    assert.equal(sent.availability_version,'old');
+    assert.deepEqual(requests.map(r=>r.ajax),['place','bulk-availability'],'Only one Place and one chosen-season reload');
+    assert.equal(requests[1].season_id,'2');
+    assert.equal($('site').value,'multiple');
+    assert.equal($('bulk-season').value,'2');
+    assert.equal($('bulk-sites').scrollTop,700);
+    assert.equal(ctx.pickerLoop,'pine');
+    assert.equal(ctx.pickerSort,'price');
+    assert.equal(ctx.pickerDirection,-1);
+    assert.equal(state.bulkIds.size,122,'Retain only original, visible and server-eligible IDs');
+    assert.ok(!state.bulkIds.has('123')&&!state.bulkIds.has('124')&&!state.bulkIds.has('125')&&!state.bulkIds.has('126'));
+    assert.equal(state.bulk.version,'fresh-2');
+    assert.equal($('bulk-method').value,'');
+    assert.equal($('bulk-rate-weekday').value,'');
+    assert.match(messages.at(-1).s,/122 Sites remain selected/);
+    $('bulk-season').value='1';
+    await ctx.reloadSeason();
+    assert.equal(state.bulkIds.size,122,'Changing seasons retains the selection');
+    assert.equal(state.bulk.version,'fresh-1');
+    $('bulk-rate-weekday').value='35';
+    failPost=true;
+    await $('bulk-save').click();
+    assert.equal(state.bulkIds.size,122,'Failed save retains selection');
+    assert.equal($('bulk-rate-weekday').value,'35','Failed save retains unsaved edits');
+    failPost=false;failReload=true;
+    await $('bulk-save').click();
+    assert.equal(state.bulkIds.size,122,'Committed save with failed refresh retains selection');
+    assert.equal(state.bulk,null,'No subsequent save using stale versions');
+    assert.equal($('bulk-rate-weekday').value,'','Committed edits are not accidentally submitted again');
+    assert.match(messages.at(-1).s,/Saved, but/);
+    console.log('PASS: bulk save retains selection, season, loop, sort and scroll; fresh revisions and failure handling');
+}
+verifyBulkSaveRetention().catch(error=>{console.error(error);process.exitCode=1;});

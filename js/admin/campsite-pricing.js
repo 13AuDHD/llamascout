@@ -654,7 +654,11 @@
         if (!window.confirm('Update ' + edits + ' for ' + state.bulkIds.size
             + ' selected Sites in this season? Blank fields and other seasons stay unchanged.')) return;
         const placeBefore = {...state.place};
-        const seasonBefore = $('bulk-season').value;
+        const pickerBefore = {
+            season: $('bulk-season').value,
+            ids: [...state.bulkIds],
+            scroll: $('bulk-sites').scrollTop,
+        };
         state.saving = true;
         $('place-search').disabled = true;
         $('site').disabled = true;
@@ -673,19 +677,17 @@
             if (!response.ok || data.success !== true || !data.availability) throw new Error(data.message || 'Selected Sites were not saved.');
             // Refresh shared rate groups and other editor revisions.
             // The save has already committed; a failed reload is not a failed save.
-            state.bulkIds.clear();
             $('bulk-method').value = '';
             clearBulkRates();
-            await loadPlace(placeBefore);
-            if (!state.place) throw new Error('Saved, but reload failed. Refresh before editing again.');
-            $('site').value = 'multiple';
-            await loadSelectedSite();
-            $('bulk-season').value = seasonBefore;
-            await loadBulk();
-            if (!state.bulk) throw new Error('Saved, but the updated Site methods could not be reloaded.');
+            await loadPlace(placeBefore, pickerBefore);
+            if (!state.bulk) throw new Error('Saved, but the updated Site methods could not be reloaded. Refresh before editing again.');
+            const removed = pickerBefore.ids.length - state.bulkIds.size;
             bulkMessage('Saved ' + data.updated + ' Sites. ' +
                 (Object.keys(rates).length ? 'Entered prices updated; blank fields retained. ' : 'Pricing was not changed. ') +
-                (method ? 'Seasonal availability updated.' : 'Reservation methods unchanged.'));
+                (method ? 'Seasonal availability updated. ' : 'Reservation methods unchanged. ') +
+                state.bulkIds.size + ' Sites remain selected.' +
+                (removed ? ' ' + removed + ' no longer eligible or in the current loop.' : '') +
+                ($('bulk-season').value !== pickerBefore.season ? ' Previous season no longer available; verify the selected season.' : ''));
         } catch(error) { bulkMessage(error.message,true); }
         finally {
             state.saving = false;
@@ -899,28 +901,35 @@
         renderSeasons();
         renderEditor();
     };
-    const loadPlace = async item => {
+    const loadPlace = async (item, restoreBulk = null) => {
         if (!state.saving && !state.profileSaving && profileDirty()
             && !window.confirm('Discard unsaved Place pricing changes?')) return;
         if (String(state.reportPlaceId) !== String(item.id)) {
             if (reportDirty() && !window.confirm('Discard unsaved Scout Report changes?')) return;
             clearReportFacts();
         }
-        state.place = null;
-        state.profile = null;
-        state.reservationRules = null;
-        state.feePolicies = null;
-        renderFeePolicies();
-        state.occupancyPricing = null;
-        renderOccupancyPricing();
-        renderReservationRules();
-        renderProfile();
+        if (restoreBulk) {
+            // A committed batch is refreshing the same Place. Keep the
+            // picker mounted and invalidate the previous seasonal revision.
+            ++state.bulkRequest;
+            state.bulk = null;
+        } else {
+            state.place = null;
+            state.profile = null;
+            state.reservationRules = null;
+            state.feePolicies = null;
+            renderFeePolicies();
+            state.occupancyPricing = null;
+            renderOccupancyPricing();
+            renderReservationRules();
+            renderProfile();
+        }
         clearResults();
         ++state.searchRequest;
         const request = ++state.placeRequest;
         ++state.siteRequest;
         $('place-search').value = item.name;
-        resetSiteSelection();
+        if (!restoreBulk) resetSiteSelection();
         status('Loading Sites and seasons for ' + item.name + '...');
         try {
             const data = await api({ajax: 'place', place_id: item.id});
@@ -978,7 +987,20 @@
             select.disabled = !state.sites.length;
             $('manage-seasons').disabled = !state.seasonVersion;
             state.seasonId = state.seasons[0]?.id ?? null;
-            openBulk();
+            if (restoreBulk) {
+                state.seasonId = state.seasons.find(s=>String(s.id)===restoreBulk.season)?.id ?? state.seasonId;
+                select.value = state.sites.length ? 'multiple' : '';
+                state.selectedChoice = select.value;
+                const visibleIds = new Set(pickerSites().filter(s=>s.listed).map(s=>String(s.id)));
+                state.bulkIds = new Set(restoreBulk.ids.filter(id=>visibleIds.has(id)));
+                // Fetch the chosen season exactly once, then revalidate the
+                // selection against the latest server eligibility and revision.
+                await openBulk();
+                if (request !== state.placeRequest) return;
+                $('bulk-sites').scrollTop = restoreBulk.scroll;
+            } else {
+                openBulk();
+            }
             setSiteSummary();
             renderSeasons();
             renderEditor();
@@ -991,6 +1013,13 @@
             window.history.replaceState(null, '', url);
         } catch (error) {
             if (request !== state.placeRequest) return;
+            if (restoreBulk) {
+                // The write succeeded. Retain the selection but do not allow
+                // another save using stale versions if the reload failed.
+                state.bulk = null;
+                status('Saved, but Place data could not reload. Refresh before editing again.', true);
+                throw new Error('Saved, but Place data could not reload. Refresh before editing again.');
+            }
             state.place = null;
             state.profile = null;
             state.reservationRules = null;
