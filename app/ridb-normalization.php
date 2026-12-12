@@ -31,7 +31,7 @@ function llama_ridb_normalization_key(
 
 function llama_ridb_normalization_definitions(): array
 {
-    return [
+    static $definitions = [
         'facility_name' => [
             'label' => 'Facility name',
             'category' => 'Facility identity',
@@ -1058,10 +1058,14 @@ function llama_ridb_normalization_definitions(): array
             ],
         ],
     ];
+    return $definitions;
 }
 
 function llama_ridb_normalization_alias_index(): array
 {
+    // Immutable catalog: build the index only once per PHP request.
+    static $index = null;
+    if ($index !== null) return $index;
     $index = [];
 
     foreach (
