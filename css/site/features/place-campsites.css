@@ -107,6 +107,14 @@
     scroll-snap-align: start;
 }
 
+/* Site cards need room for both status pills and the utility icons.
+   Target only the actual Site picker, not shared Resource/Area cards.
+   Specificity also beats the compact overnight-options width rules. */
+button.place-campsite-row[data-campsite-id] {
+    flex-basis: 280px;
+    min-width: 280px;
+}
+
 .place-campsite-row:hover,
 .place-campsite-row:focus-visible,
 .place-campsite-row.is-selected {
@@ -197,6 +205,10 @@
         flex-basis: 210px;
         min-width: 210px;
     }
+    button.place-campsite-row[data-campsite-id] {
+        flex-basis: 270px;
+        min-width: 270px;
+    }
 }
 
 /* Verified, site-specific operating closures. No inline styles. */
@@ -250,11 +262,20 @@
 
 /* Status pills are information, not live reservation availability. */
 .place-campsite-row-badges {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+    align-items: start;
+    width: 100%;
+}
+/* Only the status pills wrap when there are unusually long/many labels.
+   The utility pair always occupies the right side of the first badge row. */
+.place-campsite-status-pills {
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
     align-items: center;
-    width: 100%;
+    min-width: 0;
 }
 .place-campsite-utilities {
     display: inline-flex;
@@ -262,6 +283,7 @@
     gap: 3px;
     margin-inline-start: auto;
     flex: none;
+    padding-block-start: 2px;
 }
 .place-campsite-utility {
     display: inline-flex;
