@@ -487,6 +487,23 @@
         return clean(value);
     };
 
+    // Both icons use explicit Site hookup answers, never pricing defaults
+    // or the presence of communal drinking water elsewhere in the Place.
+    const siteUtilityIcons = site => {
+        const icon = (kind, value, label, shape) => {
+            const answer = yesNo(value);
+            const state = answer === 'Yes' ? 'available' : answer === 'No' ? 'unavailable' : 'unknown';
+            const description = label + ': ' + (state === 'unknown' ? 'Not reported' : state === 'available' ? 'Available' : 'Not available');
+            return `<span class="place-campsite-utility is-${kind} is-${state}" role="img" aria-label="${description}" title="${description}">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shape}${state === 'unavailable' ? '<path class="place-campsite-utility-strike" d="M3 3l18 18"/>' : ''}</svg>
+            </span>`;
+        };
+        return '<span class="place-campsite-utilities">'
+            + icon('electric',site.electric_hookup,'Electric hookup','<path d="M13 2 4 14h7l-1 8 10-12h-8l1-8Z"/>')
+            + icon('water',site.water_hookup,'Water hookup','<path d="M3 10h12a5 5 0 0 1 5 5v2h-5v-2H3M3 8v9M9 10V5M5 5h8M18 20v2"/>')
+            + '</span>';
+    };
+
     const smartCase = (value) => {
         const text =
             clean(value);
@@ -2284,6 +2301,7 @@
                                         ${site.accessible_pill === true
                                             ? '<span class="place-campsite-status-badge is-accessible">Accessible</span>'
                                             : ''}
+                                        ${siteUtilityIcons(site)}
                                     </span>
 
                                     <span class="place-campsite-row-summary">
