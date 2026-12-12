@@ -85,6 +85,11 @@ for (const [site,power,water] of [
 }
 assert.match(src,/\$\{cellSignal\(site.cell_rating\)\}[\s\S]*?place-campsite-row-badges[\s\S]*?\$\{occupancyPill\(site\)\}[\s\S]*?\$\{siteUtilityIcons\(site\)\}[\s\S]*?place-campsite-row-summary/);
 assert.match(css,/\.place-campsite-utilities\s*\{[^}]*margin-inline-start:\s*auto/);
+assert.match(css,/button\.place-campsite-row\[data-campsite-id\]\s*\{[^}]*flex-basis:\s*280px;[^}]*min-width:\s*280px/,'Only Site cards get a wider desktop basis');
+assert.match(css,/@media \(max-width: 760px\)[\s\S]*?button\.place-campsite-row\[data-campsite-id\]\s*\{[^}]*flex-basis:\s*270px;[^}]*min-width:\s*270px/,'Mobile Site cards have room for the utility pair');
+assert.match(css,/\.place-campsite-row-badges\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/,'Reserve a dedicated utility column');
+assert.match(css,/\.place-campsite-status-pills\s*\{[^}]*flex-wrap:\s*wrap/,'Only the status group may wrap');
+assert.match(src,/place-campsite-row-badges">\s*<span class="place-campsite-status-pills">[\s\S]*?occupancyPill\(site\)[\s\S]*?<\/span>\s*\$\{siteUtilityIcons\(site\)\}/,'Utility pair remains beside, not inside, the wrapping status group');
 const api=read('api/place-campsites.php');
 assert.ok(api.includes("'water_hookup' => $utilitySite['water_hookup'] ?? null"),'Members use the existing effective utility context');
 assert.match(api,/'water_hookup'\s*=>\s*isset\(\$officialDetailKeys\['water_hookup'\]\)\s*\?\s*\(\$utilitySite\['water_hookup'\]\s*\?\?\s*null\)/,'Public water remains behind official detail whitelist');
