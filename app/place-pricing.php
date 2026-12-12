@@ -893,7 +893,7 @@ function llama_pricing_public_night(array $doc, ?array $season, mixed $requested
 function llama_pricing_site_utility_context(array $site,array $overrides=[]): array
 {
     require_once __DIR__.'/place-report/campsite-baseline.php';
-    $baseline=llama_place_report_campsite_imported_form_values($site);
+    $baseline=llama_place_report_campsite_utility_values($site);
     $effective=array_replace($baseline,$overrides);
     $context=$site;
     foreach (['water','sewer'] as $utility) {
