@@ -60,6 +60,34 @@ const css=read('css/site/features/place-campsites.css');
 assert.doesNotMatch(css,/\.place-campsite-detail\.is-closed|\.place-campsite-occupancy/);
 assert.match(css,/\.place-campsite-closure-notice\s*\{/);
 
+// Compact utility indicators remain tri-state and do not replace badges.
+const utilityStart=src.indexOf('    const yesNo = ');
+const utilityEnd=src.indexOf('    const smartCase = ',utilityStart);
+assert.ok(utilityStart>=0 && utilityEnd>utilityStart);
+w.eval("(()=>{const clean=v=>String(v??'').trim();"+src.slice(utilityStart,utilityEnd)+"window.utilities=siteUtilityIcons;})()");
+for (const [site,power,water] of [
+    [{electric_hookup:true,water_hookup:'1'},'available','available'],
+    [{electric_hookup:0,water_hookup:false},'unavailable','unavailable'],
+    [{electric_hookup:null,water_hookup:'Unknown'},'unknown','unknown'],
+    [{electric_hookup:'Yes',water_hookup:'No'},'available','unavailable'],
+    [{hookup_status:'full',site_potable_water:true},'unknown','unknown'],
+]) {
+    main.innerHTML=w.utilities(site);
+    const icons=main.querySelectorAll('.place-campsite-utility');
+    assert.equal(icons.length,2);
+    for (const [icon,kind,state] of [[icons[0],'electric',power],[icons[1],'water',water]]) {
+        assert.ok(icon.classList.contains('is-'+kind));
+        assert.ok(icon.classList.contains('is-'+state));
+        assert.equal(Boolean(icon.querySelector('.place-campsite-utility-strike')),state==='unavailable');
+        assert.equal(icon.getAttribute('title'),icon.getAttribute('aria-label'));
+        assert.match(icon.getAttribute('title'),/Available|Not available|Not reported/);
+    }
+}
+assert.match(src,/\$\{cellSignal\(site.cell_rating\)\}[\s\S]*?place-campsite-row-badges[\s\S]*?\$\{occupancyPill\(site\)\}[\s\S]*?\$\{siteUtilityIcons\(site\)\}[\s\S]*?place-campsite-row-summary/);
+assert.match(css,/\.place-campsite-utilities\s*\{[^}]*margin-inline-start:\s*auto/);
+const api=read('api/place-campsites.php');
+assert.ok(api.includes("'water_hookup' => $utilitySite['water_hookup'] ?? null"),'Members use the existing effective utility context');
+assert.match(api,/'water_hookup'\s*=>\s*isset\(\$officialDetailKeys\['water_hookup'\]\)\s*\?\s*\(\$utilitySite\['water_hookup'\]\s*\?\?\s*null\)/,'Public water remains behind official detail whitelist');
 const estimateSite={stay_estimate_available:true};
 main.innerHTML=w.render(occupied,estimateSite);
 assert.equal(main.querySelector('[data-stay-estimate-form]'),null,'No estimator for viewers without Complete Access');

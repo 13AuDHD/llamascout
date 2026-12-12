@@ -256,6 +256,31 @@
     align-items: center;
     width: 100%;
 }
+.place-campsite-utilities {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-inline-start: auto;
+    flex: none;
+}
+.place-campsite-utility {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    line-height: 1;
+}
+.place-campsite-utility svg {
+    display: block;
+    flex: none;
+}
+.place-campsite-utility.is-electric.is-available { color: #d6a425; }
+.place-campsite-utility.is-water.is-available { color: #3799dc; }
+.place-campsite-utility.is-unknown { opacity: .45; }
+.place-campsite-utility-strike {
+    stroke-width: 2.5;
+    paint-order: stroke;
+}
 .place-campsite-status-badge {
     display: inline-flex;
     align-items: center;
