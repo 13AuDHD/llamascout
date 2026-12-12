@@ -434,7 +434,7 @@ try {
                             : null,
                     'water_hookup' =>
                         isset($officialDetailKeys['water_hookup'])
-                            ? ($site['water_hookup'] ?? null)
+                            ? ($utilitySite['water_hookup'] ?? null)
                             : null,
                     'sewer_hookup' =>
                         isset($officialDetailKeys['sewer_hookup'])
@@ -481,6 +481,7 @@ try {
                 'hookup_status' => (string) ($utilitySite['hookup_status'] ?? ''),
                 'accessible_status' => (string) ($site['accessible_status'] ?? ''),
                 'electric_hookup' => $utilitySite['electric_hookup'] ?? null,
+                'water_hookup' => $utilitySite['water_hookup'] ?? null,
                 'is_closed' => (bool) ($site['is_closed'] ?? false),
                 'place_verified_closed' => (bool) ($site['place_verified_closed'] ?? false),
                 'operating_status' => $site['operating_status'] ?? null,
