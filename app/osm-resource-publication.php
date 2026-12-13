@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/osm-resource-import.php';
 require_once __DIR__ . '/resources.php';
+require_once __DIR__ . '/location-engine.php';
 
 const LLAMA_OSM_PUBLICATION_BATCH = 25;
 
@@ -163,11 +164,14 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
     }
     $check->execute([$name,$slug]);
     if ($slug==='' || $check->fetchColumn()) throw new RuntimeException('Resource name or URL collision.');
+    $locality=llama_location_resolve_city($db,['latitude'=>$candidate['latitude'],'longitude'=>$candidate['longitude'],
+        'state_region'=>$state,'country_code'=>'US','city'=>'']);
+    $city=$locality['fields']['city'] ?? null;
     $insert=$db->prepare("INSERT INTO resources
-        (resource_type,marker_service_type,name,slug,latitude,longitude,state_region,country_code,hours_mode,status,
+        (resource_type,marker_service_type,name,slug,latitude,longitude,state_region,city,country_code,hours_mode,status,
          source_provider,source_external_id,source_url,source_updated_at,verified_at,created_by,updated_by,is_active)
-        VALUES (?,?,?,?,?,?,?,'US','unknown','unknown','OpenStreetMap',?,?,?,NULL,?,?,1)");
-    $insert->execute([$type,$primary==='public_trash'?'trash':$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,$identity,
+        VALUES (?,?,?,?,?,?,?,?,'US','unknown','unknown','OpenStreetMap',?,?,?,NULL,?,?,1)");
+    $insert->execute([$type,$primary==='public_trash'?'trash':$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,$city,$identity,
         'https://www.openstreetmap.org/'.$identity,$candidate['snapshot_date'].' 00:00:00',null,$actor ?: null]);
     $id=(int)$db->lastInsertId();
     if ($id<1) throw new RuntimeException('Resource creation failed.');

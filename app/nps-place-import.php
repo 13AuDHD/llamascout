@@ -148,6 +148,13 @@ function llama_reviewed_external_place_insert(PDO $db,array $plan,int $actor,str
     if (!$db->inTransaction()) throw new LogicException('Place transaction required.');
     $id=$plan['source']['record_id'];
     $p=$plan['fields']['places'];
+    // Fill only a missing geographic city; reviewed source data wins.
+    if (trim((string)($p['city'] ?? ''))==='' && trim((string)($p['state'] ?? ''))!=='') {
+        require_once __DIR__.'/location-engine.php';
+        $location=llama_location_resolve_city($db,['latitude'=>$p['latitude'],'longitude'=>$p['longitude'],
+            'state_region'=>$p['state'],'city'=>'']);
+        $p['city']=$location['fields']['city'] ?? $p['city'];
+    }
     $slug=moderation_unique_slug($db,substr(moderation_slugify($plan['name']),0,170));
     $q=$db->prepare('INSERT INTO places (slug,name,type,status,status_changed_at,status_changed_by,
         source_type,created_by,description,public_latitude,public_longitude,latitude,longitude,city,state,published_at)

@@ -41,25 +41,25 @@ require __DIR__.'/_header.php';
 <header class="admin-panel-header"><div><p>Map Data</p><h2>Complete missing cities</h2></div><a class="admin-button is-muted" href="/resources.php">Back to Resources</a></header>
 <?php if (!$ready): ?><p>Address enrichment storage is unavailable.</p>
 <?php else: ?>
-<p>Fill missing city names from saved US ZIP codes and matching local address records. Existing cities, streets and coordinates are preserved. No geocoding requests are made.</p>
+<p>Fill missing cities using our saved addresses, ZIP codes and mapped towns, just like the Place location lookup. Existing cities, streets and coordinates are preserved. No external requests are made.</p>
 <form method="get"><label>State <select name="state"><option value="">All states</option><?php foreach ($states as $name): ?><option value="<?= $e($name) ?>" <?= $state===$name?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?></select></label><button class="admin-button">Filter</button></form>
 <p data-city-missing><?= number_format($total) ?> Resources missing a city.</p>
 <div data-address-enrichment data-csrf="<?= $e(moderation_csrf_token()) ?>" data-state="<?= $e($state) ?>" data-total="<?= $total ?>">
 <button type="button" class="admin-button" data-address-start>Fill missing cities</button>
-<p data-address-status role="status" aria-live="polite">Uses the local ZIP reference. No API credits required.</p>
+<p data-address-status role="status" aria-live="polite">Uses the shared local location engine. No API credits required.</p>
 </div>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Resource</th><th>Saved address</th><th>City completion</th><th>Action</th></tr></thead><tbody>
 <?php foreach ($rows as $r): $candidate=json_decode((string)($r['candidate'] ?? ''),true);$result=$candidate['postal_city_v1'] ?? []; ?>
 <tr><td><?= $e($r['name']) ?><br><?= $e($r['latitude']) ?>, <?= $e($r['longitude']) ?></td>
 <td><?= $e(implode(', ',array_filter([trim((string)$r['street_address']),trim((string)$r['state_region']),trim((string)$r['postal_code'])],static fn($v)=>$v!==''))) ?></td>
-<td><?= $e($result['reason'] ?? 'Not checked with local ZIP reference') ?></td>
+<td><?= $e($result['reason'] ?? 'Not checked with the shared location engine') ?></td>
 <td><a class="admin-button" href="/resources.php?id=<?= (int)$r['id'] ?>&amp;address_queue=1">Edit Resource</a></td></tr>
 <?php endforeach; ?>
 </tbody></table></div>
 <?php if (!$rows): ?><p>No Resources missing a city in this selection.</p><?php endif; ?>
 <?php if ($page>1): ?><a class="admin-button" href="?state=<?= $e(rawurlencode($state)) ?>&amp;page=<?= $page-1 ?>">Previous</a><?php endif; ?>
 <?php if ($page*50<$total): ?><a class="admin-button" href="?state=<?= $e(rawurlencode($state)) ?>&amp;page=<?= $page+1 ?>">Next</a><?php endif; ?>
-<p>ZIP reference: <a href="https://github.com/pseudosavant/usps-zip-codes">USPS ZIP Codes by Paul Ellis</a> and <a href="https://github.com/ReadyAPIs-com/curated-us-zips">Ready APIs curated US ZIPs</a> (including SimpleMaps, CC BY 4.0). A ZIP locality is not a verified street address.</p>
+<p>ZIP reference: <a href="https://github.com/pseudosavant/usps-zip-codes">USPS ZIP Codes by Paul Ellis</a> and <a href="https://github.com/ReadyAPIs-com/curated-us-zips">Ready APIs curated US ZIPs</a> (including SimpleMaps, CC BY 4.0). A geographic locality is not a verified mailing address. Settlement data: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
 <script src="/js/admin-resource-address-enrichment.js?v=5" defer></script>
 <?php endif; ?>
 </section>

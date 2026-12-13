@@ -31,6 +31,7 @@ foreach ([
     ['colorado','node',18,'potable_water','Coincident duplicate',37,-107],
     ['utah','node',10,'potable_water','Water',37,-107],
 ] as $row) $add->execute([...$row,$date]);
+$add->execute(['colorado','node',987654335,'town','Durango',37.01,-107,$date]);
 $rows=llama_osm_publication_candidates($db,'colorado','');
 $assert(count($rows)===5,'Standalone drinking water remains reference-only, other services grouped');
 $assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','water_fill','bottle_refill','potable_water','public_trash'],'Approved primary service priority');
@@ -47,6 +48,7 @@ $assert(llama_osm_publication_candidates($db,'colorado','')===[],'Repeated publi
 $resource=$db->query("SELECT * FROM resources WHERE source_external_id='node/10'")->fetch(PDO::FETCH_ASSOC);
 $assert($resource['resource_type']==='dump_station' && $resource['marker_service_type']==='dump_station' && $resource['name']==='RV dump station','Dump station with water uses dump station identity');
 $assert($resource['status']==='unknown' && $resource['hours_mode']==='unknown' && $resource['verified_at']===null && $resource['created_by']===null,'No invented verification or hours');
+$assert($resource['city']==='Durango' && trim((string)$resource['postal_code'])==='','New imports use local city resolver without inventing ZIP');
 $services=$db->prepare('SELECT service_type,status,fee_status FROM resource_services WHERE resource_id=? ORDER BY sort_order');
 $services->execute([$resource['id']]);
 $assert($services->fetchAll(PDO::FETCH_ASSOC)===[

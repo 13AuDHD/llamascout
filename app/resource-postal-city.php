@@ -29,24 +29,37 @@ function llama_postal_zip(string $value): string {
     return preg_match('/^([0-9]{5})(?:-[0-9]{4})?$/D',trim($value),$m)?$m[1]:'';
 }
 
-/** Read once per batch. Fail closed if the deployment omitted the data. */
-function llama_postal_city_reference(?string $path=null): array {
+/** Read the local postal reference once per process; population is only
+ * a ranking hint from ZIP areas, never a municipal population claim. */
+function llama_postal_reference_data(?string $path=null): array {
     static $cache=[];
     $path ??= __DIR__.'/data/us-postal-cities.tsv';
     if (isset($cache[$path])) return $cache[$path];
     $file=@fopen($path,'rb');
     if (!$file) throw new RuntimeException('Local ZIP reference is missing. No changes made.');
-    $rows=[];
+    $rows=[];$population=[];
     try {
         while (($line=fgets($file))!==false) {
             $parts=explode("\t",rtrim($line,"\r\n"));
-            if (count($parts)!==3 || !preg_match('/^[0-9]{5}$/D',$parts[0]) || !preg_match('/^[A-Z]{2}$/D',$parts[1])
-                || trim($parts[2])==='' || isset($rows[$parts[0]])) throw new RuntimeException('Invalid local ZIP reference.');
+            if (count($parts)!==4 || !preg_match('/^[0-9]{5}$/D',$parts[0]) || !preg_match('/^[A-Z]{2}$/D',$parts[1])
+                || trim($parts[2])==='' || isset($rows[$parts[0]]) || ($parts[3]!=='' && !ctype_digit($parts[3]))) throw new RuntimeException('Invalid local ZIP reference.');
             $rows[$parts[0]]=[$parts[1],$parts[2]];
+            if ($parts[3]!=='') {
+                $key=$parts[1].'|'.mb_strtoupper(trim($parts[2]),'UTF-8');
+                $population[$key]=($population[$key] ?? 0)+(int)$parts[3];
+            }
         }
     } finally { fclose($file); }
     if (!$rows) throw new RuntimeException('Local ZIP reference is empty.');
-    return $cache[$path]=$rows;
+    return $cache[$path]=['zips'=>$rows,'population'=>$population];
+}
+
+function llama_postal_city_reference(?string $path=null): array {
+    return llama_postal_reference_data($path)['zips'];
+}
+
+function llama_postal_locality_population(string $state,string $name): ?int {
+    return llama_postal_reference_data()['population'][$state.'|'.mb_strtoupper(trim($name),'UTF-8')] ?? null;
 }
 
 /** Only use cached address components when the saved geography agrees. */

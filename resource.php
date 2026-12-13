@@ -686,6 +686,7 @@ $inlinePhotoPermissions = $inline
             <?php
             $bulkAddressCredit = false;
             $postalCityCredit = false;
+            $geographicCityCredit = false;
             try {
                 $addressCreditStmt = db()->prepare('SELECT applied_fields,candidate FROM resource_address_enrichment WHERE resource_id=? AND latitude=? AND longitude=?');
                 $addressCreditStmt->execute([$resourceId,$resource['latitude'],$resource['longitude']]);
@@ -695,7 +696,8 @@ $inlinePhotoPermissions = $inline
                 $postal=$lookup['postal_city_v1'] ?? [];
                 if (is_array($addressCredit) && !empty($postal['fields']['city']) && ($postal['fields']['city'] === ($resource['city'] ?? ''))) {
                     $postalCityCredit=($postal['source'] ?? '')==='postal_reference';
-                    if ($postalCityCredit) {
+                    $geographicCityCredit=($postal['source'] ?? '')==='osm_locality';
+                    if ($postalCityCredit || $geographicCityCredit) {
                         unset($addressCredit['city']);
                         if (isset($postal['fields']['postal_code'])) unset($addressCredit['postal_code']);
                     }
@@ -707,12 +709,12 @@ $inlinePhotoPermissions = $inline
             ?>
             <?php if ($addressParts): ?>
             <div>
-                <dt>Address</dt>
+                <dt>Address / location</dt>
                 <dd><?= htmlspecialchars(
                     implode(', ', $addressParts),
                     ENT_QUOTES,
                     'UTF-8'
-                ) ?><?php if ($bulkAddressCredit): ?> <small>Coordinate-derived address (approximate): <a href="https://www.geoapify.com/">Geoapify</a> / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small><?php endif; ?><?php if ($postalCityCredit): ?> <small>City from ZIP reference: <a href="https://github.com/pseudosavant/usps-zip-codes">USPS ZIP Codes</a> / <a href="https://github.com/ReadyAPIs-com/curated-us-zips">Ready APIs</a> (<a href="https://simplemaps.com/data/us-zips">SimpleMaps</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Street address not verified.</small><?php endif; ?></dd>
+                ) ?><?php if ($bulkAddressCredit): ?> <small>Coordinate-derived address (approximate): <a href="https://www.geoapify.com/">Geoapify</a> / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small><?php endif; ?><?php if ($postalCityCredit): ?> <small>City from ZIP reference: <a href="https://github.com/pseudosavant/usps-zip-codes">USPS ZIP Codes</a> / <a href="https://github.com/ReadyAPIs-com/curated-us-zips">Ready APIs</a> (<a href="https://simplemaps.com/data/us-zips">SimpleMaps</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Street address not verified.</small><?php endif; ?><?php if ($geographicCityCredit): ?> <small>Town is a geographic reference; use the map pin for directions. <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small><?php endif; ?></dd>
             </div>
             <?php endif; ?>
 

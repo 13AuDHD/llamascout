@@ -85,3 +85,39 @@ $assert((int)$db->query('SELECT COALESCE(SUM(requests),0) FROM resource_address_
 $db->exec("DELETE e FROM resource_address_enrichment e JOIN resources r ON r.id=e.resource_id WHERE r.slug LIKE 'offline-fixture-%'");
 $db->exec("DELETE FROM resources WHERE slug LIKE 'offline-fixture-%'");
 echo "PASS: offline city completion writes real fields, preserves addresses, and terminates with zero provider credits.\n";
+
+
+// Real coordinate from the reported Chemin-A-Haut State Park case. These
+// are local settlement fixtures (not a live provider or postal boundary test).
+$town=$db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES (?,'node',?,'town',?,?,?,UTC_DATE())");
+$town->execute(['louisiana',987654331,'Bastrop',32.774960,-91.905768]);
+$town->execute(['louisiana',987654332,'Mer Rouge',32.775135,-91.792626]);
+$town->execute(['louisiana',987654333,'Bonita',32.92056,-91.675]);
+$town->execute(['arkansas',987654334,'Wrong state fixture',32.9080841,-91.8463368]);
+$lat=32.9080841;$lon=-91.8463368;
+$context=['latitude'=>$lat,'longitude'=>$lon,'state_region'=>'Louisiana','country_code'=>'US','city'=>'','postal_code'=>'','county'=>'Morehouse Parish'];
+$remote=static function (): never {throw new RuntimeException('External lookup must not run when local locality is available');};
+$local=llama_location_resolve_city($db,$context,[],'',$remote);
+$assert($local['fields']===['city'=>'Bastrop'] && $local['source']==='osm_locality','Coordinate-only local city ranks useful population center without claiming a ZIP: '.json_encode($local));
+$editor=llama_location_address_with_city($db,['state_name'=>'Louisiana','country_code'=>'US','county'=>'Morehouse Parish','postal_code'=>'','city'=>''],$lat,$lon,$remote);
+$assert($editor['city']==='Bastrop' && $editor['postal_code']==='' && $editor['city_lookup']==='osm_locality','Shared interactive resolver gives same Bastrop result, without network or invented ZIP');
+$postal=llama_location_resolve_city($db,array_replace($context,['postal_code'=>'71261']),[],'',$remote);
+$assert($postal['fields']===['city'=>'Mer Rouge'] && $postal['source']==='postal_reference','Explicit matching ZIP takes priority over proximity');
+$assert(llama_location_resolve_city($db,array_replace($context,['postal_code'=>'86052']))['fields']===[],'Conflicting ZIP cannot fall back to an unrelated geographic city');
+$assert(llama_location_resolve_city($db,array_replace($context,['country_code'=>'CA']))['fields']===[],'Foreign address cannot use US settlement reference');
+$cursor=(int)$db->query("SELECT COALESCE(MAX(id),0) FROM resources")->fetchColumn();
+$db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,state_region,country_code,county,hours_mode)
+    VALUES ('water','Chemin-A-Haut coordinate fixture','chemin-coordinate-fixture',32.9080841,-91.8463368,'Louisiana','US','Morehouse Parish','unknown')");
+$fixtureId=(int)$db->lastInsertId();
+$batch=llama_resource_address_step($db,'Louisiana',$cursor);
+$assert($batch['cities_saved']===1 && $batch['requests']===0,'Real bulk path writes coordinate-only city and uses no API requests');
+$read->execute([$fixtureId]);$saved=$read->fetch();
+$assert($saved['city']==='Bastrop' && trim((string)$saved['postal_code'])==='' && trim((string)$saved['street_address'])==='','Actual City field written without inventing address fields');
+$history=json_decode($db->query('SELECT candidate FROM resource_address_enrichment WHERE resource_id='.$fixtureId)->fetchColumn(),true);
+$assert($history['postal_city_v1']['source']==='osm_locality' && $history['postal_city_v1']['details']['distance_meters']>10000,'Geographic source and distance retained');
+$assert(llama_resource_address_step($db,'Louisiana',$batch['next_id'])['done']===true,'Coordinate repair pass finishes');
+$assert((int)$db->query('SELECT COALESCE(SUM(requests),0) FROM resource_address_daily_usage')->fetchColumn()===0,'No API usage charged by geographic repair');
+$db->exec('DELETE FROM resource_address_enrichment WHERE resource_id='.$fixtureId);
+$db->exec('DELETE FROM resources WHERE id='.$fixtureId);
+$db->exec('DELETE FROM osm_nearest_services WHERE osm_id BETWEEN 987654331 AND 987654334');
+echo "PASS: Bastrop coordinate fixture, shared editor and bulk resolver, state and ZIP guards, offline storage.\n";
