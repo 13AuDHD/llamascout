@@ -4,6 +4,8 @@ require_once dirname(__DIR__,2).'/app/resource-address-enrichment.php';
 $assert=static function(bool $ok,string $message):void {if (!$ok) throw new RuntimeException('FAIL: '.$message);};
 $ref=llama_postal_city_reference();
 $assert(count($ref)>=38000,'Deployed full ZIP reference available');
+$assert(llama_postal_locality_population('LA','Bastrop')===23266,'Local reference retains Bastrop postal population');
+$assert(llama_postal_locality_population('LA','Mer Rouge')===1684,'Local reference retains Mer Rouge postal population');
 $examples=['86052'=>['AZ','North Rim'],'85927'=>['AZ','Greer'],'85632'=>['AZ','San Simon'],'59930'=>['MT','Rexford'],'59725'=>['MT','Dillon'],'59471'=>['MT','Roy'],'86018'=>['AZ','Parks'],'00601'=>['PR','Adjuntas']];
 foreach ($examples as $zip=>$pair) {
     $assert($ref[$zip]===$pair,'Reference ZIP '.$zip);
