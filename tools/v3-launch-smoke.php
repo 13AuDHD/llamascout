@@ -2297,6 +2297,62 @@ $check('Screenshot batch publishes only approved Site-season rates and preserves
     $assert(strpos($apply,'FOR UPDATE')<strpos($apply,'hash_equals(')&&strpos($apply,'hash_equals(')<strpos($apply,'admin_cpr_insert_research_document(')&&strpos($apply,'admin_cpr_insert_research_document(')<strpos($apply,'$db->commit()'),'Locked fresh version before single canonical write and commit');
 });
 
+$check('Screenshot calendar setup preserves existing data and imports selected seasons and reservation requirements', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    require_once dirname(__DIR__).'/app/stay-estimator.php';
+    $rate=['kind'=>'rate','season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-01-01','end'=>'2027-12-31',
+        'evidence'=>'2027 Peak Season','source_label'=>'Screenshot 1'];
+    $rows=[$rate,$rate,array_replace($rate,['kind'=>'season']),
+        ['kind'=>'maximum_stay','maximum_nights'=>14,'effective_from'=>'2027-01-01','effective_through'=>'2050-12-31','evidence'=>'Maximum 14 nights'],
+        ['kind'=>'weekend_block','weekdays'=>[5,6],'evidence'=>'Friday and Saturday nights together'],
+        ['kind'=>'holiday_block','holiday_block'=>'three_night_weekend','holiday_events'=>['memorial_day'],'evidence'=>'Three nights on holiday weekends'],
+        ['kind'=>'reservation_limit','maximum_reservations'=>4,'evidence'=>'Four reservations per transaction']];
+    $doc=llama_pricing_validate(array_replace(llama_pricing_empty(),['rows'=>[['id'=>'old','unit'=>'night','price'=>20]],
+        'holidays'=>[['id'=>'old-holiday','calendar_event'=>'labor_day']]]));
+    $plan=llama_research_screenshot_setup_plan($rows,[],$doc);
+    $assert(count($plan['seasons'])===1&&reset($plan['seasons'])['kind']==='season','Duplicate seasonal rate windows are one explicit candidate');
+    $assert(array_keys($plan['rules'])===[4,5]&&$plan['suggested']===['memorial_day']&&$plan['stay_limits'][3]['value']==='14 nights','Stay limit uses questionnaire, not another rule');
+    $batch=llama_research_screenshot_setup_document($doc,$plan,['memorial_day','labor_day'],['4','5'],[5=>['memorial_day']],false);
+    $after=$batch['document'];
+    $assert($batch['holidays']===1&&$batch['rules']===2,'Reuse existing named holiday and append reviewed rules');
+    $assert($after['rows']===$doc['rows']&&$after['holidays'][0]===$doc['holidays'][0],'Existing prices and calendar records unchanged');
+    $assert(llama_pricing_validate($after)===$after,'Round-trip through canonical pricing validation');
+    $field=llama_report_question('stay_limit_days');
+    $assert(llama_place_report_parse_answer($field,'14 nights')['value']==='14 nights','Night count validated by existing question');
+    $assert(llama_place_report_parse_answer($field,'14')['value']===14,'Existing day count remains numeric');
+    $assert(llama_place_report_parse_answer($field,'permit-limit')['value']==='permit-limit','Existing special choice preserved');
+    $assert(!llama_place_report_values_equal('14 nights',14,$field),'Days and nights are distinct');
+    $assert(count(llama_reservation_public_requirements($after,[],1))===2,'No duplicate maximum stay rule');
+    $nights=[];for ($d=new DateTimeImmutable('2027-06-01');$d<new DateTimeImmutable('2027-06-16');$d=$d->modify('+1 day')) $nights[]=['date'=>$d->format('Y-m-d'),'values'=>['stay_limit_days'=>'14 nights'],'operating_status'=>'open','season_id'=>null];
+    $estimate=llama_stay_estimate($after,['id'=>1],'2027-06-01','2027-06-16',2,1,$nights);
+    $assert((bool)array_filter($estimate['restrictions'],static fn($r)=>str_contains($r,'14-night stay limit')),'Estimator enforces maximum nights');
+    $again=llama_research_screenshot_setup_plan($rows,[],$after);
+    $repeat=llama_research_screenshot_setup_document($after,$again,['memorial_day'],['4','5'],[5=>['memorial_day']],false);
+    $assert($repeat['holidays']===0&&$repeat['rules']===0&&$repeat['document']===$after,'Re-review does not duplicate existing settings');
+    $season=reset($plan['seasons'])['season'];$season['id']=22;
+    $matched=llama_research_screenshot_setup_plan($rows,[$season],$doc);
+    $assert(reset($matched['seasons'])['status']==='existing','Existing season cannot be recreated');
+    $season['starts_on']='2027-02-01';$season['start_mmdd']='02-01';
+    $overlap=llama_research_screenshot_setup_plan($rows,[$season],$doc);
+    $assert(reset($overlap['seasons'])['status']==='overlap','Existing overlap blocked');
+    $onlyRate=llama_research_screenshot_setup_plan([$rate],[],$doc);
+    $assert(reset($onlyRate['seasons'])['kind']==='rate','Rate-only window requires schedule confirmation');
+    $priced=$doc;$priced['rows'][0]['holiday_price']=30.0;
+    $priced=llama_pricing_validate($priced);
+    $pricedPlan=llama_research_screenshot_setup_plan($rows,[],$priced);
+    foreach ([
+        static fn()=>llama_research_screenshot_setup_document($priced,$pricedPlan,['memorial_day'],[],[],false),
+        static fn()=>llama_research_screenshot_setup_document($doc,$plan,[],['5'],[5=>['memorial_day']],false),
+        static fn()=>llama_research_screenshot_setup_document($doc,$plan,[],['6'],[],false),
+        static fn()=>llama_place_report_parse_answer(llama_report_question('stay_limit_days'),'14.5 nights'),
+    ] as $invalid) {
+        $rejected=false;try {$invalid();} catch(InvalidArgumentException) {$rejected=true;}
+        $assert($rejected,'Reject unsupported rules, missing holidays or unconfirmed pricing impact');
+    }
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $assert(str_contains($page,'apply_screenshot_setup')&&str_contains($page,'name="confirm_setup"')&&str_contains($page,'name="setup_version"'),'Calendar review requires explicit confirmation and revision');
+});
+
 $check('Research Scout Rates and Closures evidence preserves mixed scope and quoted prices', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-rates.php';
     $mixed = 'Single sites cost $15 per night; group sites cost $30-$40 per night. Extra vehicles are $5 per day. Some sites are reservable and others are first-come, first-served.';

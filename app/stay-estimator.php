@@ -56,7 +56,10 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         // More nights than the reported days necessarily exceeds that limit;
         // an equal or shorter stay is not proof of compliance (day counting,
         // previous visits and rolling windows may differ by provider).
-        if ((is_int($stayLimit)||is_string($stayLimit))
+        if (is_string($stayLimit)&&preg_match('/^([1-9][0-9]*) nights?$/D',$stayLimit,$nightLimit)) {
+            $limit=(int)$nightLimit[1];
+            if ($count>$limit) $blocked['stay-limit-nights-'.$limit]='The stay exceeds a reported '.$limit.'-night stay limit.';
+        } elseif ((is_int($stayLimit)||is_string($stayLimit))
             && preg_match('/^[1-9][0-9]{0,3}$/D',(string)$stayLimit)) {
             $limit=(int)$stayLimit;
             if ($count>$limit) $blocked['stay-limit-'.$limit]='The stay exceeds a reported '.$limit.'-day stay limit.';

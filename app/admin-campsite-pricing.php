@@ -155,10 +155,10 @@ function admin_cpr_save_profile(PDO $db, int $placeId, int $actorId, string $ver
 }
 
 /** Insert validated research rate rows within the caller's locked
- * application transaction. Never modify existing rate rows or the profile. */
-function admin_cpr_insert_research_document(PDO $db,int $placeId,array $candidate,int $addedRows=1): void
+ * application transaction. Append only; never modify existing rates, holidays, rules or profile. */
+function admin_cpr_insert_research_document(PDO $db,int $placeId,array $candidate,int $addedRows=1,int $addedHolidays=0,int $addedRules=0): void
 {
-    if (!$db->inTransaction() || $placeId<1 || $addedRows<1 || $addedRows>60) throw new LogicException('A locked pricing transaction is required.');
+    if (!$db->inTransaction() || $placeId<1 || $addedRows<0 || $addedRows>60 || $addedHolidays<0 || $addedHolidays>60 || $addedRules<0 || $addedRules>60 || ($addedRows+$addedHolidays+$addedRules)===0) throw new LogicException('A locked pricing transaction is required.');
     $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
     $lock->execute([$placeId]);
     if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
@@ -167,7 +167,16 @@ function admin_cpr_insert_research_document(PDO $db,int $placeId,array $candidat
     if (!empty($current['invalid']) || count($candidate['rows'])!==count($current['rows'])+$addedRows)
         throw new InvalidArgumentException('Existing pricing changed or needs review.');
     $previous=$candidate;
-    $previous['rows']=array_slice($previous['rows'],0,-$addedRows);
+    if ($addedRows) $previous['rows']=array_slice($previous['rows'],0,-$addedRows);
+    if ($addedHolidays) {
+        if (count($candidate['holidays'])!==count($current['holidays'])+$addedHolidays) throw new InvalidArgumentException('Existing holidays changed.');
+        $previous['holidays']=array_slice($previous['holidays'],0,-$addedHolidays);
+    }
+    if ($addedRules) {
+        if (count($candidate['reservation_rules']??[])!==count($current['reservation_rules']??[])+$addedRules) throw new InvalidArgumentException('Existing rules changed.');
+        $previous['reservation_rules']=array_slice($previous['reservation_rules'],0,-$addedRules);
+        if (!$previous['reservation_rules']) unset($previous['reservation_rules']);
+    }
     if ($previous!==$current) throw new InvalidArgumentException('Existing pricing cannot be changed by research.');
     $json=json_encode($candidate,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     $old=$db->prepare('SELECT place_id FROM place_rules WHERE place_id=? FOR UPDATE');

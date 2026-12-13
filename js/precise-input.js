@@ -11,6 +11,37 @@
         if (!input || !mode) return;
         initialized.add(root);
         const kind = root.dataset.preciseControl;
+        const number = root.querySelector('[data-precise-number]');
+        if (number && root.dataset.preciseKey==='stay_limit_days') {
+            const nights='__nights_unit__';
+            let labels={};try {labels=JSON.parse(root.dataset.preciseLabels||'{}');} catch (_) {}
+            const set=raw=>{
+                let value=String(raw??'');
+                if (['__llama_unknown__','__llama_unanswered__','unknown'].includes(value.toLowerCase())) value='';
+                const night=value.match(/^([1-9][0-9]*) nights?$/);
+                const numeric=night||!value||/^\d+$/.test(value);
+                for (const opt of mode.querySelectorAll('[data-precise-recorded]')) if (opt.value!==value) opt.remove();
+                if (!numeric&&![...mode.options].some(opt=>opt.value===value)) {
+                    const opt=new Option(labels[value]||'Recorded: '+value,value);opt.dataset.preciseRecorded='';mode.append(opt);
+                }
+                mode.value=night?nights:numeric?'':value;
+                number.value=night?night[1]:numeric?value:'';
+                number.hidden=!numeric;number.disabled=!numeric;
+                native.set.call(input,night?night[1]+' nights':value);
+            };
+            Object.defineProperty(input,'value',{configurable:true,get(){return native.get.call(this);},set});
+            const update=()=>{
+                const numeric=mode.value===''||mode.value===nights;
+                number.hidden=!numeric;number.disabled=!numeric;
+                native.set.call(input,numeric?(number.value?(number.value+(mode.value===nights?' nights':'')):''):mode.value);
+                input.dispatchEvent(new Event('input',{bubbles:true}));
+                input.dispatchEvent(new Event('change',{bubbles:true}));
+            };
+            number.addEventListener('input',update);
+            mode.addEventListener('change',update);
+            set(native.get.call(input));
+            return;
+        }
         let labels = {};
         try { labels = JSON.parse(root.dataset.preciseLabels || '{}'); } catch (_) {}
         const set = raw => {
