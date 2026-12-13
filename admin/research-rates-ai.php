@@ -42,8 +42,8 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply
         try {
             foreach (['seasons','events','rules','rule_events'] as $key) if (!is_array($_POST[$key]??[])) throw new InvalidArgumentException('Invalid review selection.');
             $applied=llama_research_screenshot_setup_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['setup_version'],
-                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1');
-            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved. Review the refreshed rate matches below.'];
+                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1');
+            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved.'.($applied['stay_limit_updated']?' Questionnaire Stay limit updated.':'').' Review the refreshed rate matches below.'];
             header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1',true,303);exit;
         } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
         catch (Throwable $e) { $error='Calendar or rule import failed. No partial changes were published. Reload to review.'; }
@@ -102,7 +102,7 @@ if ($saved!==null && $saved['status']==='completed' && isset($saved['result']['r
     try {
         $draftRows=$saved['result']['rate_screenshot_draft'];
         $matchPlan=llama_research_screenshot_match_preview($db,$placeId,$draftRows);
-        $setupPlan=llama_research_screenshot_setup_plan($draftRows,llama_seasons_for_place($db,$placeId,true),llama_pricing_document($db,['id'=>$placeId]));
+        $setupPlan=llama_research_screenshot_setup_plan($draftRows,llama_seasons_for_place($db,$placeId,true),llama_pricing_document($db,['id'=>$placeId]),llama_place_report_current_place_answers($db,$placeId)['stay_limit_days']??[]);
     }
     catch (Throwable $e) { $matchError='Site matching is unavailable. The extracted draft is still saved; reload after checking Place inventory.'; }
 }
@@ -182,11 +182,22 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                                     <label style="display:inline-block;margin:4px 12px 4px 0"><input type="checkbox" name="events[]" value="<?= moderation_e($id) ?>" <?= isset($setupPlan['holiday_ids'][$id])?'checked disabled':(in_array($id,$setupPlan['suggested'],true)?'checked':'') ?>> <?= moderation_e($event['name']) ?></label>
                                 <?php endforeach; ?>
                                 <?php if ($setupPlan['has_holiday_rates']): ?><p><label><input type="checkbox" name="confirm_holiday_impact" value="1"> I understand adding holidays may change dates charged existing holiday prices.</label></p><?php endif; ?>
+                                <?php if ($setupPlan['stay_limits']): ?>
+                                    <h4>Questionnaire Stay limit</h4>
+                                    <?php $stay=$setupPlan['stay_answer']; $current=($stay['state']??'')==='answered'?($stay['value']??''):''; ?>
+                                    <p>Current: <?= moderation_e($current!==''?(is_numeric($current)?$current.' days':(string)$current):(($stay['state']??'')==='unknown'?'Unknown':'Not reported')) ?>. Select the normal Place-wide limit to update the existing questionnaire answer.</p>
+                                    <p><label><input type="radio" name="stay_index" value="" checked> Leave unchanged</label></p>
+                                    <?php foreach ($setupPlan['stay_limits'] as $i=>$candidate): ?>
+                                        <p><label><input type="radio" name="stay_index" value="<?= $i ?>"> <strong><?= moderation_e($candidate['value']) ?></strong></label> <?= moderation_e($candidate['evidence']) ?> <?= moderation_e($candidate['target']) ?> <?= moderation_e($candidate['notes']) ?></p>
+                                        <?php if ($candidate['effective_from']!==''||$candidate['effective_through']!==''): ?><p>Source effective dates: <?= moderation_e($candidate['effective_from']?:'Unspecified') ?> to <?= moderation_e($candidate['effective_through']?:'Unspecified') ?>. The questionnaire stores the normal limit, not its expiration; do not select a temporary restriction as a permanent limit.</p><?php endif; ?>
+                                    <?php endforeach; ?>
+                                    <p><label><input type="checkbox" name="confirm_stay" value="1"> Confirm the selected limit is the normal Place-wide policy and may replace the existing questionnaire answer.</label></p>
+                                <?php endif; ?>
                                 <h4>Reservation requirements</h4>
                                 <?php foreach ($setupPlan['rules'] as $i=>$item): $rule=$item['rule']; ?>
                                     <div class="admin-panel">
                                         <p><label><input type="checkbox" name="rules[]" value="<?= $i ?>"> <strong><?= moderation_e($rule['name']) ?></strong> (Entire Place)</label></p>
-                                        <?php if (isset($rule['maximum_nights'])): ?><p>Maximum <?= (int)$rule['maximum_nights'] ?> consecutive nights.</p><?php endif; ?>
+
                                         <?php if (!empty($rule['weekdays'])): ?><p>Required nights: <?= moderation_e(implode(', ',array_map(static fn($d)=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][$d-1],$rule['weekdays']))) ?></p><?php endif; ?>
                                         <?php if ($rule['when']==='holiday'): ?>
                                             <p>Friday/Saturday holiday: Thursday to Saturday nights. Sunday/Monday holiday: Friday to Sunday nights. Choose the applicable holidays below; add any missing ones above.</p>
