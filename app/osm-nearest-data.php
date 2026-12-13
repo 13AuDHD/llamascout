@@ -32,6 +32,28 @@ function llama_osm_nearest_decode_row(string $line): array
     return $row;
 }
 
+/** Retain only explicit, bounded address tags; no unrelated OSM metadata. */
+function llama_osm_address_tags(array $tags): array {
+    $limits=['addr:housenumber'=>40,'addr:street'=>200,'addr:full'=>255,
+        'addr:city'=>120,'addr:town'=>120,'addr:village'=>120,'addr:municipality'=>120,
+        'addr:hamlet'=>120,'addr:county'=>120,'addr:postcode'=>32,'addr:state'=>120,'addr:country'=>32];
+    $out=[];
+    foreach ($limits as $key=>$limit) {
+        $value=$tags[$key] ?? null;
+        if (!is_string($value)) continue;
+        $value=trim($value);
+        if ($value!=='' && mb_strlen($value)<=$limit) $out[$key]=$value;
+    }
+    return $out;
+}
+
+function llama_osm_address_json(array $row): ?string {
+    $tags=$row['address_tags'] ?? [];
+    if (!is_array($tags)) throw new InvalidArgumentException('Invalid OSM address tags.');
+    $tags=llama_osm_address_tags($tags);
+    return $tags?json_encode($tags,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE):null;
+}
+
 /** Atomic replacement of one complete regional snapshot, never Scout data. */
 function llama_osm_nearest_import(PDO $db, $stream): int
 {
@@ -60,9 +82,9 @@ function llama_osm_nearest_import(PDO $db, $stream): int
         $delete = $db->prepare('DELETE FROM osm_nearest_services WHERE region = ?');
         $delete->execute([$region]);
         $insert = $db->prepare('INSERT INTO osm_nearest_services
-            (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date)
-            VALUES (?,?,?,?,?,?,?,?)
-            ON DUPLICATE KEY UPDATE name=VALUES(name),latitude=VALUES(latitude),longitude=VALUES(longitude)');
+            (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags)
+            VALUES (?,?,?,?,?,?,?,?,?)
+            ON DUPLICATE KEY UPDATE name=VALUES(name),latitude=VALUES(latitude),longitude=VALUES(longitude),address_tags=VALUES(address_tags)');
         $count = 0;
         $ended = false;
         while (($line = fgets($stream, 65536)) !== false) {
@@ -90,7 +112,7 @@ function llama_osm_nearest_import(PDO $db, $stream): int
                 || abs($lat)>90 || abs($lng)>180 || ($lat==0 && $lng==0)) {
                 throw new RuntimeException('Invalid OSM service row at record ' . ($count+1));
             }
-            $insert->execute([$region,$kind,$id,$service,$name,$lat,$lng,$date]);
+            $insert->execute([$region,$kind,$id,$service,$name,$lat,$lng,$date,llama_osm_address_json($row)]);
             $count++;
         }
         if (!$ended) throw new RuntimeException('Snapshot trailer missing; import rolled back.');
