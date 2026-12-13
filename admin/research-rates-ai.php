@@ -63,6 +63,12 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     $_SESSION['research_rates_ai_nonce']=['token'=>$nonce,'actor'=>(int)$adminUser['id'],'place'=>$placeId,
         'evidence'=>$evidenceId,'screenshots'=>$screenshotMode,'hash'=>llama_research_run_hash($context),'expires'=>time()+900];
 }
+$matchPlan=null;
+$matchError='';
+if ($saved!==null && $saved['status']==='completed' && isset($saved['result']['rate_screenshot_draft'])) {
+    try { $matchPlan=llama_research_screenshot_match_preview($db,$placeId,$saved['result']['rate_screenshot_draft']); }
+    catch (Throwable $e) { $matchError='Site matching is unavailable. The extracted draft is still saved; reload after checking Place inventory.'; }
+}
 $adminPageTitle='Rates & Closures AI research';
 $adminPageEyebrow='Research Scout';
 $adminActiveNav='research-scout';
@@ -116,14 +122,28 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                     <?php $draft=$saved['result']['rate_screenshot_draft']; $events=llama_calendar_events(); ?>
                     <h3><?= count($draft) ?> extracted draft rows</h3>
                     <p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
-                    <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matching and publishing are not enabled for these drafts yet.</p>
-                    <?php foreach ($draft as $row): ?>
+                    <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matches are proposed from the current listed inventory. Review them before publishing; this screen does not change any rates.</p>
+                    <?php if ($matchError!==''): ?><p role="alert"><?= moderation_e($matchError) ?></p><?php endif; ?>
+                    <?php if ($matchPlan!==null): ?>
+                        <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows matched for review</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
+                        <?php if ($matchPlan['invalid_pricing']): ?><p>Existing pricing must be reviewed or changed to Detailed before applying rates.</p><?php endif; ?>
+                        <?php if ($matchPlan['unmatched']): ?><details><summary>Sites without a definite rate match</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$matchPlan['unmatched']))) ?></p></details><?php endif; ?>
+                    <?php endif; ?>
+                    <?php foreach ($draft as $index=>$row): ?>
                         <article class="admin-panel">
                             <h3><?= moderation_e($label($row['kind'])) ?><?= $row['target']!==''?' · '.moderation_e($row['target']):'' ?></h3>
                             <?php if ($row['kind']==='rate'): ?>
                                 <p>Base: <?= moderation_e($row['weekday_total']??'Not reported') ?> · Weekend: <?= moderation_e($row['weekend_total']??'Not reported') ?> · Holiday: <?= moderation_e($row['holiday_total']??'Not reported') ?> USD / <?= moderation_e($row['unit']) ?></p>
                                 <p>Weekend source amount: <?= moderation_e($row['weekend']!==''?$row['weekend']:'Not reported') ?> (<?= moderation_e($row['weekend_mode']) ?>); holiday source amount: <?= moderation_e($row['holiday']!==''?$row['holiday']:'Not reported') ?> (<?= moderation_e($row['holiday_mode']) ?>). Capacity: <strong><?= moderation_e(ucfirst($row['capacity']==='unspecified'?'Needs review':$row['capacity'])) ?></strong><?= ($row['capacity_source']??'')==='inferred_rate_pair'?' (inferred from rates)':'' ?>.</p>
                                 <?php if (!empty($row['capacity_reason'])): ?><p><?= moderation_e($row['capacity_reason']) ?></p><?php endif; ?>
+                                <?php if (isset($matchPlan['rows'][$index])): $match=$matchPlan['rows'][$index]; ?>
+                                    <?php if ($match['capacity_source']==='inventory'): ?><p>Suggested capacity: <strong><?= moderation_e(ucfirst($match['capacity'])) ?></strong> (all confirmed matching Sites have this capacity).</p><?php endif; ?>
+                                    <p><strong><?= $match['ready']?'Ready for review':'Needs review' ?></strong> · <?= count($match['matched']) ?> matched Sites · <?= count($match['uncertain']) ?> uncertain · <?= count($match['existing']) ?> with existing rates · <?= count($match['overlap']) ?> overlapping draft matches.</p>
+                                    <?php if ($match['reason']!==''): ?><p><?= moderation_e($match['reason']) ?></p><?php endif; ?>
+                                    <?php foreach (['matched'=>'Matched Sites','uncertain'=>'Possible Sites with missing or ambiguous attributes','existing'=>'Sites with existing pricing','overlap'=>'Sites covered by another draft row'] as $key=>$heading): ?>
+                                        <?php if ($match[$key]): ?><details><summary><?= moderation_e($heading) ?> (<?= count($match[$key]) ?>)</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$match[$key]))) ?></p></details><?php endif; ?>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
                             <?php endif; ?>
                             <?php if ($row['season_name']!==''||$row['start']!==''||$row['end']!==''): ?><p><?= moderation_e($row['season_name']) ?> · <?= moderation_e($row['start']) ?> to <?= moderation_e($row['end']) ?> (<?= moderation_e($row['date_kind']) ?>)</p><?php endif; ?>
                             <?php if ($row['maximum_nights']!==null): ?><p>Maximum nights: <?= (int)$row['maximum_nights'] ?></p><?php endif; ?>
