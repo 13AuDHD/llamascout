@@ -2222,8 +2222,11 @@
         $('rule-weekdays').hidden = when !== 'weekdays';
         $('rule-holidays-wrap').hidden = when !== 'holiday';
         $('rule-dates').hidden = when !== 'dates';
-        $('rule-trigger-wrap').hidden = when === 'always';
-        $('rule-together-wrap').hidden = when === 'always';
+        const conditional = when === 'holiday' && $('rule-holiday-block').value !== '';
+        $('rule-holiday-block-wrap').hidden = when !== 'holiday';
+        $('rule-holiday-block-help').hidden = !conditional;
+        $('rule-trigger-wrap').hidden = when === 'always' || conditional;
+        $('rule-together-wrap').hidden = when === 'always' || conditional;
         const fmt = $('rule-recurring').checked ? 'MM-DD' : 'YYYY-MM-DD';
         $('rule-start').placeholder = $('rule-end').placeholder = fmt;
         $('rule-start').maxLength = $('rule-end').maxLength = $('rule-recurring').checked ? 5 : 10;
@@ -2242,6 +2245,9 @@
         $('rule-when').value = rule?.when || 'always';
         $('rule-trigger').value = rule?.trigger || 'any_night';
         $('rule-together').checked = Boolean(rule?.require_together);
+        $('rule-holiday-block').value = rule?.holiday_block || '';
+        $('rule-effective-from').value = rule?.effective_from || '';
+        $('rule-effective-through').value = rule?.effective_through || '';
         for (const day of $('rule-weekdays').querySelectorAll('input')) day.checked = Boolean(rule?.weekdays.includes(Number(day.value)));
         $('rule-minimum').value = rule?.minimum_nights ?? '';
         $('rule-recurring').checked = Boolean(rule?.period?.recurring);
@@ -2310,7 +2316,7 @@
         }
     };
     $('rule-add').addEventListener('click', () => openReservationRule(null));
-    for (const id of ['rule-when','rule-scope','rule-recurring']) $(id).addEventListener('change',syncRuleForm);
+    for (const id of ['rule-when','rule-scope','rule-recurring','rule-holiday-block']) $(id).addEventListener('change',syncRuleForm);
     $('rule-use-selection').addEventListener('click',()=>{ ruleSites = selectedIds(); syncRuleForm(); });
     $('rule-cancel').addEventListener('click',()=>ruleDialog.close());
     ruleDialog.addEventListener('cancel',event=>{ if(state.ruleSaving) event.preventDefault(); });
@@ -2320,14 +2326,18 @@
         const when = $('rule-when').value;
         const sites = $('rule-scope').value === 'selected' ? ruleSites : [];
         if ($('rule-scope').value === 'selected' && !sites.length) { ruleMessage('Select Sites before adding a Site-specific rule.',true); return; }
+        const holidayBlock = when === 'holiday' ? $('rule-holiday-block').value : '';
         const rule = {
             name:$('rule-name').value.trim(),site_ids:sites,
             season_ids:chosenOptions($('rule-seasons')).map(Number),when,
-            trigger:when==='always'?'any_night':$('rule-trigger').value,
+            trigger:when==='always'||holidayBlock?'any_night':$('rule-trigger').value,
             weekdays:when==='weekdays'?[...$('rule-weekdays').querySelectorAll('input:checked')].map(n=>Number(n.value)):[],
             holiday_ids:when==='holiday'?chosenOptions($('rule-holidays')):[],
             period:when==='dates'?{start:$('rule-start').value.trim(),end:$('rule-end').value.trim(),recurring:$('rule-recurring').checked}:null,
-            require_together:when!=='always' && $('rule-together').checked,
+            require_together:Boolean(holidayBlock)||(when!=='always' && $('rule-together').checked),
+            holiday_block:holidayBlock,
+            effective_from:$('rule-effective-from').value,
+            effective_through:$('rule-effective-through').value,
             minimum_nights:$('rule-minimum').value===''?null:Number($('rule-minimum').value),
             overrides:chosenOptions($('rule-overrides')),
             notes:$('rule-notes').value,source_url:$('rule-source').value.trim(),verified_on:$('rule-verified').value

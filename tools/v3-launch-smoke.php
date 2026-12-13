@@ -213,6 +213,65 @@ $check('Stay restrictions resolve complete weekday and holiday blocks and existi
     $assert(llama_reservation_period_occurrence(['start'=>'02-27','end'=>'02-29','recurring'=>true],'2028-02-29')===['2028-02-27','2028-02-29'],'Leap day retained');
 });
 
+$check('Named holiday weekends enforce exact weekday-dependent blocks without changing holiday pricing', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/stay-estimator.php';
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'night','unit'=>'night','price'=>20,'weekend_price'=>22,'holiday_price'=>24]];
+    $doc['holidays']=array_map(static fn($id)=>['id'=>$id,'calendar_event'=>$id],['new_years_day','christmas_day','independence_day','memorial_day','veterans_day','thanksgiving']);
+    $doc['reservation_rules']=[
+        ['id'=>'weekend','name'=>'Weekend','when'=>'weekdays','weekdays'=>[5,6],'require_together'=>true],
+        ['id'=>'holiday','name'=>'Three-night holiday weekend','when'=>'holiday','holiday_ids'=>array_column($doc['holidays'],'id'),
+            'holiday_block'=>'three_night_weekend','require_together'=>true,'overrides'=>['weekend'],
+            'effective_from'=>'2015-04-17','effective_through'=>'2050-12-31'],
+    ];
+    $doc=llama_pricing_validate($doc);
+    $assert(llama_pricing_validate($doc)===$doc,'New rule data round-trips');
+    $estimate=static function(string $arrival,string $departure) use ($doc):array {
+        $nights=[];
+        for ($d=new DateTimeImmutable($arrival);$d<new DateTimeImmutable($departure);$d=$d->modify('+1 day')) {
+            $nights[]=['date'=>$d->format('Y-m-d'),'season_id'=>null,'operating_status'=>'open','values'=>[]];
+        }
+        return llama_stay_estimate($doc,['id'=>11],$arrival,$departure,2,1,$nights);
+    };
+    foreach ([
+        ['2026-12-31','2027-01-02','2027-01-03'], // Friday, crosses New Year.
+        ['2027-12-23','2027-12-25','2027-12-26'], // Saturday.
+        ['2027-07-02','2027-07-04','2027-07-05'], // Sunday.
+        ['2027-05-28','2027-05-30','2027-05-31'], // Monday, checkout on holiday.
+        ['2028-05-26','2028-05-28','2028-05-29'], // Next year's moving holiday.
+    ] as [$first,$last,$checkout]) {
+        $assert(!$estimate($first,$checkout)['restrictions'],'Exact full block passes '.$first);
+        $partial=$estimate($first,$last)['restrictions'];
+        $assert(count($partial)===1 && str_contains($partial[0],$last),'Missing last night is detected '.$first);
+        $partial=$estimate($last,$checkout)['restrictions'];
+        $assert(count($partial)===1 && str_contains($partial[0],$first),'Missing first nights detected '.$last);
+    }
+    $assert(!$estimate('2027-05-31','2027-06-01')['restrictions'],'Monday holiday checkout date is not a required night');
+    $assert(!$estimate('2027-11-11','2027-11-12')['restrictions'],'Thursday holiday has no invented block');
+    $assert(!$estimate('2027-11-25','2027-11-26')['restrictions'],'Thanksgiving is not a specified weekend block');
+    $assert(count($estimate('2027-06-04','2027-06-05')['restrictions'])===1,'Regular weekend rule remains');
+    $assert(!in_array('holiday',array_column(llama_reservation_rules_for_night($doc,11,null,'2051-05-26','2051-05-26')['active'],'id'),true),'Rule expires after effective through date');
+    $assert(!in_array('holiday',array_column(llama_reservation_rules_for_night($doc,11,null,'2014-05-23','2014-05-23')['active'],'id'),true),'Rule does not apply before start date');
+    $assert(llama_pricing_for_site($doc,['id'=>11],'2027-05-28')['amount']===22.0,'Required weekend nights do not become holiday-priced nights');
+    $assert(llama_pricing_for_site($doc,['id'=>11],'2027-05-31')['amount']===24.0,'Named actual holiday price unchanged');
+    $description=llama_reservation_rule_description($doc['reservation_rules'][1],$doc['holidays']);
+    $assert(str_contains($description,'Thursday, Friday and Saturday') && str_contains($description,'2050-12-31'),'Public requirement describes conditional nights and effective dates');
+    foreach ([
+        ['holiday_block'=>'invalid'],['trigger'=>'arrival'],['require_together'=>false],
+        ['effective_from'=>'2051-01-01'],['holiday_ids'=>['manual']],
+    ] as $patch) {
+        $bad=$doc;
+        $bad['holidays'][]=['id'=>'manual','name'=>'Manual','start'=>'2027-06-01','end'=>'2027-06-02'];
+        $bad['reservation_rules'][1]=array_replace($bad['reservation_rules'][1],$patch);
+        $rejected=false;
+        try {llama_pricing_validate($bad);} catch(InvalidArgumentException) {$rejected=true;}
+        $assert($rejected,'Reject invalid conditional rule: '.json_encode($patch));
+    }
+    $observed=llama_pricing_validate(['version'=>2,'holidays'=>[['id'=>'new-year','calendar_event'=>'new_years_day','calendar_observed'=>true]],'rows'=>[],
+        'reservation_rules'=>[['name'=>'Observed New Year','when'=>'holiday','holiday_ids'=>['new-year'],'require_together'=>true,'holiday_block'=>'three_night_weekend']]]);
+    $assert(llama_reservation_required_blocks($observed['reservation_rules'][0],$observed['holidays'],'2028-01-01')===[['2027-12-30','2028-01-01']],'Observed cross-year holiday block');
+});
+
 $check('Extended billing uses exact periods and keeps uncertain charges separate', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/stay-estimator.php';
     $doc=llama_pricing_empty();

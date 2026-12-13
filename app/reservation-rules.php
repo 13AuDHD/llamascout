@@ -107,6 +107,27 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
         if (($when === 'holiday') !== ($holidayIds !== [])) {
             throw new InvalidArgumentException('Select existing holidays only for a holiday rule.');
         }
+        $holidayBlock = $rule['holiday_block'] ?? '';
+        if (!in_array($holidayBlock,['','three_night_weekend'],true)) {
+            throw new InvalidArgumentException('Choose a valid holiday night block.');
+        }
+        if ($holidayBlock !== '') {
+            if ($when !== 'holiday' || !$together || $trigger !== 'any_night') {
+                throw new InvalidArgumentException('A conditional holiday weekend applies to any night of its required block.');
+            }
+            foreach ($holidays as $holiday) {
+                if (in_array($holiday['id'],$holidayIds,true) && !isset($holiday['calendar_event'])) {
+                    throw new InvalidArgumentException('Conditional holiday weekends require named calendar events.');
+                }
+            }
+        }
+        $effectiveFrom = $rule['effective_from'] ?? '';
+        $effectiveThrough = $rule['effective_through'] ?? '';
+        if (!is_string($effectiveFrom) || !is_string($effectiveThrough)) throw new InvalidArgumentException('Invalid rule effective dates.');
+        if ($effectiveFrom !== '') llama_pricing_date($effectiveFrom);
+        if ($effectiveThrough !== '') llama_pricing_date($effectiveThrough);
+        if ($effectiveFrom !== '' && $effectiveThrough !== '' && $effectiveThrough < $effectiveFrom)
+            throw new InvalidArgumentException('Rule end date cannot precede its start date.');
         $period = $rule['period'] ?? null;
         if ($when === 'dates') {
             if (!is_array($period)) throw new InvalidArgumentException('Select a date range for this reservation rule.');
@@ -116,7 +137,7 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
         }
         // A required holiday/date block means every night of the published
         // window, not just a minimum-length stay somewhere inside that window.
-        if ($together && $when !== 'weekdays') {
+        if ($together && $when !== 'weekdays' && $holidayBlock === '') {
             $blocks = $when === 'dates' ? [$period] : array_values(array_filter(
                 $holidays, static fn($holiday) => in_array($holiday['id'], $holidayIds, true)
             ));
@@ -142,6 +163,9 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
             'notes'=>trim($notes), 'source_url'=>$source,
             'verified_on'=>$verified === '' ? '' : llama_pricing_date($verified)];
         if ($overrides) $result[count($result)-1]['overrides'] = $overrides;
+        if ($holidayBlock !== '') $result[count($result)-1]['holiday_block'] = $holidayBlock;
+        if ($effectiveFrom !== '') $result[count($result)-1]['effective_from'] = $effectiveFrom;
+        if ($effectiveThrough !== '') $result[count($result)-1]['effective_through'] = $effectiveThrough;
     }
     llama_reservation_rule_order($result);
     return $result;
@@ -162,7 +186,9 @@ function llama_reservation_rule_description(array $rule, array $holidays): strin
         for ($i = 0; $i < count($days); ++$i) $ordered[] = $names[(($first - 1 + $i) % 7) + 1];
         $parts[] = implode(', ', $ordered) . ' nights must be reserved together';
     }
-    if ($rule['require_together'] && $rule['when'] !== 'weekdays') {
+    if (($rule['holiday_block'] ?? '') === 'three_night_weekend') {
+        $parts[] = 'Friday or Saturday holiday: Thursday, Friday and Saturday nights; Sunday or Monday holiday: Friday, Saturday and Sunday nights. Tuesday through Thursday holidays have no specified weekend block';
+    } elseif ($rule['require_together'] && $rule['when'] !== 'weekdays') {
         $parts[] = 'All nights of the specified date window must be reserved together';
     }
     $prefix = match ($rule['when']) {
@@ -171,7 +197,11 @@ function llama_reservation_rule_description(array $rule, array $holidays): strin
         'dates' => ($rule['trigger'] === 'arrival' ? 'Arrivals during ' : 'Stays overlapping ') . $rule['period']['start'] . ' to ' . $rule['period']['end'] . ($rule['period']['recurring'] ? ' (annually)' : ''),
         default => 'All applicable reservations',
     };
-    return $prefix . ': ' . ($parts ? implode('; ', $parts) : 'Waives the selected requirements') . '.';
+    if (!empty($rule['holiday_block'])) $prefix = 'Stays overlapping the required weekend for ' . implode(', ',array_column(array_filter($holidays,static fn($h)=>in_array($h['id'],$rule['holiday_ids'],true)),'name'));
+    $effective = '';
+    if (!empty($rule['effective_from'])) $effective .= ' Effective from '.$rule['effective_from'].'.';
+    if (!empty($rule['effective_through'])) $effective .= ' Effective through '.$rule['effective_through'].'.';
+    return $prefix . ': ' . ($parts ? implode('; ', $parts) : 'Waives the selected requirements') . '.'.$effective;
 }
 
 
@@ -225,12 +255,15 @@ function llama_reservation_rules_for_night(array $doc, ?int $siteId, ?int $seaso
         if ($rule['site_ids'] && !in_array($siteId, $rule['site_ids'], true)) continue;
         if ($rule['season_ids'] && !in_array($seasonId, $rule['season_ids'], true)) continue;
         if ($rule['trigger'] === 'arrival' && $night !== $arrival) continue;
+        if ((!empty($rule['effective_from']) && $night < $rule['effective_from']) || (!empty($rule['effective_through']) && $night > $rule['effective_through'])) continue;
         $applies = match ($rule['when']) {
             'always' => true,
             'weekdays' => in_array($weekday, $rule['weekdays'], true),
             'dates' => llama_pricing_in_period($rule['period'], $night),
-            'holiday' => (bool)array_filter($rule['holiday_ids'], static fn($id) =>
-                isset($holidays[$id]) && llama_pricing_in_period($holidays[$id], $night)),
+            'holiday' => !empty($rule['holiday_block'])
+                ? (bool)llama_reservation_holiday_weekend_blocks($rule,$holidays,$night)
+                : (bool)array_filter($rule['holiday_ids'], static fn($id) =>
+                    isset($holidays[$id]) && llama_pricing_in_period($holidays[$id], $night)),
             default => false,
         };
         if ($applies) $matched[$rule['id']] = $rule;
@@ -324,6 +357,38 @@ function llama_reservation_period_occurrence(array $period, string $night): arra
     return [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')];
 }
 
+/** Required night windows, not holiday pricing windows. A Monday holiday
+ * ends with Monday checkout. Midweek holidays are deliberately unspecified.
+ * Compute a bounded set of annual occurrences, including New Year crossings.
+ */
+function llama_reservation_holiday_weekend_blocks(array $rule,array $holidays,string $night): array
+{
+    if (($rule['holiday_block']??'')!=='three_night_weekend') return [];
+    $year=(int)substr($night,0,4);
+    $blocks=[];
+    static $cache=[];
+    foreach ($holidays as $holiday) {
+        if (!isset($holiday['calendar_event']) || !in_array($holiday['id'],$rule['holiday_ids'],true)) continue;
+        foreach ([$year-1,$year,$year+1] as $candidate) {
+            if ($candidate<1 || $candidate>9999) continue;
+            $event=$holiday['calendar_event']; $observed=$holiday['calendar_observed']??false;
+            $key=$event.':'.$candidate.':'.(int)$observed;
+            if (!array_key_exists($key,$cache)) {
+                $date=new DateTimeImmutable(llama_calendar_event_date($event,$candidate,$observed),new DateTimeZone('UTC'));
+                $offset=match((int)$date->format('N')) {5=>1,6=>2,7=>2,1=>3,default=>null};
+                $cache[$key]=null;
+                if ($offset!==null) {
+                    $start=$date->modify('-'.$offset.' days');
+                    $cache[$key]=[$start->format('Y-m-d'),$start->modify('+2 days')->format('Y-m-d')];
+                }
+            }
+            $block=$cache[$key];
+            if ($block!==null && $night >= $block[0] && $night <= $block[1]) $blocks[implode(':',$block)]=$block;
+        }
+    }
+    return array_values($blocks);
+}
+
 /** An active trigger requires its entire occurrence, independent of weekend
  * pricing. Arrival triggers are evaluated only on arrival by the resolver.
  * The all-seven-days case uses Monday through Sunday as displayed by the editor.
@@ -331,6 +396,7 @@ function llama_reservation_period_occurrence(array $period, string $night): arra
 function llama_reservation_required_blocks(array $rule, array $holidays, string $night): array
 {
     if (empty($rule['require_together'])) return [];
+    if (!empty($rule['holiday_block'])) return llama_reservation_holiday_weekend_blocks($rule,$holidays,$night);
     if ($rule['when'] === 'weekdays') {
         $days = $rule['weekdays'];
         $first = $days[0];
