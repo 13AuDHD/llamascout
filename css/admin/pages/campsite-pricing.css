@@ -430,6 +430,22 @@
 .cpr-holiday-modal h2 { font-size: 1.2rem; margin: 0 0 7px; }
 .cpr-holiday-modal p { margin: 0; font-size: .83rem; color: #bdc7bf; }
 .cpr-holiday-rows { display: grid; gap: 10px; }
+.cpr-calendar-event-choices {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));
+    gap:8px 12px; margin-top:12px;
+}
+.cpr-calendar-event-choices label { display:flex; align-items:center; gap:8px; font-size:.84rem; }
+.cpr-calendar-event-choices input { flex:none; }
+#cpr-calendar-events summary { cursor:pointer; font-weight:700; margin-bottom:8px; }
+.cpr-holiday-row.cpr-named-holiday-row { grid-template-columns:minmax(0,1fr) auto auto; align-items:center; }
+.cpr-named-holiday-row > span { display:grid; gap:4px; }
+.cpr-named-holiday-row > span small { color:var(--cpr-muted); }
+.cpr-named-holiday-row > label:not(.cpr-holiday-recurring) { display:flex; align-items:center; gap:6px; }
+.cpr-named-holiday-row > label[hidden] { display:none; }
+@media(max-width:600px) {
+    .cpr-holiday-row.cpr-named-holiday-row { grid-template-columns:minmax(0,1fr) auto; }
+    .cpr-named-holiday-row > span { grid-column:1/-1; }
+}
 .cpr-holiday-row {
     display: grid;
     grid-template-columns: minmax(160px,2fr) minmax(105px,1fr)

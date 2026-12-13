@@ -1176,9 +1176,13 @@
     // Dated entries use their actual start date. Recurring periods use the
     // current occurrence (including cross-year periods) or the next occurrence.
     // Retain the source date format for display; this is presentation only.
-    const calendarEntries = (seasons, holidays, today) => {
+    const calendarEntries = (seasons, holidays, today, events = {}) => {
         const year = Number(today.slice(0, 4));
         const sortDate = (item, kind) => {
+            if (kind === 'holiday' && item.calendar_event) {
+                const dates = events[item.calendar_event]?.[item.calendar_observed ? 'observed' : 'actual'] || [];
+                return dates.find(date => date >= today) || '9999-12-31';
+            }
             const recurring = kind === 'holiday' ? Boolean(item.recurring) : item.recurring !== false && item.recurring !== 0;
             const start = recurring || kind === 'holiday' ? item.start : item.starts_on;
             const end = recurring || kind === 'holiday' ? item.end : item.ends_on;
@@ -1203,7 +1207,15 @@
         const now = new Date();
         return [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
     };
+    const calendarEventCatalog = JSON.parse($('calendar-events').dataset.events || '{}');
     const calendarHolidays = () => state.sitePayload?.holidays || state.pricingHolidays;
+    const holidayDateLabel = holiday => {
+        if (holiday.calendar_event) {
+            const date = (calendarEventCatalog[holiday.calendar_event]?.[holiday.calendar_observed ? 'observed' : 'actual'] || []).find(d=>d>=calendarToday());
+            return (date ? dateLabel(date) + ' · ' : '') + 'Repeats yearly';
+        }
+        return dateLabel(holiday.start) + (holiday.end === holiday.start ? '' : ' – ' + dateLabel(holiday.end)) + (holiday.recurring ? ' · annually' : '');
+    };
     const makeSeasonChoice = season => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -1239,9 +1251,7 @@
         const name = document.createElement('strong');
         name.textContent = holiday.name;
         const dates = document.createElement('small');
-        dates.textContent = dateLabel(holiday.start) +
-            (holiday.end === holiday.start ? '' : ' – ' + dateLabel(holiday.end)) +
-            (holiday.recurring ? ' · annually' : '');
+        dates.textContent = holidayDateLabel(holiday);
         const type = document.createElement('small');
         type.className = 'cpr-calendar-kind';
         type.textContent = 'Holiday';
@@ -1275,7 +1285,7 @@
                 + '; closure ends ' + (legacy.ends || 'not reported') + '.';
             list.append(note);
         }
-        const entries = calendarEntries(state.seasons, calendarHolidays(), calendarToday());
+        const entries = calendarEntries(state.seasons, calendarHolidays(), calendarToday(), calendarEventCatalog);
         if (!entries.length) {
             const message = document.createElement('p');
             message.className = 'cpr-muted';
@@ -1774,10 +1784,47 @@
     const holidayStatus = message => {
         $('holiday-status').textContent = message;
     };
+    const namedRowsBefore = new Map();
+    const namedChoices = [...$('calendar-events').querySelectorAll('[data-calendar-event]')];
+    const syncNamedChoices = () => {
+        const selected = new Set([...holidayRows.querySelectorAll('[data-calendar-event]')].map(row=>row.dataset.calendarEvent));
+        for (const check of namedChoices) check.checked = selected.has(check.dataset.calendarEvent);
+    };
     const addHolidayRow = (item = {}) => {
         const row = document.createElement('div');
         row.className = 'cpr-holiday-row';
         row.dataset.holidayId = String(item.id || '');
+        if (item.calendar_event && calendarEventCatalog[item.calendar_event]) {
+            const event = calendarEventCatalog[item.calendar_event];
+            row.dataset.calendarEvent = item.calendar_event;
+            row.classList.add('cpr-named-holiday-row');
+            const words = document.createElement('span');
+            const name = document.createElement('strong');
+            const date = document.createElement('small');
+            const label = document.createElement('label');
+            const observed = document.createElement('input');
+            observed.type = 'checkbox';
+            observed.dataset.holidayField = 'calendar_observed';
+            observed.checked = Boolean(item.calendar_observed);
+            label.append(observed,document.createTextNode(' Federal observed date'));
+            label.hidden = event.kind !== 'federal';
+            const update = () => {
+                name.textContent = event.name;
+                date.textContent = holidayDateLabel({calendar_event:item.calendar_event,calendar_observed:observed.checked});
+            };
+            observed.addEventListener('change',update);
+            update();
+            words.append(name,date);
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'cpr-ghost';
+            remove.textContent = 'Remove';
+            remove.addEventListener('click',()=>{row.remove();syncNamedChoices();});
+            row.append(words,label,remove);
+            holidayRows.append(row);
+            syncNamedChoices();
+            return row;
+        }
 
         const fields = [
             ['Name', 'name', 'Thanksgiving', String(item.name || '')],
@@ -1831,18 +1878,34 @@
             return;
         }
         holidayRows.replaceChildren();
+        namedRowsBefore.clear();
         let selectedRow = null;
-        for (const entry of calendarEntries([], calendarHolidays(), calendarToday())) {
+        for (const entry of calendarEntries([], calendarHolidays(), calendarToday(), calendarEventCatalog)) {
+            if (entry.item.calendar_event) namedRowsBefore.set(entry.item.calendar_event,entry.item);
             const row = addHolidayRow(entry.item);
             if (id !== null && String(entry.item.id) === String(id)) selectedRow = row;
         }
-        if (!holidayRows.childElementCount) addHolidayRow();
+        syncNamedChoices();
+        $('calendar-events').open = !holidayRows.childElementCount;
         holidayStatus('Use YYYY-MM-DD for specific dates, or MM-DD with Repeats yearly.');
         holidayDialog.showModal();
-        if (selectedRow) selectedRow.querySelector('[data-holiday-field="name"]').focus();
+        if (selectedRow) selectedRow.querySelector('[data-holiday-field="name"],button')?.focus();
     };
     $('manage-holidays').addEventListener('click', () => openHolidayDialog());
     $('holiday-add').addEventListener('click', () => addHolidayRow());
+    for (const check of namedChoices) check.addEventListener('change',()=>{
+        const id = check.dataset.calendarEvent;
+        if (check.checked) {
+            if (![...holidayRows.querySelectorAll('[data-calendar-event]')].some(row=>row.dataset.calendarEvent===id))
+                addHolidayRow(namedRowsBefore.get(id) || {calendar_event:id});
+        } else {
+            for (const row of holidayRows.querySelectorAll('[data-calendar-event]')) if (row.dataset.calendarEvent===id) {
+                namedRowsBefore.set(id,{id:row.dataset.holidayId,calendar_event:id,calendar_observed:row.querySelector('[data-holiday-field="calendar_observed"]').checked});
+                row.remove();
+            }
+        }
+        syncNamedChoices();
+    });
     $('holiday-cancel').addEventListener('click', () => holidayDialog.close());
     $('holiday-save').addEventListener('click', async () => {
         if (!state.place || state.saving || !(state.sitePayload?.version || state.groupVersion)) return;
@@ -1855,6 +1918,12 @@
         const holidays = [];
         for (const row of holidayRows.querySelectorAll('.cpr-holiday-row')) {
             const field = name => row.querySelector('[data-holiday-field="' + name + '"]');
+            if (row.dataset.calendarEvent) {
+                const id = row.dataset.calendarEvent;
+                holidays.push({id:row.dataset.holidayId || '',name:calendarEventCatalog[id].name,
+                    calendar_event:id,calendar_observed:field('calendar_observed').checked});
+                continue;
+            }
             const name = field('name').value.trim();
             const start = field('start').value.trim();
             const end = field('end').value.trim();
@@ -2169,7 +2238,7 @@
         $('rule-name').value = rule?.name || '';
         $('rule-scope').value = ruleSites.length ? 'selected' : 'place';
         fillRuleOptions($('rule-seasons'),state.allSeasons.filter(s=>s.active || rule?.season_ids.includes(Number(s.id))),rule?.season_ids || [],s=>s.name + (s.active?'':' (archived)'));
-        fillRuleOptions($('rule-holidays'),state.pricingHolidays,rule?.holiday_ids || [],h=>h.name + ' · ' + h.start + ' to ' + h.end);
+        fillRuleOptions($('rule-holidays'),state.pricingHolidays,rule?.holiday_ids || [],h=>h.name + ' · ' + holidayDateLabel(h));
         $('rule-when').value = rule?.when || 'always';
         $('rule-trigger').value = rule?.trigger || 'any_night';
         $('rule-together').checked = Boolean(rule?.require_together);

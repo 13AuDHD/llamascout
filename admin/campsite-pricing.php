@@ -793,6 +793,15 @@ require __DIR__ . '/_header.php';
             <h2 id="cpr-holiday-title">Manage Holidays</h2>
             <p>Define the dates that use each Site's holiday rate. This calendar is shared by the entire Place.</p>
         </header>
+        <details id="cpr-calendar-events" data-events="<?= htmlspecialchars(json_encode(llama_calendar_picker_events((int)date('Y')), JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8') ?>">
+            <summary>Choose named holidays and events</summary>
+            <p>Select only the events that use holiday pricing or reservation rules at this Place. Actual dates are used unless you choose the federal observed date.</p>
+            <div class="cpr-calendar-event-choices">
+                <?php foreach (llama_calendar_events() as $eventId => $event): ?>
+                    <label><input type="checkbox" data-calendar-event="<?= htmlspecialchars($eventId, ENT_QUOTES, 'UTF-8') ?>"> <?= htmlspecialchars($event['name'], ENT_QUOTES, 'UTF-8') ?></label>
+                <?php endforeach; ?>
+            </div>
+        </details>
         <div id="cpr-holiday-rows" class="cpr-holiday-rows"></div>
         <div class="cpr-holiday-actions">
             <button type="button" class="cpr-ghost" id="cpr-holiday-add">
