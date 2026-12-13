@@ -6,6 +6,8 @@ on:
       - 'app/osm-resource-import.php'
       - 'app/osm-resource-enrichment.php'
       - 'app/resource-address-enrichment.php'
+      - 'app/resource-postal-city.php'
+      - 'app/data/us-postal-cities.tsv'
       - 'admin/resource-address-enrichment.php'
       - 'admin/js/admin-resource-address-enrichment.js'
       - 'admin/resources.php'
@@ -103,6 +105,7 @@ jobs:
           php -l app/osm-resource-import.php
           php -l app/osm-resource-enrichment.php
           php -l app/resource-address-enrichment.php
+          php -l app/resource-postal-city.php
           php -l admin/resource-address-enrichment.php
           php -l admin/resources.php
           php -l app/admin-resources.php
