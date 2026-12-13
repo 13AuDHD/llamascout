@@ -373,11 +373,10 @@
         return label;
     };
     const sitePickerLabel = site => {
-        const number = String(site.number || '').trim();
-        const name = String(site.name || '').trim();
-        if (name && (!number || name === number || name === 'Site ' + number
-            || name.startsWith(number + ' ('))) return name;
-        return number ? 'Site ' + number + (name ? ' · ' + name : '') : site.label;
+        // The adjacent Loop column already supplies the loop name.
+        // Preserve leading zeros, letters and other meaningful Site codes.
+        const number = String(site.number ?? '').trim();
+        return number || String(site.name ?? '').trim() || String(site.label ?? '').trim();
     };
     const pickerPrice = (site, season) => {
         const rates = site.picker_rates?.[String(season)] || {};
@@ -475,7 +474,7 @@
                 toggle.dataset.listingId = id;
                 toggle.setAttribute('role','switch');
                 toggle.setAttribute('aria-checked',String(site.listed));
-                toggle.setAttribute('aria-label','Listed: ' + sitePickerLabel(site));
+                toggle.setAttribute('aria-label','Listed: ' + sitePickerLabel(site) + (site.loop ? ' (' + site.loop + ')' : ''));
                 toggle.addEventListener('click', () => saveListing(site));
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -491,6 +490,7 @@
                     const cell = document.createElement(index === 0 ? 'strong' : 'span');
                     cell.dataset.column = ['Site','Loop','Type','Utilities','Capacity','Availability','Price'][index];
                     cell.textContent = value;
+                    if (index === 0 && site.name) cell.title = site.name;
                     button.append(cell);
                 });
                 button.addEventListener('click', () => {
