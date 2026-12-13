@@ -683,10 +683,10 @@ function llama_research_screenshot_apply(PDO $db,int $placeId,string $runId,int 
 
 /** Review season dates and rules separately from prices. A rate period alone
  * is not evidence that the campground operates only during that period. */
-function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $doc): array
+function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $doc,array $stayAnswer=[]): array
 {
     require_once __DIR__.'/place-report/season-definitions.php';
-    $options=[];$rules=[];$suggested=[];
+    $options=[];$rules=[];$suggested=[];$stayLimits=[];
     $blocked=!empty($doc['invalid']);
     foreach ($rows as $i=>$row) {
         $kind=$row['kind']??'';
@@ -715,12 +715,15 @@ function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $
             } catch (InvalidArgumentException $e) { /* Unsupported dates remain visible in the draft. */ }
         }
         foreach ($row['holiday_events']??[] as $id) if (isset(llama_calendar_events()[$id])) $suggested[$id]=true;
-        if (!in_array($kind,['maximum_stay','weekend_block','holiday_block'],true)) continue;
+        if ($kind==='maximum_stay'&&is_int($row['maximum_nights']??null)&&$row['maximum_nights']>=1&&$row['maximum_nights']<=3660) {
+            $stayLimits[$i]=['value'=>$row['maximum_nights'].' nights','target'=>$row['target']??'','evidence'=>$row['evidence']??'',
+                'notes'=>$row['notes']??'','effective_from'=>$row['effective_from']??'','effective_through'=>$row['effective_through']??''];
+            continue;
+        }
+        if (!in_array($kind,['weekend_block','holiday_block'],true)) continue;
         $rule=['name'=>'','when'=>'always','trigger'=>'any_night','notes'=>mb_substr(($row['source_label']??'Screenshot').': '.($row['evidence']??''),0,1000),
             'effective_from'=>$row['effective_from']??'','effective_through'=>$row['effective_through']??''];
-        if ($kind==='maximum_stay'&&is_int($row['maximum_nights']??null)) {
-            $rule['name']='Maximum stay';$rule['maximum_nights']=$row['maximum_nights'];
-        } elseif ($kind==='weekend_block'&&!empty($row['weekdays'])) {
+        if ($kind==='weekend_block'&&!empty($row['weekdays'])) {
             $rule['name']='Required weekend nights';$rule['when']='weekdays';$rule['weekdays']=$row['weekdays'];$rule['require_together']=true;
         } elseif ($kind==='holiday_block'&&($row['holiday_block']??'')==='three_night_weekend') {
             $rule['name']='Three-night holiday weekend';$rule['when']='holiday';$rule['require_together']=true;$rule['holiday_block']='three_night_weekend';
@@ -735,8 +738,8 @@ function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $
         if ($r['holiday_price']!==null||!empty($r['holiday_prices'])||!empty($r['occupancy_tiers'])) $hasHolidayRates=true;
         foreach ($r['seasons'] as $p) if ($p['holiday_price']!==null) $hasHolidayRates=true;
     }
-    return ['seasons'=>$options,'rules'=>$rules,'suggested'=>array_keys($suggested),'holiday_ids'=>$holidayIds,'has_holiday_rates'=>$hasHolidayRates,'blocked'=>$blocked,
-        'version'=>hash('sha256',json_encode([$rows,$seasons,$doc],JSON_THROW_ON_ERROR))];
+    return ['seasons'=>$options,'rules'=>$rules,'stay_limits'=>$stayLimits,'stay_answer'=>$stayAnswer,'suggested'=>array_keys($suggested),'holiday_ids'=>$holidayIds,'has_holiday_rates'=>$hasHolidayRates,'blocked'=>$blocked,
+        'version'=>hash('sha256',json_encode([$rows,$seasons,$doc,$stayAnswer],JSON_THROW_ON_ERROR))];
 }
 
 /** Append only approved, named actual-date holidays and Place-wide rules.
@@ -783,7 +786,7 @@ function llama_research_screenshot_setup_document(array $doc,array $plan,array $
     return ['document'=>llama_pricing_validate($doc),'holidays'=>$holidayCount,'rules'=>$ruleCount];
 }
 
-function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $seasonKeys,array $events,array $rules,array $ruleEvents,bool $confirmHolidayImpact): array
+function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $seasonKeys,array $events,array $rules,array $ruleEvents,bool $confirmHolidayImpact,string $stayIndex='',bool $confirmStay=false): array
 {
     require_once __DIR__.'/admin-campsite-pricing.php';
     if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{32}$/D',$runId)||!preg_match('/^[a-f0-9]{64}$/D',$version)||$db->inTransaction()
@@ -799,7 +802,8 @@ function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runI
             throw new InvalidArgumentException('Saved screenshot draft not found.');
         $doc=llama_pricing_document($db,['id'=>$placeId]);
         $seasons=llama_seasons_for_place($db,$placeId,true);
-        $plan=llama_research_screenshot_setup_plan($run['result']['rate_screenshot_draft'],$seasons,$doc);
+        $stayAnswer=llama_place_report_current_place_answers($db,$placeId)['stay_limit_days']??[];
+        $plan=llama_research_screenshot_setup_plan($run['result']['rate_screenshot_draft'],$seasons,$doc,$stayAnswer);
         if ($plan['blocked']||!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Calendar or pricing changed. Reload the review.');
         $batch=llama_research_screenshot_setup_document($doc,$plan,$events,$rules,$ruleEvents,$confirmHolidayImpact);
         $added=[];
@@ -809,11 +813,23 @@ function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runI
             $added[]=llama_season_save($db,$placeId,$actor,$season);
         }
         if ($batch['holidays']||$batch['rules']) admin_cpr_insert_research_document($db,$placeId,$batch['document'],0,$batch['holidays'],$batch['rules']);
-        if (!$added&&!$batch['holidays']&&!$batch['rules']) throw new InvalidArgumentException('Nothing new to save.');
+        $stayChanged=false;
+        if ($stayIndex!=='') {
+            if (!$confirmStay||!preg_match('/^(?:0|[1-9][0-9]?)$/D',$stayIndex)||!isset($plan['stay_limits'][(int)$stayIndex])) throw new InvalidArgumentException('Confirm the selected questionnaire Stay limit.');
+            $value=$plan['stay_limits'][(int)$stayIndex]['value'];
+            $field=llama_report_question('stay_limit_days');
+            if (!llama_place_report_values_equal($stayAnswer['value']??null,$value,$field)||($stayAnswer['state']??'')!=='answered') {
+                admin_place_save_shared_report($db,$actor,$placeId,['stay_limit_days'=>$value,'_report_touched'=>['stay_limit_days'=>'1']]);
+                $after=llama_place_report_current_place_answers($db,$placeId)['stay_limit_days']??[];
+                if (($after['state']??'')!=='answered'||!llama_place_report_values_equal($after['value']??null,$value,$field)) throw new RuntimeException('Stay limit readback failed.');
+                $stayChanged=true;
+            }
+        }
+        if (!$added&&!$batch['holidays']&&!$batch['rules']&&!$stayChanged) throw new InvalidArgumentException('Nothing new to save.');
         admin_users_audit($db,$actor,null,'research_scout.screenshot_calendar_rules_applied','Saved reviewed screenshot seasons, holidays and reservation requirements.',
-            ['place_id'=>$placeId,'run_id'=>$runId,'season_ids'=>$added,'holidays'=>$batch['holidays'],'rules'=>$batch['rules']]);
+            ['place_id'=>$placeId,'run_id'=>$runId,'season_ids'=>$added,'holidays'=>$batch['holidays'],'rules'=>$batch['rules'],'stay_limit_updated'=>$stayChanged]);
         $db->commit();
-        return ['seasons'=>count($added),'holidays'=>$batch['holidays'],'rules'=>$batch['rules']];
+        return ['seasons'=>count($added),'holidays'=>$batch['holidays'],'rules'=>$batch['rules'],'stay_limit_updated'=>$stayChanged];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
