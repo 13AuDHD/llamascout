@@ -734,6 +734,8 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
     $key = llama_research_openai_key(app_config());
     if ($key === null || !function_exists('curl_init')) throw new RuntimeException('OpenAI connection unavailable.');
     $rates = !empty($context['rates_ai']);
+    $screenshots=$rates && !empty($context['screenshot_images']);
+    if ($screenshots && $web) throw new InvalidArgumentException('Screenshot extraction does not use web search.');
     if ($rates) {
         require_once __DIR__ . '/research-scout-rates-ai.php';
     }
@@ -743,8 +745,8 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
         if (!$web) throw new InvalidArgumentException('Broad research requires web search.');
     }
     $payload = json_encode($broad ? llama_research_broad_payload($context)
-        : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web)), JSON_THROW_ON_ERROR);
-    if (strlen($payload) > ($broad ? 400000 : 100000)) throw new InvalidArgumentException('Research input exceeds its safe size limit. No provider request was sent.');
+        : ($screenshots ? llama_research_rates_screenshot_payload($context) : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web))), JSON_THROW_ON_ERROR);
+    if (strlen($payload) > ($screenshots ? 9*1024*1024 : ($broad ? 400000 : 100000))) throw new InvalidArgumentException('Research input exceeds its safe size limit. No provider request was sent.');
     $curl = curl_init('https://api.openai.com/v1/responses');
     if ($curl === false) throw new RuntimeException('OpenAI connection unavailable.');
     $body = '';
@@ -809,6 +811,12 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
             }
         }
         if (count($text) !== 1) throw new RuntimeException('Unexpected model response.');
+        if ($screenshots) {
+            $draft=llama_research_rates_screenshot_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR));
+            return ['proposals'=>[],'diagnostics'=>['questions'=>[],'counts'=>[],'returned'=>$draft['returned'],'unrecognized'=>$draft['rejected']],
+                'rate_screenshot_draft'=>$draft['rows'],'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,
+                'web_calls'=>0,'web_mode'=>false,'request_ids'=>[$id]];
+        }
         if ($rates) {
             $validated = llama_research_rates_ai_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$web,
                 $web ? llama_research_pilot_web_sources($reply) : []);
