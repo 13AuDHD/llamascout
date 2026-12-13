@@ -520,10 +520,11 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         else foreach ($inventory as $id=>$site) {
             $match=llama_research_screenshot_site_match($row,$site);
             if ($match==='uncertain') $plan['uncertain'][]=$id;
+            if (in_array($match,['match','uncertain'],true)&&count($plan['season_ids'])===1&&llama_research_selected_rate_conflict($doc,$site,$plan['season_ids'][0],'night')) $plan['existing'][]=$id;
             if ($match!=='match') continue;
             $plan['matched'][]=$id;
             $owners[$id][]=$index;
-            if (count($plan['season_ids'])===1&&llama_research_selected_rate_conflict($doc,$site,$plan['season_ids'][0],'night')) $plan['existing'][]=$id;
+
         }
         if (count($plan['season_ids'])!==1&&$plan['reason']==='') $plan['reason']='No unique existing season matches the published dates; review or create the season.';
         $plans[$index]=$plan;
@@ -543,6 +544,12 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $plan['overlap']=array_values(array_unique($plan['overlap']));
         $plan['ready']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
             &&$plan['reason']===''&&$plan['matched']&&!$plan['uncertain']&&!$plan['existing']&&!$plan['overlap'];
+        $plan['eligible_matched']=array_values(array_diff($plan['matched'],$plan['existing']));
+        $plan['eligible_uncertain']=array_values(array_diff($plan['uncertain'],$plan['existing']));
+        $plan['saveable']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
+            &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']===''
+            &&($plan['eligible_matched']||$plan['eligible_uncertain']);
+        $plan['ready']=$plan['ready']&&$plan['saveable'];
         foreach ($plan['matched'] as $id) $covered[$id]=true;
         if ($plan['ready']) $ready[]=$i;
     }
@@ -567,5 +574,8 @@ function llama_research_screenshot_match_preview(PDO $db,int $placeId,array $row
     $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$doc);
     foreach ($contexts as &$site) $site['place_type']=$place['type']??'';
     unset($site);
-    return llama_research_screenshot_match_plan($rows,array_values($contexts),llama_seasons_for_place($db,$placeId),$doc);
+    $seasons=llama_seasons_for_place($db,$placeId);
+    $plan=llama_research_screenshot_match_plan($rows,array_values($contexts),$seasons,$doc);
+    $plan['version']=hash('sha256',json_encode([$placeId,$rows,$plan,$doc,$seasons],JSON_THROW_ON_ERROR));
+    return $plan;
 }
