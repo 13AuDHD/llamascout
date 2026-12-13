@@ -936,6 +936,10 @@ function admin_cpr_save_holidays(
                 throw new InvalidArgumentException('Invalid or duplicated holiday identifier.');
             }
             $seen[$id] = true;
+            if (array_key_exists('calendar_event',$raw)) {
+                $holidays[] = ['id'=>$id]+llama_calendar_named_period($raw);
+                continue;
+            }
             $holidays[] = [
                 'id' => $id,
                 'name' => $name,
