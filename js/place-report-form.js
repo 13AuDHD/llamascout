@@ -1552,6 +1552,23 @@ if (!placeKeys.has(key)) siteOnlyKeys.add(key);
 }
 
 const sync = () => {
+// Populate the existing permission control rather than requiring a
+// second answer. Do not overwrite a recorded No/Permit/Conditional.
+const use=String(completionFieldValue(form,'site_type_of_use')||'').toUpperCase().replace(/[^A-Z]+/g,' ').trim();
+const limit=String(completionFieldValue(form,'stay_limit_days')||'');
+const inferred=['OVERNIGHT','OVERNIGHT ONLY','DAY USE AND OVERNIGHT','DAY USE OVERNIGHT','OVERNIGHT AND DAY USE'].includes(use)?'1':
+    ['DAY USE','DAY USE ONLY','DAY ONLY'].includes(use)?'0':
+    /^[1-9][0-9]*(?: nights?)?$/.test(limit)&&!['MANAGEMENT','MANAGEMENT USE'].includes(use)?'1':'';
+for (const control of form.querySelectorAll('select[name="overnight_camping_allowed"]')) {
+    if (control.closest('[data-scoped-field-templates], [data-scoped-report-questions]')) continue;
+    if (control.closest('[data-admin-site-shared-questions]') && !form.querySelector('[data-admin-campsite-selector]')?.value) continue;
+    if (control.dataset.overnightDefault && control.value!==control.dataset.overnightDefault) delete control.dataset.overnightDefault;
+    if (inferred && (!['0','1','2','3'].includes(control.value)||control.dataset.overnightDefault)) {
+        control.value=inferred;control.dataset.overnightDefault=inferred;
+    } else if (!inferred&&control.dataset.overnightDefault) {
+        control.value='';delete control.dataset.overnightDefault;
+    }
+}
 syncApplicabilityVisibility(
 form,
 config,
