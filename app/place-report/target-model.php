@@ -125,6 +125,14 @@ function llama_place_report_with_campsite_baseline(array $resolved, array $site)
         ];
     }
 
+    // A Site's own Type of use takes priority over inherited general
+    // permission; preserve explicit Site permission, including permit/No.
+    $permission=$resolved['direct']['overnight_camping_allowed']??null;
+    $default=llama_place_report_overnight_default($resolved['direct']);
+    if ($default!==null&&!in_array((string)$permission,['0','1','2','3'],true)) {
+        $resolved['values']['overnight_camping_allowed']=$default;
+        $resolved['provenance']['overnight_camping_allowed']=['scope'=>'site','source'=>'campsite_record','id'=>$siteId,'origin_type'=>'derived_overnight_use'];
+    }
     return $resolved;
 }
 
