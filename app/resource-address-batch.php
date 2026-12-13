@@ -3,8 +3,9 @@ declare(strict_types=1);
 require_once __DIR__.'/resource-address-enrichment.php';
 require_once __DIR__.'/address-autocomplete.php';
 
-// Pilot is intentionally limited to five Hawaii records before nationwide deployment.
-const LLAMA_ADDRESS_BATCH_PILOT_SIZE=5;
+// Provider job size and bounded database application size are independent.
+const LLAMA_ADDRESS_BATCH_SIZE=1000;
+const LLAMA_ADDRESS_BATCH_APPLY_SIZE=100;
 const LLAMA_ADDRESS_BATCH_POLL_SECONDS=60;
 function llama_address_batch_limit(): int {
     $config=llama_config();
@@ -99,10 +100,29 @@ function llama_address_batch_current(PDO $db): ?array {
     $row=$db->query('SELECT * FROM resource_address_batch_jobs ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
     return $row?:null;
 }
-function llama_address_batch_public(PDO $db,?array $job,int $limit): array {
+/** Cache is keyed by Resource and coordinate. Even a partial or empty
+ * successful provider response is retained rather than purchased repeatedly. */
+function llama_address_batch_eligible_sql(string $state): string {
+    return " FROM resources r LEFT JOIN resource_address_enrichment e ON e.resource_id=r.id
+        AND e.latitude=r.latitude AND e.longitude=r.longitude
+        WHERE r.is_active=1 AND r.parent_place_id IS NULL
+        AND r.latitude BETWEEN -90 AND 90 AND r.longitude BETWEEN -180 AND 180
+        AND NOT (r.latitude=0 AND r.longitude=0)
+        AND (e.resource_id IS NULL OR JSON_EXTRACT(e.candidate,'$.geoapify_batch_v1') IS NULL)"
+        .($state!==''?' AND r.state_region=?':'');
+}
+function llama_address_batch_remaining(PDO $db,string $state): int {
+    $q=$db->prepare('SELECT COUNT(*)'.llama_address_batch_eligible_sql($state));
+    $q->execute($state!==''?[$state]:[]);
+    return (int)$q->fetchColumn();
+}
+function llama_address_batch_public(PDO $db,?array $job,int $limit,string $state=''): array {
     $summary=$job?json_decode((string)($job['summary'] ?? ''),true):null;
+    $remaining=llama_address_batch_remaining($db,$state);
+    $spent=llama_address_batch_spent($db);
     return ['status'=>$job['status'] ?? 'idle','message'=>$job['message'] ?? '',
-        'summary'=>is_array($summary)?$summary:[],'spent'=>llama_address_batch_spent($db)/2,'limit'=>$limit,
+        'summary'=>is_array($summary)?$summary:[],'spent'=>$spent/2,'limit'=>$limit,
+        'remaining'=>$remaining,'can_start'=>$remaining>0 && $spent+5<=$limit*2,
         'poll_after'=>LLAMA_ADDRESS_BATCH_POLL_SECONDS];
 }
 /** Exact id mapping only. Save the provider payload before applying; reject
@@ -136,15 +156,19 @@ function llama_address_batch_apply(PDO $db,array $job): void {
         $old=$db->prepare('SELECT latitude,longitude,candidate,applied_fields FROM resource_address_enrichment WHERE resource_id=? FOR UPDATE');
         $save=$db->prepare("INSERT INTO resource_address_enrichment (resource_id,latitude,longitude,status,candidate,applied_fields)
             VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE latitude=VALUES(latitude),longitude=VALUES(longitude),status=VALUES(status),candidate=VALUES(candidate),applied_fields=VALUES(applied_fields),updated_at=CURRENT_TIMESTAMP");
-        $summary=['checked'=>0,'fields_saved'=>0,'rows'=>[]];
-        foreach ($inputs as $input) {
+        $summary=json_decode((string)($job['summary'] ?? ''),true);
+        $summary=is_array($summary)?$summary:['checked'=>0,'fields_saved'=>0,'rows'=>[]];
+        $offset=(int)$summary['checked'];
+        // Commit progress and resource writes together. A killed worker resumes
+        // saved results without repurchasing or double-applying them.
+        foreach (array_slice($inputs,$offset,LLAMA_ADDRESS_BATCH_APPLY_SIZE) as $input) {
             $id=(int)$input['id'];$read->execute([$id]);$r=$read->fetch(PDO::FETCH_ASSOC);
             $item=$byId[(string)$id];$raw=$item['result']['results'][0] ?? null;
             ++$summary['checked'];
             $row=['id'=>$id,'name'=>$input['name'],'before'=>[],'after'=>[],'protected'=>[],'message'=>''];
             if (!$r || !$r['is_active'] || $r['parent_place_id']!==null ||
                 abs((float)$r['latitude']-(float)$input['latitude'])>0.0000001 || abs((float)$r['longitude']-(float)$input['longitude'])>0.0000001) {
-                $row['message']='Resource changed location or is no longer eligible';$summary['rows'][]=$row;continue;
+                $row['message']='Resource changed location or is no longer eligible';if (count($summary['rows'])<10) $summary['rows'][]=$row;continue;
             }
             $old->execute([$id]);$history=$old->fetch(PDO::FETCH_ASSOC);
             $same=$history && abs((float)$history['latitude']-(float)$r['latitude'])<=0.0000001 && abs((float)$history['longitude']-(float)$r['longitude'])<=0.0000001;
@@ -169,17 +193,19 @@ function llama_address_batch_apply(PDO $db,array $job): void {
             $row['after']=array_replace($row['before'],$changes);
             $row['protected']=$decision['protected'] ?? [];
             $row['message']=$decision['reason'];
-            $summary['rows'][]=$row;
+            if (count($summary['rows'])<10) $summary['rows'][]=$row;
             $candidate['geoapify_batch_v1']=['job'=>$job['provider_job_id'] ?? null,'result'=>$item,'fields'=>$decision['fields'],'changes'=>$changes,'reason'=>$decision['reason']];
             $missing=array_filter($row['after'],static fn($value)=>$value==='');
             $status=$missing?($decision['fields']?'partial':'none'):'filled';
             $save->execute([$id,$r['latitude'],$r['longitude'],$status,json_encode($candidate,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),json_encode((object)$applied,JSON_THROW_ON_ERROR)]);
         }
-        $q=$db->prepare("UPDATE resource_address_batch_jobs SET status='complete',summary=?,message='Pilot complete; compare saved addresses with manual Search' WHERE id=?");
-        $q->execute([json_encode($summary,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),$job['id']]);$db->commit();
+        $complete=$summary['checked']>=count($inputs);
+        $q=$db->prepare("UPDATE resource_address_batch_jobs SET status=?,summary=?,message=? WHERE id=?");
+        $q->execute([$complete?'complete':'received',json_encode($summary,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),
+            $complete?'Batch complete. Results saved.':'Applying saved results: '.$summary['checked'].' of '.count($inputs),$job['id']]);$db->commit();
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
 }
-function llama_address_batch_pilot(PDO $db,string $action,?callable $transport=null,?int $limit=null): array {
+function llama_address_batch_run(PDO $db,string $action,?callable $transport=null,?int $limit=null,string $state='',int $batchSize=LLAMA_ADDRESS_BATCH_SIZE): array {
     if (!llama_address_batch_ready($db)) throw new RuntimeException('Apply the batch address SQL migration first.');
     $limit ??= llama_address_batch_limit();$transport ??= 'llama_address_batch_http';
     $lock='llama-address-batch-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
@@ -187,24 +213,25 @@ function llama_address_batch_pilot(PDO $db,string $action,?callable $transport=n
     if ((int)$q->fetchColumn()!==1) throw new RuntimeException('An address batch request is already running.');
     try {
         $job=llama_address_batch_current($db);
-        if ($action==='start' && !$job) {
-            $inputs=$db->query("SELECT id,name,latitude,longitude FROM resources WHERE is_active=1 AND parent_place_id IS NULL
-                AND state_region IN ('Hawaii','HI') AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180
-                AND NOT (latitude=0 AND longitude=0)
-                ORDER BY (source_provider='OpenStreetMap' AND source_external_id='node/568280299') DESC,id LIMIT ".LLAMA_ADDRESS_BATCH_PILOT_SIZE)->fetchAll(PDO::FETCH_ASSOC);
-            if (!$inputs) throw new RuntimeException('No eligible Hawaii Resources found.');
+        if ($action==='start' && (!$job || $job['status']==='complete')) {
+            $capacity=min(LLAMA_ADDRESS_BATCH_SIZE,max(1,$batchSize),$limit*2-llama_address_batch_spent($db)-4);
+            if ($capacity<1) throw new RuntimeException('Daily bulk credit limit reached. Resume after the UTC reset.');
+            $select=$db->prepare('SELECT r.id,r.name,r.latitude,r.longitude'.llama_address_batch_eligible_sql($state).' ORDER BY r.id LIMIT '.(int)$capacity);
+            $select->execute($state!==''?[$state]:[]);
+            $inputs=$select->fetchAll(PDO::FETCH_ASSOC);
+            if (!$inputs) return llama_address_batch_public($db,$job,$limit,$state);
             $db->beginTransaction();
             try {
                 // Reserve input work plus creation; leave at least one poll credit.
-                if (llama_address_batch_spent($db)+count($inputs)+4>$limit*2) throw new RuntimeException('Not enough daily bulk credits for this pilot.');
+                if (llama_address_batch_spent($db)+count($inputs)+4>$limit*2) throw new RuntimeException('Not enough daily bulk credits for this batch.');
                 llama_address_batch_charge($db,count($inputs)+2,$limit);
-                $q=$db->prepare("INSERT INTO resource_address_batch_jobs (status,inputs,message) VALUES ('submitting',?,'Submitting pilot')");
+                $q=$db->prepare("INSERT INTO resource_address_batch_jobs (status,inputs,message) VALUES ('submitting',?,'Submitting address batch')");
                 $q->execute([json_encode($inputs,JSON_THROW_ON_ERROR)]);$id=(int)$db->lastInsertId();$db->commit();
             } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
             try {llama_address_batch_receive($db,$id,$transport(llama_address_batch_payload($inputs),null));}
             catch (Throwable $e) {
                 $db->prepare("UPDATE resource_address_batch_jobs SET status='blocked',message=? WHERE id=?")->execute(['Submission not confirmed; no automatic retry. Check Geoapify before retrying.',$id]);
-                throw new RuntimeException('Pilot submission not confirmed. No automatic retry was made.');
+                throw new RuntimeException('Batch submission not confirmed. No automatic retry was made.');
             }
         } elseif ($action==='poll' && $job && $job['status']==='pending') {
             $q=$db->prepare('SELECT next_poll_at<=UTC_TIMESTAMP() FROM resource_address_batch_jobs WHERE id=?');$q->execute([$job['id']]);
@@ -217,7 +244,7 @@ function llama_address_batch_pilot(PDO $db,string $action,?callable $transport=n
         }
         $job=llama_address_batch_current($db);
         if ($job && $job['status']==='received') {llama_address_batch_apply($db,$job);$job=llama_address_batch_current($db);}
-        return llama_address_batch_public($db,$job,$limit);
+        return llama_address_batch_public($db,$job,$limit,$state);
     } finally {
         if ($db->inTransaction()) $db->rollBack();
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
