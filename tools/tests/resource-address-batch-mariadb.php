@@ -86,7 +86,7 @@ $nextTransport=static function(?array $body,?string $id) use (&$nextPayload,&$ne
     return ['http'=>200,'data'=>['id'=>$id,'results'=>$results]];
 };
 $next=llama_address_batch_run($db,'start',$nextTransport,2500,'Hawaii');
-$assert($next['status']==='pending' && $nextCalls===1 && $next['spent']===56.0,'Submit second batch without repurchasing original coordinates');
+$assert($next['status']==='pending' && $nextCalls===1 && (float)$next['spent']===56.0,'Submit second batch without repurchasing original coordinates');
 $db->exec("UPDATE resource_address_batch_jobs SET next_poll_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE status='pending'");
 $partial=llama_address_batch_run($db,'poll',$nextTransport,2500,'Hawaii');
 $assert($partial['status']==='received' && $partial['summary']['checked']===100 && $nextCalls===2,'Large batch commits bounded first slice');
