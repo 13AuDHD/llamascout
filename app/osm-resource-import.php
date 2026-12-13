@@ -45,9 +45,11 @@ function llama_osm_resource_ready(PDO $db): bool
         foreach (['osm_nearest_services','osm_resource_import_jobs','osm_resource_import_stage'] as $table) {
             $db->query('SELECT 1 FROM ' . $table . ' LIMIT 0');
         }
+        $db->query('SELECT address_tags FROM osm_nearest_services LIMIT 0');
+        $db->query('SELECT address_tags FROM osm_resource_import_stage LIMIT 0');
         return true;
     } catch (PDOException $e) {
-        if ($e->getCode() === '42S02') return false;
+        if (in_array($e->getCode(),['42S02','42S22'],true)) return false;
         throw $e;
     }
 }
