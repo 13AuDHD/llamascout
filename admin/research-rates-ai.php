@@ -116,13 +116,14 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                     <?php $draft=$saved['result']['rate_screenshot_draft']; $events=llama_calendar_events(); ?>
                     <h3><?= count($draft) ?> extracted draft rows</h3>
                     <p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
-                    <p>Check the screenshots against these results. Blank amounts are unreported, and duplicate category names are deliberately kept separate. Site matching and publishing are not enabled for these drafts yet.</p>
+                    <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matching and publishing are not enabled for these drafts yet.</p>
                     <?php foreach ($draft as $row): ?>
                         <article class="admin-panel">
                             <h3><?= moderation_e($label($row['kind'])) ?><?= $row['target']!==''?' · '.moderation_e($row['target']):'' ?></h3>
                             <?php if ($row['kind']==='rate'): ?>
                                 <p>Base: <?= moderation_e($row['weekday_total']??'Not reported') ?> · Weekend: <?= moderation_e($row['weekend_total']??'Not reported') ?> · Holiday: <?= moderation_e($row['holiday_total']??'Not reported') ?> USD / <?= moderation_e($row['unit']) ?></p>
-                                <p>Weekend source amount: <?= moderation_e($row['weekend']!==''?$row['weekend']:'Not reported') ?> (<?= moderation_e($row['weekend_mode']) ?>); holiday source amount: <?= moderation_e($row['holiday']!==''?$row['holiday']:'Not reported') ?> (<?= moderation_e($row['holiday_mode']) ?>). Capacity: <?= moderation_e($row['capacity']) ?>.</p>
+                                <p>Weekend source amount: <?= moderation_e($row['weekend']!==''?$row['weekend']:'Not reported') ?> (<?= moderation_e($row['weekend_mode']) ?>); holiday source amount: <?= moderation_e($row['holiday']!==''?$row['holiday']:'Not reported') ?> (<?= moderation_e($row['holiday_mode']) ?>). Capacity: <strong><?= moderation_e(ucfirst($row['capacity']==='unspecified'?'Needs review':$row['capacity'])) ?></strong><?= ($row['capacity_source']??'')==='inferred_rate_pair'?' (inferred from rates)':'' ?>.</p>
+                                <?php if (!empty($row['capacity_reason'])): ?><p><?= moderation_e($row['capacity_reason']) ?></p><?php endif; ?>
                             <?php endif; ?>
                             <?php if ($row['season_name']!==''||$row['start']!==''||$row['end']!==''): ?><p><?= moderation_e($row['season_name']) ?> · <?= moderation_e($row['start']) ?> to <?= moderation_e($row['end']) ?> (<?= moderation_e($row['date_kind']) ?>)</p><?php endif; ?>
                             <?php if ($row['maximum_nights']!==null): ?><p>Maximum nights: <?= (int)$row['maximum_nights'] ?></p><?php endif; ?>
