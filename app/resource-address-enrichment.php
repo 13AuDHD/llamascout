@@ -82,6 +82,41 @@ function llama_resource_city_candidate(array $r,array $raw): array {
         'reason'=>$safe?'City matched by targeted lookup':($candidate['reason']==='Country or state mismatch'?'Country or state mismatch':($city!==''?'Nearby or uncertain city; not saved as an address':'No city returned by targeted lookup'))];
 }
 
+/** Reuse explicit city tags from a previously matched OSM object without a
+ * provider call. Reject stale coordinates, changed identity and held facts. */
+function llama_resource_cached_osm_city(PDO $db,array $r): string {
+    if (($r['source_provider'] ?? '')!=='OpenStreetMap' || !preg_match('~^(node|way|relation)/([1-9][0-9]*)$~D',(string)($r['source_external_id'] ?? ''),$identity)) return '';
+    try {
+        $stmt=$db->prepare("SELECT p.source_snapshot,f.tags,f.review_reason FROM osm_resource_publications p JOIN osm_resource_enrichment_facts f ON f.osm_type=p.osm_type AND f.osm_id=p.osm_id AND f.region=p.region
+            WHERE p.resource_id=? AND p.disposition='published' AND p.osm_type=? AND p.osm_id=?");
+        $stmt->execute([$r['id'],$identity[1],$identity[2]]);
+        $row=$stmt->fetch(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        if ($e->getCode()==='42S02') return '';
+        throw $e;
+    }
+    if (!$row || !in_array($row['review_reason'],[null,'','No additional blank fields could be filled','Opening hours require review'],true)) return '';
+    $baseline=json_decode((string)$row['source_snapshot'],true);
+    $tags=json_decode((string)$row['tags'],true);
+    if (!is_array($tags) || !isset($baseline['latitude'],$baseline['longitude'])
+        || abs((float)$baseline['latitude']-(float)$r['latitude'])>0.000001
+        || abs((float)$baseline['longitude']-(float)$r['longitude'])>0.000001) return '';
+    $country=trim((string)($tags['addr:country'] ?? ''));
+    if ($country!=='' && strcasecmp($country,(string)$r['country_code'])!==0) return '';
+    $county=trim((string)($r['county'] ?? ''));
+    $tagCounty=trim((string)($tags['addr:county'] ?? ''));
+    if ($county!=='' && $tagCounty!=='' && strcasecmp($county,$tagCounty)!==0) return '';
+    // Explicit settlement tags only. The state extract already bounds the
+    // source identity; reject a conflicting explicit state conservatively.
+    $tagState=trim((string)($tags['addr:state'] ?? ''));
+    if ($tagState!=='' && strcasecmp($tagState,(string)$r['state_region'])!==0) return '';
+    foreach (['addr:city','addr:town','addr:village','addr:municipality','addr:hamlet'] as $key) {
+        $value=trim((string)($tags[$key] ?? ''));
+        if ($value!=='' && mb_strlen($value)<=120 && strcasecmp($value,$county)!==0 && strcasecmp($value,$tagCounty)!==0) return $value;
+    }
+    return '';
+}
+
 /** Same-state settlement suggestion only, never an address write. */
 function llama_resource_nearby_town(PDO $db,array $r): ?array {
     $state=trim((string)($r['state_region'] ?? ''));
@@ -184,7 +219,13 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
             && $cachedState!=='' && strcasecmp($cachedState,(string)$r['state_region'])===0
             && $cachedCountry!=='' && strcasecmp($cachedCountry,(string)$r['country_code'])===0
             && (trim((string)$r['county'])==='' || strcasecmp((string)$r['county'],(string)($prior['fields']['county'] ?? ''))===0);
-        if ($canReuse) {
+        $osmCity=$targetCity?llama_resource_cached_osm_city($db,$r):'';
+        if ($osmCity!=='') {
+            $candidate['automatic']=['city'=>$osmCity];
+            $candidate['fields']['city']=$osmCity;
+            $candidate['reason']='City recovered from exact OSM source tags';
+            $candidate['city_source']='OpenStreetMap';
+        } elseif ($canReuse) {
             $candidate['automatic']=['city'=>$cachedCity];
             $candidate['reason']='City recovered from saved lookup';
         } else {
