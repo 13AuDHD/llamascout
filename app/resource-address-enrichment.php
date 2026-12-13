@@ -25,7 +25,7 @@ function llama_resource_address_city_missing(string $alias='r'): string {
 /** Share the queue eligibility with the Admin pending count. */
 function llama_resource_address_pending(string $alias='r',string $lookup='e',bool $citiesOnly=false): string {
     return "($lookup.resource_id IS NULL OR $lookup.status='pending' OR $lookup.latitude<>$alias.latitude OR $lookup.longitude<>$alias.longitude OR ("
-        .llama_resource_address_city_missing($alias)." AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT($lookup.candidate,'$.city_policy_v3')),'')<>'true')"
+        .llama_resource_address_city_missing($alias)." AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT($lookup.candidate,'$.city_policy_v4')),'')<>'true')"
         .($citiesOnly?'':" OR JSON_UNQUOTE(JSON_EXTRACT($lookup.candidate,'$.city_only_first'))='true'").")";
 }
 
@@ -63,20 +63,42 @@ function llama_resource_address_candidate(array $r,array $raw): array {
         'attribution'=>'Geoapify / OpenStreetMap contributors'];
 }
 
-/** A city-level result is not proof of a mailing address. Keep only an
- * explicit, high-confidence locality match; never copy its street or ZIP.
- * A low-confidence or distant city is retained as a suggestion only. */
+/** Accept locality evidence, not just a nearby settlement center. Optional
+ * provider fields are not mandatory; explicit conflicts still block writes.
+ * A bounding box is supporting evidence, not proof of municipal boundaries. */
 function llama_resource_city_candidate(array $r,array $raw): array {
+    $type=(string)($raw['result_type'] ?? '');
+    // Some city-level results identify the settlement as name, not city.
+    if (in_array($type,['city','town','village','hamlet'],true)
+        && trim((string)($raw['city'] ?? ''))==='' && trim((string)($raw['name'] ?? ''))!=='') {
+        $hasLocality=false;
+        foreach (['town','village','municipality','hamlet'] as $key) if (trim((string)($raw[$key] ?? ''))!=='') $hasLocality=true;
+        if (!$hasLocality) $raw['city']=$raw['name'];
+    }
     $candidate=llama_resource_address_candidate($r,$raw);
     $city=$candidate['fields']['city'] ?? '';
     $county=trim((string)($r['county'] ?? ''));
     $returnedCounty=trim((string)($candidate['fields']['county'] ?? ''));
-    $countyMatches=$county==='' || ($returnedCounty!=='' && strcasecmp($county,$returnedCounty)===0);
+    $countyConflict=$county!=='' && $returnedCounty!=='' && strcasecmp($county,$returnedCounty)!==0;
+    $zip=trim((string)($r['postal_code'] ?? ''));
+    $returnedZip=trim((string)($candidate['fields']['postal_code'] ?? ''));
+    $zipMatch=$zip!=='' && $returnedZip!=='' && strcasecmp($zip,$returnedZip)===0;
+    $zipConflict=$zip!=='' && $returnedZip!=='' && !$zipMatch;
     $confidence=$raw['rank']['confidence_city_level'] ?? $raw['rank']['confidence'] ?? null;
     $distance=$candidate['distance'];
-    $safe=$city!=='' && isset($candidate['automatic']['city']) && $countyMatches
-        && ($raw['result_type'] ?? '')==='city' && is_numeric($confidence) && (float)$confidence>=0.8
-        && $distance!==null && $distance>=0 && $distance<=1000;
+    $bbox=$raw['bbox'] ?? [];
+    $inside=false;
+    if (is_array($bbox) && isset($r['latitude'],$r['longitude'])) {
+        foreach (['lon1','lat1','lon2','lat2'] as $key) if (!isset($bbox[$key]) || !is_numeric($bbox[$key])) {$bbox=[];break;}
+        if ($bbox) $inside=(float)$r['latitude']>=min($bbox['lat1'],$bbox['lat2']) && (float)$r['latitude']<=max($bbox['lat1'],$bbox['lat2'])
+            && (float)$r['longitude']>=min($bbox['lon1'],$bbox['lon2']) && (float)$r['longitude']<=max($bbox['lon1'],$bbox['lon2']);
+    }
+    $close=$distance!==null && $distance>=0 && $distance<=1000;
+    $confident=is_numeric($confidence) && (float)$confidence>=0.8;
+    $confidenceOk=!is_numeric($confidence) || (float)$confidence>=0.8;
+    $corroboratedZip=$zipMatch && $county!=='' && $returnedCounty!=='' && !$countyConflict && $confident;
+    $safe=$city!=='' && isset($candidate['automatic']['city']) && !$countyConflict && !$zipConflict && $confidenceOk
+        && ($close || ($inside && $confident) || $corroboratedZip);
     return ['city'=>$city,'automatic'=>$safe?['city'=>$city]:[],
         'distance'=>$distance,'confidence'=>$confidence,
         'reason'=>$safe?'City matched by targeted lookup':($candidate['reason']==='Country or state mismatch'?'Country or state mismatch':($city!==''?'Nearby or uncertain city; not saved as an address':'No city returned by targeted lookup'))];
@@ -186,20 +208,20 @@ function llama_resource_address_cached(PDO $db,string $state): ?array {
     return ['done'=>false,'name'=>'Previously retrieved addresses','status'=>'saved','processed'=>$count,'field_count'=>$appliedCount,'applied'=>[]];
 }
 
-function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=false): array {
+function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=false,bool $localOnly=false): array {
     if (!llama_resource_address_ready($db)) throw new RuntimeException('Run the address enrichment SQL first.');
     $lock='llama-address-enrichment-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
     $stmt=$db->prepare('SELECT GET_LOCK(?,0)');$stmt->execute([$lock]);
     if ((int)$stmt->fetchColumn()!==1) throw new RuntimeException('Another address lookup is running.');
     try {
-        if (!$citiesOnly) {
+        if (!$citiesOnly && !$localOnly) {
             $cached=llama_resource_address_cached($db,$state);
             if ($cached!==null) return $cached;
         }
         $sql="SELECT r.*,e.candidate AS lookup_candidate,e.status AS lookup_status,e.latitude AS lookup_lat,e.longitude AS lookup_lon,e.applied_fields AS lookup_applied
             FROM resources r LEFT JOIN resource_address_enrichment e ON e.resource_id=r.id
-            WHERE r.is_active=1 AND r.parent_place_id IS NULL AND ".($citiesOnly?llama_resource_address_city_missing():llama_resource_address_missing())."
-            AND ".llama_resource_address_pending('r','e',$citiesOnly);
+            WHERE r.is_active=1 AND r.parent_place_id IS NULL AND ".(($citiesOnly || $localOnly)?llama_resource_address_city_missing():llama_resource_address_missing())."
+            AND ".($localOnly?"(e.resource_id IS NULL OR e.latitude<>r.latitude OR e.longitude<>r.longitude OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(e.candidate,'$.local_community_v1')),'')<>'true')":llama_resource_address_pending('r','e',$citiesOnly));
         $params=[];
         if ($state!=='') {$sql.=' AND r.state_region=?';$params[]=$state;}
         $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT 1');$stmt->execute($params);$r=$stmt->fetch(PDO::FETCH_ASSOC);
@@ -208,7 +230,7 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
         $prior=$sameLocation?json_decode((string)$r['lookup_candidate'],true):null;
         $prior=is_array($prior)?$prior:[];
         $needsCity=trim((string)($r['city'] ?? ''))==='';
-        $targetCity=$citiesOnly || ($needsCity && $prior && $r['lookup_status']!=='pending' && empty($prior['city_policy_v3']) && empty($prior['city_only_first']));
+        $targetCity=$localOnly || $citiesOnly || ($needsCity && $prior && $r['lookup_status']!=='pending' && empty($prior['city_policy_v4']) && empty($prior['city_only_first']));
         $candidate=$targetCity?$prior:[];
         $candidate['automatic']=[];
         // Reuse a saved, geographically compatible city before spending a credit.
@@ -220,6 +242,7 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
             && $cachedCountry!=='' && strcasecmp($cachedCountry,(string)$r['country_code'])===0
             && (trim((string)$r['county'])==='' || strcasecmp((string)$r['county'],(string)($prior['fields']['county'] ?? ''))===0);
         $osmCity=$targetCity?llama_resource_cached_osm_city($db,$r):'';
+        $requests=0;
         if ($osmCity!=='') {
             $candidate['automatic']=['city'=>$osmCity];
             $candidate['fields']['city']=$osmCity;
@@ -228,6 +251,9 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
         } elseif ($canReuse) {
             $candidate['automatic']=['city'=>$cachedCity];
             $candidate['reason']='City recovered from saved lookup';
+        } elseif ($localOnly) {
+            // Do not spend credits to find a settlement. Keep the original
+            // address lookup history and leave the city field untouched.
         } else {
             llama_address_geoapify_key();
             $db->exec('INSERT IGNORE INTO resource_address_daily_usage (usage_date,requests) VALUES (UTC_DATE(),0)');
@@ -236,6 +262,7 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
             if ($stmt->rowCount()!==1) return ['done'=>true,'limit'=>true];
             $params=['lat'=>(float)$r['latitude'],'lon'=>(float)$r['longitude'],'limit'=>$targetCity?3:1];
             if ($targetCity) $params['type']='city';
+            $requests=1;
             $data=llama_address_geoapify_request('reverse',$params);
             if (!isset($data['results']) || !is_array($data['results'])) throw new RuntimeException('Unexpected address provider response; resume to retry.');
             if ($targetCity) {
@@ -250,17 +277,30 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
                 $candidate['automatic']=$cityResult['automatic'];
                 if ($cityResult['automatic']) $candidate['fields']['city']=$cityResult['city'];
                 $candidate['reason']=$cityResult['reason'];
-                if (!$cityResult['automatic']) $candidate['nearby_town']=llama_resource_nearby_town($db,$r);
+
             } else {
                 $candidate=llama_resource_address_candidate($r,$data['results'][0] ?? []);
                 if (!empty($prior['city_only_first']) && $r['lookup_status']!=='pending') {
-                    foreach (['city_lookup','nearby_town'] as $key) if (isset($prior[$key])) $candidate[$key]=$prior[$key];
+                    foreach (['city_lookup','nearby_town','local_community_v1'] as $key) if (isset($prior[$key])) $candidate[$key]=$prior[$key];
                 }
             }
         }
+        $newCommunity=false;
+        if ($needsCity && !isset($candidate['automatic']['city']) && ($targetCity || !empty($prior['local_community_v1']))) {
+            if (!empty($prior['nearby_town']['name'])) {
+                $candidate['nearby_town']=$prior['nearby_town'];
+            } else {
+                $candidate['nearby_town']=llama_resource_nearby_town($db,$r);
+                $newCommunity=!empty($candidate['nearby_town']['name']);
+            }
+            $candidate['local_community_v1']=true;
+        } elseif ($localOnly) {
+            $candidate['local_community_v1']=true;
+        }
         $candidate['bulk_policy_v2']=true;
-        $candidate['city_policy_v3']=$targetCity || !$needsCity || isset($candidate['automatic']['city'])
-            || (!empty($prior['city_only_first']) && $r['lookup_status']!=='pending');
+        $candidate['city_policy_v4']=$localOnly?(!empty($prior['city_policy_v4']) || isset($candidate['automatic']['city'])):
+            ($targetCity || !$needsCity || isset($candidate['automatic']['city'])
+            || (!empty($prior['city_only_first']) && !empty($prior['city_policy_v4']) && $r['lookup_status']!=='pending'));
         $candidate['city_only_first']=$targetCity && (!$prior || !empty($prior['city_only_first']));
         $db->beginTransaction();
         $stmt=$db->prepare('SELECT * FROM resources WHERE id=? AND is_active=1 AND parent_place_id IS NULL FOR UPDATE');
@@ -273,13 +313,13 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
         $final=array_replace($fresh,$applied);
         $missing=array_filter(array_keys(LLAMA_RESOURCE_ADDRESS_FIELDS),static fn($key)=>trim((string)($final[$key] ?? ''))==='');
         $history=json_decode((string)($r['lookup_applied'] ?? ''),true);
-        $status=!$missing?'filled':(($applied || ($sameLocation && $history))?'partial':(!empty($candidate['fields']) || !empty($candidate['city_lookup']['city'])?'review':'none'));
+        $status=!$missing?'filled':(($applied || ($sameLocation && $history))?'partial':(!empty($candidate['fields']) || !empty($candidate['city_lookup']['city']) || !empty($candidate['nearby_town']['name'])?'review':'none'));
         $stmt=$db->prepare('INSERT INTO resource_address_enrichment (resource_id,latitude,longitude,status,candidate,applied_fields)
             VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE latitude=VALUES(latitude),longitude=VALUES(longitude),status=VALUES(status),
             candidate=VALUES(candidate),applied_fields=JSON_MERGE_PATCH(applied_fields,VALUES(applied_fields)),updated_at=CURRENT_TIMESTAMP');
         $stmt->execute([$r['id'],$r['latitude'],$r['longitude'],$status,json_encode($candidate,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),json_encode((object)$applied,JSON_THROW_ON_ERROR)]);
         $db->commit();
-        return ['done'=>false,'id'=>$r['id'],'name'=>$r['name'],'status'=>$status,'applied'=>array_keys($applied)];
+        return ['done'=>false,'id'=>$r['id'],'name'=>$r['name'],'status'=>$status,'applied'=>array_keys($applied),'requests'=>$requests,'community_saved'=>$newCommunity?1:0];
     } finally {
         if ($db->inTransaction()) $db->rollBack();
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
