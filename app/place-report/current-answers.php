@@ -441,6 +441,14 @@ function llama_place_report_current_place_answers(
         }
     }
 
+    $permission=$answers['overnight_camping_allowed']??[];
+    if (($permission['state']??'unanswered')!=='answered' && llama_place_report_overnight_default([
+        'stay_limit_days'=>$answers['stay_limit_days']['value']??null,
+    ])==='1') {
+        $field=llama_report_question('overnight_camping_allowed');
+        $answers['overnight_camping_allowed']=llama_place_report_current_answer_envelope($field,true,'1',$target,
+            ['scope'=>'place','source'=>'place','id'=>$placeId,'origin_type'=>'derived_stay_limit']);
+    }
     return $answers;
 }
 
