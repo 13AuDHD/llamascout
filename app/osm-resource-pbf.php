@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/osm-nearest-data.php';
 
 // Minimal bounded OSM PBF point decoder for shared hosting. No shell,
 // Python, whole-state downloads or third-party HTTP query service.
@@ -170,7 +171,7 @@ function llama_pbf_point_rows(int $id,int $lat,int $lon,array $tags,int $granula
         if ($name==='') $name=trim($tags['operator'] ?? '');
         if ($name==='') $name=$labels[$type];
         yield ['osm_type'=>'node','osm_id'=>$id,'service_type'=>$type,'name'=>mb_substr($name,0,255),
-            'latitude'=>$latitude,'longitude'=>$longitude];
+            'latitude'=>$latitude,'longitude'=>$longitude,'address_tags'=>llama_osm_address_tags($tags)];
     }
 }
 
