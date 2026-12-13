@@ -55,25 +55,32 @@ $assert(llama_enrichment_step($db,'colorado',$fetch)['done']===true,'Completed s
 echo "PASS: exact PBF identities, safe autofill, source version protection and resumable completion.\n";
 
 
-// No provider key or network is required for nearby-community repair.
+// Offline city repair: exercise the real worker, persistence and cursor.
 require_once dirname(__DIR__,2).'/app/resource-address-enrichment.php';
 $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261128_resource_address_enrichment.sql'));
 $db->exec("DELETE FROM resource_address_enrichment; DELETE FROM resource_address_daily_usage");
-$db->exec("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date)
-    VALUES ('alaska','node',987654322,'town','Fixture community',64.01,-149,UTC_DATE())");
-$db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,state_region,country_code,street_address,hours_mode)
-    VALUES ('water','Remote locality fixture','remote-locality-fixture',64,-149,'Alaska','US','Existing road','unknown')");
-$remoteId=(int)$db->lastInsertId();
-$firstLocal=llama_resource_address_step($db,'Alaska',false,true);
-$assert($firstLocal['id']===$remoteId && $firstLocal['requests']===0 && $firstLocal['community_saved']===1,'Free local run stores nearby community');
-$remote=$db->query('SELECT * FROM resources WHERE id='.$remoteId)->fetch();
-$assert(trim((string)$remote['city'])==='' && $remote['street_address']==='Existing road','Community is not a mailing city and existing address is preserved');
-$localCandidate=json_decode($db->query('SELECT candidate FROM resource_address_enrichment WHERE resource_id='.$remoteId)->fetchColumn(),true);
-$assert($localCandidate['nearby_town']['name']==='Fixture community' && $localCandidate['nearby_town']['distance_meters']>1000,'Community distance persisted separately');
-$assert((int)$db->query('SELECT COALESCE(SUM(requests),0) FROM resource_address_daily_usage')->fetchColumn()===0,'Zero provider credits consumed');
-$assert(llama_resource_address_step($db,'Alaska',false,true)['done']===true,'Local run is resumable and does not repeat completed rows');
-$assert((int)$db->query("SELECT COUNT(*) FROM resources r JOIN resource_address_enrichment e ON e.resource_id=r.id WHERE r.id=".$remoteId." AND ".llama_resource_address_pending())->fetchColumn()===1,'Free lookup does not suppress paid address repair');
-$db->exec('DELETE FROM resource_address_enrichment WHERE resource_id='.$remoteId);
-$db->exec('DELETE FROM resources WHERE id='.$remoteId);
-$db->exec("DELETE FROM osm_nearest_services WHERE region='alaska' AND osm_id=987654322");
-echo "PASS: no-credit nearby-community lookup, storage, resume and address protection.\n";
+$db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,state_region,country_code,street_address,postal_code,city,hours_mode)
+    VALUES ('water','Offline fixture A','offline-fixture-a',36,-112,'Arizona','US','Existing road','86052',NULL,'unknown'),
+    ('water','Offline fixture B','offline-fixture-b',36.1,-112,'Arizona','US','Other road',NULL,NULL,'unknown'),
+    ('water','Offline fixture C','offline-fixture-c',36.2,-112,'Arizona','US','Third road','86052','Keep city','unknown'),
+    ('water','Offline fixture D','offline-fixture-d',36.3,-112,'Arizona','US',NULL,NULL,NULL,'unknown'),
+    ('water','Offline fixture E','offline-fixture-e',36.4,-112,'Arizona','US',NULL,'59930',NULL,'unknown')");
+$ids=$db->query("SELECT id,slug FROM resources WHERE slug LIKE 'offline-fixture-%' ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
+$ids=array_flip($ids);
+$cache=$db->prepare("INSERT INTO resource_address_enrichment (resource_id,latitude,longitude,status,candidate,applied_fields) VALUES (?,36.1,-112,'partial',?,'{}')");
+$cache->execute([$ids['offline-fixture-b'],json_encode(['fields'=>['state_region'=>'AZ','country_code'=>'US','postal_code'=>'85632'],'reason'=>'Country or state mismatch'])]);
+$first=llama_resource_address_step($db,'Arizona',0);
+$assert($first['processed']===4 && $first['cities_saved']===2 && $first['zip_saved']===1 && $first['unresolved']===2 && $first['requests']===0,'Local worker reports actual cities and zero API requests');
+$read=$db->prepare('SELECT city,postal_code,street_address FROM resources WHERE id=?');
+$read->execute([$ids['offline-fixture-a']]);$assert($read->fetch()===['city'=>'North Rim','postal_code'=>'86052','street_address'=>'Existing road'],'Real city saved without overwriting street');
+$read->execute([$ids['offline-fixture-b']]);$assert($read->fetch()===['city'=>'San Simon','postal_code'=>'85632','street_address'=>'Other road'],'Cached ZIP and actual city saved');
+$read->execute([$ids['offline-fixture-c']]);$assert($read->fetch()['city']==='Keep city','Existing city excluded');
+$read->execute([$ids['offline-fixture-d']]);$assert(trim((string)$read->fetch()['city'])==='','Unknown city remains blank');
+$read->execute([$ids['offline-fixture-e']]);$assert(trim((string)$read->fetch()['city'])==='','Conflicting state stays blank');
+$assert(llama_resource_address_step($db,'Arizona',$first['next_id'])['done']===true,'Cursor terminates with unresolved records');
+$again=llama_resource_address_step($db,'Arizona',0);
+$assert($again['processed']===2 && $again['cities_saved']===0,'Rerun never overwrites completed cities');
+$assert((int)$db->query('SELECT COALESCE(SUM(requests),0) FROM resource_address_daily_usage')->fetchColumn()===0,'No provider credits consumed');
+$db->exec("DELETE e FROM resource_address_enrichment e JOIN resources r ON r.id=e.resource_id WHERE r.slug LIKE 'offline-fixture-%'");
+$db->exec("DELETE FROM resources WHERE slug LIKE 'offline-fixture-%'");
+echo "PASS: offline city completion writes real fields, preserves addresses, and terminates with zero provider credits.\n";
