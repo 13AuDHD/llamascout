@@ -59,6 +59,7 @@ echo "PASS: exact PBF identities, safe autofill, source version protection and r
 require_once dirname(__DIR__,2).'/app/resource-address-enrichment.php';
 $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261128_resource_address_enrichment.sql'));
 $db->exec("DELETE FROM resource_address_enrichment; DELETE FROM resource_address_daily_usage");
+$fixtureStart=(int)$db->query("SELECT COALESCE(MAX(id),0) FROM resources")->fetchColumn();
 $db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,state_region,country_code,street_address,postal_code,city,hours_mode)
     VALUES ('water','Offline fixture A','offline-fixture-a',36,-112,'Arizona','US','Existing road','86052',NULL,'unknown'),
     ('water','Offline fixture B','offline-fixture-b',36.1,-112,'Arizona','US','Other road',NULL,NULL,'unknown'),
@@ -69,8 +70,8 @@ $ids=$db->query("SELECT id,slug FROM resources WHERE slug LIKE 'offline-fixture-
 $ids=array_flip($ids);
 $cache=$db->prepare("INSERT INTO resource_address_enrichment (resource_id,latitude,longitude,status,candidate,applied_fields) VALUES (?,36.1,-112,'partial',?,'{}')");
 $cache->execute([$ids['offline-fixture-b'],json_encode(['fields'=>['state_region'=>'AZ','country_code'=>'US','postal_code'=>'85632'],'reason'=>'Country or state mismatch'])]);
-$first=llama_resource_address_step($db,'Arizona',0);
-$assert($first['processed']===4 && $first['cities_saved']===2 && $first['zip_saved']===1 && $first['unresolved']===2 && $first['requests']===0,'Local worker reports actual cities and zero API requests');
+$first=llama_resource_address_step($db,'Arizona',$fixtureStart);
+$assert($first['processed']===4 && $first['cities_saved']===2 && $first['zip_saved']===1 && $first['unresolved']===2 && $first['requests']===0,'Local worker reports actual cities and zero API requests: '.json_encode($first));
 $read=$db->prepare('SELECT city,postal_code,street_address FROM resources WHERE id=?');
 $read->execute([$ids['offline-fixture-a']]);$assert($read->fetch()===['city'=>'North Rim','postal_code'=>'86052','street_address'=>'Existing road'],'Real city saved without overwriting street');
 $read->execute([$ids['offline-fixture-b']]);$assert($read->fetch()===['city'=>'San Simon','postal_code'=>'85632','street_address'=>'Other road'],'Cached ZIP and actual city saved');
@@ -78,7 +79,7 @@ $read->execute([$ids['offline-fixture-c']]);$assert($read->fetch()['city']==='Ke
 $read->execute([$ids['offline-fixture-d']]);$assert(trim((string)$read->fetch()['city'])==='','Unknown city remains blank');
 $read->execute([$ids['offline-fixture-e']]);$assert(trim((string)$read->fetch()['city'])==='','Conflicting state stays blank');
 $assert(llama_resource_address_step($db,'Arizona',$first['next_id'])['done']===true,'Cursor terminates with unresolved records');
-$again=llama_resource_address_step($db,'Arizona',0);
+$again=llama_resource_address_step($db,'Arizona',$fixtureStart);
 $assert($again['processed']===2 && $again['cities_saved']===0,'Rerun never overwrites completed cities');
 $assert((int)$db->query('SELECT COALESCE(SUM(requests),0) FROM resource_address_daily_usage')->fetchColumn()===0,'No provider credits consumed');
 $db->exec("DELETE e FROM resource_address_enrichment e JOIN resources r ON r.id=e.resource_id WHERE r.slug LIKE 'offline-fixture-%'");
