@@ -2206,6 +2206,31 @@ $check('Overnight permission defaults from existing Site use and finite stay lim
     $assert(str_contains($page,'confirm_rates_with_setup')&&str_contains($page,'#screenshot-rate-review')&&str_contains($page,'nightly rate groups saved'),'Rate save continuation is explicit');
 });
 
+$check('Screenshot Group Standard rates match overnight Group Sites without guessing electrical service', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    $row=['kind'=>'rate','target'=>'Group Standard Nonelectric','capacity'=>'group','capacity_source'=>'published',
+        'season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-01-01','end'=>'2027-12-31',
+        'unit'=>'night','weekday_total'=>'150.00','weekend_total'=>'152.00','holiday_total'=>'152.00'];
+    $sites=[
+        ['id'=>1,'site_code'=>'Group','raw_site_type'=>'GROUP STANDARD NONELECTRIC','pricing_category'=>'group'],
+        ['id'=>2,'site_code'=>'Group B','raw_site_type'=>'GROUP','pricing_category'=>'group','electric_hookup'=>false],
+        ['id'=>3,'raw_site_type'=>'GROUP','pricing_category'=>'group'],
+        ['id'=>4,'raw_site_type'=>'GROUP STANDARD ELECTRIC','pricing_category'=>'group'],
+        ['id'=>5,'raw_site_type'=>'GROUP PICNIC','pricing_category'=>'group'],
+        ['id'=>6,'raw_site_type'=>'STANDARD NONELECTRIC','pricing_category'=>'single'],
+        ['id'=>7,'raw_site_type'=>'STANDARD NONELECTRIC','pricing_category'=>'group'],
+        ['id'=>8,'site_type'=>'group_site','pricing_category'=>'group','electric_hookup'=>false],
+    ];
+    $seasons=[['id'=>27,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-01-01','ends_on'=>'2027-12-31']];
+    $plan=llama_research_screenshot_match_plan([$row],$sites,$seasons,llama_pricing_empty());
+    $assert($plan['rows'][0]['matched']===[1,2,7,8]&&$plan['rows'][0]['uncertain']===[3],'Group Standard matches confirmed Group capacity and nonelectric status');
+    $assert($plan['rows'][0]['ready']&&!isset($plan['labels'][5]),'Group picnic excluded and unknown electrical status held for review');
+    $assert(llama_research_screenshot_category('Group Tent Only Nonelectric')==='group tent only nonelectric','Do not collapse other group types');
+    $other=array_replace($row,['start'=>'2026-01-01','end'=>'2026-12-31']);
+    $separate=llama_research_screenshot_match_plan([$other,$row],$sites,$seasons,llama_pricing_empty());
+    $assert(!$separate['rows'][0]['saveable']&&$separate['rows'][1]['ready']&&!$separate['rows'][1]['overlap'],'Prior-year group rate cannot block current season');
+});
+
 $check('Screenshot drafts match existing listed Site capacity and provider category without writing rates', static function () use ($assert):void {
     require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
     $base=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'single','capacity_source'=>'inferred_rate_pair',
