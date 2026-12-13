@@ -34,16 +34,16 @@ $transport=static function(?array $body,?string $id) use (&$payload,&$calls,$ass
     ]]]];
     return ['http'=>200,'data'=>['id'=>$id,'results'=>$results]];
 };
-$first=llama_address_batch_pilot($db,'start',$transport,2500);
+$first=llama_address_batch_run($db,'start',$transport,2500,'Hawaii',5);
 $assert($first['status']==='pending' && $first['spent']===3.5 && $calls===1,'Submit one job at 3.5 credits');
 $assert($payload['inputs'][0]['id']===(string)$ids[0],'Reported Paia restroom prioritized');
-$again=llama_address_batch_pilot($db,'start',$transport,2500);
+$again=llama_address_batch_run($db,'start',$transport,2500,'Hawaii',5);
 $assert($again['status']==='pending' && $calls===1,'Repeated clicks do not resubmit');
-$early=llama_address_batch_pilot($db,'poll',$transport,2500);
+$early=llama_address_batch_run($db,'poll',$transport,2500,'Hawaii',5);
 $assert($early['status']==='pending' && $calls===1,'Early poll consumes no credits');
 $db->exec('UPDATE resource_address_batch_jobs SET next_poll_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND');
 $db->prepare('UPDATE resources SET latitude=20.90 WHERE id=?')->execute([$ids[4]]);
-$done=llama_address_batch_pilot($db,'poll',$transport,2500);
+$done=llama_address_batch_run($db,'poll',$transport,2500,'Hawaii',5);
 $assert($done['status']==='complete' && $done['spent']===4.5 && $calls===2,'Retrieve and save exactly one batch at discounted rate');
 $assert($done['summary']['checked']===5 && $done['summary']['fields_saved']>0,'Actual writes counted');
 $get=$db->prepare('SELECT * FROM resources WHERE id=?');
@@ -61,11 +61,42 @@ $assert($r['city']==='Wrong city','No sixth Resource searched');
 $cache=$db->prepare('SELECT candidate FROM resource_address_enrichment WHERE resource_id=?');
 $cache->execute([$ids[0]]);
 $assert(isset(json_decode($cache->fetchColumn(),true)['geoapify_batch_v1']['result']),'Raw result retained permanently');
-$again=llama_address_batch_pilot($db,'start',$transport,2500);
-$assert($again['status']==='complete' && $calls===2 && $again['spent']===4.5,'Completed pilot cannot charge again');
+$again=llama_address_batch_run($db,'status',$transport,2500,'Hawaii',5);
+$assert($again['status']==='complete' && $calls===2 && $again['spent']===4.5,'Reading completed results never charges again');
+$assert($again['remaining']===2,'Only the moved and unsearched fixtures remain eligible');
+$db->prepare('UPDATE resources SET is_active=0 WHERE id=?')->execute([$ids[4]]);
+// Add 100 more fixtures so the next provider batch crosses the apply boundary.
+for ($i=6;$i<106;$i++) {
+    $put->execute(['Next fixture '.$i,'batch-pilot-'.$i,'Wrong city',null,'node/'.(990001+$i),null]);
+}
+$nextPayload=null;$nextCalls=0;
+$nextTransport=static function(?array $body,?string $id) use (&$nextPayload,&$nextCalls,$assert,$ids):array {
+    ++$nextCalls;
+    if ($body!==null) {
+        $nextPayload=$body;
+        $assert(count($body['inputs'])===101,'Next batch includes only new records');
+        $assert($body['inputs'][0]['id']===(string)$ids[5],'Previously searched pilot records skipped');
+        return ['http'=>202,'data'=>['id'=>'second-fixture','status'=>'pending']];
+    }
+    $assert($id==='second-fixture','Retrieve new saved provider job');
+    $results=[];
+    foreach ($nextPayload['inputs'] as $entry) $results[]=['id'=>$entry['id'],'result'=>['results'=>[[
+        'city'=>'Paia','county'=>'Maui County','state'=>'Hawaii','state_code'=>'HI','postcode'=>'96779','country_code'=>'us',
+    ]]]];
+    return ['http'=>200,'data'=>['id'=>$id,'results'=>$results]];
+};
+$next=llama_address_batch_run($db,'start',$nextTransport,2500,'Hawaii');
+$assert($next['status']==='pending' && $nextCalls===1 && $next['spent']===56.0,'Submit second batch without repurchasing original coordinates');
+$db->exec("UPDATE resource_address_batch_jobs SET next_poll_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE status='pending'");
+$partial=llama_address_batch_run($db,'poll',$nextTransport,2500,'Hawaii');
+$assert($partial['status']==='received' && $partial['summary']['checked']===100 && $nextCalls===2,'Large batch commits bounded first slice');
+$complete=llama_address_batch_run($db,'status',$nextTransport,2500,'Hawaii');
+$assert($complete['status']==='complete' && $complete['summary']['checked']===101 && $complete['remaining']===0 && $nextCalls===2,'Resume application without another provider request');
+$empty=llama_address_batch_run($db,'start',$nextTransport,2500,'Hawaii');
+$assert($empty['remaining']===0 && $nextCalls===2,'Completed state cannot spend again');
 try {llama_address_batch_charge($db,5000,2500);throw new LogicException('Daily cap not enforced');}
 catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'limit'),'Daily bulk cap enforced');}
-$assert(llama_address_batch_spent($db)===9,'Rejected reservation does not spend credits');
+$assert(llama_address_batch_spent($db)===114,'Rejected reservation does not spend credits');
 $wrong=llama_address_batch_candidate($r,['city'=>'Paia','state'=>'Hawaii','postcode'=>'81301','country_code'=>'us','formatted'=>'Wrong ZIP']);
 $assert($wrong['fields']===[],'Conflicting ZIP and state cannot overwrite an address');
 $db->exec("DELETE e FROM resource_address_enrichment e JOIN resources r ON r.id=e.resource_id WHERE r.slug LIKE 'batch-pilot-%'");
