@@ -13,7 +13,7 @@ function llama_enrichment_ready(PDO $db): bool {
 
 /** Only business/location attributes; no contributor information or arbitrary tags. */
 function llama_enrichment_tags(array $tags): array {
-    $allowed=['name','brand','operator','addr:housenumber','addr:street','addr:full','addr:city','addr:town','addr:village','addr:postcode','addr:state','addr:country','addr:county','contact:phone','phone','contact:website','website','opening_hours','fee','access','wheelchair','description','drinking_water','toilets','shower','sanitary_dump_station','fuel:propane','propane','self_service','payment:cash','payment:credit_cards','payment:debit_cards','disused','abandoned','construction','demolished','tourism','amenity','highway','motor_vehicle'];
+    $allowed=['name','brand','operator','addr:housenumber','addr:street','addr:full','addr:city','addr:town','addr:village','addr:municipality','addr:hamlet','addr:postcode','addr:state','addr:country','addr:county','contact:phone','phone','contact:website','website','opening_hours','fee','access','wheelchair','description','drinking_water','toilets','shower','sanitary_dump_station','fuel:propane','propane','self_service','payment:cash','payment:credit_cards','payment:debit_cards','disused','abandoned','construction','demolished','tourism','amenity','highway','motor_vehicle'];
     $result=[];
     foreach ($allowed as $key) {
         $value=$tags[$key] ?? '';
@@ -96,7 +96,7 @@ function llama_enrichment_values(array $tags): array {
     $site=$get('contact:website','website');
     $country=strtoupper($get('addr:country'));
     $fields=['street_address'=>$street!==''?trim($get('addr:housenumber').' '.$street):$get('addr:full'),
-        'city'=>$get('addr:city','addr:town','addr:village'),'county'=>$get('addr:county'),
+        'city'=>$get('addr:city','addr:town','addr:village','addr:municipality','addr:hamlet'),'county'=>$get('addr:county'),
         'postal_code'=>$get('addr:postcode'),'phone'=>$get('contact:phone','phone'),
         'website_url'=>preg_match('~^https?://~i',$site) && filter_var($site,FILTER_VALIDATE_URL)?$site:'',
         'country_code'=>preg_match('/^[A-Z]{2}$/D',$country)?$country:''];
