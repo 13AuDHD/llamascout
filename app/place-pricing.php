@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/calendar-events.php';
 require_once __DIR__ . '/reservation-rules.php';
 require_once __DIR__ . '/fee-policies.php';
 
@@ -40,6 +41,7 @@ function llama_pricing_period(array $period): array
 
 function llama_pricing_in_period(array $period, string $date): bool
 {
+    if (isset($period['calendar_event'])) return llama_calendar_named_occurrence($period,$date)!==null;
     $day = !empty($period['recurring']) ? substr($date, 5) : $date;
     $a = (string) $period['start']; $b = (string) $period['end'];
     return $a <= $b ? ($day >= $a && $day <= $b) : ($day >= $a || $day <= $b);
@@ -172,7 +174,7 @@ function llama_pricing_validate(mixed $raw, bool $intermediate = false): array
     }
     foreach ($raw['holidays'] as $holidayIndex => $holiday) {
         if (!is_array($holiday)) throw new InvalidArgumentException('Invalid holiday dates.');
-        $period = llama_pricing_period($holiday);
+        $period = array_key_exists('calendar_event',$holiday) ? llama_calendar_named_period($holiday) : llama_pricing_period($holiday);
         $period['id'] = mb_substr((string) ($holiday['id'] ?? 'holiday-' . $holidayIndex), 0, 80);
         if (in_array($period['id'], array_column($doc['holidays'], 'id'), true)) throw new InvalidArgumentException('Duplicate holiday identifier.');
         $doc['holidays'][] = $period;
