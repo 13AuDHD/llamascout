@@ -679,3 +679,143 @@ function llama_research_screenshot_apply(PDO $db,int $placeId,string $runId,int 
         throw $e;
     }
 }
+
+
+/** Review season dates and rules separately from prices. A rate period alone
+ * is not evidence that the campground operates only during that period. */
+function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $doc): array
+{
+    require_once __DIR__.'/place-report/season-definitions.php';
+    $options=[];$rules=[];$suggested=[];
+    $blocked=!empty($doc['invalid']);
+    foreach ($rows as $i=>$row) {
+        $kind=$row['kind']??'';
+        if (in_array($kind,['season','rate'],true)&&in_array($row['date_kind']??'',['dated','annual'],true)
+            &&!empty($row['start'])&&!empty($row['end'])) {
+            try {
+                $name=llama_season_editor_name($row['season_name']??'');
+                if ($kind==='rate'&&$name==='Closed') continue;
+                $annual=$row['date_kind']==='annual';
+                $season=llama_season_definition(['name'=>$name,'is_recurring'=>$annual?1:0,
+                    'start_mmdd'=>$annual?$row['start']:'','end_mmdd'=>$annual?$row['end']:'',
+                    'starts_on'=>$annual?'':$row['start'],'ends_on'=>$annual?'':$row['end'],
+                    'is_active'=>1,'notes'=>'Reviewed screenshot: '.mb_substr($row['evidence']??'',0,1000)]);
+                $key=substr(hash('sha256',serialize([$name,$annual,$row['start'],$row['end']])),0,32);
+                if (!isset($options[$key])||$kind==='season') {
+                    $status='available';
+                    foreach ($seasons as $existing) {
+                        if (!(int)$existing['is_active']) continue;
+                        if ((string)$existing['name']===$name&&(bool)$existing['is_recurring']===$annual
+                            &&$existing[$annual?'start_mmdd':'starts_on']===$row['start']
+                            &&$existing[$annual?'end_mmdd':'ends_on']===$row['end']) {$status='existing';break;}
+                        if (llama_seasons_overlap($existing,$season)) $status='overlap';
+                    }
+                    $options[$key]=['season'=>$season,'kind'=>$kind,'status'=>$status,'start'=>$row['start'],'end'=>$row['end']];
+                }
+            } catch (InvalidArgumentException $e) { /* Unsupported dates remain visible in the draft. */ }
+        }
+        foreach ($row['holiday_events']??[] as $id) if (isset(llama_calendar_events()[$id])) $suggested[$id]=true;
+        if (!in_array($kind,['maximum_stay','weekend_block','holiday_block'],true)) continue;
+        $rule=['name'=>'','when'=>'always','trigger'=>'any_night','notes'=>mb_substr(($row['source_label']??'Screenshot').': '.($row['evidence']??''),0,1000),
+            'effective_from'=>$row['effective_from']??'','effective_through'=>$row['effective_through']??''];
+        if ($kind==='maximum_stay'&&is_int($row['maximum_nights']??null)) {
+            $rule['name']='Maximum stay';$rule['maximum_nights']=$row['maximum_nights'];
+        } elseif ($kind==='weekend_block'&&!empty($row['weekdays'])) {
+            $rule['name']='Required weekend nights';$rule['when']='weekdays';$rule['weekdays']=$row['weekdays'];$rule['require_together']=true;
+        } elseif ($kind==='holiday_block'&&($row['holiday_block']??'')==='three_night_weekend') {
+            $rule['name']='Three-night holiday weekend';$rule['when']='holiday';$rule['require_together']=true;$rule['holiday_block']='three_night_weekend';
+        } else continue;
+        // The reviewer must explicitly confirm Place-wide scope, not infer it.
+        $rules[$i]=['rule'=>$rule,'events'=>$row['holiday_events']??[],'target'=>$row['target']??'','notes'=>$row['notes']??''];
+    }
+    $holidayIds=[];
+    foreach ($doc['holidays'] as $h) if (isset($h['calendar_event'])&&empty($h['calendar_observed'])) $holidayIds[$h['calendar_event']][]=$h['id'];
+    $hasHolidayRates=false;
+    foreach ($doc['rows'] as $r) {
+        if ($r['holiday_price']!==null||!empty($r['holiday_prices'])||!empty($r['occupancy_tiers'])) $hasHolidayRates=true;
+        foreach ($r['seasons'] as $p) if ($p['holiday_price']!==null) $hasHolidayRates=true;
+    }
+    return ['seasons'=>$options,'rules'=>$rules,'suggested'=>array_keys($suggested),'holiday_ids'=>$holidayIds,'has_holiday_rates'=>$hasHolidayRates,'blocked'=>$blocked,
+        'version'=>hash('sha256',json_encode([$rows,$seasons,$doc],JSON_THROW_ON_ERROR))];
+}
+
+/** Append only approved, named actual-date holidays and Place-wide rules.
+ * No holiday is guessed from a generic holiday surcharge. */
+function llama_research_screenshot_setup_document(array $doc,array $plan,array $events,array $selectedRules,array $ruleEvents,bool $confirmHolidayImpact): array
+{
+    if ($plan['blocked']||!array_is_list($events)||!array_is_list($selectedRules)||count($events)>60||count($selectedRules)>60)
+        throw new InvalidArgumentException('Choose valid calendar events and rules.');
+    $holidayCount=0;$ruleCount=0;$ids=$plan['holiday_ids'];
+    foreach (array_unique($events) as $event) {
+        if (!is_string($event)||!isset(llama_calendar_events()[$event])) throw new InvalidArgumentException('Unknown calendar event.');
+        if (count($ids[$event]??[])>1) throw new InvalidArgumentException('Duplicate named holiday requires manual review.');
+        if (!empty($ids[$event])) continue;
+        if ($plan['has_holiday_rates']&&!$confirmHolidayImpact) throw new InvalidArgumentException('Confirm that adding holidays can change existing holiday pricing.');
+        $id='calendar-'.$event;
+        if (in_array($id,array_column($doc['holidays'],'id'),true)) throw new InvalidArgumentException('Holiday identifier already used.');
+        $doc['holidays'][]=['id'=>$id,'calendar_event'=>$event,'calendar_observed'=>false];
+        $ids[$event]=[$id];++$holidayCount;
+    }
+    foreach (array_unique($selectedRules) as $i) {
+        if ((!is_int($i)&&!is_string($i))||!preg_match('/^(?:0|[1-9][0-9]?)$/D',(string)$i)||!isset($plan['rules'][(int)$i])) throw new InvalidArgumentException('Invalid reservation rule selection.');
+        $item=$plan['rules'][(int)$i];$rule=$item['rule'];
+        if ($rule['when']==='holiday') {
+            $selected=$ruleEvents[(int)$i]??[];
+            if (!is_array($selected)||!array_is_list($selected)||!$selected||count($selected)>60) throw new InvalidArgumentException('Select the holidays covered by each holiday rule.');
+            $rule['holiday_ids']=[];
+            foreach (array_unique($selected) as $event) {
+                if (!is_string($event)||count($ids[$event]??[])!==1) throw new InvalidArgumentException('Choose or add an unambiguous named holiday before importing its rule.');
+                $rule['holiday_ids'][]=$ids[$event][0];
+            }
+        }
+        // Stable identity across repeated runs; never replace existing rules.
+        $rule['id']='screenshot-rule-'.substr(hash('sha256',json_encode($rule,JSON_THROW_ON_ERROR)),0,40);
+        $clean=llama_reservation_rules_validate([$rule],array_map(static fn($h)=>isset($h['calendar_event'])?llama_calendar_named_period($h)+['id'=>$h['id']]:$h,$doc['holidays']))[0];
+        $same=false;
+        $signature=static function(array $r):array {unset($r['id'],$r['name'],$r['notes'],$r['source_url'],$r['verified_on']);return $r;};
+        foreach ($doc['reservation_rules']??[] as $existing) {
+            if ($signature($existing)===$signature($clean)) {$same=true;break;}
+            if ($existing['id']===$clean['id']) throw new InvalidArgumentException('Existing reservation rule needs review.');
+        }
+        if ($same) continue;
+        $doc['reservation_rules'][]=$clean;++$ruleCount;
+    }
+    return ['document'=>llama_pricing_validate($doc),'holidays'=>$holidayCount,'rules'=>$ruleCount];
+}
+
+function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $seasonKeys,array $events,array $rules,array $ruleEvents,bool $confirmHolidayImpact): array
+{
+    require_once __DIR__.'/admin-campsite-pricing.php';
+    if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{32}$/D',$runId)||!preg_match('/^[a-f0-9]{64}$/D',$version)||$db->inTransaction()
+        ||!array_is_list($seasonKeys)||count($seasonKeys)>60) throw new InvalidArgumentException('Reload the screenshot review.');
+    $db->beginTransaction();
+    try {
+        $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');$lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $lock=$db->prepare('SELECT run_id FROM research_scout_runs WHERE run_id=? AND place_id=? FOR UPDATE');$lock->execute([$runId,$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Saved screenshot draft not found.');
+        $run=llama_research_run_get($db,$placeId,$runId);
+        if (!$run||$run['status']!=='completed'||$run['model_id']!=='gpt-6-luna-rates'||!is_array($run['result']['rate_screenshot_draft']??null))
+            throw new InvalidArgumentException('Saved screenshot draft not found.');
+        $doc=llama_pricing_document($db,['id'=>$placeId]);
+        $seasons=llama_seasons_for_place($db,$placeId,true);
+        $plan=llama_research_screenshot_setup_plan($run['result']['rate_screenshot_draft'],$seasons,$doc);
+        if ($plan['blocked']||!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Calendar or pricing changed. Reload the review.');
+        $batch=llama_research_screenshot_setup_document($doc,$plan,$events,$rules,$ruleEvents,$confirmHolidayImpact);
+        $added=[];
+        foreach (array_unique($seasonKeys) as $key) {
+            if (!is_string($key)||($plan['seasons'][$key]['status']??'')!=='available') throw new InvalidArgumentException('Season is no longer eligible.');
+            $season=$plan['seasons'][$key]['season'];
+            $added[]=llama_season_save($db,$placeId,$actor,$season);
+        }
+        if ($batch['holidays']||$batch['rules']) admin_cpr_insert_research_document($db,$placeId,$batch['document'],0,$batch['holidays'],$batch['rules']);
+        if (!$added&&!$batch['holidays']&&!$batch['rules']) throw new InvalidArgumentException('Nothing new to save.');
+        admin_users_audit($db,$actor,null,'research_scout.screenshot_calendar_rules_applied','Saved reviewed screenshot seasons, holidays and reservation requirements.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'season_ids'=>$added,'holidays'=>$batch['holidays'],'rules'=>$batch['rules']]);
+        $db->commit();
+        return ['seasons'=>count($added),'holidays'=>$batch['holidays'],'rules'=>$batch['rules']];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
