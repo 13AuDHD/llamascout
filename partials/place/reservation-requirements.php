@@ -14,13 +14,19 @@ if (!$placeReservationRequirements) return;
             <div class="scout-reservation-rule">
                 <strong><?= $e($requirement['name']) ?></strong>
                 <p><?= $e($requirement['description']) ?></p>
-                <?php if ($requirement['seasons']): ?><small>Seasons: <?= $e(implode(', ', $requirement['seasons'])) ?></small><?php endif; ?>
-                <?php if ($requirement['replaces']): ?><small>Replaces: <?= $e(implode(', ', $requirement['replaces'])) ?></small><?php endif; ?>
-                <?php if ($requirement['notes'] !== ''): ?><p><?= $e($requirement['notes']) ?></p><?php endif; ?>
-                <?php if ($requirement['source_url'] !== ''): ?><a href="<?= $e($requirement['source_url']) ?>" target="_blank" rel="noopener noreferrer">Official source</a><?php endif; ?>
-                <?php if ($requirement['verified_on'] !== ''): ?><small>Verified <?= $e($requirement['verified_on']) ?></small><?php endif; ?>
+                <?php if ($requirement['seasons']): ?><small>Applies during: <?= $e(implode(', ', $requirement['seasons'])) ?></small><?php endif; ?>
+                <?php if ($requirement['replaces']): ?><small>Applies instead of: <?= $e(implode(', ', $requirement['replaces'])) ?></small><?php endif; ?>
+                <?php if ($requirement['holidays'] || $requirement['effective_from'] !== '' || $requirement['effective_through'] !== '' || $requirement['source_url'] !== ''): ?>
+                    <details>
+                        <summary><?= $requirement['holidays'] ? 'Applicable holidays and details' : 'Rule details' ?></summary>
+                        <?php if ($requirement['holidays']): ?><p><?= $e(implode(', ', $requirement['holidays'])) ?></p><?php endif; ?>
+                        <?php if ($requirement['effective_from'] !== ''): ?><small>Starts <?= $e(date('M j, Y',strtotime($requirement['effective_from'].'T12:00:00'))) ?></small><?php endif; ?>
+                        <?php if ($requirement['effective_through'] !== ''): ?><small>Through <?= $e(date('M j, Y',strtotime($requirement['effective_through'].'T12:00:00'))) ?></small><?php endif; ?>
+                        <?php if ($requirement['source_url'] !== ''): ?><a href="<?= $e($requirement['source_url']) ?>" target="_blank" rel="noopener noreferrer">Official source</a><?php endif; ?>
+                    </details>
+                <?php endif; ?>
             </div>
         <?php endforeach; ?>
-        <p class="pricing-caption">Individual Sites may have exceptions. Confirm requirements with the reservation provider; this is not live booking availability.</p>
+        <p class="pricing-caption">Individual sites may have exceptions. Confirm requirements with the reservation provider.</p>
     </div>
 </details>
