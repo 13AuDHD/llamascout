@@ -64,7 +64,7 @@ assert.match(css,/\.place-campsite-closure-notice\s*\{/);
 const signalStart=src.indexOf('    const cellSignal = ');
 const signalEnd=src.indexOf('    const clean = ',signalStart);
 assert.ok(signalStart>=0&&signalEnd>signalStart);
-w.eval("(()=>{let hasCompleteAccess=true;"+src.slice(signalStart,signalEnd)+"window.signal=cellSignal;window.signalAccess=v=>hasCompleteAccess=v;})()");
+w.eval("(()=>{let hasCompleteAccess=true;const escapeHtml=v=>{const node=document.createElement('div');node.textContent=v??'';return node.innerHTML;};"+src.slice(signalStart,signalEnd)+"window.signal=cellSignal;window.signalAccess=v=>hasCompleteAccess=v;})()");
 for(const [value,warning,label] of [
     [0,true,/No cell service/],[0.5,true,/Limited or unreliable/],[1,true,/Limited or unreliable/],
     [1.1,false,/Overall cell service/],[2,false,/Overall cell service/],[5,false,/Overall cell service/],
