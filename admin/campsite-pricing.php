@@ -717,10 +717,19 @@ require __DIR__ . '/_header.php';
             <label>First night<input id="cpr-rule-start" type="text" maxlength="10" placeholder="YYYY-MM-DD"></label>
             <label>Last night (inclusive)<input id="cpr-rule-end" type="text" maxlength="10" placeholder="YYYY-MM-DD"></label>
         </div>
+        <label id="cpr-rule-holiday-block-wrap" hidden>Holiday night block<select id="cpr-rule-holiday-block">
+            <option value="">Use selected holiday dates</option>
+            <option value="three_night_weekend">Three-night holiday weekend (weekday-dependent)</option>
+        </select></label>
+        <small id="cpr-rule-holiday-block-help" hidden>Use named calendar holidays. Friday or Saturday holiday: Thursday through Saturday nights. Sunday or Monday holiday: Friday through Sunday nights. Tuesday through Thursday holidays have no specified weekend block.</small>
         <label id="cpr-rule-together-wrap" hidden><input type="checkbox" id="cpr-rule-together"> All selected nights must be reserved together</label>
         <label>Minimum consecutive nights<input id="cpr-rule-minimum" type="number" min="1" max="3660" step="1" placeholder="Not specified"></label>
         <label>Replaces other requirements<select id="cpr-rule-overrides" multiple size="4"></select></label>
         <small>Leave empty to add to existing requirements. Select only rules this exception replaces on matching nights. Leave the minimum and required nights blank to waive the selected rules.</small>
+        <div class="cpr-profile-pair">
+            <label>Effective from (optional)<input type="date" id="cpr-rule-effective-from"></label>
+            <label>Effective through (optional)<input type="date" id="cpr-rule-effective-through"></label>
+        </div>
         <label>Notes / exceptions<textarea id="cpr-rule-notes" maxlength="1000" rows="3"></textarea></label>
         <label>Official source<input type="url" id="cpr-rule-source" maxlength="2048"></label>
         <label>Verified on<input type="date" id="cpr-rule-verified"></label>
