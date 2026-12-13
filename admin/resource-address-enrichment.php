@@ -12,7 +12,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['action'] ?? '')==='s
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) throw new RuntimeException('Session expired. Reload Admin.');
         if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-        echo json_encode(['ok'=>true]+llama_resource_address_step($db,$state,($_POST['mode'] ?? '')==='cities'),JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);
+        echo json_encode(['ok'=>true]+llama_resource_address_step($db,$state,($_POST['mode'] ?? '')==='cities',($_POST['mode'] ?? '')==='local'),JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);
     } catch (Throwable $e) {
         http_response_code(400);
         echo json_encode(['ok'=>false,'error'=>$e instanceof PDOException?'Database lookup failed.':$e->getMessage()],JSON_INVALID_UTF8_SUBSTITUTE);
@@ -81,10 +81,11 @@ require __DIR__.'/_header.php';
 <p><?= number_format($total) ?> incomplete · <?= number_format($pending) ?> pending lookup · <?= number_format($used) ?>/<?= LLAMA_RESOURCE_ADDRESS_DAILY_LIMIT ?> bulk requests today (UTC).</p>
 <div data-address-enrichment data-csrf="<?= $e(moderation_csrf_token()) ?>" data-state="<?= $e($state) ?>">
 <button type="button" class="admin-button" data-address-start>Fill missing addresses</button>
-<button type="button" class="admin-button" data-address-cities>Fill missing cities</button>
+<button type="button" class="admin-button" data-address-cities>Fill missing cities (Geoapify)</button>
+<button type="button" class="admin-button" data-address-local>Find nearby communities (no API requests)</button>
 <button type="button" class="admin-button is-muted" data-address-pause disabled>Pause</button>
 <a class="admin-button is-muted" href="?state=<?= $e(rawurlencode($state)) ?>">Refresh queue</a>
-<p data-address-status role="status" aria-live="polite">Keep this page open during processing. Each Resource is saved separately.</p>
+<p data-address-status role="status" aria-live="polite">Nearby communities use existing OSM settlement data and are stored separately from addresses. Paid runs pause after 10 consecutive requests save no address fields.</p>
 </div>
 <p>Address data: <a href="https://www.geoapify.com/">Geoapify</a> / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Coordinate-derived addresses are approximate and do not establish a verified street address.</p>
 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Resource</th><th>Missing fields</th><th>Lookup / suggestions</th><th>Action</th></tr></thead><tbody>
@@ -96,7 +97,7 @@ require __DIR__.'/_header.php';
 <?php if (trim((string)$r['city'])==='' && !empty($candidate['city_lookup']['city'])): ?><p>City suggestion (not saved): <?= $e($candidate['city_lookup']['city']) ?></p><?php endif; ?>
 <?php if (trim((string)$r['city'])==='' && !empty($candidate['nearby_town']['name'])): ?><p>Nearby community: <?= $e($candidate['nearby_town']['name']) ?> (<?= $e(number_format($candidate['nearby_town']['distance_meters']/1609.344,1)) ?> mi straight-line; not a city address)</p><?php endif; ?>
 <form method="post"><input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>"><input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="resource_id" value="<?= (int)$r['id'] ?>">
-<p><?= trim((string)$r['city'])==='' ? (empty($candidate['city_policy_v3'])?'Targeted city lookup pending.':'City lookup completed; unavailable or uncertain results remain blank.') : 'Available address fields saved.' ?></p>
+<p><?= trim((string)$r['city'])==='' ? (empty($candidate['city_policy_v4'])?'Targeted city lookup pending.':'City lookup completed; unavailable or uncertain results remain blank.') : 'Available address fields saved.' ?></p>
 <button class="admin-button is-muted" name="action" value="retry">Retry lookup</button></form><?php endif; ?></td>
 <td><a class="admin-button" href="/resources.php?id=<?= (int)$r['id'] ?>&amp;address_queue=1">Edit Resource</a></td></tr>
 <?php endforeach; ?>
@@ -104,7 +105,7 @@ require __DIR__.'/_header.php';
 <?php if (!$rows): ?><p>No incomplete Resources in this selection.</p><?php endif; ?>
 <?php if ($page>1): ?><a class="admin-button" href="?state=<?= $e(rawurlencode($state)) ?>&amp;page=<?= $page-1 ?>">Previous</a><?php endif; ?>
 <?php if ($page*50<$total): ?><a class="admin-button" href="?state=<?= $e(rawurlencode($state)) ?>&amp;page=<?= $page+1 ?>">Next</a><?php endif; ?>
-<script src="/js/admin-resource-address-enrichment.js?v=3" defer></script>
+<script src="/js/admin-resource-address-enrichment.js?v=4" defer></script>
 <?php endif; ?>
 </section>
 <?php require __DIR__.'/_footer.php'; ?>
