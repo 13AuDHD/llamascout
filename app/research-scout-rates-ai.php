@@ -488,7 +488,33 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
     $plans=[];$owners=[];
     foreach ($rows as $index=>$row) {
         if (($row['kind']??'')!=='rate') continue;
-        $plan=['matched'=>[],'uncertain'=>[],'existing'=>[],'overlap'=>[],'season_ids'=>llama_research_screenshot_season_ids($row,$seasons),'reason'=>''];
+        $plan=['matched'=>[],'uncertain'=>[],'existing'=>[],'overlap'=>[],'season_ids'=>llama_research_screenshot_season_ids($row,$seasons),'reason'=>'','capacity'=>$row['capacity']??'unspecified','capacity_source'=>$row['capacity_source']??'unresolved'];
+        // A lone unclassified rate may match a homogeneous existing Site
+        // group, e.g. walk-to sites. Never use this to resolve the higher
+        // price of a pair, or override explicit/capacity-conflicting evidence.
+        if ($plan['capacity']==='unspecified'&&$plan['capacity_source']==='unresolved') {
+            $family=llama_research_screenshot_category($row['target']);
+            $same=array_filter($rows,static fn($r)=>($r['kind']??'')==='rate'&&llama_research_screenshot_category($r['target'])===$family);
+            if (count($same)===1) {
+                $known=[];$unknown=false;
+                foreach ($inventory as $site) {
+                    $candidate=$row;
+                    $capacity=$site['pricing_category']??'';
+                    if (!in_array($capacity,['single','double','group'],true)) {
+                        if (llama_research_screenshot_site_match($candidate,$site)==='uncertain') $unknown=true;
+                        continue;
+                    }
+                    $candidate['capacity']=$capacity;
+                    $result=llama_research_screenshot_site_match($candidate,$site);
+                    if ($result==='match') $known[$capacity]=true;
+                    elseif ($result==='uncertain') $unknown=true;
+                }
+                if (!$unknown&&count($known)===1) {
+                    $row['capacity']=$plan['capacity']=array_key_first($known);
+                    $plan['capacity_source']='inventory';
+                }
+            }
+        }
         if (($row['unit']??'')!=='night'||($row['weekday_total']??null)===null) $plan['reason']='Unsupported rate unit or missing base rate.';
         elseif (!preg_match('/^(?:standard|tent only|rv|walk to|group|equestrian)(?: (?:electric|nonelectric))?$/D',llama_research_screenshot_category($row['target']))) $plan['reason']='Category needs manual matching.';
         else foreach ($inventory as $id=>$site) {
