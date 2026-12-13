@@ -685,20 +685,24 @@ $inlinePhotoPermissions = $inline
 
             <?php
             $bulkAddressCredit = false;
-            $nearbyCommunity = null;
+            $postalCityCredit = false;
             try {
                 $addressCreditStmt = db()->prepare('SELECT applied_fields,candidate FROM resource_address_enrichment WHERE resource_id=? AND latitude=? AND longitude=?');
                 $addressCreditStmt->execute([$resourceId,$resource['latitude'],$resource['longitude']]);
                 $addressRow=$addressCreditStmt->fetch(PDO::FETCH_ASSOC);
-                $addressCredit = json_decode((string)($addressRow['applied_fields'] ?? ''), true);
-                $bulkAddressCredit = is_array($addressCredit) && count($addressCredit)>0;
+                $addressCredit=json_decode((string)($addressRow['applied_fields'] ?? ''),true);
                 $lookup=json_decode((string)($addressRow['candidate'] ?? ''),true);
-                $town=$lookup['nearby_town'] ?? null;
-                if (!$isFacility && trim((string)($resource['city'] ?? ''))==='' && is_array($town)
-                    && is_string($town['name'] ?? null) && trim($town['name'])!=='' && is_numeric($town['distance_meters'] ?? null)
-                    && (float)$town['distance_meters']>=0 && (float)$town['distance_meters']<=50000) $nearbyCommunity=$town;
+                $postal=$lookup['postal_city_v1'] ?? [];
+                if (is_array($addressCredit) && !empty($postal['fields']['city']) && ($postal['fields']['city'] === ($resource['city'] ?? ''))) {
+                    $postalCityCredit=($postal['source'] ?? '')==='postal_reference';
+                    if ($postalCityCredit) {
+                        unset($addressCredit['city']);
+                        if (isset($postal['fields']['postal_code'])) unset($addressCredit['postal_code']);
+                    }
+                }
+                $bulkAddressCredit=is_array($addressCredit) && count($addressCredit)>0;
             } catch (PDOException $exception) {
-                // Optional migration; existing Resources still render.
+                // Optional enrichment storage; existing Resources still render.
             }
             ?>
             <?php if ($addressParts): ?>
@@ -708,14 +712,7 @@ $inlinePhotoPermissions = $inline
                     implode(', ', $addressParts),
                     ENT_QUOTES,
                     'UTF-8'
-                ) ?><?php if ($bulkAddressCredit): ?> <small>Coordinate-derived address (approximate): <a href="https://www.geoapify.com/">Geoapify</a> / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small><?php endif; ?></dd>
-            </div>
-            <?php endif; ?>
-
-            <?php if ($nearbyCommunity !== null): ?>
-            <div>
-                <dt>Nearby community</dt>
-                <dd><?= htmlspecialchars($nearbyCommunity['name'], ENT_QUOTES, 'UTF-8') ?> · <?= number_format($nearbyCommunity['distance_meters']/1609.344,1) ?> mi straight-line <small>Approximate; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small></dd>
+                ) ?><?php if ($bulkAddressCredit): ?> <small>Coordinate-derived address (approximate): <a href="https://www.geoapify.com/">Geoapify</a> / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small><?php endif; ?><?php if ($postalCityCredit): ?> <small>City from ZIP reference: <a href="https://github.com/pseudosavant/usps-zip-codes">USPS ZIP Codes</a> / <a href="https://github.com/ReadyAPIs-com/curated-us-zips">Ready APIs</a> (<a href="https://simplemaps.com/data/us-zips">SimpleMaps</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). Street address not verified.</small><?php endif; ?></dd>
             </div>
             <?php endif; ?>
 
