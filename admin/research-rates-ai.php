@@ -42,8 +42,8 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply
         try {
             foreach (['seasons','events','rules','rule_events'] as $key) if (!is_array($_POST[$key]??[])) throw new InvalidArgumentException('Invalid review selection.');
             $applied=llama_research_screenshot_setup_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['setup_version'],
-                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1');
-            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved.'.($applied['stay_limit_updated']?' Questionnaire Stay limit updated.':'').' Calendar saved; nightly prices are not saved yet. Review and save the selected rates below.'];
+                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1',($_POST['confirm_rates_with_setup']??'')==='1'?(string)($_POST['setup_rate_version']??''):'');
+            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved.'.($applied['stay_limit_updated']?' Questionnaire Stay limit updated.':'').' '.$applied['rate_rows'].' nightly rate groups saved. Review any remaining rates below.'];
             header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1#screenshot-rate-review',true,303);exit;
         } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
         catch (Throwable $e) { $error='Calendar or rule import failed. No partial changes were published. Reload to review.'; }
@@ -210,8 +210,16 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                                 <?php endforeach; ?>
                                 <p>Transaction reservation limits and other unsupported restrictions remain in the extracted draft for manual review.</p>
                                 <p><label><input type="checkbox" name="confirm_setup" value="1" required> I verified the operating schedule, holiday dates and Place-wide scope of the selected rules.</label></p>
+                                <?php if ($matchPlan!==null&&$matchPlan['rows']): ?>
+                                    <h4>Nightly prices</h4>
+                                    <?php foreach ($matchPlan['rows'] as $index=>$match): $rate=$draft[$index]; ?>
+                                        <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: $<?= moderation_e($rate['weekday_total']??'Not reported') ?> / $<?= moderation_e($rate['weekend_total']??'Not reported') ?> / $<?= moderation_e($rate['holiday_total']??'Not reported') ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)</p>
+                                    <?php endforeach; ?>
+                                    <input type="hidden" name="setup_rate_version" value="<?= moderation_e($matchPlan['version']) ?>">
+                                    <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save the displayed nightly rates to their confirmed Site matches after creating the selected seasons. Leave uncertain, overlapping and previously priced Sites unchanged. Blank weekend or holiday totals use the existing pricing fallback.</label></p>
+                                <?php endif; ?>
                                 <input type="hidden" name="form_complete" value="1">
-                                <button type="submit" class="admin-button">Save calendar &amp; rules and continue to prices</button>
+                                <button type="submit" class="admin-button">Save selected calendar, rules &amp; confirmed prices</button>
                             </form>
                         </section>
                     <?php endif; ?>
