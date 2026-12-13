@@ -36,6 +36,7 @@ $transport=static function(?array $body,?string $id) use (&$payload,&$calls,$ass
 };
 $first=llama_address_batch_run($db,'start',$transport,2500,'Hawaii',5);
 $assert($first['status']==='pending' && $first['spent']===3.5 && $calls===1,'Submit one job at 3.5 credits');
+$assert($first['batch_size']===5 && $first['job_id']>0 && $first['poll_in_seconds']>0 && $first['poll_in_seconds']<=60,'Live status reports submitted coordinates, saved job and actual poll deadline');
 $assert($payload['inputs'][0]['id']===(string)$ids[0],'Reported Paia restroom prioritized');
 $again=llama_address_batch_run($db,'start',$transport,2500,'Hawaii',5);
 $assert($again['status']==='pending' && $calls===1,'Repeated clicks do not resubmit');
@@ -89,9 +90,9 @@ $next=llama_address_batch_run($db,'start',$nextTransport,2500,'Hawaii');
 $assert($next['status']==='pending' && $nextCalls===1 && (float)$next['spent']===56.0,'Submit second batch without repurchasing original coordinates');
 $db->exec("UPDATE resource_address_batch_jobs SET next_poll_at=UTC_TIMESTAMP()-INTERVAL 1 SECOND WHERE status='pending'");
 $partial=llama_address_batch_run($db,'poll',$nextTransport,2500,'Hawaii');
-$assert($partial['status']==='received' && $partial['summary']['checked']===100 && $nextCalls===2,'Large batch commits bounded first slice');
+$assert($partial['status']==='received' && $partial['summary']['checked']===100 && $partial['batch_size']===101 && $partial['job_id']!==$first['job_id'] && $nextCalls===2,'Large batch commits bounded first slice and reports real progress');
 $complete=llama_address_batch_run($db,'status',$nextTransport,2500,'Hawaii');
-$assert($complete['status']==='complete' && $complete['summary']['checked']===101 && $complete['remaining']===0 && $nextCalls===2,'Resume application without another provider request');
+$assert($complete['status']==='complete' && $complete['summary']['checked']===101 && $complete['batch_size']===101 && $complete['job_id']===$partial['job_id'] && $complete['remaining']===0 && $nextCalls===2,'Resume application without another provider request');
 $empty=llama_address_batch_run($db,'start',$nextTransport,2500,'Hawaii');
 $assert($empty['remaining']===0 && $nextCalls===2,'Completed state cannot spend again');
 try {llama_address_batch_charge($db,5000,2500);throw new LogicException('Daily cap not enforced');}
