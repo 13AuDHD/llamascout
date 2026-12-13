@@ -306,6 +306,19 @@ has(controller, "'loop' => trim((string) ($context['pricing_loop'] ?? ''))", 'Us
 has(browser, 'const ids = pickerEligibleIds();', 'Select loop must use only visible eligible IDs');
 has(browser, 'clearBulkEdits();\n        pickerLoop = next;', 'Changing loops clears hidden selections');
 has(browser, "['Site','Loop','Type','Utilities','Capacity','Availability','Price']", 'Loop is immediately after Site');
+// The Site column is a short code, not a duplicate of the adjacent Loop.
+const labelStart = browser.indexOf('    const sitePickerLabel = ');
+const labelEnd = browser.indexOf('    const pickerPrice = ',labelStart);
+assert.ok(labelStart>=0 && labelEnd>labelStart);
+const pickerLabel = vm.runInNewContext(browser.slice(labelStart,labelEnd)+'; sitePickerLabel');
+assert.equal(pickerLabel({number:'008',name:'008 (Oak Loop)',loop:'Oak Loop'}),'008');
+assert.equal(pickerLabel({number:'GS-A',name:'Group A (Pine Loop)'}),'GS-A');
+assert.equal(pickerLabel({number:0,name:'Zero'}),'0');
+assert.equal(pickerLabel({number:'',name:'Group Shelter'}),'Group Shelter');
+assert.equal(pickerLabel({label:'Site #123'}),'Site #123');
+has(browser,"sitePickerLabel(site), String(site.loop || '').trim()", 'Keep the number and loop in separate columns');
+has(browser,"if (index === 0 && site.name) cell.title = site.name;",'Full name remains available on hover');
+has(compactPricingCSS,'--cpr-picker-cols:minmax(0,.7fr) minmax(0,.9fr)','Reallocate some Site column width to the other columns');
 const loopStart = browser.indexOf('    const loopValue = ');
 const loopEnd = browser.indexOf('    const renderLoopFilter = ',loopStart);
 const loopContext = {state:{sites:[{id:1,loop:'Pine'},{id:2,loop:' pine '},{id:3,loop:'Oak'},{id:4,loop:'Pine'},{id:5,loop:''}]},pickerLoop:'pine',bulkEligible:id=>id!==4};
