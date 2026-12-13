@@ -520,12 +520,18 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         else foreach ($inventory as $id=>$site) {
             $match=llama_research_screenshot_site_match($row,$site);
             if ($match==='uncertain') $plan['uncertain'][]=$id;
+            if (in_array($match,['match','uncertain'],true)&&count($plan['season_ids'])===1&&llama_research_selected_rate_conflict($doc,$site,$plan['season_ids'][0],'night')) $plan['existing'][]=$id;
             if ($match!=='match') continue;
             $plan['matched'][]=$id;
             $owners[$id][]=$index;
-            if (count($plan['season_ids'])===1&&llama_research_selected_rate_conflict($doc,$site,$plan['season_ids'][0],'night')) $plan['existing'][]=$id;
+
         }
         if (count($plan['season_ids'])!==1&&$plan['reason']==='') $plan['reason']='No unique existing season matches the published dates; review or create the season.';
+        if ((!empty($row['effective_from'])||!empty($row['effective_through']))&&
+            (($row['date_kind']??'')!=='dated'||(!empty($row['effective_from'])&&$row['effective_from']>$row['start'])||
+            (!empty($row['effective_through'])&&$row['effective_through']<$row['end']))) {
+            $plan['reason']='Rate effective dates restrict the selected season; review manually.';
+        }
         $plans[$index]=$plan;
     }
     // If two draft rows cover the same Site, require review unless their
@@ -543,6 +549,12 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $plan['overlap']=array_values(array_unique($plan['overlap']));
         $plan['ready']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
             &&$plan['reason']===''&&$plan['matched']&&!$plan['uncertain']&&!$plan['existing']&&!$plan['overlap'];
+        $plan['eligible_matched']=array_values(array_diff($plan['matched'],$plan['existing']));
+        $plan['eligible_uncertain']=array_values(array_diff($plan['uncertain'],$plan['existing']));
+        $plan['saveable']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
+            &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']===''
+            &&($plan['eligible_matched']||$plan['eligible_uncertain']);
+        $plan['ready']=$plan['ready']&&$plan['saveable'];
         foreach ($plan['matched'] as $id) $covered[$id]=true;
         if ($plan['ready']) $ready[]=$i;
     }
@@ -567,5 +579,103 @@ function llama_research_screenshot_match_preview(PDO $db,int $placeId,array $row
     $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$doc);
     foreach ($contexts as &$site) $site['place_type']=$place['type']??'';
     unset($site);
-    return llama_research_screenshot_match_plan($rows,array_values($contexts),llama_seasons_for_place($db,$placeId),$doc);
+    $seasons=llama_seasons_for_place($db,$placeId);
+    $plan=llama_research_screenshot_match_plan($rows,array_values($contexts),$seasons,$doc);
+    $plan['version']=hash('sha256',json_encode([$placeId,$rows,$plan,$doc,$seasons],JSON_THROW_ON_ERROR));
+    return $plan;
+}
+
+
+/** Build an append-only batch from a freshly computed plan. Only explicit
+ * selected rows and eligible Site IDs can become published rates. */
+function llama_research_screenshot_rate_batch(array $doc,array $rows,array $plan,array $selected,array $choices,string $runId): array
+{
+    if (!$selected||!array_is_list($selected)||count($selected)>60||!preg_match('/^[a-f0-9]{32}$/D',$runId)
+        ||!empty($doc['invalid'])||($doc['profile']['mode']??'')!=='detailed'||($doc['profile']['fee_status']??null)==='unknown')
+        throw new InvalidArgumentException('Choose eligible rate rows and use valid Detailed pricing.');
+    $parseIds=static function(mixed $raw):array {
+        if (!is_array($raw)||!array_is_list($raw)||count($raw)>1000) throw new InvalidArgumentException('Invalid Site selection.');
+        $ids=[];
+        foreach ($raw as $id) {
+            if ((!is_int($id)&&!is_string($id))||!preg_match('/^[1-9][0-9]{0,9}$/D',(string)$id)) throw new InvalidArgumentException('Invalid Site selection.');
+            $ids[]=(int)$id;
+        }
+        return array_values(array_unique($ids));
+    };
+    $groups=[];$used=[];$applied=[];$seen=[];
+    foreach ($selected as $index) {
+        if ((!is_int($index)&&!is_string($index))||!preg_match('/^(?:0|[1-9][0-9]?)$/D',(string)$index)) throw new InvalidArgumentException('Invalid draft row.');
+        $index=(int)$index;
+        if (isset($seen[$index])) throw new InvalidArgumentException('Duplicate draft selection.');
+        $seen[$index]=true;
+        $row=$rows[$index]??null;$match=$plan['rows'][$index]??null;$choice=$choices[$index]??null;
+        if (!$row||($row['kind']??'')!=='rate'||!$match||empty($match['saveable'])||count($match['season_ids'])!==1||!is_array($choice))
+            throw new InvalidArgumentException('A selected rate is no longer eligible. Reload the review.');
+        $season=(int)$match['season_ids'][0];
+        $include=$parseIds($choice['include']??[]);$exclude=$parseIds($choice['exclude']??[]);
+        if (array_diff($include,$match['eligible_uncertain'])||array_diff($exclude,$match['eligible_matched']))
+            throw new InvalidArgumentException('A selected Site is not eligible for this rate.');
+        if (isset($choice['matched'])&&$choice['matched']!=='1') throw new InvalidArgumentException('Invalid matching selection.');
+        $ids=array_values(array_unique(array_merge(isset($choice['matched'])?array_diff($match['eligible_matched'],$exclude):[],$include)));
+        sort($ids,SORT_NUMERIC);
+        if (!$ids||count($ids)>1000) throw new InvalidArgumentException('Select at least one eligible Site for each approved rate.');
+        foreach ($ids as $id) {
+            if (isset($used[$season][$id])) throw new InvalidArgumentException('Two selected rates cover the same Site and season. Adjust the selections.');
+            $used[$season][$id]=true;
+        }
+        $rates=[];
+        foreach (['weekday'=>'price','weekend'=>'weekend_price','holiday'=>'holiday_price'] as $key=>$field) {
+            $raw=$choice[$key]??null;
+            if (!is_string($raw)||($raw!==''&&!preg_match('/^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/D',$raw))) throw new InvalidArgumentException('Enter valid nightly prices.');
+            $rates[$field]=llama_pricing_amount($raw);
+        }
+        if ($rates['price']===null) throw new InvalidArgumentException('A weekday price is required.');
+        $status=$doc['profile']['fee_status']??null;
+        foreach ($rates as $amount) if ($amount!==null&&(($status==='free'&&$amount>0)||($status==='paid'&&$amount===0.0)))
+            throw new InvalidArgumentException('Published fee classification conflicts with a selected rate.');
+        $key=implode(',',$ids);
+        // Merge identical Site selections across separate seasons into one
+        // canonical row; do not add one row for every individual Site.
+        if (!isset($groups[$key])) {
+            $groups[$key]=['id'=>'screenshot-'.substr(hash('sha256',$runId.':'.$index.':'.$key),0,48),
+                'name'=>mb_substr(trim(ucfirst($match['capacity']).' '.$row['target']),0,120),
+                'match'=>['site_ids'=>$ids,'site_selection'=>true],'unit'=>'night',
+                'price'=>null,'weekend_price'=>null,'holiday_price'=>null,'seasons'=>[],'notes'=>''];
+        }
+        $groups[$key]['seasons'][]=['season_id'=>$season]+$rates;
+        $groups[$key]['notes']=mb_substr(trim($groups[$key]['notes']."\n".($row['source_label']??'Screenshot').': '.$row['evidence'].' (Admin reviewed rates)'),0,1000);
+        $applied[]=['draft_index'=>$index,'season_id'=>$season,'site_ids'=>$ids,'rates'=>$rates];
+    }
+    $doc['rows']=array_merge($doc['rows'],array_values($groups));
+    return ['document'=>llama_pricing_validate($doc),'added_rows'=>count($groups),'applied'=>$applied];
+}
+
+function llama_research_screenshot_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $selected,array $choices): array
+{
+    if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{32}$/D',$runId)||!preg_match('/^[a-f0-9]{64}$/D',$version)||$db->inTransaction())
+        throw new InvalidArgumentException('Reload the screenshot review before saving.');
+    $db->beginTransaction();
+    try {
+        $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');$lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
+        $lock=$db->prepare('SELECT run_id FROM research_scout_runs WHERE run_id=? AND place_id=? FOR UPDATE');$lock->execute([$runId,$placeId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Saved screenshot draft not found.');
+        $lock=$db->prepare('SELECT id FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');$lock->execute([$placeId]);$lock->fetchAll(PDO::FETCH_COLUMN);
+        $run=llama_research_run_get($db,$placeId,$runId);
+        if (!$run||$run['status']!=='completed'||$run['model_id']!=='gpt-6-luna-rates'||!is_array($run['result']['rate_screenshot_draft']??null))
+            throw new InvalidArgumentException('Saved screenshot draft not found.');
+        $rows=$run['result']['rate_screenshot_draft'];
+        $plan=llama_research_screenshot_match_preview($db,$placeId,$rows);
+        if (!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Site inventory, pricing or seasons changed. Review the current matches again.');
+        $doc=llama_pricing_document($db,['id'=>$placeId]);
+        $batch=llama_research_screenshot_rate_batch($doc,$rows,$plan,$selected,$choices,$runId);
+        admin_cpr_insert_research_document($db,$placeId,$batch['document'],$batch['added_rows']);
+        admin_users_audit($db,$actor,null,'research_scout.screenshot_rates_applied','Published reviewed screenshot nightly rates.',
+            ['place_id'=>$placeId,'run_id'=>$runId,'rows'=>$batch['applied']]);
+        $db->commit();
+        return ['rows'=>count($batch['applied']),'assignments'=>array_sum(array_map(static fn($r)=>count($r['site_ids']),$batch['applied']))];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
 }
