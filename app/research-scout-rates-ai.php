@@ -527,6 +527,11 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
 
         }
         if (count($plan['season_ids'])!==1&&$plan['reason']==='') $plan['reason']='No unique existing season matches the published dates; review or create the season.';
+        if ((!empty($row['effective_from'])||!empty($row['effective_through']))&&
+            (($row['date_kind']??'')!=='dated'||(!empty($row['effective_from'])&&$row['effective_from']>$row['start'])||
+            (!empty($row['effective_through'])&&$row['effective_through']<$row['end']))) {
+            $plan['reason']='Rate effective dates restrict the selected season; review manually.';
+        }
         $plans[$index]=$plan;
     }
     // If two draft rows cover the same Site, require review unless their
