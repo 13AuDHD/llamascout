@@ -4,10 +4,11 @@ require_once __DIR__.'/location-engine.php';
 
 function llama_resource_address_ready(PDO $db): bool {
     try {
+        $db->query('SELECT address_tags FROM osm_nearest_services LIMIT 0');
         $db->query('SELECT resource_id FROM resource_address_enrichment LIMIT 0');
         return true;
     } catch (PDOException $e) {
-        if ($e->getCode()==='42S02') return false;
+        if (in_array($e->getCode(),['42S02','42S22'],true)) return false;
         throw $e;
     }
 }
