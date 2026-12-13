@@ -40,7 +40,7 @@ $named=llama_pricing_validate($named);
 check(llama_pricing_validate($named)===$named,'Named holiday validation and revision hashes are stable');
 check(llama_pricing_in_period($named['holidays'][1],'2027-12-31'),'Observed New Year crosses years');
 check(!llama_pricing_in_period($named['holidays'][1],'2028-01-01'),'Observed is distinct from actual date');
-$named['rows'][0]['holiday_price']=45;
+$named['rows'][0]['holiday_price']=45.0;
 check(llama_pricing_for_site($named,$site,'2027-11-25')['amount']===45.0,'Named holiday drives actual price');
 check(llama_pricing_for_site($named,$site,'2028-11-23')['amount']===45.0,'Same saved event drives next year price');
 check(llama_pricing_for_site($named,$site,'2028-11-24')['amount']===28.0,'Do not charge holiday rate on an ordinary Friday');
