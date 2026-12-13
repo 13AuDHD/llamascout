@@ -411,7 +411,10 @@ function llama_research_screenshot_category(string $raw): string
     $label=preg_replace('/\b(?:single|double)\b/','',$label);
     $label=trim(preg_replace('/\s+/',' ',$label));
     $label=preg_replace('/ (?:camp)?sites?$/','',$label);
-    return str_replace('non electric','nonelectric',$label);
+    $label=str_replace('non electric','nonelectric',$label);
+    // RIDB's Group Standard category is the overnight Group family.
+    // Do not collapse group picnic, shelter, tent-only or other categories.
+    return preg_replace('/^(?:group standard|standard group)(?= |$)/','group',$label);
 }
 
 /** Return exact/uncertain/no match. The pricing resolver's general non-electric
@@ -425,23 +428,24 @@ function llama_research_screenshot_site_match(array $row,array $site): string
     $actualType=llama_pricing_token($site['site_type']??'');
     $uncertain=false;
     $family=$m[1];$utility=$m[2]??'';
+    $actualCapacity=llama_pricing_token($site['pricing_category']??'');
+    $confirmedGroup=$family==='group'&&$actualCapacity==='group';
     if ($actual!=='') {
         // Source labels identify the rate family. Effective utility evidence
         // below may supersede the imported electrical label.
         $actualFamily=preg_replace('/ (?:electric|nonelectric)$/','',$actual);
-        if ($actualFamily!==$family) return 'no';
+        if ($actualFamily!==$family&&!($confirmedGroup&&$actualFamily==='standard')) return 'no';
     } else {
         $knownFamily=match($actualType) {
             'tent site'=>'tent only','rv site'=>'rv','mixed site'=>'standard',
             'group site'=>'group','equestrian site'=>'equestrian',default=>'',
         };
-        if ($knownFamily!==''&&($family==='walk to'?$knownFamily!=='tent only':$knownFamily!==$family)) return 'no';
+        if ($knownFamily!==''&&($family==='walk to'?$knownFamily!=='tent only':$knownFamily!==$family)&&!($confirmedGroup&&$knownFamily==='standard')) return 'no';
         // A local equipment classification is not proof of the exact
         // provider rate family (especially walk-to vs tent-only).
-        $uncertain=true;
+        $uncertain=!($confirmedGroup&&in_array($knownFamily,['','group','standard'],true));
     }
     $capacity=$row['capacity']??'unspecified';
-    $actualCapacity=llama_pricing_token($site['pricing_category']??'');
     if (!in_array($capacity,['single','double','group'],true)) $uncertain=true;
     elseif (!in_array($actualCapacity,['single','double','group'],true)) $uncertain=true;
     elseif ($capacity!==$actualCapacity) return 'no';
