@@ -554,7 +554,16 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $plan['saveable']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
             &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']===''
             &&($plan['eligible_matched']||$plan['eligible_uncertain']);
-        $plan['ready']=$plan['ready']&&$plan['saveable'];
+        // Uncertain candidates and already-priced Sites do not prevent
+        // publishing the remaining definite matches. Overlap still does.
+        $plan['ready']=$plan['saveable']&&$plan['eligible_matched']&&!$plan['overlap'];
+        if (!$plan['saveable']&&$plan['reason']==='') {
+            if (!empty($doc['invalid'])) $plan['reason']='Existing pricing document needs review.';
+            elseif (($doc['profile']['mode']??'')!=='detailed') $plan['reason']='Set the pricing method to Detailed in Rates & Closures.';
+            elseif (($doc['profile']['fee_status']??null)==='unknown') $plan['reason']='Set the camping fee classification in Rates & Closures before saving.';
+            elseif ($plan['existing']) $plan['reason']='All candidate Sites already have protected pricing.';
+            else $plan['reason']='No matching listed overnight Sites. Check the Site category and capacity.';
+        }
         foreach ($plan['matched'] as $id) $covered[$id]=true;
         if ($plan['ready']) $ready[]=$i;
     }
