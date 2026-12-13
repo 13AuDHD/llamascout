@@ -2311,20 +2311,23 @@ $check('Screenshot calendar setup preserves existing data and imports selected s
         'holidays'=>[['id'=>'old-holiday','calendar_event'=>'labor_day']]]));
     $plan=llama_research_screenshot_setup_plan($rows,[],$doc);
     $assert(count($plan['seasons'])===1&&reset($plan['seasons'])['kind']==='season','Duplicate seasonal rate windows are one explicit candidate');
-    $assert(array_keys($plan['rules'])===[3,4,5]&&$plan['suggested']===['memorial_day'],'Only supported rules are proposed and holidays are named');
-    $batch=llama_research_screenshot_setup_document($doc,$plan,['memorial_day','labor_day'],['3','4','5'],[5=>['memorial_day']],false);
+    $assert(array_keys($plan['rules'])===[4,5]&&$plan['suggested']===['memorial_day']&&$plan['stay_limits'][3]['value']==='14 nights','Stay limit uses questionnaire, not another rule');
+    $batch=llama_research_screenshot_setup_document($doc,$plan,['memorial_day','labor_day'],['4','5'],[5=>['memorial_day']],false);
     $after=$batch['document'];
-    $assert($batch['holidays']===1&&$batch['rules']===3,'Reuse existing named holiday and append reviewed rules');
+    $assert($batch['holidays']===1&&$batch['rules']===2,'Reuse existing named holiday and append reviewed rules');
     $assert($after['rows']===$doc['rows']&&$after['holidays'][0]===$doc['holidays'][0],'Existing prices and calendar records unchanged');
     $assert(llama_pricing_validate($after)===$after,'Round-trip through canonical pricing validation');
-    $assert(llama_reservation_rules_for_night($after,1,null,'2027-05-27','2027-05-27')['maximum_nights']===14,'Maximum nights active in window');
-    $assert(!isset(llama_reservation_rules_for_night($after,1,null,'2051-01-01','2051-01-01')['maximum_nights']),'Maximum nights expiry');
-    $assert(count(llama_reservation_public_requirements($after,[],1))===3,'Maximum nights appears with existing public rules');
-    $nights=[];for ($d=new DateTimeImmutable('2027-06-01');$d<new DateTimeImmutable('2027-06-16');$d=$d->modify('+1 day')) $nights[]=['date'=>$d->format('Y-m-d'),'values'=>[],'operating_status'=>'open','season_id'=>null];
+    $field=llama_report_question('stay_limit_days');
+    $assert(llama_place_report_parse_answer($field,'14 nights')['value']==='14 nights','Night count validated by existing question');
+    $assert(llama_place_report_parse_answer($field,'14')['value']===14,'Existing day count remains numeric');
+    $assert(llama_place_report_parse_answer($field,'permit-limit')['value']==='permit-limit','Existing special choice preserved');
+    $assert(!llama_place_report_values_equal('14 nights',14,$field),'Days and nights are distinct');
+    $assert(count(llama_reservation_public_requirements($after,[],1))===2,'No duplicate maximum stay rule');
+    $nights=[];for ($d=new DateTimeImmutable('2027-06-01');$d<new DateTimeImmutable('2027-06-16');$d=$d->modify('+1 day')) $nights[]=['date'=>$d->format('Y-m-d'),'values'=>['stay_limit_days'=>'14 nights'],'operating_status'=>'open','season_id'=>null];
     $estimate=llama_stay_estimate($after,['id'=>1],'2027-06-01','2027-06-16',2,1,$nights);
-    $assert((bool)array_filter($estimate['restrictions'],static fn($r)=>str_contains($r,'maximum stay')),'Estimator enforces maximum nights');
+    $assert((bool)array_filter($estimate['restrictions'],static fn($r)=>str_contains($r,'14-night stay limit')),'Estimator enforces maximum nights');
     $again=llama_research_screenshot_setup_plan($rows,[],$after);
-    $repeat=llama_research_screenshot_setup_document($after,$again,['memorial_day'],['3','4','5'],[5=>['memorial_day']],false);
+    $repeat=llama_research_screenshot_setup_document($after,$again,['memorial_day'],['4','5'],[5=>['memorial_day']],false);
     $assert($repeat['holidays']===0&&$repeat['rules']===0&&$repeat['document']===$after,'Re-review does not duplicate existing settings');
     $season=reset($plan['seasons'])['season'];$season['id']=22;
     $matched=llama_research_screenshot_setup_plan($rows,[$season],$doc);
@@ -2341,7 +2344,7 @@ $check('Screenshot calendar setup preserves existing data and imports selected s
         static fn()=>llama_research_screenshot_setup_document($priced,$pricedPlan,['memorial_day'],[],[],false),
         static fn()=>llama_research_screenshot_setup_document($doc,$plan,[],['5'],[5=>['memorial_day']],false),
         static fn()=>llama_research_screenshot_setup_document($doc,$plan,[],['6'],[],false),
-        static fn()=>llama_reservation_rules_validate([['name'=>'Invalid','maximum_nights'=>2,'minimum_nights'=>3]],[]),
+        static fn()=>llama_place_report_parse_answer(llama_report_question('stay_limit_days'),'14.5 nights'),
     ] as $invalid) {
         $rejected=false;try {$invalid();} catch(InvalidArgumentException) {$rejected=true;}
         $assert($rejected,'Reject unsupported rules, missing holidays or unconfirmed pricing impact');
