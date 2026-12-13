@@ -325,6 +325,10 @@ function llama_place_report_form_input_from_data(array $data): array
         }
     }
 
+    if (!in_array((string)($input['overnight_camping_allowed']??''),['0','1','2','3'],true)) {
+        $default=llama_place_report_overnight_default($input);
+        if ($default!==null) $input['overnight_camping_allowed']=$default;
+    }
     return $input;
 }
 
