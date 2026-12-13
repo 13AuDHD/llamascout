@@ -599,7 +599,7 @@
 .cpr-picker-filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:8px; }
 .cpr-picker-filters > label:first-child:has(+ [hidden]) { grid-column:1/-1; }
 .cpr-picker-head,.cpr-picker-row {
-    --cpr-picker-cols:minmax(0,1.1fr) minmax(0,.8fr) minmax(0,.85fr) minmax(0,1.1fr) minmax(0,.7fr) minmax(0,1.2fr) minmax(0,1fr);
+    --cpr-picker-cols:minmax(0,.7fr) minmax(0,.9fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,.7fr) minmax(0,1.4fr) minmax(0,1fr);
     display:grid; grid-template-columns:46px minmax(0,1fr); align-items:center; gap:6px;
 }
 .cpr-picker-head { grid-template-columns:46px var(--cpr-picker-cols); padding:0 10px; color:var(--cpr-muted); font-size:.78rem; font-weight:700; }
