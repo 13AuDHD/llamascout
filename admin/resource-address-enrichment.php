@@ -10,7 +10,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: private, no-store');
     try {
-        if (($_POST['action'] ?? '')!=='step') throw new RuntimeException('Invalid city completion action.');
+        if (($_POST['action'] ?? '')!=='step') throw new RuntimeException('Invalid address completion action.');
         if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) throw new RuntimeException('Session expired. Reload Admin.');
         $cursor=filter_var($_POST['after_id'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
         if ($cursor===false) throw new RuntimeException('Invalid completion cursor.');
@@ -39,7 +39,7 @@ require __DIR__.'/_header.php';
 ?>
 <section class="admin-panel">
 <header class="admin-panel-header"><div><p>Map Data</p><h2>Complete missing addresses</h2></div><a class="admin-button is-muted" href="/resources.php">Back to Resources</a></header>
-<?php if (!$ready): ?><p>Address enrichment storage is unavailable.</p>
+<?php if (!$ready): ?><p>Address enrichment storage is unavailable. Apply the address-tag migration 20261213_osm_address_tags.sql (and the existing enrichment schema if missing).</p>
 <?php else: ?>
 <p>Complete all available address fields using saved source addresses, ZIP codes and mapped towns. Existing address values and coordinates are preserved. No external requests are made.</p>
 <form method="get"><label>State <select name="state"><option value="">All states</option><?php foreach ($states as $name): ?><option value="<?= $e($name) ?>" <?= $state===$name?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?></select></label><button class="admin-button">Filter</button></form>
