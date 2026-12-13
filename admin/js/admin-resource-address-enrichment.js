@@ -3,10 +3,12 @@
     const root = document.querySelector('[data-address-enrichment]');
     if (!root) return;
     const start = root.querySelector('[data-address-start]');
+    const cities = root.querySelector('[data-address-cities]');
+    let mode = 'all';
     const pause = root.querySelector('[data-address-pause]');
     const status = root.querySelector('[data-address-status]');
     let running = false, pending = false, timer = null, checked = 0, fields = 0;
-    function controls() { start.disabled = running || pending; pause.disabled = !running; }
+    function controls() { start.disabled = running || pending; if (cities) cities.disabled = running || pending; pause.disabled = !running; }
     function stop(message) {
         running = false;
         if (timer !== null) clearTimeout(timer);
@@ -20,7 +22,7 @@
             const response = await fetch('/resource-address-enrichment.php', {
                 method:'POST', credentials:'same-origin', cache:'no-store',
                 headers:{Accept:'application/json'},
-                body:new URLSearchParams({action:'step',csrf_token:root.dataset.csrf,state:root.dataset.state}),
+                body:new URLSearchParams({action:'step',csrf_token:root.dataset.csrf,state:root.dataset.state,mode}),
             });
             const result = await response.json();
             if (!response.ok || !result.ok) throw new Error(result.error || 'Address lookup failed.');
@@ -35,7 +37,9 @@
         } catch(error) { stop(error.message+' Previous results are saved.'); }
         finally { pending = false; controls(); }
     }
-    start.addEventListener('click',()=>{ if (running || pending) return; running = true; checked = fields = 0; controls(); step(); });
+    function begin(nextMode) { if (running || pending) return; mode = nextMode; running = true; checked = fields = 0; controls(); step(); }
+    start.addEventListener('click',()=>begin('all'));
+    if (cities) cities.addEventListener('click',()=>begin('cities'));
     pause.addEventListener('click',()=>stop(pending?'Pausing after current lookup…':'Paused. Results saved.'));
     controls();
 })();
