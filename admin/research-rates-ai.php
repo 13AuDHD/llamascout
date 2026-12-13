@@ -33,7 +33,22 @@ try {
     }
 } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
 catch (Throwable $e) { $error='Saved evidence, research storage or budget is unavailable.'; }
-if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
+$appliedMessage='';
+if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply_screenshot_rates') {
+    if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
+        ||($_POST['form_complete']??'')!=='1'||($_POST['confirm_apply']??'')!=='1'
+        ||!is_array($_POST['selected']??null)||!is_array($_POST['choices']??null)||!is_string($_POST['match_version']??null)) {
+        $error='Select rates, confirm the changes and reload if the form was incomplete.';
+    } else {
+        try {
+            $applied=llama_research_screenshot_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['match_version'],$_POST['selected'],$_POST['choices']);
+            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['rows'].' rate groups saved across '.$applied['assignments'].' Site-season assignments.'];
+            header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1',true,303);
+            exit;
+        } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
+        catch (Throwable $e) { $error='The rate batch could not be saved. No partial changes were published. Reload to review.'; }
+    }
+} elseif (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     $pending=$_SESSION['research_rates_ai_nonce']??null;
     $submitted=$_POST['nonce']??null;
     if ($runId!=='' || !is_string($_POST['csrf_token']??null) || !moderation_verify_csrf($_POST['csrf_token'])
@@ -63,6 +78,10 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     $_SESSION['research_rates_ai_nonce']=['token'=>$nonce,'actor'=>(int)$adminUser['id'],'place'=>$placeId,
         'evidence'=>$evidenceId,'screenshots'=>$screenshotMode,'hash'=>llama_research_run_hash($context),'expires'=>time()+900];
 }
+$flash=$_SESSION['screenshot_rate_saved']??null;
+if (is_array($flash)&&($flash['place']??0)===$placeId&&($flash['run']??'')===$runId) {
+    $appliedMessage=(string)$flash['message'];unset($_SESSION['screenshot_rate_saved']);
+}
 $matchPlan=null;
 $matchError='';
 if ($saved!==null && $saved['status']==='completed' && isset($saved['result']['rate_screenshot_draft'])) {
@@ -82,6 +101,7 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
     </header>
     <div class="admin-panel-body">
         <?php if ($error!==''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
+        <?php if ($appliedMessage!==''): ?><p role="status"><strong><?= moderation_e($appliedMessage) ?></strong> <a href="/campsite-pricing.php?place_id=<?= $placeId ?>">View Rates &amp; Closures</a></p><?php endif; ?>
         <?php if ($screenshotMode): ?>
             <p><a href="/campsite-pricing.php?place_id=<?= $placeId ?>">Back to Rates &amp; Closures</a></p>
             <p>Upload screenshots of the published rate tables and reservation rules. The results are drafts for review; no live pricing or Site answers will change.</p>
@@ -122,12 +142,18 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                     <?php $draft=$saved['result']['rate_screenshot_draft']; $events=llama_calendar_events(); ?>
                     <h3><?= count($draft) ?> extracted draft rows</h3>
                     <p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
-                    <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matches are proposed from the current listed inventory. Review them before publishing; this screen does not change any rates.</p>
+                    <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matches are proposed from the current listed inventory. Review and save selected rates together. Existing rates are protected. Blank weekend or holiday totals use the existing pricing fallback; fill them in if a different amount applies.</p>
                     <?php if ($matchError!==''): ?><p role="alert"><?= moderation_e($matchError) ?></p><?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
                         <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows matched for review</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
                         <?php if ($matchPlan['invalid_pricing']): ?><p>Existing pricing must be reviewed or changed to Detailed before applying rates.</p><?php endif; ?>
                         <?php if ($matchPlan['unmatched']): ?><details><summary>Sites without a definite rate match</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$matchPlan['unmatched']))) ?></p></details><?php endif; ?>
+                    <?php endif; ?>
+                    <?php if ($matchPlan!==null): ?>
+                        <form method="post" action="/research-rates-ai.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>&amp;screenshots=1">
+                            <input type="hidden" name="action" value="apply_screenshot_rates">
+                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="match_version" value="<?= moderation_e($matchPlan['version']) ?>">
                     <?php endif; ?>
                     <?php foreach ($draft as $index=>$row): ?>
                         <article class="admin-panel">
@@ -140,6 +166,25 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                                     <?php if ($match['capacity_source']==='inventory'): ?><p>Suggested capacity: <strong><?= moderation_e(ucfirst($match['capacity'])) ?></strong> (all confirmed matching Sites have this capacity).</p><?php endif; ?>
                                     <p><strong><?= $match['ready']?'Ready for review':'Needs review' ?></strong> · <?= count($match['matched']) ?> matched Sites · <?= count($match['uncertain']) ?> uncertain · <?= count($match['existing']) ?> with existing rates · <?= count($match['overlap']) ?> overlapping draft matches.</p>
                                     <?php if ($match['reason']!==''): ?><p><?= moderation_e($match['reason']) ?></p><?php endif; ?>
+                                    <?php if ($match['saveable']): ?>
+                                        <p><label><input type="checkbox" name="selected[]" value="<?= $index ?>" <?= $match['ready']?'checked':'' ?>> <strong>Save this rate</strong></label></p>
+                                        <fieldset><legend>Nightly totals (USD)</legend>
+                                            <?php foreach (['weekday'=>'Weekday','weekend'=>'Weekend','holiday'=>'Holiday'] as $key=>$heading): ?>
+                                                <label><?= moderation_e($heading) ?> <input type="number" inputmode="decimal" min="0" max="999999.99" step="0.01" name="choices[<?= $index ?>][<?= $key ?>]" value="<?= moderation_e((string)($row[$key.'_total']??'')) ?>"></label>
+                                            <?php endforeach; ?>
+                                        </fieldset>
+                                        <?php if ($match['eligible_matched']): ?>
+                                            <p><label><input type="checkbox" name="choices[<?= $index ?>][matched]" value="1" checked> Include <?= count($match['eligible_matched']) ?> confirmed matches</label></p>
+                                            <details><summary>Exclude individual matched Sites</summary>
+                                                <?php foreach ($match['eligible_matched'] as $id): ?><label><input type="checkbox" name="choices[<?= $index ?>][exclude][]" value="<?= $id ?>"> <?= moderation_e($matchPlan['labels'][$id]) ?></label> <?php endforeach; ?>
+                                            </details>
+                                        <?php endif; ?>
+                                        <?php if ($match['eligible_uncertain']): ?>
+                                            <details><summary>Manually include uncertain Sites (<?= count($match['eligible_uncertain']) ?>)</summary>
+                                                <?php foreach ($match['eligible_uncertain'] as $id): ?><label><input type="checkbox" name="choices[<?= $index ?>][include][]" value="<?= $id ?>"> <?= moderation_e($matchPlan['labels'][$id]) ?></label> <?php endforeach; ?>
+                                            </details>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
                                     <?php foreach (['matched'=>'Matched Sites','uncertain'=>'Possible Sites with missing or ambiguous attributes','existing'=>'Sites with existing pricing','overlap'=>'Sites covered by another draft row'] as $key=>$heading): ?>
                                         <?php if ($match[$key]): ?><details><summary><?= moderation_e($heading) ?> (<?= count($match[$key]) ?>)</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$match[$key]))) ?></p></details><?php endif; ?>
                                     <?php endforeach; ?>
@@ -155,6 +200,15 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                             <?php if ($row['notes']!==''): ?><p><?= nl2br(moderation_e($row['notes'])) ?></p><?php endif; ?>
                         </article>
                     <?php endforeach; ?>
+                    <?php if ($matchPlan!==null): ?>
+                        <?php if (array_filter($matchPlan['rows'],static fn($r)=>$r['saveable'])): ?>
+                            <p>Only the checked rate rows and eligible selected Sites will be saved. Holiday prices use the Place's saved holiday calendar. Seasons and reservation requirements are not created by this action.</p>
+                            <p><label><input type="checkbox" name="confirm_apply" value="1" required> I reviewed the selected Site groups, season dates and nightly totals.</label></p>
+                            <input type="hidden" name="form_complete" value="1">
+                            <button type="submit" class="admin-button">Save selected rates</button>
+                        <?php endif; ?>
+                        </form>
+                    <?php endif; ?>
                     <p><a href="/research-rates-ai.php?id=<?= $placeId ?>&amp;screenshots=1">Extract another set of screenshots</a></p>
                 <?php else: ?>
                 <?php $items=$saved['result']['rate_closure_proposals']??[]; ?>
