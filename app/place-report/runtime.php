@@ -1182,6 +1182,7 @@ function llama_place_report_display_value(
         return $labels ? implode(', ', $labels) : 'None selected';
     }
 
+    if ($fieldKey==='stay_limit_days'&&is_string($value)&&preg_match('/^([1-9][0-9]*) nights?$/D',$value,$night)) return $night[1].((int)$night[1]===1?' night':' nights');
     if (($field['precise_control'] ?? '') === 'number' && is_numeric($value)) {
         $unit = (string) ($field['measurement_unit'] ?? '');
         if ($fieldKey === 'vehicle_capacity') return (string)$value . ((float)$value === 1.0 ? ' vehicle' : ' vehicles');
