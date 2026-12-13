@@ -24,7 +24,7 @@ function llama_osm_publication_ready(PDO $db): bool
         $db->query('SELECT address_tags FROM osm_nearest_services LIMIT 0');
         return true;
     } catch (PDOException $e) {
-        if ($e->getCode()==='42S02') return false;
+        if (in_array($e->getCode(),['42S02','42S22'],true)) return false;
         throw $e;
     }
 }
