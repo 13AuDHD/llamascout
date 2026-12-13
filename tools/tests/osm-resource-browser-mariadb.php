@@ -19,7 +19,7 @@ foreach ([
     [['amenity'=>'waste_disposal','access'=>'yes','waste'=>'trash','not:waste'=>'household'],['trash']],
     [['amenity'=>'waste_disposal','access'=>'private','waste'=>'household'],[]],
 ] as [$tags,$expected]) $assert(llama_pbf_services($tags)===$expected,'Water and public trash classification: '.json_encode($tags));
-foreach (['20261127_osm_nearest_services.sql','20261127_osm_resource_import.sql','20261127_osm_browser_import.sql'] as $migration) {
+foreach (['20261127_osm_nearest_services.sql','20261127_osm_resource_import.sql','20261127_osm_browser_import.sql','20261213_osm_address_tags.sql'] as $migration) {
     $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
 }
 $db->exec('DELETE FROM osm_resource_import_stage; DELETE FROM osm_resource_import_jobs; DELETE FROM osm_nearest_services');
@@ -40,19 +40,20 @@ $stamp=time()-3600;
 $date=gmdate('Y-m-d',$stamp);
 $old=gmdate('Y-m-d',$stamp-86400);
 $header=frame('OSMHeader',s(4,'OsmSchema-V0.6').s(4,'DenseNodes').n(32,$stamp));
-$strings=s(1,'').s(1,'amenity').s(1,'drinking_water').s(1,'name').s(1,'Example Water').s(1,'access').s(1,'private');
+$strings=s(1,'').s(1,'amenity').s(1,'drinking_water').s(1,'name').s(1,'Example Water').s(1,'access').s(1,'private').s(1,'addr:street').s(1,'Main St').s(1,'addr:postcode').s(1,'81301');
 $ids=$lats=$lons=$pairs='';
 for ($i=1;$i<=502;$i++) {
     $ids.=v(zz(1));
     $lats.=v(zz($i===1?371000000:1));
     $lons.=v(zz($i===1?-1071000000:1));
-    $pairs.=v(1).v(2).v(3).v(4).($i===502?v(5).v(6):'').v(0);
+    $pairs.=v(1).v(2).v(3).v(4).($i===502?v(5).v(6):'').($i===1?v(7).v(8).v(9).v(10):'').v(0);
 }
 $dense=s(1,$ids).s(8,$lats).s(9,$lons).s(10,$pairs);
 $data=frame('OSMData',s(1,$strings).s(2,s(2,$dense)));
 $file=$header.$data;
 // An older 100-row cursor can be resumed with the larger batch size.
 $oldSlice=llama_osm_browser_slice($data,strlen($header),strlen($file),0,100);
+$assert($oldSlice['rows'][0]['address_tags']===['addr:street'=>'Main St','addr:postcode'=>'81301'],'Browser PBF decoder retains address tags');
 $assert(count($oldSlice['rows'])===100 && $oldSlice['row_offset']===100,'Old browser cursor remains compatible');
 $newSlice=llama_osm_browser_slice($data,strlen($header),strlen($file),100);
 $assert(count($newSlice['rows'])===401 && $newSlice['offset']===strlen($file),'Larger batch resumes without duplicate records');
@@ -65,7 +66,7 @@ foreach ([
 ] as $table) $assert(llama_pbf_block_may_match($table),'No supported service lost by block prefilter');
 
 $fetch=static fn($region,$offset,$length,$validator)=>['data'=>substr($file,$offset,$length),'size'=>strlen($file),'validator'=>'etag:"fixture"'];
-$insert=$db->prepare('INSERT INTO osm_nearest_services VALUES (?,?,?,?,?,?,?,?)');
+$insert=$db->prepare('INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES (?,?,?,?,?,?,?,?)');
 $insert->execute(['colorado','node',800,'fuel','Old point',37,-107,$old]);
 $insert->execute(['colorado','way',900,'fuel','Old mapped area',37,-107,$old]);
 $assert(llama_osm_resource_queue($db,['colorado'])===['colorado'],'Admin action queues without credentials');
@@ -84,6 +85,7 @@ $r=llama_osm_browser_step($db,$fetch,50000,false);
 $assert($r['job']['rows']===501 && $r['job']['offset']===strlen($file),'Resume within block; private point excluded');
 $r=llama_osm_browser_step($db,$fetch,50000,false);
 $assert($r['job']['status']==='complete' && count($live())===502,'Atomic point refresh preserves mapped area');
+$assert(json_decode($db->query("SELECT address_tags FROM osm_nearest_services WHERE region='colorado' AND osm_id=1 AND osm_type='node'")->fetchColumn(),true)===['addr:street'=>'Main St','addr:postcode'=>'81301'],'Browser import saves retained address tags');
 $assert($db->query("SELECT name FROM osm_nearest_services WHERE osm_type='way'")->fetchColumn()==='Old mapped area','Old area retained');
 $assert((int)$db->query("SELECT COUNT(*) FROM osm_nearest_services WHERE osm_type='node' AND name='Example Water'")->fetchColumn()===501,'All point identities imported');
 $assert(llama_osm_browser_step($db,$fetch,50000,false)['done']===true,'Queue drained');
