@@ -198,6 +198,15 @@ assert.ok(controller.indexOf('id="cpr-manage-holidays"') < controller.indexOf('i
 has(browser,"$('manage-seasons').disabled = !state.place || !state.seasonVersion", 'Manage seasons works with empty calendar');
 has(browser,'site_id: holidaySiteId','Holiday save supports Place scope without selected Site');
 has(browser,'openHolidayDialog(holiday.id)','Holiday card opens its edit row');
+const namedCalendar = {thanksgiving:{actual:['2027-11-25','2028-11-23'],observed:['2027-11-25','2028-11-23']},
+    new_years_day:{actual:['2028-01-01'],observed:['2027-12-31']}};
+const namedEntries=orderCalendar([],[
+    {id:'thanksgiving',calendar_event:'thanksgiving',recurring:true},
+    {id:'new-year',calendar_event:'new_years_day',calendar_observed:true,recurring:true}
+],'2027-12-01',namedCalendar);
+assert.equal(Array.from(namedEntries,e=>e.date).join(','),'2027-12-31,2028-11-23','Named holidays sort by next actual occurrence, including observed cross-year date');
+has(controller,'data-calendar-event=', 'Manage Holidays includes shared named choices');
+has(browser,'calendar_event:id,calendar_observed:field', 'Save stable event reference instead of static date');
 console.log('PASS: combined chronological seasons and holidays, management controls and removed preview');
 
 
