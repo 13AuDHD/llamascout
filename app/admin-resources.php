@@ -741,6 +741,17 @@ function admin_resource_save(
     }
 
     try {
+        // Record explicit changes made through the editor. This is optional
+        // until the batch repair migration is installed.
+        $manualBefore=null;
+        if (!$creating && $actorUserId>0) {
+            try {
+                $manualRead=$db->prepare('SELECT street_address,city,county,state_region,postal_code,country_code,manual_address_fields FROM resources WHERE id=? FOR UPDATE');
+                $manualRead->execute([$resourceId]);$manualBefore=$manualRead->fetch(PDO::FETCH_ASSOC)?:null;
+            } catch (PDOException $e) {
+                if ($e->getCode()!=='42S22') throw $e;
+            }
+        }
         if ($creating) {
             $stmt =
                 $db->prepare(
@@ -1002,6 +1013,16 @@ function admin_resource_save(
             }
         }
 
+        if ($manualBefore!==null) {
+            $manualRead->execute([$resourceId]);$manualAfter=$manualRead->fetch(PDO::FETCH_ASSOC);
+            $fields=['street_address','city','county','state_region','postal_code','country_code'];
+            $locked=json_decode((string)$manualBefore['manual_address_fields'],true);
+            $locked=is_array($locked)?array_intersect($locked,$fields):[];
+            foreach ($fields as $field) {
+                if (array_key_exists($field,$input) && trim((string)$manualBefore[$field])!==trim((string)$manualAfter[$field])) $locked[]=$field;
+            }
+            $db->prepare('UPDATE resources SET manual_address_fields=? WHERE id=?')->execute([json_encode(array_values(array_unique($locked)),JSON_THROW_ON_ERROR),$resourceId]);
+        }
         if ($ownsTransaction) {
             $db->commit();
         }

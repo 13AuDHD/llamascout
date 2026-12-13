@@ -6,6 +6,9 @@ on:
       - 'app/osm-resource-import.php'
       - 'app/osm-resource-enrichment.php'
       - 'app/resource-address-enrichment.php'
+      - 'app/resource-address-batch.php'
+      - 'tools/migrations/20261213_resource_address_batch.sql'
+      - 'tools/tests/resource-address-batch-mariadb.php'
       - 'app/location-engine.php'
       - 'api/location-lookup.php'
       - 'js/admin/resources.js'
@@ -109,6 +112,8 @@ jobs:
           php -l app/osm-resource-import.php
           php -l app/osm-resource-enrichment.php
           php -l app/resource-address-enrichment.php
+          php -l app/resource-address-batch.php
+          php -l tools/tests/resource-address-batch-mariadb.php
           php -l app/location-engine.php
           php -l api/location-lookup.php
           node --check js/admin/resources.js
@@ -170,4 +175,5 @@ jobs:
           php tools/tests/osm-resource-publication-mariadb.php
           php tools/tests/osm-resource-cleanup-mariadb.php
           php tools/tests/osm-resource-enrichment-mariadb.php
+          php tools/tests/resource-address-batch-mariadb.php
           php tools/tests/resource-map-query-mariadb.php
