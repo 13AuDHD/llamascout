@@ -90,8 +90,7 @@ if (($_GET['mode'] ?? '') === 'address') {
     require_once dirname(__DIR__) . '/app/address-autocomplete.php';
 
     try {
-        $address = llama_address_reverse_lookup($lat, $lng, true) ?? [];
-        $address = llama_location_address_with_city(db(), $address, $lat, $lng, 'location_nearest_locality');
+        $address = llama_location_resource_address(db(), $lat, $lng);
         echo json_encode(['success' => true, 'address' => $address], JSON_INVALID_UTF8_SUBSTITUTE);
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception, 'api.resource_address_lookup', [], [RuntimeException::class]);
@@ -422,52 +421,7 @@ function location_blm_field_office(
  * =========================================================
  */
 
-$reverseUrl =
-    'https://nominatim.openstreetmap.org/reverse?'
-    . http_build_query([
-        'format' =>
-            'jsonv2',
-
-        'lat' =>
-            number_format(
-                $lat,
-                7,
-                '.',
-                ''
-            ),
-
-        'lon' =>
-            number_format(
-                $lng,
-                7,
-                '.',
-                ''
-            ),
-
-        'zoom' =>
-            18,
-
-        'addressdetails' =>
-            1,
-    ]);
-
-
-$reverse =
-    location_lookup_json(
-        $reverseUrl,
-        [
-            'Accept-Language: en-US,en;q=0.9',
-        ]
-    );
-
-
-$address =
-    is_array(
-        $reverse['address']
-        ?? null
-    )
-        ? $reverse['address']
-        : [];
+$address = llama_location_reverse_address($lat, $lng);
 
 
 $nominatimRoad =
@@ -539,11 +493,7 @@ $state =
 
 
 // Use the same postal and geographic resolver as Resources and importers.
-$reverseCity='';
-foreach (['city','town','village','municipality','hamlet'] as $key) {
-    $value=trim((string)($address[$key] ?? ''));
-    if ($value!=='') {$reverseCity=$value;break;}
-}
+$reverseCity=llama_location_first_text($address,['city','town','village','municipality','hamlet']);
 $resolvedAddress=llama_location_address_with_city(db(),[
     'city'=>$reverseCity,'county'=>(string)$county,'state_name'=>(string)$state,
     'country_code'=>strtoupper((string)($address['country_code'] ?? '')),
