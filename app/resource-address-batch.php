@@ -120,7 +120,17 @@ function llama_address_batch_public(PDO $db,?array $job,int $limit,string $state
     $summary=$job?json_decode((string)($job['summary'] ?? ''),true):null;
     $remaining=llama_address_batch_remaining($db,$state);
     $spent=llama_address_batch_spent($db);
+    $inputs=$job?json_decode((string)$job['inputs'],true):[];
+    $timing=['elapsed_seconds'=>0,'poll_in_seconds'=>0];
+    if ($job) {
+        $q=$db->prepare("SELECT GREATEST(0,TIMESTAMPDIFF(SECOND,created_at,CASE WHEN status='complete' THEN updated_at ELSE CURRENT_TIMESTAMP END)) AS elapsed_seconds,
+            GREATEST(0,COALESCE(TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),next_poll_at),0)) AS poll_in_seconds
+            FROM resource_address_batch_jobs WHERE id=?");
+        $q->execute([$job['id']]);$timing=$q->fetch(PDO::FETCH_ASSOC)?:$timing;
+    }
     return ['status'=>$job['status'] ?? 'idle','message'=>$job['message'] ?? '',
+        'job_id'=>$job?(int)$job['id']:null,'batch_size'=>is_array($inputs)?count($inputs):0,
+        'elapsed_seconds'=>(int)$timing['elapsed_seconds'],'poll_in_seconds'=>(int)$timing['poll_in_seconds'],
         'summary'=>is_array($summary)?$summary:[],'spent'=>$spent/2,'limit'=>$limit,
         'remaining'=>$remaining,'can_start'=>$remaining>0 && $spent+5<=$limit*2,
         'poll_after'=>LLAMA_ADDRESS_BATCH_POLL_SECONDS];
