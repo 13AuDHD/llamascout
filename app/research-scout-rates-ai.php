@@ -435,7 +435,7 @@ function llama_research_screenshot_site_match(array $row,array $site): string
             'tent site'=>'tent only','rv site'=>'rv','mixed site'=>'standard',
             'group site'=>'group','equestrian site'=>'equestrian',default=>'',
         };
-        if ($knownFamily!==''&&$family!=='walk to'&&$knownFamily!==$family) return 'no';
+        if ($knownFamily!==''&&($family==='walk to'?$knownFamily!=='tent only':$knownFamily!==$family)) return 'no';
         // A local equipment classification is not proof of the exact
         // provider rate family (especially walk-to vs tent-only).
         $uncertain=true;
