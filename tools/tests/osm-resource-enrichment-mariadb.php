@@ -53,3 +53,27 @@ $assert($row['city']==='Existing city' && $row['street_address']==='42 Main St' 
 $assert($row['hours_mode']==='24_hours' && $row['verified_at']===null,'Hours filled without verification');
 $assert(llama_enrichment_step($db,'colorado',$fetch)['done']===true,'Completed state resumes without rescanning');
 echo "PASS: exact PBF identities, safe autofill, source version protection and resumable completion.\n";
+
+
+// No provider key or network is required for nearby-community repair.
+require_once dirname(__DIR__,2).'/app/resource-address-enrichment.php';
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261128_resource_address_enrichment.sql'));
+$db->exec("DELETE FROM resource_address_enrichment; DELETE FROM resource_address_daily_usage");
+$db->exec("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date)
+    VALUES ('alaska','node',987654322,'town','Fixture community',64.01,-149,UTC_DATE())");
+$db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,state_region,country_code,street_address,hours_mode)
+    VALUES ('water','Remote locality fixture','remote-locality-fixture',64,-149,'Alaska','US','Existing road','unknown')");
+$remoteId=(int)$db->lastInsertId();
+$firstLocal=llama_resource_address_step($db,'Alaska',false,true);
+$assert($firstLocal['id']===$remoteId && $firstLocal['requests']===0 && $firstLocal['community_saved']===1,'Free local run stores nearby community');
+$remote=$db->query('SELECT * FROM resources WHERE id='.$remoteId)->fetch();
+$assert(trim((string)$remote['city'])==='' && $remote['street_address']==='Existing road','Community is not a mailing city and existing address is preserved');
+$localCandidate=json_decode($db->query('SELECT candidate FROM resource_address_enrichment WHERE resource_id='.$remoteId)->fetchColumn(),true);
+$assert($localCandidate['nearby_town']['name']==='Fixture community' && $localCandidate['nearby_town']['distance_meters']>1000,'Community distance persisted separately');
+$assert((int)$db->query('SELECT COALESCE(SUM(requests),0) FROM resource_address_daily_usage')->fetchColumn()===0,'Zero provider credits consumed');
+$assert(llama_resource_address_step($db,'Alaska',false,true)['done']===true,'Local run is resumable and does not repeat completed rows');
+$assert((int)$db->query("SELECT COUNT(*) FROM resources r JOIN resource_address_enrichment e ON e.resource_id=r.id WHERE r.id=".$remoteId." AND ".llama_resource_address_pending())->fetchColumn()===1,'Free lookup does not suppress paid address repair');
+$db->exec('DELETE FROM resource_address_enrichment WHERE resource_id='.$remoteId);
+$db->exec('DELETE FROM resources WHERE id='.$remoteId);
+$db->exec("DELETE FROM osm_nearest_services WHERE region='alaska' AND osm_id=987654322");
+echo "PASS: no-credit nearby-community lookup, storage, resume and address protection.\n";
