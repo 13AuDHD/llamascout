@@ -19,7 +19,7 @@
                 let value=String(raw??'');
                 if (['__llama_unknown__','__llama_unanswered__','unknown'].includes(value.toLowerCase())) value='';
                 const night=value.match(/^([1-9][0-9]*) nights?$/);
-                const numeric=night||!value||/^\\d+$/.test(value);
+                const numeric=night||!value||/^\d+$/.test(value);
                 for (const opt of mode.querySelectorAll('[data-precise-recorded]')) if (opt.value!==value) opt.remove();
                 if (!numeric&&![...mode.options].some(opt=>opt.value===value)) {
                     const opt=new Option(labels[value]||'Recorded: '+value,value);opt.dataset.preciseRecorded='';mode.append(opt);
