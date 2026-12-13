@@ -170,8 +170,9 @@
                         field.value = field.maxLength > 0 ? value.slice(0, field.maxLength) : value;
                     }
                 }
-                if (address?.address_line_1 && address?.county) {
-                    showStatus('Address and county found. Check the details before saving.', 'success');
+                if (address?.city && address?.state_name) {
+                    const approximate = ['osm_locality', 'provider_locality'].includes(address.city_lookup);
+                    showStatus(approximate ? 'Town and state found. The town is a geographic reference; check any street address before saving.' : 'City and state found. Check the details before saving.', 'success');
                 } else {
                     showStatus('The lookup returned limited details. Fill in any missing address or county before saving.', 'warning');
                 }
