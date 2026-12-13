@@ -2191,6 +2191,51 @@ $check('Screenshot rate drafts preserve duplicate categories and explicit reserv
     $assert(str_contains($page,'multipart/form-data') && str_contains($page,'name="screenshots[]"') && str_contains($page,'rate_screenshot_draft'),'Existing upload and results page wired');
 });
 
+$check('Screenshot drafts match existing listed Site capacity and provider category without writing rates', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    $base=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'single','capacity_source'=>'inferred_rate_pair',
+        'season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-01-01','end'=>'2027-12-31',
+        'unit'=>'night','weekday_total'=>'42.00','weekend_total'=>'44.00','holiday_total'=>'44.00'];
+    $rows=[$base,array_replace($base,['capacity'=>'double','weekday_total'=>'82.00']),
+        array_replace($base,['target'=>'Tent Only Nonelectric','weekday_total'=>'37.00']),
+        array_replace($base,['target'=>'Walk-to','capacity'=>'unspecified','capacity_source'=>'unresolved']),
+        array_replace($base,['target'=>'Group Nonelectric','capacity'=>'group','capacity_source'=>'published'])];
+    $site=static fn(int $id,string $raw,string $capacity,array $extra=[]):array=>array_replace(
+        ['id'=>$id,'site_code'=>str_pad((string)$id,3,'0',STR_PAD_LEFT),'raw_site_type'=>$raw,
+            'pricing_category'=>$capacity,'is_active'=>1],$extra);
+    $sites=[
+        $site(1,'STANDARD NONELECTRIC','single'),$site(2,'STANDARD NONELECTRIC','double'),
+        $site(3,'TENT ONLY NONELECTRIC','single'),$site(4,'WALK TO','single'),
+        $site(5,'GROUP NONELECTRIC','group'),$site(6,'STANDARD ELECTRIC','single'),
+        $site(7,'STANDARD NONELECTRIC',''),$site(8,'STANDARD NONELECTRIC','single',['is_active'=>0]),
+        $site(9,'GROUP PICNIC','group'),$site(10,'STANDARD NONELECTRIC','single',['electric_hookup'=>true]),
+        $site(11,'','single',['site_type'=>'mixed_site']),$site(12,'STANDARD NONELECTRIC','single'),
+    ];
+    $seasons=[['id'=>27,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-01-01','ends_on'=>'2027-12-31']];
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'existing','match'=>['site_ids'=>[12]],'unit'=>'night','seasons'=>[['season_id'=>27,'price'=>35]]]];
+    $doc=llama_pricing_validate($doc);
+    $plan=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
+    $assert($plan['rows'][0]['matched']===[1,12] && $plan['rows'][0]['uncertain']===[7,11],'Exact category and capacity match, missing details remain uncertain');
+    $assert($plan['rows'][0]['existing']===[12]&&!$plan['rows'][0]['ready'],'Protect existing Site rates');
+    $assert($plan['rows'][1]['matched']===[2] && $plan['rows'][2]['matched']===[3],'Double and tent-only rates remain separate');
+    $assert($plan['rows'][3]['capacity']==='single' && $plan['rows'][3]['capacity_source']==='inventory' && $plan['rows'][3]['matched']===[4],'Lone walk-to rate uses homogeneous known inventory');
+    $assert($plan['rows'][4]['matched']===[5],'Group overnight only, never group picnic');
+    $assert(!isset($plan['labels'][8],$plan['labels'][9]) && in_array(6,$plan['unmatched'],true)&&in_array(10,$plan['unmatched'],true),'Exclude hidden/day-use and protect effective utility answers');
+    $assert($plan['rows'][0]['season_ids']===[27] && $plan['rows'][3]['ready'],'Exact existing dated season');
+    $dup=$rows;$dup[]=$base;
+    $duplicate=llama_research_screenshot_match_plan($dup,$sites,$seasons,$doc);
+    $assert($duplicate['rows'][0]['overlap']===[1,12] && !$duplicate['rows'][5]['ready'],'Overlapping drafts cannot both be treated as ready');
+    $other=array_replace($base,['start'=>'2028-01-01','end'=>'2028-12-31']);
+    $separate=llama_research_screenshot_match_plan([$base,$other],$sites,$seasons,$doc);
+    $assert(!$separate['rows'][0]['overlap']&&!$separate['rows'][1]['season_ids']&&!$separate['rows'][1]['ready'],'Separate year not a conflict and no inferred recurring season');
+    $ambiguous=array_replace($base,['capacity'=>'unspecified','capacity_source'=>'unresolved','weekday_total'=>'60.00']);
+    $uncertain=llama_research_screenshot_match_plan([$base,$ambiguous],$sites,$seasons,$doc);
+    $assert(!$uncertain['rows'][1]['matched'] && $uncertain['rows'][1]['uncertain'],'Higher ambiguous rate cannot inherit the single classification');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $assert(str_contains($page,'llama_research_screenshot_match_preview(')&&str_contains($page,'Sites without a definite rate match'),'Saved drafts show current inventory review');
+});
+
 $check('Research Scout Rates and Closures evidence preserves mixed scope and quoted prices', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-rates.php';
     $mixed = 'Single sites cost $15 per night; group sites cost $30-$40 per night. Extra vehicles are $5 per day. Some sites are reservable and others are first-come, first-served.';
