@@ -3827,6 +3827,20 @@ $check('Place Contact and Links use the canonical Place report', static function
     }
 });
 
+$check('Published fees use a single full-width card between activities and description', static function () use ($assert): void {
+    $root = dirname(__DIR__);
+    require_once $root . '/app/place-report/contact-links.php';
+    $fees = "Nightly fee: $20\nExtra vehicle: $5";
+    $display = llama_place_report_public_contact_cards(['fee_description' => $fees], []);
+    $assert($display['items']['Published Fees']['value'] === $fees, 'Original published fee text remains available');
+    $template = file_get_contents($root . '/partials/place-report/read-only.php');
+    $assert(str_contains($template, "'activities',\n        'description',"), 'Activities precede description');
+    $assert(str_contains($template, "unset(\$officialContact['Published Fees']);"), 'Fees removed from the paired contact cards');
+    $assert(str_contains($template, "\$key === 'description' && !empty(\$publishedFees['value'])"), 'Fees inserted before description only when present');
+    $assert(str_contains($template, 'scout-report-item-wide scout-report-long-text" data-published-fees'), 'Fees span the full grid and use readable long-text styling');
+    $assert(substr_count($template, 'data-published-fees') === 1, 'Only one published fee card is rendered');
+});
+
 $check('Official contact is preserved while approved overrides take precedence and links deduplicate', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/place-report/contact-links.php';
     $display = llama_place_report_public_contact_cards([
