@@ -45,6 +45,7 @@ function llama_place_report_precise_metadata(array $field): array
         $field['precise_options'] = array_intersect_key((array) ($field['options'] ?? []),
             array_flip(['unlimited','overnight','permit-limit','varies-by-season','other',
                 'at-vehicle','no_hose','On site','on-site','on_site']));
+        if ($key === 'stay_limit_days') $field['measurement_units']=['days'=>'Days','nights'=>'Nights'];
         if ($key === 'vehicle_capacity') {
             $field['options']['11'] = '11 vehicles';
             $field['legacy_values']['10+'] = '10+ vehicles (exact count not recorded)';
@@ -84,7 +85,9 @@ function llama_place_report_render_precise_input(
     $e = static fn(mixed $v): string => htmlspecialchars((string) $v, ENT_QUOTES,'UTF-8');
     $kind = $field['precise_control'];
     $value = llama_place_report_precise_form_value($field,is_scalar($value) ? (string)$value : '');
-    $native = $value === '' || ($kind === 'number' ? is_numeric($value)
+    $stayUnits=($field['key']??'')==='stay_limit_days';
+    $nightValue=$stayUnits&&preg_match('/^([1-9][0-9]{0,5}) nights?$/D',$value,$nightMatch);
+    $native = $nightValue || $value === '' || ($kind === 'number' ? is_numeric($value)
         : (bool) preg_match('/^\d{2}:\d{2}(?::\d{2})?$/D',$value));
     $options = (array) ($field['precise_options'] ?? []);
     $legacy = (array) ($field['legacy_values'] ?? []) + (array) ($field['options'] ?? []);
@@ -109,6 +112,11 @@ function llama_place_report_render_precise_input(
         data-precise-key="<?= $e($field['key'] ?? '') ?>"
         data-precise-show-unit="<?= $showUnit ? '1' : '0' ?>"
         data-precise-labels="<?= $e(json_encode($legacy,JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
+        <?php if ($stayUnits): ?>
+            <input data-precise-value type="text" name="<?= $e($name) ?>" value="<?= $e($value) ?>" hidden readonly style="display:none" aria-label="<?= $e($field['label']) ?>">
+            <input data-precise-number type="number" <?= $id!==''?'id="'.$e($id).'"':'' ?> value="<?= $e($nightValue?$nightMatch[1]:($native?$value:'')) ?>"
+                min="1" max="100000" step="1" inputmode="numeric" aria-label="<?= $e($field['label']) ?>" <?= $required?'required':'' ?> <?= !$native?'hidden disabled':'' ?>>
+        <?php else: ?>
         <input data-precise-value
             <?= $id !== '' ? 'id="'.$e($id).'"' : '' ?>
             name="<?= $e($name) ?>" type="<?= $native ? $e($kind) : 'text' ?>"
@@ -118,9 +126,11 @@ function llama_place_report_render_precise_input(
             <?php foreach (['min','max','step','inputmode'] as $attr): ?>
                 <?= isset($field[$attr]) ? $attr.'="'.$e($field[$attr]).'"' : '' ?>
             <?php endforeach; ?>>
+        <?php endif; ?>
         <select data-precise-mode aria-label="<?= $e($field['label']) ?> answer type"
             <?= !$options && !$showUnit ? 'hidden style="display:none"' : '' ?>>
             <option value=""><?= $e($entryLabel) ?></option>
+            <?php if ($stayUnits): ?><option value="__nights_unit__" <?= $nightValue?'selected':'' ?>>Nights</option><?php endif; ?>
             <?php foreach ($options as $token => $label): ?>
                 <option value="<?= $e($token) ?>"
                     <?= !$native && (string)$token === $value ? 'selected' : '' ?>
