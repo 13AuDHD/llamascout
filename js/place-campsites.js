@@ -289,7 +289,7 @@
         const known = (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
             && Number.isFinite(rating) && rating >= 0 && rating <= 5;
         const label = !known ? 'Cell service not reported' : rating === 0 ? 'No cell service'
-            : (rating <= 1 ? 'Limited cell service: ' : 'Overall cell service: ') + rating.toFixed(1) + ' of 5';
+            : (rating <= 1 ? 'Limited or unreliable cell service: ' : 'Overall cell service: ') + rating.toFixed(1) + ' of 5';
         const bars = Array.from({length:5}, (_,i) => {
             const fill = known ? Math.max(0, Math.min(1, rating - i)) * 100 : 0;
             return '<span class="cell-bar" style="--cell-fill:' + fill.toFixed(2) + '%" aria-hidden="true"></span>';
