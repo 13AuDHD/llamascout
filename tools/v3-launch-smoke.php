@@ -2159,7 +2159,29 @@ $check('Screenshot rate drafts preserve duplicate categories and explicit reserv
     $rows=$result['rows'];
     $assert(count($rows)===4 && $result['rejected']===3,'Reject invalid values or image references');
     $assert($rows[0]['weekday_total']==='42.00' && $rows[0]['weekend_total']==='44.00' && $rows[0]['holiday_total']==='44.00','Compute surcharge totals in integer cents');
-    $assert($rows[1]['weekday_total']==='82.00' && $rows[1]['weekend_total']==='86.00' && $rows[1]['capacity']==='unspecified','Keep duplicate category separate; do not infer capacity');
+    $assert($rows[1]['weekday_total']==='82.00' && $rows[1]['weekend_total']==='86.00' && $rows[0]['capacity']==='single' && $rows[1]['capacity']==='double' && $rows[1]['capacity_source']==='inferred_rate_pair','Classify comparable near-double rates automatically');
+    $classify=static fn(array $items):array=>llama_research_rates_screenshot_validate($context,['rows'=>$items])['rows'];
+    $tent=$classify([array_replace($base,['target'=>'Tent Only Nonelectric','base'=>'37']),array_replace($higher,['target'=>'Tent Only Nonelectric','base'=>'72'])]);
+    $assert(array_column($tent,'capacity')===['single','double'],'Tent only near-double rates');
+    $different=$classify([$base,array_replace($higher,['base'=>'60','weekend'=>'2','holiday'=>'2'])]);
+    $assert(array_column($different,'capacity')===['single','unspecified'],'Lower comparable rate is single; uncertain higher rate remains unresolved');
+    $assert($different[1]['capacity_source']==='unresolved','Ambiguous rate flagged');
+    foreach ([
+        [$base,array_replace($higher,['target'=>'Standard Electric'])],
+        [$base,array_replace($higher,['start'=>'2028-01-01','end'=>'2028-12-31'])],
+        [$base,array_replace($higher,['unit'=>'day'])],
+        [$base,$higher,array_replace($higher,['base'=>'120'])],
+        [$base,array_replace($higher,['capacity'=>'single'])],
+    ] as $pair) {
+        $classified=$classify($pair);
+        $assert(!in_array('inferred_rate_pair',array_column($classified,'capacity_source'),true),'Do not infer from incomparable or conflicting rates');
+    }
+    $explicit=$classify([array_replace($base,['target'=>'Single Standard Nonelectric','capacity'=>'single']),$higher]);
+    $assert($explicit[0]['capacity_source']==='published' && $explicit[1]['capacity']==='double','Respect explicit single label and classify comparable double');
+    $group=$classify([array_replace($base,['target'=>'Group Nonelectric','base'=>'150'])]);
+    $assert($group[0]['capacity']==='group' && $group[0]['capacity_source']==='published','Explicit group remains group');
+    $contradict=$classify([$base,array_replace($higher,['weekend'=>'0','weekend_mode'=>'total'])]);
+    $assert($contradict[1]['capacity']==='unspecified','Contradictory weekend prices prevent double inference');
     $assert($rows[2]['holiday_block']==='three_night_weekend' && $rows[2]['effective_through']==='2050-12-31','Keep structured holiday policy');
     $assert($rows[3]['weekend_total']===null && $rows[3]['holiday_total']==='42.00','Distinguish absent and zero surcharges');
     $assert(!array_filter($rows,static fn($r)=>empty($r['needs_review'])),'All image-derived rows require review');
