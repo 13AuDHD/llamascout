@@ -347,7 +347,30 @@ button.place-campsite-row[data-campsite-id] {
 .place-campsite-cell-signal .cell-bar:nth-child(3) {height:10px;}
 .place-campsite-cell-signal .cell-bar:nth-child(4) {height:13px;}
 .place-campsite-cell-signal .cell-bar:nth-child(5) {height:16px;}
-.place-campsite-cell-signal.is-none {color:#d97878; --cell-active-color:currentColor;}
+/* A crossed-out red signal means no or unreliable service, not Unknown.
+   Preserve fractional bar fill and the existing compact footprint. */
+.place-campsite-cell-signal.is-none {
+    position:relative;
+    color:#ef4444;
+    --cell-active-color:currentColor;
+    border-color:color-mix(in srgb,currentColor 70%,var(--border));
+}
+.place-campsite-cell-signal.is-none .cell-bar {
+    background:color-mix(in srgb,currentColor var(--cell-fill,0%),color-mix(in srgb,currentColor 65%,transparent));
+}
+.place-campsite-cell-signal.is-none::after {
+    content:"";
+    position:absolute;
+    top:50%;
+    left:50%;
+    width:29px;
+    height:2.5px;
+    border-radius:2px;
+    background:currentColor;
+    box-shadow:0 0 0 1px var(--background);
+    transform:translate(-50%,-50%) rotate(-38deg);
+    pointer-events:none;
+}
 
 
 

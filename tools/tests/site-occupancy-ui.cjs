@@ -60,6 +60,27 @@ const css=read('css/site/features/place-campsites.css');
 assert.doesNotMatch(css,/\.place-campsite-detail\.is-closed|\.place-campsite-occupancy/);
 assert.match(css,/\.place-campsite-closure-notice\s*\{/);
 
+// Signal warning is reserved for reported ratings 0–1, not missing data.
+const signalStart=src.indexOf('    const cellSignal = ');
+const signalEnd=src.indexOf('    const clean = ',signalStart);
+assert.ok(signalStart>=0&&signalEnd>signalStart);
+w.eval("(()=>{let hasCompleteAccess=true;const escapeHtml=v=>{const node=document.createElement('div');node.textContent=v??'';return node.innerHTML;};"+src.slice(signalStart,signalEnd)+"window.signal=cellSignal;window.signalAccess=v=>hasCompleteAccess=v;})()");
+for(const [value,warning,label] of [
+    [0,true,/No cell service/],[0.5,true,/Limited or unreliable/],[1,true,/Limited or unreliable/],
+    [1.1,false,/Overall cell service/],[2,false,/Overall cell service/],[5,false,/Overall cell service/],
+    [null,false,/not reported/],['',false,/not reported/],['unknown',false,/not reported/]
+]){
+    main.innerHTML=w.signal(value);
+    const icon=main.querySelector('.place-campsite-cell-signal');
+    assert.equal(icon.classList.contains('is-none'),warning);
+    assert.equal(icon.querySelectorAll('.cell-bar').length,5);
+    assert.match(icon.getAttribute('aria-label'),label);
+    assert.equal(icon.getAttribute('title'),icon.getAttribute('aria-label'));
+}
+w.signalAccess(false);assert.equal(w.signal(0),'','Keep existing Complete Access boundary');
+assert.match(css,/\.place-campsite-cell-signal\.is-none\s*\{[^}]*color:#ef4444/);
+assert.match(css,/\.place-campsite-cell-signal\.is-none::after\s*\{[^}]*rotate\(-38deg\)/,'Only no/limited service gets the diagonal strike');
+
 // Compact utility indicators remain tri-state and do not replace badges.
 const utilityStart=src.indexOf('    const yesNo = ');
 const utilityEnd=src.indexOf('    const smartCase = ',utilityStart);
