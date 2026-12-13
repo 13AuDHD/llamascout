@@ -207,6 +207,11 @@ const namedEntries=orderCalendar([],[
 assert.equal(Array.from(namedEntries,e=>e.date).join(','),'2027-12-31,2028-11-23','Named holidays sort by next actual occurrence, including observed cross-year date');
 has(controller,'data-calendar-event=', 'Manage Holidays includes shared named choices');
 has(browser,'calendar_event:id,calendar_observed:field', 'Save stable event reference instead of static date');
+has(controller,'id="cpr-rule-holiday-block"', 'Conditional holiday block uses existing rule editor');
+has(browser,"$('rule-holiday-block').value = rule?.holiday_block || ''", 'Restore selected block on edit');
+has(browser,'holiday_block:holidayBlock','Save selected conditional block');
+has(browser,'require_together:Boolean(holidayBlock)', 'Conditional block requires all nights');
+has(browser,"effective_through:$('rule-effective-through').value",'Save optional expiration');
 console.log('PASS: combined chronological seasons and holidays, management controls and removed preview');
 
 
