@@ -922,9 +922,13 @@ function llama_location_local_settlement(PDO $db,array $context): ?array {
         if (!llama_postal_valid_city($name,$context)) continue;
         $distance=location_haversine_meters($lat,$lon,(float)$row['latitude'],(float)$row['longitude']);
         if ($distance>$radius) continue;
-        // Reference snapshots contain named cities/towns/villages, but not
-        // settlement class or population. Rank by exact distance, then ID.
-        $score=[$distance,(string)$row['osm_type'],(int)$row['osm_id']];
+        // The existing Place resolver prefers useful population centers
+        // when candidates are close. Local OSM snapshots omit population
+        // and settlement class; use the postal-area population as a small
+        // ranking hint, not a municipal boundary or address assertion.
+        $population=llama_postal_locality_population($state,$name);
+        $bonus=$population!==null && $population>0?min(3000,log10(max(10,$population))*600):0;
+        $score=[$distance-$bonus,$distance,(string)$row['osm_type'],(int)$row['osm_id']];
         if ($bestScore===null || $score<$bestScore) {
             $bestScore=$score;
             $best=['name'=>$name,'distance_meters'=>round($distance,1),'lookup'=>'osm_locality','source'=>'OpenStreetMap','region'=>$region];
