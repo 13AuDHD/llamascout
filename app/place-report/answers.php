@@ -17,6 +17,20 @@ function llama_place_report_site_use_value(string $value): string
     };
 }
 
+/** A positive overnight classification or a finite stay allowance supplies a
+ * default permission, not evidence of unrestricted camping or a permit waiver.
+ * Explicit local permission answers take precedence. */
+function llama_place_report_overnight_default(array $values): ?string
+{
+    $use=llama_place_report_site_use_value((string)($values['site_type_of_use']??''));
+    if (in_array($use,['OVERNIGHT','DAY-USE AND OVERNIGHT'],true)) return '1';
+    if ($use==='DAY-USE') return '0';
+    if ($use==='MANAGEMENT') return null;
+    $limit=$values['stay_limit_days']??null;
+    if (is_scalar($limit)&&preg_match('/^[1-9][0-9]*(?: nights?)?$/D',(string)$limit)) return '1';
+    return null;
+}
+
 /** Normalize only unambiguous capacity spellings from official or legacy records.
  * Capacity is not equipment type, maximum occupants or number of vehicles.
  * Leave unrecognized values intact so new submissions still reject them.
