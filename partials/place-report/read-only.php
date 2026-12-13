@@ -138,7 +138,7 @@ if ($placeReportReadMode === 'scout-report') {
     $publicReportGroups['basic'][1] = [
         'name',
         'type',
-        ...array_diff($publicReportGroups['basic'][1], ['name', 'type', 'description']),
+        ...array_diff($publicReportGroups['basic'][1], ['name', 'type', 'activities', 'description']),
         'activities',
         'description',
     ];
@@ -1120,6 +1120,8 @@ foreach (
                 $placeReportData
             );
             $officialContact = $contactPresentation['items'];
+            $publishedFees = $officialContact['Published Fees'] ?? null;
+            unset($officialContact['Published Fees']);
 
             ?>
             <div class="scout-report-grid scout-report-basic-grid">
@@ -1168,6 +1170,15 @@ foreach (
                     </div>
                 <?php endforeach; ?>
                 <?php foreach ($publicReportGroups['basic'][1] as $key): ?>
+                    <?php if ($key === 'description' && !empty($publishedFees['value'])): ?>
+                        <div class="scout-report-item scout-report-value-item scout-report-item-wide scout-report-long-text" data-published-fees>
+                            <div class="scout-report-value-content">
+                                <span>Published Fees</span>
+                                <strong><?= nl2br($e($publishedFees['value']), false) ?></strong>
+                            </div>
+                            <?= llama_icon($publishedFees['icon'], ['class' => 'scout-report-value-icon']) ?>
+                        </div>
+                    <?php endif; ?>
                     <?php
                     if (!in_array($key, [
                         'name', 'type', 'contact_mailing_address', 'contact_phone', 'contact_email',
