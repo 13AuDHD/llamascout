@@ -2251,7 +2251,6 @@
         $('rule-effective-through').value = rule?.effective_through || '';
         for (const day of $('rule-weekdays').querySelectorAll('input')) day.checked = Boolean(rule?.weekdays.includes(Number(day.value)));
         $('rule-minimum').value = rule?.minimum_nights ?? '';
-        $('rule-maximum').value = rule?.maximum_nights ?? '';
         $('rule-recurring').checked = Boolean(rule?.period?.recurring);
         $('rule-start').value = rule?.period?.start || '';
         $('rule-end').value = rule?.period?.end || '';
@@ -2341,7 +2340,6 @@
             effective_from:$('rule-effective-from').value,
             effective_through:$('rule-effective-through').value,
             minimum_nights:$('rule-minimum').value===''?null:Number($('rule-minimum').value),
-            maximum_nights:$('rule-maximum').value===''?null:Number($('rule-maximum').value),
             overrides:chosenOptions($('rule-overrides')),
             notes:$('rule-notes').value,source_url:$('rule-source').value.trim(),verified_on:$('rule-verified').value
         };
