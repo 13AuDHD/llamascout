@@ -685,11 +685,18 @@ $inlinePhotoPermissions = $inline
 
             <?php
             $bulkAddressCredit = false;
+            $nearbyCommunity = null;
             try {
-                $addressCreditStmt = db()->prepare('SELECT applied_fields FROM resource_address_enrichment WHERE resource_id=?');
-                $addressCreditStmt->execute([$resourceId]);
-                $addressCredit = json_decode((string)$addressCreditStmt->fetchColumn(), true);
+                $addressCreditStmt = db()->prepare('SELECT applied_fields,candidate FROM resource_address_enrichment WHERE resource_id=? AND latitude=? AND longitude=?');
+                $addressCreditStmt->execute([$resourceId,$resource['latitude'],$resource['longitude']]);
+                $addressRow=$addressCreditStmt->fetch(PDO::FETCH_ASSOC);
+                $addressCredit = json_decode((string)($addressRow['applied_fields'] ?? ''), true);
                 $bulkAddressCredit = is_array($addressCredit) && count($addressCredit)>0;
+                $lookup=json_decode((string)($addressRow['candidate'] ?? ''),true);
+                $town=$lookup['nearby_town'] ?? null;
+                if (!$isFacility && trim((string)($resource['city'] ?? ''))==='' && is_array($town)
+                    && is_string($town['name'] ?? null) && trim($town['name'])!=='' && is_numeric($town['distance_meters'] ?? null)
+                    && (float)$town['distance_meters']>=0 && (float)$town['distance_meters']<=50000) $nearbyCommunity=$town;
             } catch (PDOException $exception) {
                 // Optional migration; existing Resources still render.
             }
@@ -702,6 +709,13 @@ $inlinePhotoPermissions = $inline
                     ENT_QUOTES,
                     'UTF-8'
                 ) ?><?php if ($bulkAddressCredit): ?> <small>Coordinate-derived address (approximate): <a href="https://www.geoapify.com/">Geoapify</a> / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small><?php endif; ?></dd>
+            </div>
+            <?php endif; ?>
+
+            <?php if ($nearbyCommunity !== null): ?>
+            <div>
+                <dt>Nearby community</dt>
+                <dd><?= htmlspecialchars($nearbyCommunity['name'], ENT_QUOTES, 'UTF-8') ?> · <?= number_format($nearbyCommunity['distance_meters']/1609.344,1) ?> mi straight-line <small>Approximate; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small></dd>
             </div>
             <?php endif; ?>
 
