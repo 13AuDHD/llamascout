@@ -308,6 +308,7 @@ function llama_reservation_period_occurrence(array $period, string $night): arra
     if (!llama_pricing_in_period($period, $night)) {
         throw new InvalidArgumentException('Night is outside the required date block.');
     }
+    if (isset($period['calendar_event'])) return llama_calendar_named_occurrence($period,$night);
     if (empty($period['recurring'])) return [$period['start'], $period['end']];
     $year = (int) substr($night, 0, 4);
     $wrap = $period['start'] > $period['end'];
