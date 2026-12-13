@@ -201,7 +201,7 @@ function llama_research_rates_ai_site_count(PDO $db,int $placeId): int
 
 function llama_research_rates_ai_run(PDO &$db,int $placeId,int $actor,array $context): string
 {
-    if (($context['id']??0)!==$placeId || empty($context['rates_ai']) || !$context['sources']) throw new InvalidArgumentException('No saved rate evidence.');
+    if (($context['id']??0)!==$placeId || empty($context['rates_ai']) || (empty($context['sources']) && empty($context['screenshot_images']))) throw new InvalidArgumentException('No saved rate evidence or screenshots.');
     $id=llama_research_run_start($db,$placeId,$actor,'local',$context,'gpt-6-luna-rates');
     try {
         $result=llama_research_pilot_run($db,$context,false);
