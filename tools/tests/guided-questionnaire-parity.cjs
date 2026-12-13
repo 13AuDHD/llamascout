@@ -55,6 +55,20 @@ const fixtures = {place:renderFixture('place'),site:renderFixture('site')};
         const mode = root.querySelector('[data-precise-mode]');
         const input = root.querySelector('[data-precise-value]');
         assert.equal(mode.options[0].textContent,key.startsWith('nearest_')?'Miles':key==='stay_limit_days'?'Days':'Time');
+        if (key==='stay_limit_days') {
+            const number=root.querySelector('[data-precise-number]');
+            assert.equal(number.nextElementSibling,mode);
+            input.value='14';assert.equal(number.value,'14');assert.equal(mode.value,'');
+            mode.value='__nights_unit__';mode.dispatchEvent(new w.Event('change',{bubbles:true}));
+            assert.equal(input.value,'14 nights');assert.equal(number.value,'14');assert.equal(number.type,'number');
+            number.value='21';number.dispatchEvent(new w.Event('input',{bubbles:true}));
+            assert.equal(input.value,'21 nights');
+            assert.equal(new w.FormData(input.closest('form')).get('stay_limit_days'),'21 nights');
+            input.value='permit-limit';assert.ok(number.hidden);assert.equal(input.value,'permit-limit');
+            input.value='7 nights';assert.equal(number.value,'7');assert.equal(mode.value,'__nights_unit__');
+            mode.value='';mode.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(input.value,'7');
+            continue;
+        }
         assert.equal(input.nextElementSibling,mode,'Input is first, dropdown immediately to its right');
         assert.equal(root.querySelector('small'),null);
         if (mode.options.length>1) {
