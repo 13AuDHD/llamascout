@@ -56,7 +56,10 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         // More nights than the reported days necessarily exceeds that limit;
         // an equal or shorter stay is not proof of compliance (day counting,
         // previous visits and rolling windows may differ by provider).
-        if ((is_int($stayLimit)||is_string($stayLimit))
+        if (is_string($stayLimit)&&preg_match('/^([1-9][0-9]*) nights?$/D',$stayLimit,$nightLimit)) {
+            $limit=(int)$nightLimit[1];
+            if ($count>$limit) $blocked['stay-limit-nights-'.$limit]='The stay exceeds a reported '.$limit.'-night stay limit.';
+        } elseif ((is_int($stayLimit)||is_string($stayLimit))
             && preg_match('/^[1-9][0-9]{0,3}$/D',(string)$stayLimit)) {
             $limit=(int)$stayLimit;
             if ($count>$limit) $blocked['stay-limit-'.$limit]='The stay exceeds a reported '.$limit.'-day stay limit.';
@@ -81,7 +84,6 @@ function llama_stay_estimate(array $doc,array $site,string $arrival,string $depa
         if (empty($doc['invalid']) && !empty($doc['reservation_rules'])) {
             $rules=llama_reservation_rules_for_night($doc,$siteId,$season,$date,$arrival);
             if (($rules['minimum_nights']??0)>$count) $blocked['minimum']='The stay is shorter than a published minimum stay requirement.';
-            if (isset($rules['maximum_nights'])&&$count>$rules['maximum_nights']) $blocked['maximum']='The stay exceeds a published maximum stay requirement.';
             $blocked += llama_reservation_missing_blocks($rules['active'],$doc['holidays']??[],$date,$arrival,$departure);
         }
         $approved=$values['discounts_available']??[];
