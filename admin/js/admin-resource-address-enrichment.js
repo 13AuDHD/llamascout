@@ -6,7 +6,8 @@
     const status = root.querySelector('[data-address-status]');
     const missing = document.querySelector('[data-city-missing]');
     const total = Number(root.dataset.total || 0);
-    let running = false, pending = false, timer = null, cursor = 0;
+    let running = false, pending = false, completed = false, timer = null, cursor = 0;
+    let remaining = total;
     let checked = 0, cities = 0, zips = 0, unresolved = 0;
     function controls() {
         button.disabled = pending && !running;
@@ -34,11 +35,12 @@
             });
             const result = await response.json();
             if (!response.ok || !result.ok) throw new Error(result.error || 'City completion failed.');
-            if (result.done) { stop('Complete. ' + progress() + ' Reload to view the remaining records.'); return; }
+            if (result.done) { completed = true; stop('Complete. ' + progress() + ' Reload to view the remaining records.'); return; }
             if (!Number.isSafeInteger(result.next_id) || result.next_id <= cursor || result.requests !== 0) throw new Error('Unexpected completion result; stopped.');
             cursor = result.next_id;
             checked += result.processed; cities += result.cities_saved; zips += result.zip_saved; unresolved += result.unresolved;
-            if (missing) missing.textContent = Math.max(0,total-cities).toLocaleString() + ' Resources missing a city.';
+            remaining = Math.max(0,remaining-result.cities_saved);
+            if (missing) missing.textContent = remaining.toLocaleString() + ' Resources missing a city.';
             status.textContent = progress();
             if (!running) { stop('Paused. ' + progress()); return; }
             timer = setTimeout(step,150);
@@ -48,6 +50,7 @@
     button.addEventListener('click',()=>{
         if (running) { stop(pending?'Pausing after current batch…':'Paused. '+progress()); return; }
         if (pending) return;
+        if (completed) { cursor = checked = cities = zips = unresolved = 0; completed = false; }
         running = true;
         // Resume a paused pass; restart after a completed pass or reload.
         controls(); step();
