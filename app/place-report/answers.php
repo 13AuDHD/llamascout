@@ -187,6 +187,9 @@ function llama_place_report_parse_answer(array $field, mixed $raw): array
     } elseif (($field['precise_control'] ?? '') === 'time') {
         $value = llama_place_report_clock_value($field,$text);
         if ($value === null) $invalid('Enter a valid time or choose an available answer.');
+    } elseif ($key==='stay_limit_days'&&preg_match('/^([1-9][0-9]{0,5}) nights?$/D',$text,$night)) {
+        if ((int)$night[1]>100000) $invalid('Enter a number within the allowed range.');
+        $value=$night[1].' nights';
     } elseif (($field['precise_control'] ?? '') === 'number'
         && llama_place_report_precise_legacy_value($field,$text)
         && !is_numeric(llama_place_report_precise_form_value($field,$text))) {
