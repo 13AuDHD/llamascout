@@ -554,7 +554,16 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $plan['saveable']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
             &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']===''
             &&($plan['eligible_matched']||$plan['eligible_uncertain']);
-        $plan['ready']=$plan['ready']&&$plan['saveable'];
+        // Uncertain candidates and already-priced Sites do not prevent
+        // publishing the remaining definite matches. Overlap still does.
+        $plan['ready']=$plan['saveable']&&$plan['eligible_matched']&&!$plan['overlap'];
+        if (!$plan['saveable']&&$plan['reason']==='') {
+            if (!empty($doc['invalid'])) $plan['reason']='Existing pricing document needs review.';
+            elseif (($doc['profile']['mode']??'')!=='detailed') $plan['reason']='Set the pricing method to Detailed in Rates & Closures.';
+            elseif (($doc['profile']['fee_status']??null)==='unknown') $plan['reason']='Set the camping fee classification in Rates & Closures before saving.';
+            elseif ($plan['existing']) $plan['reason']='All candidate Sites already have protected pricing.';
+            else $plan['reason']='No matching listed overnight Sites. Check the Site category and capacity.';
+        }
         foreach ($plan['matched'] as $id) $covered[$id]=true;
         if ($plan['ready']) $ready[]=$i;
     }
@@ -786,7 +795,7 @@ function llama_research_screenshot_setup_document(array $doc,array $plan,array $
     return ['document'=>llama_pricing_validate($doc),'holidays'=>$holidayCount,'rules'=>$ruleCount];
 }
 
-function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $seasonKeys,array $events,array $rules,array $ruleEvents,bool $confirmHolidayImpact,string $stayIndex='',bool $confirmStay=false): array
+function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $seasonKeys,array $events,array $rules,array $ruleEvents,bool $confirmHolidayImpact,string $stayIndex='',bool $confirmStay=false,string $confirmedRateVersion=''): array
 {
     require_once __DIR__.'/admin-campsite-pricing.php';
     if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{32}$/D',$runId)||!preg_match('/^[a-f0-9]{64}$/D',$version)||$db->inTransaction()
@@ -805,6 +814,12 @@ function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runI
         $stayAnswer=llama_place_report_current_place_answers($db,$placeId)['stay_limit_days']??[];
         $plan=llama_research_screenshot_setup_plan($run['result']['rate_screenshot_draft'],$seasons,$doc,$stayAnswer);
         if ($plan['blocked']||!hash_equals($plan['version'],$version)) throw new InvalidArgumentException('Calendar or pricing changed. Reload the review.');
+        $rateBefore=null;
+        if ($confirmedRateVersion!=='') {
+            $lock=$db->prepare('SELECT id FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');$lock->execute([$placeId]);$lock->fetchAll(PDO::FETCH_COLUMN);
+            $rateBefore=llama_research_screenshot_match_preview($db,$placeId,$run['result']['rate_screenshot_draft']);
+            if (!hash_equals($rateBefore['version'],$confirmedRateVersion)) throw new InvalidArgumentException('Rate or Site matches changed. Reload the review.');
+        }
         $batch=llama_research_screenshot_setup_document($doc,$plan,$events,$rules,$ruleEvents,$confirmHolidayImpact);
         $added=[];
         foreach (array_unique($seasonKeys) as $key) {
@@ -825,11 +840,35 @@ function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runI
                 $stayChanged=true;
             }
         }
-        if (!$added&&!$batch['holidays']&&!$batch['rules']&&!$stayChanged) throw new InvalidArgumentException('Nothing new to save.');
+        $savedRates=0;
+        if ($rateBefore!==null) {
+            $draft=$run['result']['rate_screenshot_draft'];
+            $fresh=llama_research_screenshot_match_preview($db,$placeId,$draft);
+            $selected=[];$choices=[];
+            foreach ($fresh['ready_rows'] as $i) {
+                $match=$fresh['rows'][$i];
+                // Only save definite Site groups visible before approval;
+                // new or changed assignments remain for manual review.
+                if ($match['matched']!==($rateBefore['rows'][$i]['matched']??[])) continue;
+                $row=$draft[$i];
+                $selected[]=(string)$i;
+                $choices[$i]=['matched'=>'1','weekday'=>(string)$row['weekday_total'],
+                    'weekend'=>(string)($row['weekend_total']??''),'holiday'=>(string)($row['holiday_total']??'')];
+            }
+            if ($selected) {
+                $current=llama_pricing_document($db,['id'=>$placeId]);
+                $rates=llama_research_screenshot_rate_batch($current,$draft,$fresh,$selected,$choices,$runId);
+                admin_cpr_insert_research_document($db,$placeId,$rates['document'],$rates['added_rows']);
+                $savedRates=count($rates['applied']);
+                admin_users_audit($db,$actor,null,'research_scout.screenshot_rates_applied','Published confirmed screenshot nightly rates with calendar setup.',
+                    ['place_id'=>$placeId,'run_id'=>$runId,'rows'=>$rates['applied']]);
+            }
+        }
+        if (!$added&&!$batch['holidays']&&!$batch['rules']&&!$stayChanged&&!$savedRates) throw new InvalidArgumentException('Nothing new to save. Review the rate matches below.');
         admin_users_audit($db,$actor,null,'research_scout.screenshot_calendar_rules_applied','Saved reviewed screenshot seasons, holidays and reservation requirements.',
             ['place_id'=>$placeId,'run_id'=>$runId,'season_ids'=>$added,'holidays'=>$batch['holidays'],'rules'=>$batch['rules'],'stay_limit_updated'=>$stayChanged]);
         $db->commit();
-        return ['seasons'=>count($added),'holidays'=>$batch['holidays'],'rules'=>$batch['rules'],'stay_limit_updated'=>$stayChanged];
+        return ['seasons'=>count($added),'holidays'=>$batch['holidays'],'rules'=>$batch['rules'],'stay_limit_updated'=>$stayChanged,'rate_rows'=>$savedRates];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;

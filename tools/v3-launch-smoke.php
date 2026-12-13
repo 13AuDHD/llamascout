@@ -2191,6 +2191,21 @@ $check('Screenshot rate drafts preserve duplicate categories and explicit reserv
     $assert(str_contains($page,'multipart/form-data') && str_contains($page,'name="screenshots[]"') && str_contains($page,'rate_screenshot_draft'),'Existing upload and results page wired');
 });
 
+$check('Overnight permission defaults from existing Site use and finite stay limits', static function () use ($assert):void {
+    foreach ([
+        [['site_type_of_use'=>'OVERNIGHT'],'1'],
+        [['site_type_of_use'=>'DAY-USE AND OVERNIGHT'],'1'],
+        [['site_type_of_use'=>'DAY-USE','stay_limit_days'=>'14 nights'],'0'],
+        [['site_type_of_use'=>'MANAGEMENT','stay_limit_days'=>14],null],
+        [['stay_limit_days'=>'14 nights'],'1'],
+        [['stay_limit_days'=>14],'1'],
+        [['stay_limit_days'=>'permit-limit'],null],
+        [[],null],
+    ] as [$values,$expected]) $assert(llama_place_report_overnight_default($values)===$expected,'Correct overnight default');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $assert(str_contains($page,'confirm_rates_with_setup')&&str_contains($page,'#screenshot-rate-review')&&str_contains($page,'nightly rate groups saved'),'Rate save continuation is explicit');
+});
+
 $check('Screenshot drafts match existing listed Site capacity and provider category without writing rates', static function () use ($assert):void {
     require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
     $base=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'single','capacity_source'=>'inferred_rate_pair',
@@ -2217,7 +2232,7 @@ $check('Screenshot drafts match existing listed Site capacity and provider categ
     $doc=llama_pricing_validate($doc);
     $plan=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
     $assert($plan['rows'][0]['matched']===[1,12] && $plan['rows'][0]['uncertain']===[7,11],'Exact category and capacity match, missing details remain uncertain');
-    $assert($plan['rows'][0]['existing']===[12]&&!$plan['rows'][0]['ready'],'Protect existing Site rates');
+    $assert($plan['rows'][0]['existing']===[12]&&$plan['rows'][0]['ready']&&$plan['rows'][0]['eligible_matched']===[1],'Protect existing Site rates without blocking definite unpriced matches');
     $assert($plan['rows'][1]['matched']===[2] && $plan['rows'][2]['matched']===[3],'Double and tent-only rates remain separate');
     $assert($plan['rows'][3]['capacity']==='single' && $plan['rows'][3]['capacity_source']==='inventory' && $plan['rows'][3]['matched']===[4],'Lone walk-to rate uses homogeneous known inventory');
     $assert($plan['rows'][4]['matched']===[5],'Group overnight only, never group picnic');

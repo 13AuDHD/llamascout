@@ -42,9 +42,9 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply
         try {
             foreach (['seasons','events','rules','rule_events'] as $key) if (!is_array($_POST[$key]??[])) throw new InvalidArgumentException('Invalid review selection.');
             $applied=llama_research_screenshot_setup_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['setup_version'],
-                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1');
-            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved.'.($applied['stay_limit_updated']?' Questionnaire Stay limit updated.':'').' Review the refreshed rate matches below.'];
-            header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1',true,303);exit;
+                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1',($_POST['confirm_rates_with_setup']??'')==='1'?(string)($_POST['setup_rate_version']??''):'');
+            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved.'.($applied['stay_limit_updated']?' Questionnaire Stay limit updated.':'').' '.$applied['rate_rows'].' nightly rate groups saved. Review any remaining rates below.'];
+            header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1#screenshot-rate-review',true,303);exit;
         } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
         catch (Throwable $e) { $error='Calendar or rule import failed. No partial changes were published. Reload to review.'; }
     }
@@ -210,14 +210,26 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                                 <?php endforeach; ?>
                                 <p>Transaction reservation limits and other unsupported restrictions remain in the extracted draft for manual review.</p>
                                 <p><label><input type="checkbox" name="confirm_setup" value="1" required> I verified the operating schedule, holiday dates and Place-wide scope of the selected rules.</label></p>
+                                <?php if ($matchPlan!==null&&$matchPlan['rows']): ?>
+                                    <h4>Nightly prices</h4>
+                                    <?php foreach ($matchPlan['rows'] as $index=>$match): $rate=$draft[$index]; ?>
+                                        <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: $<?= moderation_e($rate['weekday_total']??'Not reported') ?> / $<?= moderation_e($rate['weekend_total']??'Not reported') ?> / $<?= moderation_e($rate['holiday_total']??'Not reported') ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)</p>
+                                    <?php endforeach; ?>
+                                    <input type="hidden" name="setup_rate_version" value="<?= moderation_e($matchPlan['version']) ?>">
+                                    <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save the displayed nightly rates to their confirmed Site matches after creating the selected seasons. Leave uncertain, overlapping and previously priced Sites unchanged. Blank weekend or holiday totals use the existing pricing fallback.</label></p>
+                                <?php endif; ?>
                                 <input type="hidden" name="form_complete" value="1">
-                                <button type="submit" class="admin-button">Save selected seasons, holidays &amp; rules</button>
+                                <button type="submit" class="admin-button">Save selected calendar, rules &amp; confirmed prices</button>
                             </form>
                         </section>
                     <?php endif; ?>
+                    <h3 id="screenshot-rate-review">Step 2: Review &amp; save nightly prices</h3>
+                    <p>Calendar and rule selections do not save prices. The extracted rates remain in this saved draft; no new AI request is needed.</p>
+                    <?php if (!array_filter($draft,static fn($r)=>($r['kind']??'')==='rate')): ?><p role="alert">No rate rows were extracted from these screenshots. Check the saved draft before submitting another image.</p><?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
-                        <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows matched for review</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
-                        <?php if ($matchPlan['invalid_pricing']): ?><p>Existing pricing must be reviewed or changed to Detailed before applying rates.</p><?php endif; ?>
+                        <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows with confirmed matches ready to save</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
+                        <?php if ($matchPlan['invalid_pricing']): ?><p>Existing pricing must be reviewed or changed to Detailed before applying rates. <a href="/campsite-pricing.php?place_id=<?= $placeId ?>" target="_blank" rel="noopener">Open Rates &amp; Closures</a></p><?php endif; ?>
+                        <?php if ($matchPlan['rows']&&!array_filter($matchPlan['rows'],static fn($r)=>$r['saveable'])): ?><p role="alert">No price rows can be saved yet. See the reason beneath each extracted rate. <a href="/campsite-pricing.php?place_id=<?= $placeId ?>" target="_blank" rel="noopener">Open Rates &amp; Closures</a>, then reload this saved review.</p><?php endif; ?>
                         <?php if ($matchPlan['unmatched']): ?><details><summary>Sites without a definite rate match</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$matchPlan['unmatched']))) ?></p></details><?php endif; ?>
                     <?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
