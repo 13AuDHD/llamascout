@@ -23,9 +23,10 @@ function llama_resource_address_city_missing(string $alias='r'): string {
 }
 
 /** Share the queue eligibility with the Admin pending count. */
-function llama_resource_address_pending(string $alias='r',string $lookup='e'): string {
+function llama_resource_address_pending(string $alias='r',string $lookup='e',bool $citiesOnly=false): string {
     return "($lookup.resource_id IS NULL OR $lookup.status='pending' OR $lookup.latitude<>$alias.latitude OR $lookup.longitude<>$alias.longitude OR ("
-        .llama_resource_address_city_missing($alias)." AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT($lookup.candidate,'$.city_policy_v3')),'')<>'true'))";
+        .llama_resource_address_city_missing($alias)." AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT($lookup.candidate,'$.city_policy_v3')),'')<>'true')"
+        .($citiesOnly?'':" OR JSON_UNQUOTE(JSON_EXTRACT($lookup.candidate,'$.city_only_first'))='true'").")";
 }
 
 function llama_resource_address_candidate(array $r,array $raw): array {
@@ -163,7 +164,7 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
         $sql="SELECT r.*,e.candidate AS lookup_candidate,e.status AS lookup_status,e.latitude AS lookup_lat,e.longitude AS lookup_lon,e.applied_fields AS lookup_applied
             FROM resources r LEFT JOIN resource_address_enrichment e ON e.resource_id=r.id
             WHERE r.is_active=1 AND r.parent_place_id IS NULL AND ".($citiesOnly?llama_resource_address_city_missing():llama_resource_address_missing())."
-            AND ".llama_resource_address_pending();
+            AND ".llama_resource_address_pending('r','e',$citiesOnly);
         $params=[];
         if ($state!=='') {$sql.=' AND r.state_region=?';$params[]=$state;}
         $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT 1');$stmt->execute($params);$r=$stmt->fetch(PDO::FETCH_ASSOC);
@@ -172,7 +173,7 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
         $prior=$sameLocation?json_decode((string)$r['lookup_candidate'],true):null;
         $prior=is_array($prior)?$prior:[];
         $needsCity=trim((string)($r['city'] ?? ''))==='';
-        $targetCity=$citiesOnly || ($needsCity && $prior && $r['lookup_status']!=='pending' && empty($prior['city_policy_v3']));
+        $targetCity=$citiesOnly || ($needsCity && $prior && $r['lookup_status']!=='pending' && empty($prior['city_policy_v3']) && empty($prior['city_only_first']));
         $candidate=$targetCity?$prior:[];
         $candidate['automatic']=[];
         // Reuse a saved, geographically compatible city before spending a credit.
@@ -211,15 +212,20 @@ function llama_resource_address_step(PDO $db,string $state='',bool $citiesOnly=f
                 if (!$cityResult['automatic']) $candidate['nearby_town']=llama_resource_nearby_town($db,$r);
             } else {
                 $candidate=llama_resource_address_candidate($r,$data['results'][0] ?? []);
+                if (!empty($prior['city_only_first']) && $r['lookup_status']!=='pending') {
+                    foreach (['city_lookup','nearby_town'] as $key) if (isset($prior[$key])) $candidate[$key]=$prior[$key];
+                }
             }
         }
         $candidate['bulk_policy_v2']=true;
-        $candidate['city_policy_v3']=$targetCity || !$needsCity || isset($candidate['automatic']['city']);
+        $candidate['city_policy_v3']=$targetCity || !$needsCity || isset($candidate['automatic']['city'])
+            || (!empty($prior['city_only_first']) && $r['lookup_status']!=='pending');
+        $candidate['city_only_first']=$targetCity && (!$prior || !empty($prior['city_only_first']));
         $db->beginTransaction();
         $stmt=$db->prepare('SELECT * FROM resources WHERE id=? AND is_active=1 AND parent_place_id IS NULL FOR UPDATE');
         $stmt->execute([$r['id']]);$fresh=$stmt->fetch(PDO::FETCH_ASSOC);
         if (!$fresh || $fresh['latitude']!==$r['latitude'] || $fresh['longitude']!==$r['longitude']
-            || $fresh['state_region']!==$r['state_region'] || $fresh['country_code']!==$r['country_code']) {
+            || $fresh['state_region']!==$r['state_region'] || $fresh['country_code']!==$r['country_code'] || $fresh['county']!==$r['county']) {
             throw new RuntimeException('Resource changed during lookup; resume to retry.');
         }
         $applied=llama_resource_address_apply($db,$fresh,$candidate['automatic']);
