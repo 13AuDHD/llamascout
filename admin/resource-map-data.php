@@ -13,6 +13,7 @@ $ready = llama_osm_resource_ready($db);
 $browserReady = $ready && llama_osm_resource_browser_ready($db);
 $autoRun = false;
 $publicationReady = $ready && llama_osm_publication_ready($db);
+$reviewReady=$publicationReady && llama_osm_publication_review_ready($db);
 $selectedRegions=(array)($_POST['regions'] ?? []);
 $selectedRegion=count($selectedRegions)===1 ? (string)reset($selectedRegions) : 'colorado';
 $publicationRegion = (string)($_POST['publication_region'] ?? $_GET['publication_region'] ?? $_GET['region'] ?? $selectedRegion);
@@ -31,6 +32,10 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         $action = (string)($_POST['action'] ?? '');
         if ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
+        } elseif ($action === 'decide_review') {
+            if (!$reviewReady) throw new RuntimeException('Run 20261213_osm_review_archive.sql first.');
+            $result=llama_osm_publication_review_decide($db,(string)($_POST['review_identity'] ?? ''),(string)($_POST['review_decision'] ?? ''),(int)($adminUser['id'] ?? 0));
+            $notice=$result['disposition']==='published'?'Resource added successfully. It is eligible for address repair.':'Source archived. It will not be offered for publication again.';
         } elseif ($action === 'publish_resources') {
             if (!$publicationReady) throw new RuntimeException('Run the Resource publication SQL migration first.');
             $result = llama_osm_publication_publish($db,$publicationRegion,$publicationCategory,
@@ -108,10 +113,16 @@ $publicationCounts = $publicationReady ? llama_osm_publication_counts($db) : ['p
 $publicationRows = $publicationReady
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
 $reviewRows = [];
+$reviewPage=max(1,min(100000,(int)($_POST['review_page'] ?? $_GET['review_page'] ?? 1)));
+$reviewTotal=0;
 if ($publicationReady) {
-    $reviewStmt=$db->prepare("SELECT osm_type,osm_id,reason,source_snapshot FROM osm_resource_publications WHERE disposition='review'"
-        .($publicationRegion==='held'?'':' AND region=?')." ORDER BY created_at DESC LIMIT 50");
-    $reviewStmt->execute($publicationRegion==='held'?[]:[$publicationRegion]);
+    $reviewWhere=" FROM osm_resource_publications WHERE disposition='review' AND resource_id IS NULL".($publicationRegion==='held'?'':' AND region=?');
+    $reviewParams=$publicationRegion==='held'?[]:[$publicationRegion];
+    $reviewCount=$db->prepare('SELECT COUNT(*)'.$reviewWhere);
+    $reviewCount->execute($reviewParams);$reviewTotal=(int)$reviewCount->fetchColumn();
+    $reviewPage=min($reviewPage,max(1,(int)ceil($reviewTotal/50)));
+    $reviewStmt=$db->prepare('SELECT osm_type,osm_id,region,reason,source_snapshot'.$reviewWhere.' ORDER BY created_at DESC,osm_type,osm_id LIMIT 50 OFFSET '.(($reviewPage-1)*50));
+    $reviewStmt->execute($reviewParams);
     $reviewRows=$reviewStmt->fetchAll(PDO::FETCH_ASSOC);
 }
 $e = static fn($value)=>moderation_e((string)$value);
@@ -242,15 +253,36 @@ require __DIR__ . '/_header.php';
                     <tbody data-cleanup-review-rows></tbody></table></div>
             </details>
         </div>
-        <?php if ($reviewRows): ?>
-            <h3>Held for review</h3>
-            <p>These records were not published. Review links identify the original mapped features; no existing Resource has been changed.</p>
-            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source</th><th>Reason</th></tr></thead><tbody>
-            <?php foreach ($reviewRows as $row): $baseline=json_decode($row['source_snapshot'],true); ?>
-                <tr><td><a href="https://www.openstreetmap.org/<?= $e($row['osm_type']) ?>/<?= (int)$row['osm_id'] ?>" target="_blank" rel="noopener noreferrer"><?= $e($baseline['name'] ?? 'OSM feature') ?></a></td><td><?= $e($row['reason']) ?></td></tr>
+        <section id="held-review">
+            <h3>Held for review (<?= number_format($reviewTotal) ?>)</h3>
+            <p>Add distinct Resources even when another matching service is nearby, or archive an unwanted source so future imports skip it. Neither action changes an existing Resource. Exact source duplicates remain protected.</p>
+            <?php if (!$reviewReady): ?><p>Run <code>20261213_osm_review_archive.sql</code> to enable review actions.</p><?php endif; ?>
+            <?php if ($reviewRows): ?>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source</th><th>Reason</th><th>Action</th></tr></thead><tbody>
+            <?php foreach ($reviewRows as $row): $baseline=json_decode($row['source_snapshot'],true); $identity=$row['osm_type'].'/'.$row['osm_id']; ?>
+                <tr>
+                    <td><a href="https://www.openstreetmap.org/<?= $e($row['osm_type']) ?>/<?= $e($row['osm_id']) ?>" target="_blank" rel="noopener noreferrer"><?= $e($baseline['name'] ?? 'OSM feature') ?></a><br><small><?= $e(llama_osm_resource_states()[$row['region']] ?? $row['region']) ?><?php if (isset($baseline['latitude'],$baseline['longitude'])): ?> · <?= $e($baseline['latitude']) ?>, <?= $e($baseline['longitude']) ?><?php endif; ?></small></td>
+                    <td><?= $e($row['reason']) ?></td>
+                    <td><?php if ($reviewReady): ?>
+                        <form method="post" action="/resource-map-data.php#held-review" data-held-review>
+                            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="action" value="decide_review">
+                            <input type="hidden" name="publication_region" value="<?= $e($publicationRegion) ?>">
+                            <input type="hidden" name="publication_category" value="<?= $e($publicationCategory) ?>">
+                            <input type="hidden" name="review_page" value="<?= $reviewPage ?>">
+                            <input type="hidden" name="review_identity" value="<?= $e($identity) ?>">
+                            <button class="admin-button is-primary" name="review_decision" value="publish">Add Resource</button>
+                            <button class="admin-button is-muted" name="review_decision" value="archive">Archive</button>
+                        </form>
+                    <?php endif; ?></td>
+                </tr>
             <?php endforeach; ?>
             </tbody></table></div>
-        <?php endif; ?>
+            <p>Showing <?= number_format(($reviewPage-1)*50+1) ?> to <?= number_format(min($reviewPage*50,$reviewTotal)) ?> of <?= number_format($reviewTotal) ?>.</p>
+            <?php if ($reviewPage>1): ?><a class="admin-button" href="?publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage-1 ?>#held-review">Previous</a><?php endif; ?>
+            <?php if ($reviewPage*50<$reviewTotal): ?><a class="admin-button" href="?publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
+            <?php else: ?><p>No held sources in this scope.</p><?php endif; ?>
+        </section>
         <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
     <?php endif; ?>
 </section>

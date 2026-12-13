@@ -127,4 +127,31 @@ $add->execute(['arizona','node',3002,'potable_water','Drinking water',34,-112,$d
 $add->execute(['arizona','node',3003,'trash','Legacy dumpster',34.1,-112,$date]);
 $assert(llama_osm_publication_publish($db,'arizona','',[],42,true)===['published'=>2,'review'=>0],'Distinct water fill and bottle refill publish, legacy trash excluded');
 $assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE marker_service_type IN ('water_fill','bottle_refill')")->fetchColumn()===2,'Distinct native water markers');
-echo "PASS: priority publication, native services, unknown facts, duplicate review, source identity and provenance.\n";
+// Review actions: explicit override for distinct adjacent facilities, not
+// exact source identities; archive is durable without touching a Resource.
+$db->exec(file_get_contents($root.'/tools/migrations/20261213_osm_review_archive.sql'));
+$assert(llama_osm_publication_review_ready($db),'Review archive migration detected');
+$add->execute(['arizona','node',3101,'toilet','Men’s Restroom',33,-111,$date]);
+$add->execute(['arizona','node',3102,'toilet','Women’s Restroom',33,-111,$date]);
+$add->execute(['arizona','node',3103,'toilet','Unwanted restroom',33,-111,$date]);
+$out=llama_osm_publication_publish($db,'arizona','toilet',[],42,true);
+$assert($out===['published'=>1,'review'=>2],'Coincident separate toilets held for explicit decision: '.json_encode($out));
+$added=llama_osm_publication_review_decide($db,'node/3102','publish',42);
+$assert($added['disposition']==='published' && $added['resource_id']>0,'Explicit approval adds distinct women’s restroom despite proximity');
+$assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE source_external_id IN ('node/3101','node/3102') AND is_active=1")->fetchColumn()===2,'Both adjacent restrooms stay active');
+$archived=llama_osm_publication_review_decide($db,'node/3103','archive',42);
+$assert($archived===['resource_id'=>null,'disposition'=>'archived'],'Archive is durable source dismissal, not a new native Resource');
+$assert($db->query("SELECT disposition FROM osm_resource_publications WHERE osm_id=3103")->fetchColumn()==='archived','Archive ledger persisted');
+$assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE source_external_id='node/3103'")->fetchColumn()===0,'Archive creates no public record');
+$assert(llama_osm_publication_publish($db,'arizona','toilet',[],42,true)===['published'=>0,'review'=>0],'Reimport cannot republish archived source');
+try {llama_osm_publication_review_decide($db,'node/3103','publish',42);throw new LogicException('Archived source was republished');}
+catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'no longer held'),'Archived review action cannot be replayed');}
+// A legacy native row can exist without its corresponding publication ledger.
+$add->execute(['arizona','node',3104,'toilet','Existing identity',33,-111,$date]);
+$db->exec("UPDATE resources SET source_external_id='node/3104' WHERE source_external_id='node/3101'");
+$assert(llama_osm_publication_publish($db,'arizona','toilet',[],42,true)===['published'=>0,'review'=>1],'Exact existing native identity held');
+try {llama_osm_publication_review_decide($db,'node/3104','publish',42);throw new LogicException('Duplicate identity published');}
+catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'exact OSM identity'),'Explicit approval cannot duplicate exact identity');}
+$db->exec("UPDATE resources SET source_external_id='node/3101' WHERE source_external_id='node/3104'");
+$assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE source_external_id IN ('node/3101','node/3102') AND is_active=1")->fetchColumn()===2,'No existing resource archived or overwritten by review decisions');
+echo "PASS: priority publication, native services, unknown facts, duplicate review, explicit add/archive, source identity and provenance.\n";

@@ -44,14 +44,14 @@ require __DIR__.'/_header.php';
 <div data-batch-progress aria-label="Address repair progress">
     <p><strong data-batch-phase>Ready</strong> <span data-batch-timing></span></p>
     <p data-batch-counts></p>
-    <progress data-batch-bar aria-label="Current batch application progress" max="100" value="0" style="width:100%"></progress>
+    <progress hidden data-batch-bar aria-label="Current batch application progress" max="100" value="0" style="width:100%"></progress>
     <p data-batch-detail></p>
 </div>
 <div data-address-results></div>
 <script type="application/json" data-address-initial><?= json_encode($view,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
 </div>
 <p>Address data: <a href="https://www.geoapify.com/">Geoapify</a> and <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Results are coordinate-derived and may be approximate.</p>
-<script src="/js/admin-resource-address-enrichment.js?v=9" defer></script>
+<script src="/js/admin-resource-address-enrichment.js?v=10" defer></script>
 <?php endif; ?>
 </section>
 <?php require __DIR__.'/_footer.php'; ?>

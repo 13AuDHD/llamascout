@@ -39,9 +39,10 @@ function llama_osm_publication_counts(PDO $db): array
 }
 
 /** One source feature, not one pin per service. Retry only the retired proximity holds. */
-function llama_osm_publication_candidates(PDO $db,string $region,string $category=''): array
+function llama_osm_publication_candidates(PDO $db,string $region,string $category='',?string $reviewIdentity=null): array
 {
     $recover=$region==='held';
+    if ($reviewIdentity!==null && (!$recover || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$reviewIdentity,$identityParts))) throw new InvalidArgumentException('Invalid held source identity.');
     if (!$recover && !isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
     $categories=llama_osm_publication_categories();
     if ($category!=='' && !isset($categories[$category])) throw new InvalidArgumentException('Select a priority service.');
@@ -62,10 +63,16 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
         FROM osm_nearest_services s";
     if ($recover) {
         $sql.=" JOIN osm_resource_publications p ON p.osm_type=s.osm_type AND p.osm_id=s.osm_id AND p.region=s.region
-            WHERE p.disposition='review' AND p.resource_id IS NULL AND p.reason IN
-            ('Nearby Resource or Facility; review possible duplicate.','Nearby Place; review whether this belongs to a Facility.')
-            AND s.service_type IN ($in)";
-        $params=$keys;
+            WHERE p.disposition='review' AND p.resource_id IS NULL";
+        $params=[];
+        if ($reviewIdentity!==null) {
+            $sql.=" AND p.osm_type=? AND p.osm_id=?";
+            $params=[$identityParts[1],$identityParts[2]];
+        } else {
+            $sql.=" AND p.reason IN ('Nearby Resource or Facility; review possible duplicate.','Nearby Place; review whether this belongs to a Facility.')";
+        }
+        $sql.=" AND s.service_type IN ($in)";
+        $params=array_merge($params,$keys);
     } else {
         $sql.=" WHERE s.region=? AND s.service_type IN ($in)
             AND NOT EXISTS (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id)";
@@ -232,4 +239,54 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
     } finally {
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
     }
+}
+
+
+/** Explicit admin decision on one held identity. Overrides proximity only,
+ * never an existing identical identity, stale source, or unsupported service. */
+function llama_osm_publication_review_decide(PDO $db,string $identity,string $action,int $actor): array
+{
+    if ($actor<1 || !in_array($action,['publish','archive'],true)
+        || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$identity,$parts))
+        throw new InvalidArgumentException('Choose a held Resource and a review action.');
+    $lockName='llama-osm-publication-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
+    $lock=$db->prepare('SELECT GET_LOCK(?,0)');
+    $lock->execute([$lockName]);
+    if ((int)$lock->fetchColumn()!==1) throw new RuntimeException('Another publication batch is running.');
+    try {
+        $db->beginTransaction();
+        $q=$db->prepare("SELECT region,source_snapshot FROM osm_resource_publications WHERE osm_type=? AND osm_id=? AND disposition='review' AND resource_id IS NULL FOR UPDATE");
+        $q->execute([$parts[1],$parts[2]]);
+        $held=$q->fetch(PDO::FETCH_ASSOC);
+        if (!$held) throw new RuntimeException('This source is no longer held for review. Reload the page.');
+        $id=null;
+        $baseline=$held['source_snapshot'];
+        if ($action==='publish') {
+            $rows=llama_osm_publication_candidates($db,'held','',$identity);
+            if (count($rows)!==1) throw new RuntimeException('This source is no longer present or eligible in the current imported state. It cannot be published.');
+            $row=$rows[0];
+            $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
+            $existing->execute([$identity]);
+            if ($existing->fetchColumn()) throw new RuntimeException('A Resource already has this exact OSM identity. Use the existing Resource instead.');
+            $id=llama_osm_publication_create($db,$row,$actor);
+            $baseline=json_encode(llama_osm_publication_baseline($row),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        }
+        $write=$db->prepare("UPDATE osm_resource_publications SET disposition=?,resource_id=?,reason=?,source_snapshot=? WHERE osm_type=? AND osm_id=? AND disposition='review' AND resource_id IS NULL");
+        $write->execute([$id?'published':'archived',$id,$id?null:'Archived by admin during source review.',$baseline,$parts[1],$parts[2]]);
+        if ($write->rowCount()!==1) throw new RuntimeException('Review decision changed unexpectedly.');
+        $db->commit();
+        return ['resource_id'=>$id,'disposition'=>$id?'published':'archived'];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    } finally {
+        $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+    }
+}
+
+/** Verify the review migration without disabling other publication functions. */
+function llama_osm_publication_review_ready(PDO $db): bool
+{
+    $row=$db->query("SHOW COLUMNS FROM osm_resource_publications LIKE 'disposition'")->fetch(PDO::FETCH_ASSOC);
+    return $row && str_contains((string)($row['Type'] ?? ''),"'archived'");
 }

@@ -68,6 +68,7 @@ on:
       - 'app/admin-resources.php'
       - 'api/osm-resource-publications.php'
       - 'tools/migrations/20261127_osm_resource_publication.sql'
+      - 'tools/migrations/20261213_osm_review_archive.sql'
       - 'tools/tests/osm-resource-publication-mariadb.php'
       - 'app/osm-resource-pbf.php'
       - 'admin/resource-map-data-step.php'
