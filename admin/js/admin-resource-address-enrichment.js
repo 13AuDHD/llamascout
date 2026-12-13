@@ -31,6 +31,7 @@
         const total=Number(view.batch_size||0), done=Number(view.summary?.checked||0), fields=Number(view.summary?.fields_saved||0);
         timing.textContent=total?' · Batch elapsed: '+duration(Number(view.elapsed_seconds||0)+(active?age:0)):'';
         counts.textContent=(total?done.toLocaleString()+' / '+total.toLocaleString()+' Resources processed in this batch · '+fields.toLocaleString()+' address fields saved. ':'')+'Session: '+checked.toLocaleString()+' processed, '+saved.toLocaleString()+' fields saved.';
+        bar.hidden=!(state==='received'||state==='complete') || (pending&&requestAction!=='status');
         bar.max=Math.max(1,total);
         bar.value=Math.min(done,bar.max);
         detail.textContent='';
@@ -38,10 +39,10 @@
         if (pending) {
             phase.textContent=requestAction==='start'?'Submitting coordinates to Geoapify':requestAction==='poll'?'Checking Geoapify for results':'Saving returned addresses';
             detail.textContent='Request active: '+duration((Date.now()-requestStarted)/1000)+(running?'':' · Pausing after this request.');
-            if (requestAction!=='status') bar.removeAttribute('value');
+
         } else if (state==='pending') {
             phase.textContent=running?'Waiting for Geoapify':'Paused · Geoapify batch pending';
-            bar.removeAttribute('value');
+
             detail.textContent=total.toLocaleString()+' coordinates submitted. Geoapify has not returned the results yet.';
             if (running) detail.textContent+=' Next result check in '+Math.max(0,Math.ceil((pollDeadline-Date.now())/1000))+'s.';
         } else if (state==='received') {
