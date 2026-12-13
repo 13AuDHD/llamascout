@@ -55,7 +55,7 @@ function llama_research_selected_rate_conflict(array $doc,array $site,int $seaso
 {
     foreach ($doc['rows'] as $row) {
         if ($row['unit']!==$unit || llama_pricing_match($row['match'],llama_pricing_site_context($site))===null) continue;
-        if (!empty($row['needs_review']) || $row['price']!==null || $row['weekend_price']!==null
+        if (!empty($row['needs_review']) || !empty($row['occupancy_tiers']) || $row['price']!==null || $row['weekend_price']!==null
             || $row['holiday_price']!==null || !empty($row['holiday_prices'])) return true;
         foreach ($row['seasons'] as $period) {
             if (!isset($period['season_id']) || (int)$period['season_id']===$seasonId) return true;
