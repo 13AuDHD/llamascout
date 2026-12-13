@@ -2236,6 +2236,67 @@ $check('Screenshot drafts match existing listed Site capacity and provider categ
     $assert(str_contains($page,'llama_research_screenshot_match_preview(')&&str_contains($page,'Sites without a definite rate match'),'Saved drafts show current inventory review');
 });
 
+$check('Screenshot batch publishes only approved Site-season rates and preserves existing pricing', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    $row=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'single','capacity_source'=>'inferred_rate_pair',
+        'season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-01-01','end'=>'2027-12-31',
+        'unit'=>'night','weekday_total'=>'42.00','weekend_total'=>'44.00','holiday_total'=>'44.00','source_label'=>'Screenshot 1','evidence'=>'Standard Nonelectric $42 + $2 weekend'];
+    $rows=[$row,array_replace($row,['capacity'=>'double','weekday_total'=>'82.00','weekend_total'=>'86.00','holiday_total'=>'86.00']),
+        array_replace($row,['start'=>'2028-01-01','end'=>'2028-12-31'])];
+    $sites=[];
+    foreach ([1=>'single',2=>'double',3=>'single',4=>'',5=>'single'] as $id=>$cap)
+        $sites[]=['id'=>$id,'site_code'=>(string)$id,'raw_site_type'=>'STANDARD NONELECTRIC','pricing_category'=>$cap,'is_active'=>1];
+    $seasons=[['id'=>27,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-01-01','ends_on'=>'2027-12-31'],
+        ['id'=>28,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2028-01-01','ends_on'=>'2028-12-31']];
+    $doc=llama_pricing_empty();
+    $doc['holidays']=[['id'=>'memorial','calendar_event'=>'memorial_day']];
+    $doc['rows']=[['id'=>'existing','match'=>['site_ids'=>[3]],'unit'=>'night','price'=>35],
+        ['id'=>'tiered','match'=>['site_ids'=>[5]],'unit'=>'night','occupancy_tiers'=>[['min_people'=>1,'max_people'=>null,'price'=>50]]]];
+    $doc=llama_pricing_validate($doc);
+    $plan=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
+    $assert($plan['rows'][0]['eligible_matched']===[1]&&$plan['rows'][0]['existing']===[3,5],'Protect flat and occupancy-tier prices');
+    $assert($plan['rows'][0]['eligible_uncertain']===[4]&&$plan['rows'][0]['saveable'],'Allow explicit review without blocking confirmed matches');
+    $choices=[
+        ['matched'=>'1','weekday'=>'42','weekend'=>'44','holiday'=>'44'],
+        ['matched'=>'1','weekday'=>'82','weekend'=>'86','holiday'=>'86'],
+        ['matched'=>'1','weekday'=>'43','weekend'=>'45','holiday'=>'45'],
+    ];
+    $run=str_repeat('a',32);
+    $batch=llama_research_screenshot_rate_batch($doc,$rows,$plan,['0','1','2'],$choices,$run);
+    $after=$batch['document'];
+    $assert($batch['added_rows']===2&&count($batch['applied'])===3,'Same Site selection across years grouped into one row');
+    $assert(array_slice($after['rows'],0,2)===$doc['rows']&&$after['holidays']===$doc['holidays']&&$after['profile']===$doc['profile'],'Existing document remains intact');
+    $assert($after['rows'][2]['match']['site_ids']===[1]&&$after['rows'][3]['match']['site_ids']===[2],'No automatic selection of uncertain Sites');
+    $after['_season_id']=27;
+    $assert(llama_pricing_for_site($after,$sites[0],'2027-05-28')['amount']===44.0,'Weekend rate visible through canonical resolver');
+    $assert(llama_pricing_for_site($after,$sites[0],'2027-05-31')['amount']===44.0,'Holiday rate visible through canonical resolver');
+    $assert(llama_pricing_for_site($after,$sites[1],'2027-05-27')['amount']===82.0,'Double price correctly published');
+    $after['_season_id']=28;
+    $assert(llama_pricing_for_site($after,$sites[0],'2028-05-25')['amount']===43.0,'Reviewed amount and other season preserved');
+    $manual=$choices;$manual[0]['include']=['4'];$manual[0]['exclude']=['1'];
+    $picked=llama_research_screenshot_rate_batch($doc,$rows,$plan,['0'],$manual,$run);
+    $assert($picked['document']['rows'][2]['match']['site_ids']===[4],'Explicit include/exclude selection respected');
+    foreach ([
+        [['0'],[array_replace($choices[0],['include'=>['3']])]],
+        [['0'],[array_replace($choices[0],['include'=>['999']])]],
+        [['0'],[array_replace($choices[0],['weekday'=>''])]],
+        [['0'],[array_replace($choices[0],['weekday'=>'-1'])]],
+        [['0','0'],$choices],
+        [['0','1'],[array_replace($choices[0],['include'=>['4']]),array_replace($choices[1],['include'=>['4']])]],
+    ] as [$selection,$input]) {
+        $rejected=false;try {llama_research_screenshot_rate_batch($doc,$rows,$plan,$selection,$input,$run);} catch(InvalidArgumentException) {$rejected=true;}
+        $assert($rejected,'Reject invalid or overlapping selected Site rates');
+    }
+    unset($after['_season_id']);
+    $replay=llama_research_screenshot_match_plan($rows,$sites,$seasons,$after);
+    $assert(!$replay['rows'][0]['eligible_matched']&&!$replay['rows'][1]['eligible_matched'],'Saved prices protected on repeat review');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $assert(str_contains($page,'name="form_complete"')&&str_contains($page,'moderation_verify_csrf(')&&str_contains($page,'Save selected rates'),'Batch review has confirmation and truncation guard');
+    $source=file_get_contents(dirname(__DIR__).'/app/research-scout-rates-ai.php');
+    $apply=substr($source,strpos($source,'function llama_research_screenshot_apply('));
+    $assert(strpos($apply,'FOR UPDATE')<strpos($apply,'hash_equals(')&&strpos($apply,'hash_equals(')<strpos($apply,'admin_cpr_insert_research_document(')&&strpos($apply,'admin_cpr_insert_research_document(')<strpos($apply,'$db->commit()'),'Locked fresh version before single canonical write and commit');
+});
+
 $check('Research Scout Rates and Closures evidence preserves mixed scope and quoted prices', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-rates.php';
     $mixed = 'Single sites cost $15 per night; group sites cost $30-$40 per night. Extra vehicles are $5 per day. Some sites are reservable and others are first-come, first-served.';
