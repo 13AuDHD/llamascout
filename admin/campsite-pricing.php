@@ -724,7 +724,6 @@ require __DIR__ . '/_header.php';
         <small id="cpr-rule-holiday-block-help" hidden>Use named calendar holidays. Friday or Saturday holiday: Thursday through Saturday nights. Sunday or Monday holiday: Friday through Sunday nights. Tuesday through Thursday holidays have no specified weekend block.</small>
         <label id="cpr-rule-together-wrap" hidden><input type="checkbox" id="cpr-rule-together"> All selected nights must be reserved together</label>
         <label>Minimum consecutive nights<input id="cpr-rule-minimum" type="number" min="1" max="3660" step="1" placeholder="Not specified"></label>
-        <label>Maximum consecutive nights<input id="cpr-rule-maximum" type="number" min="1" max="3660" step="1" placeholder="Not specified"></label>
         <label>Replaces other requirements<select id="cpr-rule-overrides" multiple size="4"></select></label>
         <small>Leave empty to add to existing requirements. Select only rules this exception replaces on matching nights. Leave the minimum and required nights blank to waive the selected rules.</small>
         <div class="cpr-profile-pair">
