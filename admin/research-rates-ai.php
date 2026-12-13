@@ -9,14 +9,23 @@ $db=db();
 $placeId=filter_var($_GET['id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]) ?: 0;
 $evidenceId=is_string($_GET['evidence']??null)?$_GET['evidence']:'';
 $runId=is_string($_GET['run']??null)?$_GET['run']:'';
+$screenshotMode=($_GET['screenshots']??'')==='1';
 $context=null; $saved=null; $budget=null; $error=''; $nonce=''; $canRun=false;
 try {
     if ($runId!=='') {
         $saved=llama_research_run_get($db,$placeId,$runId);
         if (!$saved || $saved['model_id']!=='gpt-6-luna-rates') throw new InvalidArgumentException('Saved rates research not found for this Place.');
         $evidenceId=$saved['result']['rate_closure_evidence_run']??'';
+        $screenshotMode=$screenshotMode || isset($saved['result']['rate_screenshot_draft']);
     } else {
-        $context=llama_research_rates_ai_context($db,$placeId,$evidenceId);
+        if ($screenshotMode) {
+            $place=admin_place_get($db,$placeId);
+            if (!$place) throw new InvalidArgumentException('Choose a valid Place.');
+            $context=['id'=>$placeId,'name'=>(string)$place['name'],'site_count'=>llama_research_rates_ai_site_count($db,$placeId),
+                'rates_ai'=>true,'evidence_run'=>'','source'=>'Uploaded screenshots','fields'=>['rates_ai'=>true]];
+        } else {
+            $context=llama_research_rates_ai_context($db,$placeId,$evidenceId);
+        }
         $budget=llama_research_budget_snapshot($db);
         $canRun=$budget['model_id']==='gpt-6-luna' && $budget['available']>=llama_research_pilot_reservation()
             && llama_research_openai_key(app_config())!==null && function_exists('curl_init')
@@ -31,7 +40,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         || !is_string($submitted) || !is_array($pending) || !is_string($pending['token']??null)
         || !hash_equals($pending['token'],$submitted) || ($pending['actor']??0)!==(int)$adminUser['id']
         || ($pending['place']??0)!==$placeId || ($pending['evidence']??'')!==$evidenceId
-        || ($pending['expires']??0)<time()) {
+        || ($pending['screenshots']??false)!==$screenshotMode || ($pending['expires']??0)<time()) {
         $error='Research form expired or already submitted. Reload the preview.';
     } else {
         unset($_SESSION['research_rates_ai_nonce']);
@@ -40,17 +49,19 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $error='Evidence or budget changed. Review and confirm again.';
         } else {
             try {
+                if ($screenshotMode) $context['screenshot_images']=llama_research_rates_screenshot_images($_FILES['screenshots']??[]);
                 $id=llama_research_rates_ai_run($db,$placeId,(int)$adminUser['id'],$context);
-                header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$id,true,303);
+                header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$id.($screenshotMode?'&screenshots=1':''),true,303);
                 exit;
-            } catch (Throwable $e) { $error='Research or saving did not complete. Check saved history and usage before retrying.'; }
+            } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
+            catch (Throwable $e) { $error='Research or saving did not complete. Check saved history and usage before retrying.'; }
         }
     }
     $canRun=false;
 } elseif ($canRun) {
     $nonce=bin2hex(random_bytes(32));
     $_SESSION['research_rates_ai_nonce']=['token'=>$nonce,'actor'=>(int)$adminUser['id'],'place'=>$placeId,
-        'evidence'=>$evidenceId,'hash'=>llama_research_run_hash($context),'expires'=>time()+900];
+        'evidence'=>$evidenceId,'screenshots'=>$screenshotMode,'hash'=>llama_research_run_hash($context),'expires'=>time()+900];
 }
 $adminPageTitle='Rates & Closures AI research';
 $adminPageEyebrow='Research Scout';
@@ -65,23 +76,32 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
     </header>
     <div class="admin-panel-body">
         <?php if ($error!==''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
-        <p>Extract structured proposals from a saved free evidence scan. These are not published prices, current closure status or booking availability. No questionnaire or rate card changes are made.</p>
+        <?php if ($screenshotMode): ?>
+            <p><a href="/campsite-pricing.php?place_id=<?= $placeId ?>">Back to Rates &amp; Closures</a></p>
+            <p>Upload screenshots of the published rate tables and reservation rules. The results are drafts for review; no live pricing or Site answers will change.</p>
+        <?php else: ?>
+            <p>Extract structured proposals from a saved free evidence scan. These are not published prices, current closure status or booking availability. No questionnaire or rate card changes are made.</p>
+        <?php endif; ?>
         <?php if ($evidenceId!==''): ?><p><a href="/research-rates.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($evidenceId) ?>">View original saved evidence</a></p><?php endif; ?>
         <?php if ($context!==null): ?>
             <h3><?= moderation_e($context['name']) ?></h3>
-            <p><?= count($context['sources']) ?> saved source passages. One local AI request; no web search. Check that the saved evidence is current before proceeding.</p>
+            <p><?= $screenshotMode?'One to four screenshots.':count($context['sources']).' saved source passages.' ?> One AI request; no web search. Check that the evidence is current before proceeding.</p>
             <?php if ($budget!==null): ?>
                 <p>Remaining budget: $<?= number_format($budget['available']/1000000,4) ?>. Temporary maximum reservation: $<?= number_format(llama_research_pilot_reservation()/1000000,2) ?>.</p>
             <?php endif; ?>
-            <details><summary>Evidence to send</summary>
+            <?php if (!$screenshotMode): ?><details><summary>Evidence to send</summary>
                 <?php foreach ($context['sources'] as $source): ?>
                     <h4><?= moderation_e($source['label']) ?></h4><p><?= nl2br(moderation_e($source['text'])) ?></p>
                 <?php endforeach; ?>
-            </details>
+            </details><?php endif; ?>
             <?php if ($canRun && $nonce!==''): ?>
-                <form method="post" action="/research-rates-ai.php?id=<?= $placeId ?>&amp;evidence=<?= rawurlencode($evidenceId) ?>">
+                <form method="post" enctype="multipart/form-data" action="/research-rates-ai.php?id=<?= $placeId ?>&amp;evidence=<?= rawurlencode($evidenceId) ?><?= $screenshotMode?'&amp;screenshots=1':'' ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="nonce" value="<?= moderation_e($nonce) ?>">
+                    <?php if ($screenshotMode): ?>
+                        <p><label>Screenshots <input type="file" name="screenshots[]" accept="image/png,image/jpeg" multiple required></label></p>
+                        <p>PNG or JPEG. Up to four screenshots, 3 MB each and 6 MB combined. Images are sent to the configured AI provider for extraction, not saved in the research history.</p>
+                    <?php endif; ?>
                     <p><label><input type="checkbox" name="confirm_run" value="1" required> Run one paid extraction request and save its proposals.</label></p>
                     <button class="admin-button" type="submit">Extract rates and closures</button>
                 </form>
@@ -92,6 +112,31 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
             <?php if (!is_array($saved['result'])): ?>
                 <p>No saved results. Check usage before starting another request.</p>
             <?php else: ?>
+                <?php if (isset($saved['result']['rate_screenshot_draft'])): ?>
+                    <?php $draft=$saved['result']['rate_screenshot_draft']; $events=llama_calendar_events(); ?>
+                    <h3><?= count($draft) ?> extracted draft rows</h3>
+                    <p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
+                    <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matching and publishing are not enabled for these drafts yet.</p>
+                    <?php foreach ($draft as $row): ?>
+                        <article class="admin-panel">
+                            <h3><?= moderation_e($label($row['kind'])) ?><?= $row['target']!==''?' · '.moderation_e($row['target']):'' ?></h3>
+                            <?php if ($row['kind']==='rate'): ?>
+                                <p>Base: <?= moderation_e($row['weekday_total']??'Not reported') ?> · Weekend: <?= moderation_e($row['weekend_total']??'Not reported') ?> · Holiday: <?= moderation_e($row['holiday_total']??'Not reported') ?> USD / <?= moderation_e($row['unit']) ?></p>
+                                <p>Weekend source amount: <?= moderation_e($row['weekend']!==''?$row['weekend']:'Not reported') ?> (<?= moderation_e($row['weekend_mode']) ?>); holiday source amount: <?= moderation_e($row['holiday']!==''?$row['holiday']:'Not reported') ?> (<?= moderation_e($row['holiday_mode']) ?>). Capacity: <strong><?= moderation_e(ucfirst($row['capacity']==='unspecified'?'Needs review':$row['capacity'])) ?></strong><?= ($row['capacity_source']??'')==='inferred_rate_pair'?' (inferred from rates)':'' ?>.</p>
+                                <?php if (!empty($row['capacity_reason'])): ?><p><?= moderation_e($row['capacity_reason']) ?></p><?php endif; ?>
+                            <?php endif; ?>
+                            <?php if ($row['season_name']!==''||$row['start']!==''||$row['end']!==''): ?><p><?= moderation_e($row['season_name']) ?> · <?= moderation_e($row['start']) ?> to <?= moderation_e($row['end']) ?> (<?= moderation_e($row['date_kind']) ?>)</p><?php endif; ?>
+                            <?php if ($row['maximum_nights']!==null): ?><p>Maximum nights: <?= (int)$row['maximum_nights'] ?></p><?php endif; ?>
+                            <?php if ($row['maximum_reservations']!==null): ?><p>Maximum reservations: <?= (int)$row['maximum_reservations'] ?></p><?php endif; ?>
+                            <?php if ($row['weekdays']): ?><p>Required nights: <?= moderation_e(implode(', ',array_map(static fn($d)=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][$d-1],$row['weekdays']))) ?></p><?php endif; ?>
+                            <?php if ($row['holiday_events']): ?><p>Holidays: <?= moderation_e(implode(', ',array_map(static fn($id)=>$events[$id]['name']??$id,$row['holiday_events']))) ?> · <?= moderation_e($label($row['holiday_block'])) ?></p><?php endif; ?>
+                            <?php if ($row['effective_from']!==''||$row['effective_through']!==''): ?><p>Effective: <?= moderation_e($row['effective_from']?:'Not reported') ?> to <?= moderation_e($row['effective_through']?:'Not reported') ?></p><?php endif; ?>
+                            <p><?= moderation_e($row['source_label']) ?>: <?= nl2br(moderation_e($row['evidence'])) ?></p>
+                            <?php if ($row['notes']!==''): ?><p><?= nl2br(moderation_e($row['notes'])) ?></p><?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
+                    <p><a href="/research-rates-ai.php?id=<?= $placeId ?>&amp;screenshots=1">Extract another set of screenshots</a></p>
+                <?php else: ?>
                 <?php $items=$saved['result']['rate_closure_proposals']??[]; ?>
                 <h3><?= count($items) ?> structured proposals</h3>
                 <?php if ($items && $saved['status']==='completed'): ?><p><a class="admin-button" href="/research-rates-review.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>">Review and apply proposals</a></p><?php endif; ?>
@@ -119,6 +164,7 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                     </article>
                 <?php endforeach; ?>
                 <?php if (!$items): ?><p>No supported structured proposals passed validation.</p><?php endif; ?>
+                <?php endif; ?>
             <?php endif; ?>
         <?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>

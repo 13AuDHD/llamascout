@@ -2133,6 +2133,64 @@ $check('Research Scout structured rates extraction preserves scope, amounts and 
         'Extraction may not publish pricing or availability');
 });
 
+$check('Screenshot rate drafts preserve duplicate categories and explicit reservation rules without publishing', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    $context=['name'=>'Arroyo Seco','screenshot_images'=>[
+        ['mime'=>'image/png','base64'=>'fixture-image-one','sha256'=>'one'],
+        ['mime'=>'image/jpeg','base64'=>'fixture-image-two','sha256'=>'two']]];
+    $payload=llama_research_rates_screenshot_payload($context);
+    $assert($payload['store']===false && !isset($payload['tools']) && $payload['max_output_tokens']===8192,'One bounded request without web tools');
+    $assert($payload['input'][0]['content'][2]['image_url']==='data:image/png;base64,fixture-image-one'
+        && $payload['input'][0]['content'][4]['image_url']==='data:image/jpeg;base64,fixture-image-two','Both images are supplied in order');
+    $base=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'unspecified','season_name'=>'Peak Season',
+        'start'=>'2027-01-01','end'=>'2027-12-31','date_kind'=>'dated','unit'=>'night','base'=>'42.00',
+        'weekend'=>'2.00','weekend_mode'=>'additional','holiday'=>'2.00','holiday_mode'=>'additional',
+        'maximum_nights'=>null,'maximum_reservations'=>null,'weekdays'=>[],'holiday_events'=>[],
+        'holiday_block'=>'unspecified','effective_from'=>'','effective_through'=>'','source_index'=>0,
+        'evidence'=>'Standard Nonelectric $42.00 $2.00/weekend additional $2.00/holiday additional','notes'=>''];
+    $higher=array_replace($base,['base'=>'82','weekend'=>'4','holiday'=>'4','evidence'=>'Standard Nonelectric $82.00 $4.00/weekend additional $4.00/holiday additional']);
+    $rule=array_replace($base,['kind'=>'holiday_block','target'=>'','season_name'=>'','start'=>'','end'=>'','date_kind'=>'unspecified','unit'=>'unspecified',
+        'base'=>'','weekend'=>'','weekend_mode'=>'unspecified','holiday'=>'','holiday_mode'=>'unspecified','holiday_events'=>['memorial_day','independence_day'],
+        'holiday_block'=>'three_night_weekend','effective_from'=>'2015-04-17','effective_through'=>'2050-12-31','source_index'=>1,
+        'evidence'=>'Three Night Holiday Weekend Minimum; Friday or Saturday: Thursday, Friday and Saturday. Sunday or Monday: Friday, Saturday and Sunday.']);
+    $unknown=array_replace($base,['weekend'=>'','weekend_mode'=>'unspecified','holiday'=>'0','holiday_mode'=>'additional']);
+    $result=llama_research_rates_screenshot_validate($context,['rows'=>[$base,$higher,$rule,$unknown,
+        array_replace($base,['base'=>'42.001']),array_replace($base,['source_index'=>3]),array_replace($rule,['holiday_events'=>['not_a_holiday']])]]);
+    $rows=$result['rows'];
+    $assert(count($rows)===4 && $result['rejected']===3,'Reject invalid values or image references');
+    $assert($rows[0]['weekday_total']==='42.00' && $rows[0]['weekend_total']==='44.00' && $rows[0]['holiday_total']==='44.00','Compute surcharge totals in integer cents');
+    $assert($rows[1]['weekday_total']==='82.00' && $rows[1]['weekend_total']==='86.00' && $rows[0]['capacity']==='single' && $rows[1]['capacity']==='double' && $rows[1]['capacity_source']==='inferred_rate_pair','Classify comparable near-double rates automatically');
+    $classify=static fn(array $items):array=>llama_research_rates_screenshot_validate($context,['rows'=>$items])['rows'];
+    $tent=$classify([array_replace($base,['target'=>'Tent Only Nonelectric','base'=>'37']),array_replace($higher,['target'=>'Tent Only Nonelectric','base'=>'72'])]);
+    $assert(array_column($tent,'capacity')===['single','double'],'Tent only near-double rates');
+    $different=$classify([$base,array_replace($higher,['base'=>'60','weekend'=>'2','holiday'=>'2'])]);
+    $assert(array_column($different,'capacity')===['single','unspecified'],'Lower comparable rate is single; uncertain higher rate remains unresolved');
+    $assert($different[1]['capacity_source']==='unresolved','Ambiguous rate flagged');
+    foreach ([
+        [$base,array_replace($higher,['target'=>'Standard Electric'])],
+        [$base,array_replace($higher,['start'=>'2028-01-01','end'=>'2028-12-31'])],
+        [$base,array_replace($higher,['unit'=>'day'])],
+        [$base,$higher,array_replace($higher,['base'=>'120'])],
+        [$base,array_replace($higher,['capacity'=>'single'])],
+    ] as $pair) {
+        $classified=$classify($pair);
+        $assert(!in_array('inferred_rate_pair',array_column($classified,'capacity_source'),true),'Do not infer from incomparable or conflicting rates');
+    }
+    $explicit=$classify([array_replace($base,['target'=>'Single Standard Nonelectric','capacity'=>'single']),$higher]);
+    $assert($explicit[0]['capacity_source']==='published' && $explicit[1]['capacity']==='double','Respect explicit single label and classify comparable double');
+    $group=$classify([array_replace($base,['target'=>'Group Nonelectric','base'=>'150'])]);
+    $assert($group[0]['capacity']==='group' && $group[0]['capacity_source']==='published','Explicit group remains group');
+    $contradict=$classify([$base,array_replace($higher,['weekend'=>'0','weekend_mode'=>'total'])]);
+    $assert($contradict[1]['capacity']==='unspecified','Contradictory weekend prices prevent double inference');
+    $assert($rows[2]['holiday_block']==='three_night_weekend' && $rows[2]['effective_through']==='2050-12-31','Keep structured holiday policy');
+    $assert($rows[3]['weekend_total']===null && $rows[3]['holiday_total']==='42.00','Distinguish absent and zero surcharges');
+    $assert(!array_filter($rows,static fn($r)=>empty($r['needs_review'])),'All image-derived rows require review');
+    $snapshot=llama_research_run_encode(['proposals'=>[],'diagnostics'=>['questions'=>[]],'rate_screenshot_draft'=>$rows,'screenshot_images'=>$context['screenshot_images']]);
+    $assert(json_decode($snapshot,true)['rate_screenshot_draft']===$rows && !str_contains($snapshot,'fixture-image-one'),'Save only drafts, not images');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $assert(str_contains($page,'multipart/form-data') && str_contains($page,'name="screenshots[]"') && str_contains($page,'rate_screenshot_draft'),'Existing upload and results page wired');
+});
+
 $check('Research Scout Rates and Closures evidence preserves mixed scope and quoted prices', static function () use ($assert): void {
     require_once dirname(__DIR__) . '/app/research-scout-rates.php';
     $mixed = 'Single sites cost $15 per night; group sites cost $30-$40 per night. Extra vehicles are $5 per day. Some sites are reservable and others are first-come, first-served.';

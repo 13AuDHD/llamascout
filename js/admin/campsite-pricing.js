@@ -940,6 +940,7 @@
             state.occupancyPricing = data.occupancy_pricing || null;
             $('closure-link').href = '/closed-places.php?place_id=' + encodeURIComponent(data.place.id);
             if ($('place-link')) $('place-link').href = '/place.php?id=' + encodeURIComponent(data.place.id);
+            if ($('screenshot-import-link')) $('screenshot-import-link').href = '/research-rates-ai.php?screenshots=1&id=' + encodeURIComponent(data.place.id);
             $('closure-link-wrap').hidden = false;
             state.profile = data.pricing_profile || null;
             renderProfile();
