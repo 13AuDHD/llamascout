@@ -79,8 +79,6 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
         if ($minimum !== null && (!is_int($minimum) || $minimum < 1 || $minimum > 3660)) {
             throw new InvalidArgumentException('Enter a valid minimum number of nights.');
         }
-        $maximum=$rule['maximum_nights']??null;
-        if ($maximum!==null&&(!is_int($maximum)||$maximum<1||$maximum>3660||($minimum!==null&&$maximum<$minimum))) throw new InvalidArgumentException('Enter a valid maximum number of nights.');
         $overrides = $rule['overrides'] ?? [];
         if (!is_array($overrides) || !array_is_list($overrides) || count($overrides) > 59) {
             throw new InvalidArgumentException('Invalid reservation rule overrides.');
@@ -92,7 +90,7 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
         }
         $overrides = array_values(array_unique($overrides));
         sort($overrides, SORT_STRING);
-        if ($minimum === null && $maximum === null && !$together && !$overrides) {
+        if ($minimum === null && !$together && !$overrides) {
             throw new InvalidArgumentException('Specify a minimum stay, required consecutive nights or a rule to waive.');
         }
         $holidayIds = $rule['holiday_ids'] ?? [];
@@ -164,7 +162,6 @@ function llama_reservation_rules_validate(mixed $raw, array $holidays): array
             'minimum_nights'=>$minimum, 'holiday_ids'=>$holidayIds, 'period'=>$period,
             'notes'=>trim($notes), 'source_url'=>$source,
             'verified_on'=>$verified === '' ? '' : llama_pricing_date($verified)];
-        if ($maximum!==null) $result[count($result)-1]['maximum_nights']=$maximum;
         if ($overrides) $result[count($result)-1]['overrides'] = $overrides;
         if ($holidayBlock !== '') $result[count($result)-1]['holiday_block'] = $holidayBlock;
         if ($effectiveFrom !== '') $result[count($result)-1]['effective_from'] = $effectiveFrom;
@@ -180,7 +177,6 @@ function llama_reservation_rule_description(array $rule, array $holidays): strin
     $names = [1=>'Monday',2=>'Tuesday',3=>'Wednesday',4=>'Thursday',5=>'Friday',6=>'Saturday',7=>'Sunday'];
     $parts = [];
     if ($rule['minimum_nights'] !== null) $parts[] = 'Minimum ' . $rule['minimum_nights'] . ' consecutive night' . ($rule['minimum_nights'] === 1 ? '' : 's');
-    if (isset($rule['maximum_nights'])) $parts[]='Maximum '.$rule['maximum_nights'].' consecutive night'.($rule['maximum_nights']===1?'':'s');
     $days = $rule['weekdays'];
     if ($rule['require_together'] && $rule['when'] === 'weekdays') {
         // Present a contiguous block in chronological order, even across Sunday.
@@ -286,9 +282,7 @@ function llama_reservation_rules_for_night(array $doc, ?int $siteId, ?int $seaso
     foreach ($active as $rule) {
         if ($rule['minimum_nights'] !== null) $minimum = max($minimum ?? 0, $rule['minimum_nights']);
     }
-    $maximum=null;
-    foreach ($active as $rule) if (isset($rule['maximum_nights'])) $maximum=min($maximum??3660,$rule['maximum_nights']);
-    return ['active'=>$active, 'suppressed'=>$suppressed, 'minimum_nights'=>$minimum]+($maximum!==null?['maximum_nights'=>$maximum]:[]);
+    return ['active'=>$active, 'suppressed'=>$suppressed, 'minimum_nights'=>$minimum];
 }
 
 
@@ -322,7 +316,7 @@ function llama_reservation_public_requirements(array $doc, array $seasons, ?int 
             if (isset($visible[$target])) $replaces[] = $visible[$target]['name'];
         }
         // A waiver with no visible target has no useful public meaning.
-        if ($rule['minimum_nights'] === null && !isset($rule['maximum_nights']) && !$rule['require_together'] && !$replaces) continue;
+        if ($rule['minimum_nights'] === null && !$rule['require_together'] && !$replaces) continue;
         $assigned = array_intersect_key($seasonNames,array_flip($rule['season_ids']));
         $rows[] = [
             'name'=>$rule['name'],
