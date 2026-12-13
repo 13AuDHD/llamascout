@@ -833,6 +833,57 @@ function location_nearest_locality(
 
 
 
+/** Existing Place reverse lookup, also available to the Resource editor.
+ * External lookup is interactive only; the local engine never calls it. */
+function llama_location_reverse_address(float $lat,float $lng): array {
+    $url='https://nominatim.openstreetmap.org/reverse?'.http_build_query([
+        'format'=>'jsonv2','lat'=>number_format($lat,7,'.',''),'lon'=>number_format($lng,7,'.',''),'zoom'=>18,'addressdetails'=>1,
+    ]);
+    $result=location_lookup_json($url,['Accept-Language: en-US,en;q=0.9']);
+    return is_array($result['address'] ?? null)?$result['address']:[];
+}
+
+function llama_location_first_text(array $row,array $keys): string {
+    foreach ($keys as $key) {
+        $value=trim((string)($row[$key] ?? ''));
+        if ($value!=='') return $value;
+    }
+    return '';
+}
+
+function llama_location_nominatim_fields(array $row): array {
+    $street=llama_location_first_text($row,['road','pedestrian','path','track','highway']);
+    return [
+        'address_line_1'=>$street!==''?trim(llama_location_first_text($row,['house_number']).' '.$street):'',
+        'city'=>llama_location_first_text($row,['city','town','village','municipality','hamlet']),
+        'county'=>llama_location_first_text($row,['county']),
+        'state_name'=>llama_location_first_text($row,['state','region']),
+        'country_code'=>strtoupper(llama_location_first_text($row,['country_code'])),
+        'postal_code'=>llama_location_first_text($row,['postcode']),
+    ];
+}
+
+/** Retain a usable reverse result even when the other provider is unavailable. */
+function llama_location_resource_address(PDO $db,float $lat,float $lng): array {
+    $address=[];
+    try {
+        $address=llama_address_reverse_lookup($lat,$lng,true) ?? [];
+    } catch (RuntimeException $e) {
+        // The existing Place reverse path can still provide geography.
+    }
+    if (trim((string)($address['state_name'] ?? ''))==='' || trim((string)($address['country_code'] ?? ''))==='') {
+        $fallback=llama_location_nominatim_fields(llama_location_reverse_address($lat,$lng));
+        $state=llama_postal_state_code((string)($address['state_name'] ?? ''));
+        $fallbackState=llama_postal_state_code($fallback['state_name']);
+        $country=trim((string)($address['country_code'] ?? ''));
+        if (($state==='' || $fallbackState==='' || $state===$fallbackState)
+            && ($country==='' || $fallback['country_code']==='' || strcasecmp($country,$fallback['country_code'])===0)) {
+            foreach ($fallback as $key=>$value) if (trim((string)($address[$key] ?? ''))==='' && $value!=='') $address[$key]=$value;
+        }
+    }
+    return llama_location_address_with_city($db,$address,$lat,$lng,'location_nearest_locality');
+}
+
 /** The shared city field is a useful geographic locality, as on Place pages.
  * A postal match is preferred. Never manufacture a street or ZIP from a town. */
 function llama_location_local_settlement(PDO $db,array $context): ?array {
