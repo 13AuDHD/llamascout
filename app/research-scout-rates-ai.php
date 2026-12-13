@@ -401,3 +401,171 @@ function llama_research_rates_screenshot_validate(array $context,array $decoded)
     }
     return ['rows'=>llama_research_rates_screenshot_classify($valid),'returned'=>count($rows),'rejected'=>$rejected];
 }
+
+
+/** Normalize the provider category without collapsing walk-to, tent-only,
+ * standard, RV, group, equestrian or utility distinctions. */
+function llama_research_screenshot_category(string $raw): string
+{
+    $label=llama_pricing_token($raw);
+    $label=preg_replace('/\b(?:single|double)\b/','',$label);
+    $label=trim(preg_replace('/\s+/',' ',$label));
+    $label=preg_replace('/ (?:camp)?sites?$/','',$label);
+    return str_replace('non electric','nonelectric',$label);
+}
+
+/** Return exact/uncertain/no match. The pricing resolver's general non-electric
+ * fallback must not be treated as confirmed evidence for an import. */
+function llama_research_screenshot_site_match(array $row,array $site): string
+{
+    if (($row['kind']??'')!=='rate'||($row['unit']??'')!=='night'||llama_pricing_site_unit($site)!=='night') return 'no';
+    $target=llama_research_screenshot_category($row['target']);
+    if (!preg_match('/^(standard|tent only|rv|walk to|group|equestrian)(?: (electric|nonelectric))?$/D',$target,$m)) return 'unsupported';
+    $actual=llama_research_screenshot_category((string)($site['raw_site_type']??''));
+    $actualType=llama_pricing_token($site['site_type']??'');
+    $uncertain=false;
+    $family=$m[1];$utility=$m[2]??'';
+    if ($actual!=='') {
+        // Source labels identify the rate family. Effective utility evidence
+        // below may supersede the imported electrical label.
+        $actualFamily=preg_replace('/ (?:electric|nonelectric)$/','',$actual);
+        if ($actualFamily!==$family) return 'no';
+    } else {
+        $knownFamily=match($actualType) {
+            'tent site'=>'tent only','rv site'=>'rv','mixed site'=>'standard',
+            'group site'=>'group','equestrian site'=>'equestrian',default=>'',
+        };
+        if ($knownFamily!==''&&($family==='walk to'?$knownFamily!=='tent only':$knownFamily!==$family)) return 'no';
+        // A local equipment classification is not proof of the exact
+        // provider rate family (especially walk-to vs tent-only).
+        $uncertain=true;
+    }
+    $capacity=$row['capacity']??'unspecified';
+    $actualCapacity=llama_pricing_token($site['pricing_category']??'');
+    if (!in_array($capacity,['single','double','group'],true)) $uncertain=true;
+    elseif (!in_array($actualCapacity,['single','double','group'],true)) $uncertain=true;
+    elseif ($capacity!==$actualCapacity) return 'no';
+    if ($utility!=='') {
+        $power=llama_pricing_utility_bool($site['electric_hookup']??null);
+        if ($power===null) {
+            if (preg_match('/ nonelectric$/',$actual)) $power=false;
+            elseif (preg_match('/ electric$/',$actual)) $power=true;
+            elseif (llama_pricing_has_electric($site)) $power=true;
+        }
+        if ($power===null) $uncertain=true;
+        elseif ($power!==($utility==='electric')) return 'no';
+    }
+    return $uncertain?'uncertain':'match';
+}
+
+function llama_research_screenshot_season_ids(array $row,array $seasons): array
+{
+    if (!in_array($row['date_kind']??'',['dated','annual'],true)||empty($row['start'])||empty($row['end'])) return [];
+    $recurring=$row['date_kind']==='annual';
+    $ids=[];
+    foreach ($seasons as $season) {
+        if (!(int)($season['is_active']??1)||(bool)($season['is_recurring']??1)!==$recurring) continue;
+        if (llama_pricing_token($season['name']??'')==='closed') continue;
+        if (($season[$recurring?'start_mmdd':'starts_on']??'')!==$row['start']
+            ||($season[$recurring?'end_mmdd':'ends_on']??'')!==$row['end']) continue;
+        if (!empty($row['season_name'])&&llama_pricing_token($row['season_name'])!==llama_pricing_token($season['name']??'')) continue;
+        $ids[]=(int)$season['id'];
+    }
+    return $ids;
+}
+
+/** Read-only preview; inventory and pricing contexts have already been
+ * materialized once. No model call and no changes to Site classifications. */
+function llama_research_screenshot_match_plan(array $rows,array $sites,array $seasons,array $doc): array
+{
+    require_once __DIR__.'/research-scout-selected-rates.php';
+    $inventory=[];
+    foreach ($sites as $site) {
+        if (!(int)($site['is_active']??1)||llama_pricing_site_unit($site)!=='night'||(int)($site['id']??0)<1) continue;
+        $site=llama_pricing_site_context($site);
+        $inventory[(int)$site['id']]=$site;
+    }
+    $plans=[];$owners=[];
+    foreach ($rows as $index=>$row) {
+        if (($row['kind']??'')!=='rate') continue;
+        $plan=['matched'=>[],'uncertain'=>[],'existing'=>[],'overlap'=>[],'season_ids'=>llama_research_screenshot_season_ids($row,$seasons),'reason'=>'','capacity'=>$row['capacity']??'unspecified','capacity_source'=>$row['capacity_source']??'unresolved'];
+        // A lone unclassified rate may match a homogeneous existing Site
+        // group, e.g. walk-to sites. Never use this to resolve the higher
+        // price of a pair, or override explicit/capacity-conflicting evidence.
+        if ($plan['capacity']==='unspecified'&&$plan['capacity_source']==='unresolved') {
+            $family=llama_research_screenshot_category($row['target']);
+            $same=array_filter($rows,static fn($r)=>($r['kind']??'')==='rate'&&llama_research_screenshot_category($r['target'])===$family);
+            if (count($same)===1) {
+                $known=[];$unknown=false;
+                foreach ($inventory as $site) {
+                    $candidate=$row;
+                    $capacity=$site['pricing_category']??'';
+                    if (!in_array($capacity,['single','double','group'],true)) {
+                        if (llama_research_screenshot_site_match($candidate,$site)==='uncertain') $unknown=true;
+                        continue;
+                    }
+                    $candidate['capacity']=$capacity;
+                    $result=llama_research_screenshot_site_match($candidate,$site);
+                    if ($result==='match') $known[$capacity]=true;
+                    elseif ($result==='uncertain') $unknown=true;
+                }
+                if (!$unknown&&count($known)===1) {
+                    $row['capacity']=$plan['capacity']=array_key_first($known);
+                    $plan['capacity_source']='inventory';
+                }
+            }
+        }
+        if (($row['unit']??'')!=='night'||($row['weekday_total']??null)===null) $plan['reason']='Unsupported rate unit or missing base rate.';
+        elseif (!preg_match('/^(?:standard|tent only|rv|walk to|group|equestrian)(?: (?:electric|nonelectric))?$/D',llama_research_screenshot_category($row['target']))) $plan['reason']='Category needs manual matching.';
+        else foreach ($inventory as $id=>$site) {
+            $match=llama_research_screenshot_site_match($row,$site);
+            if ($match==='uncertain') $plan['uncertain'][]=$id;
+            if ($match!=='match') continue;
+            $plan['matched'][]=$id;
+            $owners[$id][]=$index;
+            if (count($plan['season_ids'])===1&&llama_research_selected_rate_conflict($doc,$site,$plan['season_ids'][0],'night')) $plan['existing'][]=$id;
+        }
+        if (count($plan['season_ids'])!==1&&$plan['reason']==='') $plan['reason']='No unique existing season matches the published dates; review or create the season.';
+        $plans[$index]=$plan;
+    }
+    // If two draft rows cover the same Site, require review unless their
+    // windows are provably separate. Even identical rows must not be
+    // published twice accidentally.
+    foreach ($owners as $id=>$indexes) foreach ($indexes as $a) foreach ($indexes as $b) {
+        if ($a>=$b) continue;
+        $x=$rows[$a];$y=$rows[$b];
+        if ($x['date_kind']==='dated'&&$y['date_kind']==='dated'&&$x['start']&&$x['end']&&$y['start']&&$y['end']
+            &&($x['end']<$y['start']||$y['end']<$x['start'])) continue;
+        $plans[$a]['overlap'][]=$id;$plans[$b]['overlap'][]=$id;
+    }
+    $covered=[];$ready=[];
+    foreach ($plans as $i=>&$plan) {
+        $plan['overlap']=array_values(array_unique($plan['overlap']));
+        $plan['ready']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
+            &&$plan['reason']===''&&$plan['matched']&&!$plan['uncertain']&&!$plan['existing']&&!$plan['overlap'];
+        foreach ($plan['matched'] as $id) $covered[$id]=true;
+        if ($plan['ready']) $ready[]=$i;
+    }
+    unset($plan);
+    $labels=[];
+    foreach ($inventory as $id=>$site) {
+        $number=trim((string)($site['site_code']??''));
+        $name=trim((string)($site['site_name']??''));
+        $labels[$id]=($number!==''?$number:($name!==''?$name:'Site #'.$id))
+            .(!empty($site['pricing_loop'])?' ('.$site['pricing_loop'].')':'');
+    }
+    return ['rows'=>$plans,'labels'=>$labels,'ready_rows'=>$ready,'unmatched'=>array_values(array_diff(array_keys($inventory),array_keys($covered))),
+        'inventory_count'=>count($inventory),'invalid_pricing'=>!empty($doc['invalid'])||($doc['profile']['mode']??'')!=='detailed'];
+}
+
+function llama_research_screenshot_match_preview(PDO $db,int $placeId,array $rows): array
+{
+    $place=admin_place_get($db,$placeId);
+    if (!$place) throw new InvalidArgumentException('Place not found.');
+    $sites=llama_place_campsites($db,$placeId);
+    $doc=llama_pricing_document($db,['id'=>$placeId]);
+    $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$doc);
+    foreach ($contexts as &$site) $site['place_type']=$place['type']??'';
+    unset($site);
+    return llama_research_screenshot_match_plan($rows,array_values($contexts),llama_seasons_for_place($db,$placeId),$doc);
+}
