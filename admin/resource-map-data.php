@@ -125,7 +125,7 @@ require __DIR__ . '/_header.php';
         <a class="admin-button" href="/resource-map-data.php">Refresh status</a>
     </header>
     <?php if (!$ready): ?>
-        <p>Run the primary database migration 20261127_osm_resource_import.sql first. Existing imported regions will be retained.</p>
+        <p>Run the primary database migrations 20261127_osm_resource_import.sql and 20261213_osm_address_tags.sql first. Existing imported regions will be retained.</p>
     <?php else: ?>
         <p><?= $imported ?> of <?= count($inventory) ?> regions imported. <?= $working ?> queued or importing. Existing Colorado and Oregon snapshots are recognized automatically.</p>
         <p>Keep this page open while imports run. The browser scans up to 8 MiB per request and saves up to 500 matching records in one SQL batch. Only one state is processed at a time. You can pause, leave, or resume without starting over. No cron or API key required.</p>
