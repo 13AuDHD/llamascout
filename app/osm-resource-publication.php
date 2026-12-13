@@ -21,6 +21,7 @@ function llama_osm_publication_ready(PDO $db): bool
 {
     try {
         $db->query('SELECT osm_type,osm_id,resource_id,source_snapshot,disposition FROM osm_resource_publications LIMIT 0');
+        $db->query('SELECT address_tags FROM osm_nearest_services LIMIT 0');
         return true;
     } catch (PDOException $e) {
         if ($e->getCode()==='42S02') return false;
