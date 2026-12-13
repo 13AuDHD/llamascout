@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__.'/resource-postal-city.php';
+require_once __DIR__.'/location-engine.php';
 
 function llama_resource_address_ready(PDO $db): bool {
     try {
@@ -60,7 +60,7 @@ function llama_resource_cached_osm_city(PDO $db,array $r): string {
  * against new cached facts later, without any request or usage charges. */
 function llama_resource_address_step(PDO $db,string $state='',int $afterId=0): array {
     if (!llama_resource_address_ready($db)) throw new RuntimeException('Address enrichment storage is unavailable.');
-    $reference=llama_postal_city_reference();
+    llama_postal_city_reference();
     $lock='llama-address-enrichment-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
     $stmt=$db->prepare('SELECT GET_LOCK(?,0)');$stmt->execute([$lock]);
     if ((int)$stmt->fetchColumn()!==1) throw new RuntimeException('Another address job is running.');
@@ -87,11 +87,7 @@ function llama_resource_address_step(PDO $db,string $state='',int $afterId=0): a
             $candidate=is_array($candidate)?$candidate:[];
             $history=$same?json_decode((string)$r['lookup_applied'],true):[];
             $history=is_array($history)?$history:[];
-            $result=llama_resource_postal_completion($r,$candidate,$reference);
-            if (!$result['fields'] && $result['reason']!=='ZIP belongs to a different state' && $result['reason']!=='US location not established') {
-                $osmCity=llama_resource_cached_osm_city($db,$r);
-                if ($osmCity!=='') $result=llama_resource_postal_completion($r,$candidate,$reference,$osmCity);
-            }
+            $result=llama_location_resolve_city($db,$r,$candidate,llama_resource_cached_osm_city($db,$r));
             $fields=$result['fields'];
             if (isset($fields['city'])) {
                 $saveCity->execute([$fields['city'],$afterId]);
@@ -109,7 +105,8 @@ function llama_resource_address_step(PDO $db,string $state='',int $afterId=0): a
             // Keep historical road evidence intact for Resource reconciliation.
             // The local result is separate from the obsolete provider diagnostics.
             $candidate['postal_city_v1']=['source'=>$result['source'],'reason'=>$result['reason'],'fields'=>$fields,
-                'zip'=>trim((string)($fields['postal_code'] ?? $r['postal_code'] ?? '')),'state'=>trim((string)($r['state_region'] ?? ''))];
+                'zip'=>trim((string)($fields['postal_code'] ?? $r['postal_code'] ?? '')),'state'=>trim((string)($r['state_region'] ?? '')),
+                'details'=>$result['details'] ?? null];
             $final=array_replace($r,$fields);
             $missing=false;
             foreach (['street_address','city','county','state_region','postal_code','country_code'] as $key) {
