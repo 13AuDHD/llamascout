@@ -34,7 +34,21 @@ try {
 } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
 catch (Throwable $e) { $error='Saved evidence, research storage or budget is unavailable.'; }
 $appliedMessage='';
-if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply_screenshot_rates') {
+if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply_screenshot_setup') {
+    if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
+        ||($_POST['form_complete']??'')!=='1'||($_POST['confirm_setup']??'')!=='1'||!is_string($_POST['setup_version']??null)) {
+        $error='Confirm the calendar and Place-wide rules before saving.';
+    } else {
+        try {
+            foreach (['seasons','events','rules','rule_events'] as $key) if (!is_array($_POST[$key]??[])) throw new InvalidArgumentException('Invalid review selection.');
+            $applied=llama_research_screenshot_setup_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['setup_version'],
+                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1');
+            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['seasons'].' seasons, '.$applied['holidays'].' holidays and '.$applied['rules'].' reservation rules saved. Review the refreshed rate matches below.'];
+            header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1',true,303);exit;
+        } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
+        catch (Throwable $e) { $error='Calendar or rule import failed. No partial changes were published. Reload to review.'; }
+    }
+} elseif (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply_screenshot_rates') {
     if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
         ||($_POST['form_complete']??'')!=='1'||($_POST['confirm_apply']??'')!=='1'
         ||!is_array($_POST['selected']??null)||!is_array($_POST['choices']??null)||!is_string($_POST['match_version']??null)) {
@@ -82,10 +96,14 @@ $flash=$_SESSION['screenshot_rate_saved']??null;
 if (is_array($flash)&&($flash['place']??0)===$placeId&&($flash['run']??'')===$runId) {
     $appliedMessage=(string)$flash['message'];unset($_SESSION['screenshot_rate_saved']);
 }
-$matchPlan=null;
+$matchPlan=null;$setupPlan=null;
 $matchError='';
 if ($saved!==null && $saved['status']==='completed' && isset($saved['result']['rate_screenshot_draft'])) {
-    try { $matchPlan=llama_research_screenshot_match_preview($db,$placeId,$saved['result']['rate_screenshot_draft']); }
+    try {
+        $draftRows=$saved['result']['rate_screenshot_draft'];
+        $matchPlan=llama_research_screenshot_match_preview($db,$placeId,$draftRows);
+        $setupPlan=llama_research_screenshot_setup_plan($draftRows,llama_seasons_for_place($db,$placeId,true),llama_pricing_document($db,['id'=>$placeId]));
+    }
     catch (Throwable $e) { $matchError='Site matching is unavailable. The extracted draft is still saved; reload after checking Place inventory.'; }
 }
 $adminPageTitle='Rates & Closures AI research';
@@ -144,6 +162,48 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                     <p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
                     <p>Check the screenshots against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matches are proposed from the current listed inventory. Review and save selected rates together. Existing rates are protected. Blank weekend or holiday totals use the existing pricing fallback; fill them in if a different amount applies.</p>
                     <?php if ($matchError!==''): ?><p role="alert"><?= moderation_e($matchError) ?></p><?php endif; ?>
+                    <?php if ($setupPlan!==null&&!$setupPlan['blocked']): ?>
+                        <section class="admin-panel">
+                            <h3>Seasons, holidays &amp; reservation requirements</h3>
+                            <form method="post" action="/research-rates-ai.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($runId) ?>&amp;screenshots=1">
+                                <input type="hidden" name="action" value="apply_screenshot_setup">
+                                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                                <input type="hidden" name="setup_version" value="<?= moderation_e($setupPlan['version']) ?>">
+                                <h4>Operating seasons</h4>
+                                <p>Confirm the operating schedule before saving. Rate dates alone do not prove when camping is open; dates outside a managed schedule may be treated as closed.</p>
+                                <?php foreach ($setupPlan['seasons'] as $key=>$option): ?>
+                                    <p><label><input type="checkbox" name="seasons[]" value="<?= moderation_e($key) ?>" <?= $option['status']!=='available'?'disabled':'' ?>>
+                                        <?= moderation_e($option['season']['name'].' · '.$option['start'].' to '.$option['end']) ?> <?= $option['season']['is_recurring']?' (annual)':'' ?> · <?= $option['kind']==='rate'?'Rate dates; confirm operating season':'Published operating season' ?><?= $option['status']==='existing'?' · Already exists':($option['status']==='overlap'?' · Overlaps existing season':'') ?></label></p>
+                                <?php endforeach; ?>
+                                <?php if (!$setupPlan['seasons']): ?><p>No supported season dates extracted.</p><?php endif; ?>
+                                <h4>Named holidays (actual dates)</h4>
+                                <p>Choose only holidays this Place uses. Suggested names come from the screenshots; verify them. Existing selections are retained.</p>
+                                <?php foreach ($events as $id=>$event): ?>
+                                    <label style="display:inline-block;margin:4px 12px 4px 0"><input type="checkbox" name="events[]" value="<?= moderation_e($id) ?>" <?= isset($setupPlan['holiday_ids'][$id])?'checked disabled':(in_array($id,$setupPlan['suggested'],true)?'checked':'') ?>> <?= moderation_e($event['name']) ?></label>
+                                <?php endforeach; ?>
+                                <?php if ($setupPlan['has_holiday_rates']): ?><p><label><input type="checkbox" name="confirm_holiday_impact" value="1"> I understand adding holidays may change dates charged existing holiday prices.</label></p><?php endif; ?>
+                                <h4>Reservation requirements</h4>
+                                <?php foreach ($setupPlan['rules'] as $i=>$item): $rule=$item['rule']; ?>
+                                    <div class="admin-panel">
+                                        <p><label><input type="checkbox" name="rules[]" value="<?= $i ?>"> <strong><?= moderation_e($rule['name']) ?></strong> (Entire Place)</label></p>
+                                        <?php if (isset($rule['maximum_nights'])): ?><p>Maximum <?= (int)$rule['maximum_nights'] ?> consecutive nights.</p><?php endif; ?>
+                                        <?php if (!empty($rule['weekdays'])): ?><p>Required nights: <?= moderation_e(implode(', ',array_map(static fn($d)=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][$d-1],$rule['weekdays']))) ?></p><?php endif; ?>
+                                        <?php if ($rule['when']==='holiday'): ?>
+                                            <p>Friday/Saturday holiday: Thursday to Saturday nights. Sunday/Monday holiday: Friday to Sunday nights. Choose the applicable holidays below; add any missing ones above.</p>
+                                            <?php foreach ($events as $id=>$event): ?><label style="display:inline-block;margin:4px 12px 4px 0"><input type="checkbox" name="rule_events[<?= $i ?>][]" value="<?= moderation_e($id) ?>" <?= in_array($id,$item['events'],true)?'checked':'' ?>> <?= moderation_e($event['name']) ?></label><?php endforeach; ?>
+                                        <?php endif; ?>
+                                        <?php if ($rule['effective_from']!==''||$rule['effective_through']!==''): ?><p>Effective: <?= moderation_e($rule['effective_from']?:'Not specified') ?> to <?= moderation_e($rule['effective_through']?:'Not specified') ?></p><?php endif; ?>
+                                        <?php if ($item['target']!==''): ?><p>Source scope: <?= moderation_e($item['target']) ?></p><?php endif; ?>
+                                        <p><?= moderation_e($rule['notes']) ?> <?= moderation_e($item['notes']) ?></p>
+                                    </div>
+                                <?php endforeach; ?>
+                                <p>Transaction reservation limits and other unsupported restrictions remain in the extracted draft for manual review.</p>
+                                <p><label><input type="checkbox" name="confirm_setup" value="1" required> I verified the operating schedule, holiday dates and Place-wide scope of the selected rules.</label></p>
+                                <input type="hidden" name="form_complete" value="1">
+                                <button type="submit" class="admin-button">Save selected seasons, holidays &amp; rules</button>
+                            </form>
+                        </section>
+                    <?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
                         <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows matched for review</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
                         <?php if ($matchPlan['invalid_pricing']): ?><p>Existing pricing must be reviewed or changed to Detailed before applying rates.</p><?php endif; ?>
@@ -202,7 +262,7 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
                     <?php endforeach; ?>
                     <?php if ($matchPlan!==null): ?>
                         <?php if (array_filter($matchPlan['rows'],static fn($r)=>$r['saveable'])): ?>
-                            <p>Only the checked rate rows and eligible selected Sites will be saved. Holiday prices use the Place's saved holiday calendar. Seasons and reservation requirements are not created by this action.</p>
+                            <p>Only the checked rate rows and eligible selected Sites will be saved. Holiday prices use the Place's saved holiday calendar. Save calendar and reservation requirements above first if necessary.</p>
                             <p><label><input type="checkbox" name="confirm_apply" value="1" required> I reviewed the selected Site groups, season dates and nightly totals.</label></p>
                             <input type="hidden" name="form_complete" value="1">
                             <button type="submit" class="admin-button">Save selected rates</button>
