@@ -17,6 +17,40 @@ check(llama_pricing_for_site($doc, $site, '2027-05-04')['amount'] === 24.0, 'Bas
 check(llama_pricing_for_site($doc, $site)['label'] === '$24 to $38 / night', 'Published range');
 check(llama_pricing_place_summary($doc) === 'From: $24 / night', 'Place card shows the lowest rate');
 check(llama_pricing_money(59.8) === '$59.80', 'Prices with cents keep both digits');
+check(count(array_filter(llama_calendar_events(),static fn($e)=>$e['kind']==='federal'))===11,'All nationwide federal holidays');
+foreach ([
+    ['memorial_day',2027,false,'2027-05-31'],
+    ['memorial_day',2028,false,'2028-05-29'],
+    ['labor_day',2027,false,'2027-09-06'],
+    ['thanksgiving',2027,false,'2027-11-25'],
+    ['thanksgiving',2028,false,'2028-11-23'],
+    ['independence_day',2027,false,'2027-07-04'],
+    ['independence_day',2027,true,'2027-07-05'],
+    ['new_years_day',2028,true,'2027-12-31'],
+    ['national_llama_day',2027,false,'2027-12-09'],
+] as [$id,$year,$observed,$expected]) {
+    check(llama_calendar_event_date($id,$year,$observed)===$expected,'Calendar event date '.$id.' '.$year);
+}
+$named=$doc;
+$named['holidays']=[
+    ['id'=>'thanksgiving','calendar_event'=>'thanksgiving'],
+    ['id'=>'observed-new-year','calendar_event'=>'new_years_day','calendar_observed'=>true],
+];
+$named=llama_pricing_validate($named);
+check(llama_pricing_validate($named)===$named,'Named holiday validation and revision hashes are stable');
+check(llama_pricing_in_period($named['holidays'][1],'2027-12-31'),'Observed New Year crosses years');
+check(!llama_pricing_in_period($named['holidays'][1],'2028-01-01'),'Observed is distinct from actual date');
+$named['rows'][0]['holiday_price']=45;
+check(llama_pricing_for_site($named,$site,'2027-11-25')['amount']===45.0,'Named holiday drives actual price');
+check(llama_pricing_for_site($named,$site,'2028-11-23')['amount']===45.0,'Same saved event drives next year price');
+check(llama_pricing_for_site($named,$site,'2028-11-24')['amount']===28.0,'Do not charge holiday rate on an ordinary Friday');
+$named['reservation_rules']=[['id'=>'thanksgiving-min','name'=>'Thanksgiving minimum','when'=>'holiday','holiday_ids'=>['thanksgiving'],'minimum_nights'=>3]];
+$named=llama_pricing_validate($named);
+check(llama_reservation_rules_for_night($named,2,null,'2028-11-23','2028-11-23')['minimum_nights']===3,'Named holiday triggers existing reservation rule');
+bad(static fn()=>llama_calendar_named_period(['calendar_event'=>'unknown']),'Reject nonexistent events');
+bad(static fn()=>llama_calendar_named_period(['calendar_event'=>'halloween','calendar_observed'=>true]),'Observed mode only for federal holidays');
+check(llama_calendar_picker_events(2027)['thanksgiving']['actual'][1]==='2027-11-25','Admin date previews share server calendar');
+
 $zero = $doc; $zero['rows'][0]['price'] = 0.0;
 check(llama_pricing_for_site($zero, $site, '2027-05-04')['label'] === 'Free', 'Explicit zero');
 $inherit = $doc; $inherit['rows'][0]['seasons'][0]['weekend_price'] = null;
