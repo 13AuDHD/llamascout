@@ -671,6 +671,12 @@ $check('Public reservation requirements preserve Site scope and hide restricted 
     $assert(count($place)===2 && count($site)===3,'Place and selected Site requirements must stay scoped');
     $assert(!str_contains(json_encode($site),'Other Site private rule') && !str_contains(json_encode($site),'Archived requirement'),'Other Site and archived rules excluded');
     $assert(!str_contains(json_encode($site),'site_ids') && !str_contains(json_encode($site),'season_ids'),'No raw selectors in public output');
+    $privateDoc=$doc;
+    $privateDoc['reservation_rules'][0]['notes']='Screenshot 1: internal research evidence';
+    $public=llama_reservation_public_requirements($privateDoc,$seasons,12);
+    $assert(!str_contains(json_encode($public),'Screenshot 1') && !array_key_exists('notes',$public[0]),'Research notes never enter public output');
+    $assert(llama_reservation_public_description(['when'=>'weekdays','trigger'=>'any_night','weekdays'=>[5,6],'require_together'=>true,'minimum_nights'=>null])==='Friday and Saturday nights must be reserved together.','Plain weekend requirement without duplicated conditions');
+    $assert(str_contains(llama_reservation_public_description(['when'=>'holiday','trigger'=>'any_night','weekdays'=>[],'require_together'=>true,'minimum_nights'=>null,'holiday_block'=>'three_night_weekend']),'Thursday through Saturday nights'),'Holiday weekend uses plain customer wording');
     $exception=array_values(array_filter($site,static fn($r)=>$r['name']==='Site exception'))[0];
     $assert($exception['scope']==='Site-specific' && $exception['replaces']===['Place weekend'],'Site exception identifies inherited requirement');
     $assert(llama_reservation_public_requirements(['invalid'=>true],[])===[],'Invalid pricing cannot publish requirements');

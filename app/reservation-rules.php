@@ -286,6 +286,45 @@ function llama_reservation_rules_for_night(array $doc, ?int $siteId, ?int $seaso
 }
 
 
+/** Concise customer wording; evidence and internal notes never enter the public projection. */
+function llama_reservation_public_description(array $rule): string
+{
+    $names = [1=>'Monday',2=>'Tuesday',3=>'Wednesday',4=>'Thursday',5=>'Friday',6=>'Saturday',7=>'Sunday'];
+    $join = static function (array $values, string $last = 'and'): string {
+        if (count($values) < 2) return implode('', $values);
+        $end = array_pop($values);
+        return implode(', ', $values).' '.$last.' '.$end;
+    };
+    $days = $rule['weekdays'];
+    $arrival = $rule['trigger'] === 'arrival';
+    $condition = match ($rule['when']) {
+        'weekdays' => ($arrival ? 'If you arrive on ' : 'If your stay includes ').$join(array_map(static fn($day)=>$names[$day],$days),'or').($arrival?'':' night(s)'),
+        'holiday' => $arrival ? 'If you arrive during a listed holiday' : 'If your stay overlaps a listed holiday',
+        'dates' => ($arrival ? 'If you arrive between ' : 'If your stay overlaps ').$rule['period']['start'].' and '.$rule['period']['end'].($rule['period']['recurring']?' each year':''),
+        default => '',
+    };
+    $parts = [];
+    if (($rule['holiday_block'] ?? '') === 'three_night_weekend') {
+        $parts[] = 'Book all three nights if your stay includes any night of a required holiday weekend. Friday or Saturday holidays: Thursday through Saturday nights. Sunday or Monday holidays: Friday through Sunday nights. No extra weekend block for Tuesday through Thursday holidays.';
+    } elseif ($rule['require_together'] && $rule['when'] === 'weekdays') {
+        $first = $days[0];
+        foreach ($days as $day) if (!in_array($day === 1 ? 7 : $day - 1, $days, true)) { $first = $day; break; }
+        $ordered = [];
+        for ($i = 0; $i < count($days); ++$i) $ordered[] = $names[(($first - 1 + $i) % 7) + 1];
+        $parts[] = ($arrival ? $condition.', reserve ' : '').$join($ordered).' nights'.($arrival?' together.':' must be reserved together.');
+    } elseif ($rule['require_together']) {
+        $parts[] = $condition.', reserve all nights of that holiday or date range together.';
+    }
+    if ($rule['minimum_nights'] !== null) {
+        $minimum = 'book at least '.$rule['minimum_nights'].' consecutive night'.($rule['minimum_nights'] === 1 ? '' : 's').'.';
+        $parts[] = ($rule['holiday_block'] ?? '') === 'three_night_weekend'
+            ? 'For those weekends, '.$minimum
+            : ($condition !== '' ? $condition.', '.$minimum : ucfirst($minimum));
+    }
+    if (!$parts) $parts[] = $condition !== '' ? $condition.', the listed exceptions apply.' : 'The listed exceptions apply.';
+    return implode(' ', $parts);
+}
+
 /**
  * Presentation of published requirements for one authorized target.
  * Never expose selectors, IDs of other Sites, or names of out-of-scope rules.
@@ -320,13 +359,14 @@ function llama_reservation_public_requirements(array $doc, array $seasons, ?int 
         $assigned = array_intersect_key($seasonNames,array_flip($rule['season_ids']));
         $rows[] = [
             'name'=>$rule['name'],
-            'description'=>llama_reservation_rule_description($rule,$doc['holidays']),
+            'description'=>llama_reservation_public_description($rule),
             'scope'=>$rule['site_ids'] ? 'Site-specific' : 'Place-wide',
             'seasons'=>array_values($assigned),
             'replaces'=>$replaces,
-            'notes'=>$rule['notes'],
+            'holidays'=>array_values(array_column(array_filter($doc['holidays'] ?? [],static fn($h)=>in_array($h['id'],$rule['holiday_ids'],true)),'name')),
+            'effective_from'=>$rule['effective_from'] ?? '',
+            'effective_through'=>$rule['effective_through'] ?? '',
             'source_url'=>$rule['source_url'],
-            'verified_on'=>$rule['verified_on'],
         ];
     }
     return $rows;

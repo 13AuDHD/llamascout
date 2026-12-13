@@ -40,11 +40,14 @@ for (const closure of [{place_verified_closed:true},{seasonal_operating_status:'
     main.innerHTML=w.render({...occupied,...closure});
     assert.doesNotMatch(main.textContent,/Checked in/);
 }
-const resolved={reservation_requirements:[{name:'Weekend',scope:'Site-specific',description:'Minimum 2 nights',seasons:[],replaces:[]}]};
+const resolved={reservation_requirements:[{name:'Weekend',scope:'Site-specific',description:'Minimum 2 nights',seasons:[],replaces:[],notes:'Screenshot 1: private evidence',verified_on:'2026-12-12',holidays:['Memorial Day'],effective_through:'2050-12-31'}]};
 main.innerHTML=w.render(occupied,resolved);
 assert.doesNotMatch(main.textContent,/Minimum 2 nights/);
 main.innerHTML=w.render(occupied,resolved,true);
 assert.match(main.textContent,/Minimum 2 nights/);
+assert.doesNotMatch(main.textContent,/Screenshot 1|private evidence|Verified 2026/);
+assert.match(main.textContent,/Applicable holidays and details/);
+assert.match(main.textContent,/Memorial Day/);
 const feeResolved={fee_details:{fees:[{name:'Extra vehicle',amount_label:'$8 per night',scope:'Site-specific',status:'Conditional',details:['1 vehicle included']}],discounts:[{name:'Senior discount',amount_label:'50%',scope:'Place-wide',status:'Conditional'}]}};
 main.innerHTML=w.render(occupied,feeResolved);
 assert.doesNotMatch(main.textContent,/Extra vehicle|Senior discount/);

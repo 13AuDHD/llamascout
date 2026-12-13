@@ -743,15 +743,28 @@
                     ? '<a href="' + escapeHtml(url.href) + '" target="_blank" rel="noopener noreferrer">Official source</a>' : '';
             } catch (_) { return ''; }
         };
+        const dateLabel = value => {
+            const date = new Date(value + 'T12:00:00');
+            return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+        };
+        const extra = rule => {
+            const holidays = Array.isArray(rule.holidays) ? rule.holidays : [];
+            const start = rule.effective_from ? dateLabel(rule.effective_from) : '';
+            const end = rule.effective_through ? dateLabel(rule.effective_through) : '';
+            const link = rule.source_url ? source(rule.source_url) : '';
+            if (!holidays.length && !start && !end && !link) return '';
+            return '<details><summary>' + (holidays.length ? 'Applicable holidays and details' : 'Rule details') + '</summary>'
+                + (holidays.length ? '<p>' + escapeHtml(holidays.join(', ')) + '</p>' : '')
+                + (start ? '<small>Starts ' + escapeHtml(start) + '</small>' : '')
+                + (end ? '<small>Through ' + escapeHtml(end) + '</small>' : '') + link + '</details>';
+        };
         return '<details class="scout-reservation-requirements"><summary><strong>Site reservation requirements</strong></summary>'
             + '<div class="scout-reservation-requirements-body">'
             + rows.map(rule => '<div class="scout-reservation-rule"><strong>' + escapeHtml(rule.name)
-                + '</strong><small>' + escapeHtml(rule.scope) + '</small><p>' + escapeHtml(rule.description) + '</p>'
-                + line('Seasons', rule.seasons) + line('Replaces', rule.replaces)
-                + (rule.notes ? '<p>' + escapeHtml(rule.notes) + '</p>' : '')
-                + (rule.source_url ? source(rule.source_url) : '')
-                + (rule.verified_on ? '<small>Verified ' + escapeHtml(rule.verified_on) + '</small>' : '') + '</div>').join('')
-            + '<p class="pricing-caption">Published requirements, not live booking availability. Confirm with the reservation provider.</p></div></details>';
+                + '</strong>' + (rule.scope === 'Site-specific' ? '<small>Applies to this site</small>' : '') + '<p>' + escapeHtml(rule.description) + '</p>'
+                + line('Applies during', rule.seasons) + line('Applies instead of', rule.replaces)
+                + extra(rule) + '</div>').join('')
+            + '<p class="pricing-caption">Confirm requirements with the reservation provider.</p></div></details>';
     };
     const renderFeeDetails = site => {
         const fees=Array.isArray(site?.fee_details?.fees)?site.fee_details.fees:[];
