@@ -10,9 +10,10 @@ $assert = static function(bool $ok,string $message): void { if (!$ok) throw new 
 $root = dirname(__DIR__,2);
 $db->exec(file_get_contents($root . '/tools/migrations/20261127_osm_nearest_services.sql'));
 $db->exec(file_get_contents($root . '/tools/migrations/20261127_osm_resource_import.sql'));
+$db->exec(file_get_contents($root . '/tools/migrations/20261213_osm_address_tags.sql'));
 $date = gmdate('Y-m-d');
 $old = gmdate('Y-m-d',time()-86400);
-$db->prepare("INSERT INTO osm_nearest_services VALUES ('colorado','node',1,'fuel','Original',37,-107,?)")->execute([$old]);
+$db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES ('colorado','node',1,'fuel','Original',37,-107,?)")->execute([$old]);
 $batch = str_repeat('a',32);
 $db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status) VALUES ('colorado',?,'queued')")->execute([$batch]);
 $run = static fn(string $action,array $input=[])=>llama_osm_resource_worker($db,['action'=>$action,'region'=>'colorado','batch_id'=>$batch]+$input);
@@ -31,10 +32,12 @@ $run('chunk',['seq'=>0,'rows'=>[$row(2,'potable_water','Water'),$row(2,'dump_sta
 $assert($live()===['Original'],'Old snapshot remains live during transfer');
 $reject(static fn()=> $run('finish'));
 $reject(static fn()=> $run('chunk',['seq'=>3,'rows'=>[$row(3,'shower','Shower')]]));
-$run('chunk',['seq'=>1,'rows'=>[$row(3,'shower','Shower')]]);
+$run('chunk',['seq'=>1,'rows'=>[$row(3,'shower','Shower')+['address_tags'=>['addr:street'=>'Main St','addr:housenumber'=>'42','addr:city'=>'Durango','addr:postcode'=>'81301','addr:county'=>'La Plata County','unrelated'=>'drop']]]]);
 $result = $run('finish');
 $assert($result['status']==='complete' && (int)$result['received_rows']===3,'All rows committed');
 $assert($live()===['Shower','Water','Water'],'Complete replacement only');
+$address=json_decode($db->query('SELECT address_tags FROM osm_nearest_services WHERE osm_id=3')->fetchColumn(),true);
+$assert($address['addr:street']==='Main St' && $address['addr:postcode']==='81301' && !isset($address['unrelated']),'Source address survives staged transfer without unrelated tags');
 $assert($run('finish')['status']==='complete','Finish retry is idempotent');
 $assert((int)$db->query('SELECT COUNT(*) FROM osm_resource_import_stage')->fetchColumn()===0,'Staging cleaned');
 $batch2 = str_repeat('b',32);

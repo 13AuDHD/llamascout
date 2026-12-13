@@ -8,14 +8,14 @@ $db=new PDO($dsn,(string)getenv('LLAMA_OSM_TEST_USER'),(string)getenv('LLAMA_OSM
 ]);
 $assert=static function(bool $ok,string $message):void { if (!$ok) throw new RuntimeException('FAIL: '.$message); };
 $root=dirname(__DIR__,2);
-foreach (['20261101_v3_003_resources.sql','20261101_v3_004_resource_pages.sql','20261101_v3_005_resource_marker_service.sql','20261101_v3_006_resource_hours.sql','20261127_osm_nearest_services.sql','20261127_osm_resource_publication.sql'] as $migration) {
+foreach (['20261101_v3_003_resources.sql','20261101_v3_004_resource_pages.sql','20261101_v3_005_resource_marker_service.sql','20261101_v3_006_resource_hours.sql','20261109_resource_county.sql','20261127_osm_nearest_services.sql','20261127_osm_resource_publication.sql','20261127_osm_resource_import.sql','20261213_osm_address_tags.sql'] as $migration) {
     $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
 }
 $db->exec('CREATE TABLE IF NOT EXISTS places (id BIGINT PRIMARY KEY,latitude DECIMAL(10,7),longitude DECIMAL(11,7),KEY(latitude,longitude))');
 $db->exec('DELETE FROM osm_nearest_services; DELETE FROM osm_resource_publications; DELETE FROM resource_services; DELETE FROM resources; DELETE FROM places');
 $db->exec("INSERT INTO places VALUES (1,38,-108)");
 $date=gmdate('Y-m-d');
-$add=$db->prepare('INSERT INTO osm_nearest_services VALUES (?,?,?,?,?,?,?,?)');
+$add=$db->prepare('INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES (?,?,?,?,?,?,?,?)');
 foreach ([
     ['colorado','node',10,'potable_water','Water',37,-107],
     ['colorado','node',10,'dump_station','RV dump station',37,-107],
@@ -32,6 +32,7 @@ foreach ([
     ['utah','node',10,'potable_water','Water',37,-107],
 ] as $row) $add->execute([...$row,$date]);
 $add->execute(['colorado','node',987654335,'town','Durango',37.01,-107,$date]);
+$db->prepare("UPDATE osm_nearest_services SET address_tags=? WHERE region='colorado' AND osm_id=12")->execute([json_encode(['addr:housenumber'=>'42','addr:street'=>'Main St','addr:city'=>'Durango','addr:county'=>'La Plata County','addr:postcode'=>'81301','addr:state'=>'CO','addr:country'=>'US'])]);
 $rows=llama_osm_publication_candidates($db,'colorado','');
 $assert(count($rows)===5,'Standalone drinking water remains reference-only, other services grouped');
 $assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','water_fill','bottle_refill','potable_water','public_trash'],'Approved primary service priority');
@@ -43,6 +44,8 @@ $assert((int)$db->query("SELECT COUNT(*) FROM osm_nearest_services WHERE region=
 $assert(llama_osm_publication_candidates($db,'colorado','potable_water')===[],'Explicit water filter cannot publish standalone drinking water');
 $combined=$db->query("SELECT resource_type,marker_service_type,name FROM resources WHERE source_external_id='node/17'")->fetch();
 $assert($combined===['resource_type'=>'restroom_facility','marker_service_type'=>'toilet','name'=>'Public toilet'],'Restroom with documented water uses restroom identity');
+$full=$db->query("SELECT street_address,city,county,state_region,postal_code,country_code FROM resources WHERE source_external_id='node/12'")->fetch();
+$assert($full===['street_address'=>'42 Main St','city'=>'Durango','county'=>'La Plata County','state_region'=>'Colorado','postal_code'=>'81301','country_code'=>'US'],'Publication saves every explicit location field');
 $assert(llama_osm_publication_candidates($db,'utah','')===[],'Cross-state OSM identity cannot duplicate');
 $assert(llama_osm_publication_candidates($db,'colorado','')===[],'Repeated publish cannot duplicate');
 $resource=$db->query("SELECT * FROM resources WHERE source_external_id='node/10'")->fetch(PDO::FETCH_ASSOC);

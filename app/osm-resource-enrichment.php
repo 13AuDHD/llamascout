@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/osm-resource-browser.php';
+require_once __DIR__ . '/location-engine.php';
 
 function llama_enrichment_ready(PDO $db): bool {
     try {
@@ -125,6 +126,9 @@ function llama_enrichment_apply(PDO $db,array $object,array $source,string $regi
         || ($tags['opening_hours'] ?? '')==='closed' || array_intersect_key(array_filter($tags,static fn($v)=>$v==='yes'),array_flip(['disused','abandoned','construction','demolished']))) $reason='Source indicates changed access or closure';
     else {
         $values=llama_enrichment_values($tags);
+        // Use the same full address resolver as initial publication and the repair queue.
+        $location=llama_location_resolve_address($db,$r,[],$tags);
+        $values=array_replace(array_diff_key($values,llama_location_address_fields()),$location['fields']);
         $set=[]; $params=[];
         foreach ($values as $field=>$value) {
             if (trim((string)($r[$field] ?? ''))!=='') continue;

@@ -212,8 +212,8 @@ function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null
             // Only points are refreshed by this fallback. Existing area
             // records from the full extractor stay intact, even if older.
             $db->prepare("DELETE FROM osm_nearest_services WHERE region=? AND osm_type='node'")->execute([$region]);
-            $db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date)
-                SELECT region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date
+            $db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags)
+                SELECT region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags
                 FROM osm_resource_import_stage WHERE region=? AND osm_type='node'")->execute([$region]);
             $clear->execute([$region]);
             $db->prepare("UPDATE osm_resource_import_jobs SET status='complete',expected_rows=received_rows,
@@ -226,10 +226,10 @@ function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null
             // commit together, and invalid/duplicate records still roll back.
             if ($rows) {
                 $params=[];
-                foreach ($rows as $row) array_push($params,$region,...[...llama_osm_resource_row($row),$current['snapshot_date']]);
-                $values=implode(',',array_fill(0,count($rows),'(?,?,?,?,?,?,?,?)'));
+                foreach ($rows as $row) array_push($params,$region,...[...llama_osm_resource_row($row),$current['snapshot_date'],llama_osm_address_json($row)]);
+                $values=implode(',',array_fill(0,count($rows),'(?,?,?,?,?,?,?,?,?)'));
                 $insert=$db->prepare('INSERT INTO osm_resource_import_stage
-                    (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES ' . $values);
+                    (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags) VALUES ' . $values);
                 $insert->execute($params);
             }
             $db->prepare("UPDATE osm_resource_import_jobs SET source_offset=?,source_row_offset=?,

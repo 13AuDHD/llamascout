@@ -45,6 +45,7 @@ on:
       - 'api/osm-resource-import-worker.php'
       - 'admin/resource-map-data.php'
       - 'tools/migrations/20261127_osm_resource_import.sql'
+      - 'tools/migrations/20261213_osm_address_tags.sql'
       - 'tools/tests/osm-resource-import-mariadb.php'
       - 'app/osm-resource-local.php'
       - 'app/osm-resource-browser.php'

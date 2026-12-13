@@ -21,9 +21,10 @@ function llama_osm_publication_ready(PDO $db): bool
 {
     try {
         $db->query('SELECT osm_type,osm_id,resource_id,source_snapshot,disposition FROM osm_resource_publications LIMIT 0');
+        $db->query('SELECT address_tags FROM osm_nearest_services LIMIT 0');
         return true;
     } catch (PDOException $e) {
-        if ($e->getCode()==='42S02') return false;
+        if (in_array($e->getCode(),['42S02','42S22'],true)) return false;
         throw $e;
     }
 }
@@ -57,7 +58,7 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
     $sql="SELECT s.osm_type,s.osm_id,MIN(s.region) AS region,
         COALESCE(".implode(',',$nameChoices).",MIN(s.name)) AS name,
         MIN(s.latitude) AS latitude,MIN(s.longitude) AS longitude,
-        MAX(s.snapshot_date) AS snapshot_date,GROUP_CONCAT(DISTINCT s.service_type ORDER BY s.service_type) AS services
+        MAX(s.snapshot_date) AS snapshot_date,MAX(s.address_tags) AS address_tags,GROUP_CONCAT(DISTINCT s.service_type ORDER BY s.service_type) AS services
         FROM osm_nearest_services s";
     if ($recover) {
         $sql.=" JOIN osm_resource_publications p ON p.osm_type=s.osm_type AND p.osm_id=s.osm_id AND p.region=s.region
@@ -81,6 +82,7 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as &$row) {
         $row['services']=array_values(array_intersect($keys,explode(',',$row['services'])));
+        $row['address_tags']=json_decode((string)($row['address_tags'] ?? ''),true) ?: [];
     }
     unset($row);
     return $rows;
@@ -135,6 +137,7 @@ function llama_osm_publication_baseline(array $row): array
         'osm_type'=>$row['osm_type'],'osm_id'=>(int)$row['osm_id'],'region'=>$row['region'],
         'name'=>$row['name'],'latitude'=>(float)$row['latitude'],'longitude'=>(float)$row['longitude'],
         'snapshot_date'=>$row['snapshot_date'],'services'=>array_values($row['services']),
+        'address_tags'=>llama_osm_address_tags($row['address_tags'] ?? []),
     ];
 }
 
@@ -164,14 +167,15 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
     }
     $check->execute([$name,$slug]);
     if ($slug==='' || $check->fetchColumn()) throw new RuntimeException('Resource name or URL collision.');
-    $locality=llama_location_resolve_city($db,['latitude'=>$candidate['latitude'],'longitude'=>$candidate['longitude'],
-        'state_region'=>$state,'country_code'=>'US','city'=>'']);
-    $city=$locality['fields']['city'] ?? null;
+    $location=llama_location_resolve_address($db,['latitude'=>$candidate['latitude'],'longitude'=>$candidate['longitude'],
+        'state_region'=>$state,'country_code'=>'US'],[], $candidate['address_tags'] ?? []);
+    $address=$location['fields'];
     $insert=$db->prepare("INSERT INTO resources
-        (resource_type,marker_service_type,name,slug,latitude,longitude,state_region,city,country_code,hours_mode,status,
+        (resource_type,marker_service_type,name,slug,latitude,longitude,state_region,street_address,city,county,postal_code,country_code,hours_mode,status,
          source_provider,source_external_id,source_url,source_updated_at,verified_at,created_by,updated_by,is_active)
-        VALUES (?,?,?,?,?,?,?,?,'US','unknown','unknown','OpenStreetMap',?,?,?,NULL,?,?,1)");
-    $insert->execute([$type,$primary==='public_trash'?'trash':$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,$city,$identity,
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,'US','unknown','unknown','OpenStreetMap',?,?,?,NULL,?,?,1)");
+    $insert->execute([$type,$primary==='public_trash'?'trash':$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,
+        $address['street_address'] ?? null,$address['city'] ?? null,$address['county'] ?? null,$address['postal_code'] ?? null,$identity,
         'https://www.openstreetmap.org/'.$identity,$candidate['snapshot_date'].' 00:00:00',null,$actor ?: null]);
     $id=(int)$db->lastInsertId();
     if ($id<1) throw new RuntimeException('Resource creation failed.');

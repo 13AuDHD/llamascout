@@ -974,3 +974,134 @@ function llama_location_address_with_city(PDO $db,array $address,float $lat,floa
     $address['city_details']=$result['details'] ?? null;
     return $address;
 }
+
+
+/** The shared address schema. All six address components are independent.
+ * Explicit source fields and trusted cached results can fill blanks even
+ * when city is already present. Never derive a street or ZIP from a town. */
+function llama_location_address_fields(): array {
+    return ['street_address'=>255,'city'=>120,'county'=>120,'state_region'=>120,'postal_code'=>32,'country_code'=>2];
+}
+
+function llama_location_source_address(array $tags): array {
+    $tags=llama_osm_address_tags($tags);
+    $street=$tags['addr:street'] ?? '';
+    $number=$tags['addr:housenumber'] ?? '';
+    $country=strtoupper($tags['addr:country'] ?? '');
+    if (llama_postal_us_country($country)) $country='US';
+    $state=$tags['addr:state'] ?? '';
+    $code=llama_postal_state_code($state);
+    if ($code!=='') {
+        foreach (llama_osm_resource_states() as $name) if (llama_postal_state_code($name)===$code) {$state=$name;break;}
+    }
+    return array_filter([
+        'street_address'=>$street!==''?trim($number.' '.$street):($tags['addr:full'] ?? ''),
+        'city'=>llama_location_first_text($tags,['addr:city','addr:town','addr:village','addr:municipality','addr:hamlet']),
+        'county'=>$tags['addr:county'] ?? '',
+        'state_region'=>$state,
+        'postal_code'=>$tags['addr:postcode'] ?? '',
+        'country_code'=>preg_match('/^[A-Z]{2}$/D',$country)?$country:'',
+    ],static fn($v)=>$v!=='');
+}
+
+/** Explicit conflicting state, country or ZIP must not contaminate a row.
+ * An absent optional component is not a conflict. A county name suffix can
+ * differ between sources; use the normal geographical comparison helper. */
+function llama_location_address_compatible(array $context,array $fields): bool {
+    foreach (['state_region','country_code','postal_code','county'] as $key) {
+        $a=trim((string)($context[$key] ?? ''));$b=trim((string)($fields[$key] ?? ''));
+        if ($a==='' || $b==='') continue;
+        if ($key==='state_region') {
+            $aa=llama_postal_state_code($a);$bb=llama_postal_state_code($b);
+            if ($aa!=='' && $bb!=='') {if ($aa!==$bb) return false;continue;}
+        }
+        if ($key==='country_code' && llama_postal_us_country($a) && llama_postal_us_country($b)) continue;
+        if ($key==='postal_code' && llama_postal_zip($a)!=='' && llama_postal_zip($b)!=='') {
+            if (llama_postal_zip($a)!==llama_postal_zip($b)) return false;continue;
+        }
+        if ($key==='county') {
+            $a=preg_replace('/\s+(county|parish|borough)$/i','',$a);
+            $b=preg_replace('/\s+(county|parish|borough)$/i','',$b);
+        }
+        if (strcasecmp($a,$b)!==0) return false;
+    }
+    return true;
+}
+
+/** Offline completion for imports and existing records. No network fallback.
+ * source_tags must belong to the exact identity and coordinate snapshot;
+ * cached must be the coordinate-matched address-enrichment record. */
+function llama_location_resolve_address(PDO $db,array $context,array $cached=[],array $sourceTags=[]): array {
+    $fields=[];$sources=[];$details=null;$citySource='';$conflict=false;
+    $apply=static function(array $candidate,string $source) use (&$context,&$fields,&$sources): void {
+        foreach (llama_location_address_fields() as $key=>$max) {
+            $value=trim((string)($candidate[$key] ?? ''));
+            if (trim((string)($context[$key] ?? ''))!=='' || $value==='' || mb_strlen($value)>$max) continue;
+            if ($key==='city' && !llama_postal_valid_city($value,$context)) continue;
+            if ($key==='country_code') {
+                $value=strtoupper($value);
+                if (!preg_match('/^[A-Z]{2}$/D',$value)) continue;
+            }
+            if ($key==='postal_code' && (llama_postal_us_country((string)($context['country_code'] ?? '')) || llama_postal_state_code((string)($context['state_region'] ?? ''))!=='') && llama_postal_zip($value)==='') continue;
+            $fields[$key]=$value;$sources[$key]=$source;$context[$key]=$value;
+        }
+    };
+    $reference=llama_postal_city_reference();
+    $source=llama_location_source_address($sourceTags);
+    if ($source) {
+        if (llama_location_address_compatible($context,$source)) {
+            $zip=llama_postal_zip((string)($source['postal_code'] ?? ''));
+            $state=llama_postal_state_code((string)(($context['state_region'] ?? '') ?: ($source['state_region'] ?? '')));
+            if ($zip!=='' && isset($reference[$zip]) && $state!=='' && $reference[$zip][0]!==$state) $conflict=true;
+            else $apply($source,'osm_source');
+        } else $conflict=true;
+    }
+    $saved=$cached['fields'] ?? [];
+    if (is_array($saved) && $saved) {
+        // Cached street candidates can refer to nearby buildings. Only reuse
+        // a street already eligible for automatic application.
+        $automatic=$cached['automatic'] ?? [];
+        if (!is_array($automatic) || !isset($automatic['street_address']) || $automatic['street_address']!==($saved['street_address'] ?? null)) unset($saved['street_address']);
+        // A cached record needs enough geography to establish it belongs to
+        // this state/country. Previously rejected empty responses are not evidence.
+        $state=llama_postal_state_code((string)($context['state_region'] ?? ''));
+        $savedState=llama_postal_state_code((string)($saved['state_region'] ?? ''));
+        $savedCountry=trim((string)($saved['country_code'] ?? ''));
+        $contextCountry=trim((string)($context['country_code'] ?? ''));
+        $established=$savedState!=='' && ($state==='' || $state===$savedState)
+            && llama_postal_us_country($savedCountry) && ($contextCountry==='' || llama_postal_us_country($contextCountry));
+        if ($established && llama_location_address_compatible($context,$saved)) {
+            $zip=llama_postal_zip((string)($saved['postal_code'] ?? ''));
+            if ($zip!=='' && isset($reference[$zip]) && $reference[$zip][0]!==$savedState) $conflict=true;
+            else {
+                // Use the postal reference to resolve the city rather than
+                // blindly preferring a cached nearby settlement.
+                $postalCity=($zip!=='' && isset($reference[$zip]))?$reference[$zip][1]:null;
+                if ($postalCity!==null && !empty($saved['city']) && strcasecmp($postalCity,(string)$saved['city'])!==0) unset($saved['city']);
+                $apply($saved,'cached_address');
+            }
+        } else $conflict=true;
+    }
+    $zip=llama_postal_zip((string)($context['postal_code'] ?? ''));
+    $state=llama_postal_state_code((string)($context['state_region'] ?? ''));
+    $country=trim((string)($context['country_code'] ?? ''));
+    if ($zip!=='' && isset($reference[$zip]) && ($country==='' || llama_postal_us_country($country))) {
+        [$zipState,$postalCity]=$reference[$zip];
+        if ($state!=='' && $state!==$zipState) $conflict=true;
+        elseif ($state!=='' || llama_postal_us_country($country)) {
+            $stateName=$zipState;
+            foreach (llama_osm_resource_states() as $name) if (llama_postal_state_code($name)===$zipState) {$stateName=$name;break;}
+            $apply(['city'=>$postalCity,'state_region'=>$stateName,'country_code'=>'US'],'postal_reference');
+        }
+    }
+    if (trim((string)($context['city'] ?? ''))==='' && !$conflict) {
+        $city=llama_location_resolve_city($db,$context);
+        $apply($city['fields'],$city['source']);
+        $details=$city['details'] ?? null;
+    }
+    $missing=[];
+    foreach (llama_location_address_fields() as $key=>$max) if (trim((string)($context[$key] ?? ''))==='') $missing[]=$key;
+    $citySource=$sources['city'] ?? '';
+    return ['fields'=>$fields,'sources'=>$sources,'source'=>$citySource,'details'=>$details,'missing'=>$missing,
+        'reason'=>$fields?($missing?'Available address fields filled':'Address fields complete'):($conflict?'Conflicting address information; existing values retained':'No additional source-backed address fields available')];
+}

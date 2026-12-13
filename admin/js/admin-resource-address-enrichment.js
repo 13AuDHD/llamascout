@@ -4,14 +4,14 @@
     if (!root) return;
     const button = root.querySelector('[data-address-start]');
     const status = root.querySelector('[data-address-status]');
-    const missing = document.querySelector('[data-city-missing]');
+    const missing = document.querySelector('[data-address-missing]');
     const total = Number(root.dataset.total || 0);
     let running = false, pending = false, completed = false, timer = null, cursor = 0;
     let remaining = total;
-    let checked = 0, cities = 0, zips = 0, unresolved = 0;
+    let checked = 0, cities = 0, zips = 0, fields = 0, completedAddresses = 0, unresolved = 0;
     function controls() {
         button.disabled = pending && !running;
-        button.textContent = running ? 'Pause' : 'Fill missing cities';
+        button.textContent = running ? 'Pause' : 'Fill missing addresses';
     }
     function stop(message) {
         running = false;
@@ -21,7 +21,7 @@
         controls();
     }
     function progress() {
-        return checked + ' checked, ' + cities + ' cities saved, ' + zips + ' ZIP codes recovered, ' + unresolved + ' without a supported city. 0 API requests.';
+        return checked + ' checked, ' + fields + ' address fields saved, ' + completedAddresses + ' complete addresses, ' + unresolved + ' still incomplete. 0 API requests.';
     }
     async function step() {
         timer = null;
@@ -34,13 +34,13 @@
                 body:new URLSearchParams({action:'step',csrf_token:root.dataset.csrf,state:root.dataset.state,after_id:String(cursor)}),
             });
             const result = await response.json();
-            if (!response.ok || !result.ok) throw new Error(result.error || 'City completion failed.');
+            if (!response.ok || !result.ok) throw new Error(result.error || 'Address completion failed.');
             if (result.done) { completed = true; stop('Complete. ' + progress() + ' Reload to view the remaining records.'); return; }
             if (!Number.isSafeInteger(result.next_id) || result.next_id <= cursor || result.requests !== 0) throw new Error('Unexpected completion result; stopped.');
             cursor = result.next_id;
-            checked += result.processed; cities += result.cities_saved; zips += result.zip_saved; unresolved += result.unresolved;
-            remaining = Math.max(0,remaining-result.cities_saved);
-            if (missing) missing.textContent = remaining.toLocaleString() + ' Resources missing a city.';
+            checked += result.processed; cities += result.cities_saved; zips += result.zip_saved; unresolved += result.unresolved; fields += result.fields_saved; completedAddresses += result.completed_addresses;
+            remaining = Math.max(0,remaining-result.completed_addresses);
+            if (missing) missing.textContent = remaining.toLocaleString() + ' Resources with incomplete addresses.';
             status.textContent = progress();
             if (!running) { stop('Paused. ' + progress()); return; }
             timer = setTimeout(step,150);
@@ -50,7 +50,7 @@
     button.addEventListener('click',()=>{
         if (running) { stop(pending?'Pausing after current batch…':'Paused. '+progress()); return; }
         if (pending) return;
-        if (completed) { cursor = checked = cities = zips = unresolved = 0; completed = false; }
+        if (completed) { cursor = checked = cities = zips = fields = completedAddresses = unresolved = 0; completed = false; }
         running = true;
         // Resume a paused pass; restart after a completed pass or reload.
         controls(); step();

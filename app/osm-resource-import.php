@@ -45,9 +45,11 @@ function llama_osm_resource_ready(PDO $db): bool
         foreach (['osm_nearest_services','osm_resource_import_jobs','osm_resource_import_stage'] as $table) {
             $db->query('SELECT 1 FROM ' . $table . ' LIMIT 0');
         }
+        $db->query('SELECT address_tags FROM osm_nearest_services LIMIT 0');
+        $db->query('SELECT address_tags FROM osm_resource_import_stage LIMIT 0');
         return true;
     } catch (PDOException $e) {
-        if ($e->getCode() === '42S02') return false;
+        if (in_array($e->getCode(),['42S02','42S22'],true)) return false;
         throw $e;
     }
 }
@@ -215,8 +217,8 @@ function llama_osm_resource_worker(PDO $db, array $input, int $maxRows = LLAMA_O
                 throw new InvalidArgumentException('Unexpected chunk sequence.');
             } else {
                 $insert = $db->prepare('INSERT INTO osm_resource_import_stage
-                    (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date) VALUES (?,?,?,?,?,?,?,?)');
-                foreach ($rows as $row) $insert->execute([$region,...llama_osm_resource_row($row),$job['snapshot_date']]);
+                    (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags) VALUES (?,?,?,?,?,?,?,?,?)');
+                foreach ($rows as $row) $insert->execute([$region,...llama_osm_resource_row($row),$job['snapshot_date'],llama_osm_address_json($row)]);
                 $db->prepare('UPDATE osm_resource_import_jobs SET received_rows=received_rows+?,next_chunk=next_chunk+1 WHERE region=?')->execute([count($rows),$region]);
             }
         } elseif ($job['status'] !== 'complete') {
@@ -233,8 +235,8 @@ function llama_osm_resource_worker(PDO $db, array $input, int $maxRows = LLAMA_O
                 throw new InvalidArgumentException('State exceeds configured atomic replacement safety limit.');
             }
             $db->prepare('DELETE FROM osm_nearest_services WHERE region=?')->execute([$region]);
-            $db->prepare('INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date)
-                SELECT region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date FROM osm_resource_import_stage WHERE region=?')->execute([$region]);
+            $db->prepare('INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags)
+                SELECT region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags FROM osm_resource_import_stage WHERE region=?')->execute([$region]);
             $clear->execute([$region]);
             $db->prepare("UPDATE osm_resource_import_jobs SET status='complete',message='Snapshot imported' WHERE region=?")->execute([$region]);
         }
