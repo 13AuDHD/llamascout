@@ -340,7 +340,8 @@ function llama_scoped_report_effective_answers_for_targets(PDO $db, int $placeId
         $local=$scope==='site'?$site:$area;
         $permission=$local['overnight_camping_allowed']??null;
         $default=llama_place_report_overnight_default($local);
-        if ($default!==null&&!in_array((string)$permission,['0','1','2','3'],true)) {
+        if ($default!==null&&!in_array((string)$permission,['0','1','2','3'],true)
+            &&($default==='0'||!in_array((string)($values['overnight_camping_allowed']??''),['0','2','3'],true))) {
             $values['overnight_camping_allowed']=$default;
             $provenance['overnight_camping_allowed']=['scope'=>$scope,'source'=>$source,'id'=>$id,'origin_type'=>'derived_overnight_use'];
         }
