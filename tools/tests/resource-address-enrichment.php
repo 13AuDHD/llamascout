@@ -13,4 +13,17 @@ $assert($c['automatic']['street_address']==='42 Main St','Best available nearby 
 $raw['state']='Utah';$raw['state_code']='UT';$c=llama_resource_address_candidate($r,$raw);
 $assert($c['automatic']===[],'Conflicting state blocked');
 $assert(llama_resource_address_candidate($r,[])['automatic']===[],'No result does not invent data');
+$raw['state']='Colorado';$raw['state_code']='CO';$raw['city']='';$raw['town']='Bayfield';
+$assert(llama_resource_address_candidate($r,$raw)['automatic']['city']==='Bayfield','Blank city falls through to town');
+$raw['town']='';$raw['county']='La Plata County';$raw['municipality']='La Plata County';
+$assert(!isset(llama_resource_address_candidate($r,$raw)['automatic']['city']),'County never used as a city');
+$city=['city'=>'Durango','county'=>'La Plata County','country_code'=>'us','state'=>'Colorado','state_code'=>'CO','result_type'=>'city','distance'=>0,'rank'=>['confidence_city_level'=>0.95],'postcode'=>'81301','street'=>'Main St'];
+$assert(llama_resource_city_candidate($r,$city)['automatic']===['city'=>'Durango'],'Targeted result saves city only');
+$assert(llama_resource_city_candidate(array_replace($r,['county'=>'Montezuma County']),$city)['automatic']===[],'County conflict blocks city');
+$assert(llama_resource_city_candidate(array_replace($r,['city'=>'Bayfield']),$city)['automatic']===[],'Existing city protected');
+$city['distance']=18000;
+$assert(llama_resource_city_candidate($r,$city)['automatic']===[],'Distant city not promoted to address');
+$city['distance']=0;$city['rank']['confidence_city_level']=0.4;
+$assert(llama_resource_city_candidate($r,$city)['automatic']===[],'Low-confidence city not promoted');
+$assert(str_contains(llama_resource_address_pending(),'city_policy_v3'),'Previously partial records eligible once for city repair');
 echo "PASS: address candidate matching and preservation.\n";

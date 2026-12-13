@@ -12,7 +12,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['action'] ?? '')==='s
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) throw new RuntimeException('Session expired. Reload Admin.');
         if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-        echo json_encode(['ok'=>true]+llama_resource_address_step($db,$state),JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);
+        echo json_encode(['ok'=>true]+llama_resource_address_step($db,$state,($_POST['mode'] ?? '')==='cities'),JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);
     } catch (Throwable $e) {
         http_response_code(400);
         echo json_encode(['ok'=>false,'error'=>$e instanceof PDOException?'Database lookup failed.':$e->getMessage()],JSON_INVALID_UTF8_SUBSTITUTE);
@@ -62,7 +62,7 @@ if ($ready) {
     if ($state!=='') {$where.=' AND r.state_region=?';$params[]=$state;}
     $join=' FROM resources r LEFT JOIN resource_address_enrichment e ON e.resource_id=r.id WHERE '.$where;
     $stmt=$db->prepare('SELECT COUNT(*)'.$join);$stmt->execute($params);$total=(int)$stmt->fetchColumn();
-    $stmt=$db->prepare('SELECT COUNT(*)'.$join.' AND (e.resource_id IS NULL OR e.status=\'pending\' OR e.latitude<>r.latitude OR e.longitude<>r.longitude OR JSON_EXTRACT(e.candidate,\'$.bulk_policy_v2\') IS NULL)');$stmt->execute($params);$pending=(int)$stmt->fetchColumn();
+    $stmt=$db->prepare('SELECT COUNT(*)'.$join.' AND ('.llama_resource_address_pending().' OR JSON_EXTRACT(e.candidate,\'$.bulk_policy_v2\') IS NULL)');$stmt->execute($params);$pending=(int)$stmt->fetchColumn();
     $stmt=$db->prepare('SELECT r.*,e.status AS lookup_status,e.candidate,e.latitude AS lookup_lat,e.longitude AS lookup_lon'.$join.' ORDER BY r.id LIMIT 50 OFFSET '.(($page-1)*50));
     $stmt->execute($params);$rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
     $used=(int)$db->query('SELECT requests FROM resource_address_daily_usage WHERE usage_date=UTC_DATE()')->fetchColumn();
@@ -80,7 +80,8 @@ require __DIR__.'/_header.php';
 <form method="get"><label>State <select name="state"><option value="">All states</option><?php foreach ($states as $name): ?><option value="<?= $e($name) ?>" <?= $state===$name?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?></select></label><button class="admin-button">Filter</button></form>
 <p><?= number_format($total) ?> incomplete · <?= number_format($pending) ?> pending lookup · <?= number_format($used) ?>/<?= LLAMA_RESOURCE_ADDRESS_DAILY_LIMIT ?> bulk requests today (UTC).</p>
 <div data-address-enrichment data-csrf="<?= $e(moderation_csrf_token()) ?>" data-state="<?= $e($state) ?>">
-<button type="button" class="admin-button" data-address-start>Apply retrieved addresses and fill missing addresses</button>
+<button type="button" class="admin-button" data-address-start>Fill missing addresses</button>
+<button type="button" class="admin-button" data-address-cities>Fill missing cities</button>
 <button type="button" class="admin-button is-muted" data-address-pause disabled>Pause</button>
 <a class="admin-button is-muted" href="?state=<?= $e(rawurlencode($state)) ?>">Refresh queue</a>
 <p data-address-status role="status" aria-live="polite">Keep this page open during processing. Each Resource is saved separately.</p>
@@ -92,8 +93,10 @@ require __DIR__.'/_header.php';
 <td><?= $e(implode(', ',array_filter(array_keys(LLAMA_RESOURCE_ADDRESS_FIELDS),static fn($key)=>trim((string)($r[$key] ?? ''))===''))) ?></td>
 <td><?= $e($valid?$r['lookup_status']:'Pending') ?>
 <?php if ($candidate): ?><p><?= $e($candidate['label'] ?? '') ?> · <?= $e($candidate['reason'] ?? '') ?></p>
+<?php if (trim((string)$r['city'])==='' && !empty($candidate['city_lookup']['city'])): ?><p>City suggestion (not saved): <?= $e($candidate['city_lookup']['city']) ?></p><?php endif; ?>
+<?php if (trim((string)$r['city'])==='' && !empty($candidate['nearby_town']['name'])): ?><p>Nearby community: <?= $e($candidate['nearby_town']['name']) ?> (<?= $e(number_format($candidate['nearby_town']['distance_meters']/1609.344,1)) ?> mi straight-line; not a city address)</p><?php endif; ?>
 <form method="post"><input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>"><input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="resource_id" value="<?= (int)$r['id'] ?>">
-<p>Available fields are applied by the bulk address job; no individual approval needed.</p>
+<p><?= trim((string)$r['city'])==='' ? (empty($candidate['city_policy_v3'])?'Targeted city lookup pending.':'City lookup completed; unavailable or uncertain results remain blank.') : 'Available address fields saved.' ?></p>
 <button class="admin-button is-muted" name="action" value="retry">Retry lookup</button></form><?php endif; ?></td>
 <td><a class="admin-button" href="/resources.php?id=<?= (int)$r['id'] ?>&amp;address_queue=1">Edit Resource</a></td></tr>
 <?php endforeach; ?>
@@ -101,7 +104,7 @@ require __DIR__.'/_header.php';
 <?php if (!$rows): ?><p>No incomplete Resources in this selection.</p><?php endif; ?>
 <?php if ($page>1): ?><a class="admin-button" href="?state=<?= $e(rawurlencode($state)) ?>&amp;page=<?= $page-1 ?>">Previous</a><?php endif; ?>
 <?php if ($page*50<$total): ?><a class="admin-button" href="?state=<?= $e(rawurlencode($state)) ?>&amp;page=<?= $page+1 ?>">Next</a><?php endif; ?>
-<script src="/js/admin-resource-address-enrichment.js?v=2" defer></script>
+<script src="/js/admin-resource-address-enrichment.js?v=3" defer></script>
 <?php endif; ?>
 </section>
 <?php require __DIR__.'/_footer.php'; ?>

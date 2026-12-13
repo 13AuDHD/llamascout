@@ -424,17 +424,16 @@ function llama_address_result_from_row(
 
     $county = trim((string) ($row['county'] ?? ''));
 
-    $city =
-        trim(
-            (string) (
-                $row['city']
-                ?? $row['town']
-                ?? $row['village']
-                ?? $row['municipality']
-                ?? ($allowLocalityOnly ? null : $row['county'] ?? null)
-                ?? ''
-            )
-        );
+    // Empty strings must not mask a usable town or village. A county is
+    // not a city, even when a remote location has no named settlement.
+    $city = '';
+    foreach (['city', 'town', 'village', 'municipality', 'hamlet'] as $localityKey) {
+        $value = trim((string) ($row[$localityKey] ?? ''));
+        if ($value !== '' && ($county === '' || strcasecmp($value, $county) !== 0)) {
+            $city = $value;
+            break;
+        }
+    }
 
     $stateCode =
         strtoupper(
