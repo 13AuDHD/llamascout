@@ -1561,7 +1561,9 @@ const inferred=['OVERNIGHT','OVERNIGHT ONLY','DAY USE AND OVERNIGHT','DAY USE OV
     /^[1-9][0-9]*(?: nights?)?$/.test(limit)&&!['MANAGEMENT','MANAGEMENT USE'].includes(use)?'1':'';
 for (const control of form.querySelectorAll('select[name="overnight_camping_allowed"]')) {
     if (control.closest('[data-scoped-field-templates], [data-scoped-report-questions]')) continue;
-    if (control.closest('[data-admin-site-shared-questions]') && !form.querySelector('[data-admin-campsite-selector]')?.value) continue;
+    const editingSite=Boolean(form.querySelector('[data-admin-campsite-selector]')?.value);
+    const siteControl=Boolean(control.closest('[data-admin-site-shared-questions], [data-report-main-section="site"]'));
+    if (editingSite&&!siteControl || !editingSite&&control.closest('[data-admin-site-shared-questions]')) continue;
     if (control.dataset.overnightDefault && control.value!==control.dataset.overnightDefault) delete control.dataset.overnightDefault;
     if (inferred && (!['0','1','2','3'].includes(control.value)||control.dataset.overnightDefault)) {
         control.value=inferred;control.dataset.overnightDefault=inferred;
