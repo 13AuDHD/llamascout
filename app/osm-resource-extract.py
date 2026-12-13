@@ -75,6 +75,14 @@ def services(tags):
         result.add("hospital")
     return result
 
+ADDRESS_LIMITS = {"addr:housenumber":40,"addr:street":200,"addr:full":255,
+    "addr:city":120,"addr:town":120,"addr:village":120,"addr:municipality":120,
+    "addr:hamlet":120,"addr:county":120,"addr:postcode":32,"addr:state":120,"addr:country":32}
+
+def address_tags(tags):
+    return {k: tags[k].strip() for k, limit in ADDRESS_LIMITS.items()
+            if isinstance(tags.get(k), str) and 0 < len(tags[k].strip()) <= limit}
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pbf", type=Path)
@@ -113,7 +121,7 @@ def main():
                 if not name:
                     name = LABELS[key]
                 emit({"osm_type":kind,"osm_id":ident,"service_type":key,"name":name[:255],
-                      "latitude":round(lat,7),"longitude":round(lon,7)})
+                      "latitude":round(lat,7),"longitude":round(lon,7),"address_tags":address_tags(tags)})
                 count += 1
         class Extract(osmium.SimpleHandler):
             def node(self, obj):
