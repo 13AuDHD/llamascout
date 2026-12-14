@@ -114,6 +114,7 @@ require __DIR__ . '/partials/header.php';
       <section class="legal-section" id="data-licenses">
         <h2>OpenStreetMap data license</h2>
         <p>Nearest Services and imported Resources use a reference dataset containing data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL) 1.0</a>. The derived reference dataset is available free of charge as <a href="/api/osm-nearest-data.php">machine-readable regional data</a>. Published imported Resources also retain an <a href="/api/osm-resource-publications.php">ODbL source baseline export</a>. These source exports do not contain independently contributed Scout observations.</p>
+        <p>The regional campground polygon reference catalog is also available free of charge under ODbL 1.0: <a href="/api/osm-campground-boundaries.php">Campground boundary downloads (regional index and NDJSON)</a>. These downloads contain mapped source outlines, names and OSM identifiers, not independent Scout reports, Site coordinates or account information. A mapped outline is not proof of legal camping access or a surveyed property boundary.</p>
       </section>
 
       <section class="legal-section">

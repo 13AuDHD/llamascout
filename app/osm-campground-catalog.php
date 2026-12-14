@@ -154,3 +154,49 @@ function llama_osm_campground_catalog_inventory(PDO $db): array {
     $rows=$db->query('SELECT region,snapshot_date,feature_count FROM osm_campground_boundary_snapshots WHERE snapshot_date IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
     return array_column($rows,null,'region');
 }
+
+/** Only source fields leave the reference database. Never export Place IDs,
+ * membership-restricted Site positions, account data or authored geometry. */
+function llama_osm_campground_catalog_export_row(array $element): array {
+    llama_osm_campground_catalog_bounds($element);
+    $tags=[];
+    foreach (['tourism','name','official_name','alt_name','operator'] as $key) {
+        if (is_string($element['tags'][$key]??null)) $tags[$key]=$element['tags'][$key];
+    }
+    return ['type'=>$element['type'],'id'=>$element['id'],'tags'=>$tags,
+        'catalog_geometry'=>['type'=>$element['catalog_geometry']['type'],'coordinates'=>$element['catalog_geometry']['coordinates']]];
+}
+
+/** One consistent statement includes metadata even for a zero-feature state.
+ * Spool to a caller-owned stream; caller publishes only after complete export. */
+function llama_osm_campground_catalog_export(PDO $db,string $region,$stream): ?int {
+    if (!preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D',$region)) throw new InvalidArgumentException('Invalid region.');
+    if (!llama_osm_campground_catalog_ready($db)) return null;
+    $stmt=$db->prepare('SELECT s.snapshot_date,s.feature_count,b.element_json
+        FROM osm_campground_boundary_snapshots s
+        LEFT JOIN osm_campground_boundaries b ON b.region=s.region
+        WHERE s.region=? AND s.snapshot_date IS NOT NULL
+        ORDER BY b.osm_type,b.osm_id');
+    $stmt->execute([$region]);
+    try {
+        $row=$stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) return null;
+        $expected=(int)$row['feature_count'];$count=0;
+        $emit=static function(array $value) use ($stream): void {
+            $line=json_encode($value,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRESERVE_ZERO_FRACTION)."\n";
+            if (fwrite($stream,$line)!==strlen($line)) throw new RuntimeException('Could not write complete export.');
+        };
+        $emit(['format'=>'llama-osm-campground-boundaries-v1','region'=>$region,'snapshot_date'=>$row['snapshot_date'],
+            'attribution'=>'© OpenStreetMap contributors','license'=>'ODbL-1.0',
+            'license_url'=>'https://opendatacommons.org/licenses/odbl/1-0/','source_url'=>'https://www.openstreetmap.org/copyright']);
+        do {
+            if ($row['element_json']===null) continue;
+            $element=json_decode($row['element_json'],true,32,JSON_THROW_ON_ERROR);
+            $emit(llama_osm_campground_catalog_export_row($element));
+            ++$count;
+        } while ($row=$stmt->fetch(PDO::FETCH_ASSOC));
+        if ($count!==$expected) throw new RuntimeException('Catalog export count mismatch.');
+        $emit(['end'=>true,'count'=>$count]);
+        return $count;
+    } finally { $stmt->closeCursor(); }
+}
