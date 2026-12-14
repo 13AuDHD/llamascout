@@ -37,7 +37,10 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             throw new InvalidArgumentException('Session expired. Reload this page.');
         }
         $action = (string)($_POST['action'] ?? '');
-        if ($action==='recover_boundary_baseline') {
+        if ($action==='classify_boundary_origin') {
+            $count=llama_boundary_origin_classify($db,(array)($_POST['boundary_tokens']??[]),(string)($_POST['boundary_origin']??''),(int)($adminUser['id']??0));
+            $notice=$count.' boundary origin(s) recorded. No polygons changed or exported.';
+        } elseif ($action==='recover_boundary_baseline') {
             $notice=llama_osm_boundary_recover_baseline($db,(int)($_POST['feature_id']??0));
         } elseif (in_array($action,['full_selected','full_missing'],true)) {
             if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
@@ -278,6 +281,53 @@ require __DIR__ . '/_header.php';
             <?php if (count($needsReview)>100): ?><p>Showing the first 100 review records.</p><?php endif; ?>
         <?php else: ?><p>No explicitly tagged active boundaries require review.</p><?php endif; ?>
     <?php endif; ?>
+</section>
+<section class="admin-panel" id="boundary-origin-review">
+    <header class="admin-panel-header"><div><p>Boundary source review</p><h2>Hand-drawn and other boundaries</h2></div></header>
+    <?php
+        $originOptions=llama_boundary_origin_options();
+        $originFilter=(string)($_GET['boundary_origin_filter']??'unknown');
+        if ($originFilter!=='all'&&!isset($originOptions[$originFilter])) $originFilter='unknown';
+        $originAfter=max(0,(int)($_GET['boundary_after']??0));
+        $originRows=llama_boundary_origin_rows($db,$originFilter,$originAfter);
+        $originMore=count($originRows)>100;
+        $originRows=array_slice($originRows,0,100);
+    ?>
+    <p>Classify only outlines whose origin you know. Select several at once if they came from the same source. Untagged outlines are unknown by default, not assumed to be independently mapped. This records provenance only; nothing is released or redrawn.</p>
+    <form method="get" action="/resource-map-data.php#boundary-origin-review">
+        <label>Show <select name="boundary_origin_filter">
+            <option value="all" <?= $originFilter==='all'?'selected':'' ?>>All untagged boundaries</option>
+            <?php foreach ($originOptions as $key=>$label): ?>
+                <option value="<?= $e($key) ?>" <?= $originFilter===$key?'selected':'' ?>><?= $e($label) ?></option>
+            <?php endforeach; ?>
+        </select></label>
+        <button class="admin-button" type="submit">Filter</button>
+    </form>
+    <?php if ($originRows): ?>
+        <form method="post" action="/resource-map-data.php#boundary-origin-review">
+            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+            <div class="admin-panel-header">
+                <label>Selected boundaries came from <select name="boundary_origin" required>
+                    <option value="">Choose known source</option>
+                    <?php foreach ($originOptions as $key=>$label): ?><option value="<?= $e($key) ?>"><?= $e($label) ?></option><?php endforeach; ?>
+                </select></label>
+                <button class="admin-button is-primary" name="action" value="classify_boundary_origin">Save selected origins</button>
+            </div>
+            <div class="admin-table-wrap"><table class="admin-table">
+                <thead><tr><th>Select</th><th>Place</th><th>Boundary</th><th>Recorded origin</th></tr></thead>
+                <tbody><?php foreach ($originRows as $row): ?>
+                    <tr>
+                        <td><input type="checkbox" name="boundary_tokens[]" value="<?= $e($row['id'].':'.$row['geometry_hash']) ?>" aria-label="Select boundary for <?= $e($row['name']) ?>"></td>
+                        <td><a href="/place.php?id=<?= (int)$row['place_id'] ?>"><?= $e($row['name']) ?></a></td>
+                        <td><?= $e($row['label']??'') ?></td>
+                        <td><?= $e($originOptions[$row['origin']]??$originOptions['unknown']) ?><?php if (in_array($row['needs_review'],['true','1'],true)): ?> · Edited; review again<?php endif; ?></td>
+                    </tr>
+                <?php endforeach; ?></tbody>
+            </table></div>
+        </form>
+        <?php if ($originMore): ?><p><a class="admin-button" href="?boundary_origin_filter=<?= $e(rawurlencode($originFilter)) ?>&amp;boundary_after=<?= (int)end($originRows)['id'] ?>#boundary-origin-review">Next 100 boundaries</a></p><?php endif; ?>
+    <?php else: ?><p>No matching boundaries on this page.</p><?php endif; ?>
+    <?php if ($originAfter>0): ?><a href="?boundary_origin_filter=<?= $e(rawurlencode($originFilter)) ?>#boundary-origin-review">Return to first page</a><?php endif; ?>
 </section>
 <?php if ($ready): ?>
 <section class="admin-panel" id="resource-publication">
