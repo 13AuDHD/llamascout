@@ -9,6 +9,9 @@ on:
       - 'app/osm-place-boundary.php'
       - 'app/ridb-import.php'
       - 'place-road-editor.php'
+      - 'admin/partials/place-map.php'
+      - 'admin/place.php'
+      - 'js/admin/place-map.js'
       - 'css/site/pages/place-map-editor.css'
       - 'place-map-editor.php'
       - 'partials/place/map.php'
@@ -53,6 +56,9 @@ jobs:
           php -l app/place-road-land.php
           php -l app/osm-place-boundary.php
           php -l place-road-editor.php
+          php -l admin/partials/place-map.php
+          php -l admin/place.php
+          node --check js/admin/place-map.js
           php -l place-map-editor.php
           php -l partials/place/map.php
           php tools/tests/dispersed-road-geometry.php

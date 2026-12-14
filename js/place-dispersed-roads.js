@@ -8,12 +8,12 @@
     if(!roadUI)return;
     const colors=roadUI.colors;
     const bounds=L.latLngBounds([]);
-    for(const s of sections){
+    for(const [i,s] of sections.entries()){
         const coords=s.geometry.coordinates.map(p=>[p[1],p[0]]);
         const shown=roadUI.status(s,today,placeClosed);
         if(shown==='scouted')L.polyline(coords,{color:colors.scouted,weight:12,opacity:.22,interactive:false}).addTo(map);
         const line=L.polyline(coords,{color:colors[shown],weight:4,dashArray:shown==='unknown'?'7 5':null}).addTo(map);
-        const node=document.createElement('span');node.textContent=roadUI.label(s,today,placeClosed);line.bindPopup(node);
+        const node=document.createElement('span');node.textContent=roadUI.description(s,i,today,placeClosed);line.bindPopup(node);
         coords.forEach(p=>bounds.extend(p));
         if(s.source==='usfs_reference')map.attributionControl.addAttribution('Road reference: U.S. Forest Service');
         if(s.source==='blm_reference')map.attributionControl.addAttribution('Road reference: Bureau of Land Management');

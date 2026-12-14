@@ -34,6 +34,19 @@ foreach ((array) ($adminPlaceFacilities ?? []) as $facility) {
     ];
 }
 
+$mapRoadSections=[];$mapRoadToday='';$mapRoadClosed=false;
+if (($place['type']??'')==='dispersed-camping') {
+    require_once dirname(__DIR__,2).'/app/place-dispersed-roads.php';
+    try {
+        $mapRoadSections=llama_dispersed_road_read($db,(int)$placeId)['sections'];
+        $mapRoadToday=llama_closure_local_today((string)($place['state']??''));
+        require_once dirname(__DIR__,2).'/app/closure-map-status.php';
+        $mapRoadClosed=!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'admin.place.map.roads',['place_id'=>(int)$placeId]);
+    }
+}
+
 $mapLatitude =
     isset($place['latitude'])
     && is_numeric($place['latitude'])
@@ -57,10 +70,13 @@ $mapLongitude =
             <p>Map</p>
             <h2>Place layout</h2>
             <span class="admin-place-muted">
-                Tap the Place boundary, a Resource, or a Site to edit that selection below.
+                Tap a Place boundary, Resource, or Site to edit that selection below. Tap a road section to see its details and edit the road.
             </span>
         </div>
 
+        <?php if (($place['type']??'')==='dispersed-camping'): ?>
+        <a class="admin-button is-muted" href="https://llamascout.com/place-road-editor.php?slug=<?= rawurlencode((string)($place['slug']??'')) ?>&amp;from=admin" target="_blank" rel="noopener">Edit roads</a>
+        <?php endif; ?>
         <a
             class="admin-button is-muted"
             data-admin-place-map-edit
@@ -135,6 +151,9 @@ $mapLongitude =
                 'longitude' => $mapLongitude,
             ],
             'features' => $mapFeatures,
+            'roads' => $mapRoadSections,
+            'road_today' => $mapRoadToday,
+            'road_place_closed' => $mapRoadClosed,
             'sites' => $mapSites,
             'facilities' => $mapFacilities,
         ],

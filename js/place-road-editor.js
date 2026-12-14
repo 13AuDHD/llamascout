@@ -9,7 +9,7 @@
     }
     const initial=JSON.parse(data.textContent);
     let sections=initial.sections;
-    let draft=null,dirty=false,active=-1,searching=false,splitIndex=-1;
+    let draft=null,dirty=false,active=Number.isInteger(initial.selected_section)&&initial.selected_section>=0&&initial.selected_section<sections.length?initial.selected_section:-1,searching=false,splitIndex=-1;
     const roadUI=window.LlamaDispersedRoads;
     if(!roadUI)return;
     const today=initial.today,placeClosed=Boolean(initial.place_closed);
@@ -68,7 +68,7 @@
             const shown=displayStatus(s);
             if(shown==='scouted') L.polyline(coords,{color:colors.scouted,weight:12,opacity:.22,interactive:false}).addTo(lines);
             const line=L.polyline(coords,{color:colors[shown],weight:i===active?6:4,dashArray:shown==='unknown'?'7 5':null,bubblingMouseEvents:false}).addTo(lines);
-            const tooltip=document.createElement('span');tooltip.textContent=roadUI.label(s,today,placeClosed);line.bindTooltip(tooltip);
+            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed);line.bindTooltip(tooltip);
             line.on('click',event=>{
                 if(draft!==null)return;
                 if(splitIndex!==-1){
@@ -81,22 +81,38 @@
                 }
                 active=i;render();
             });
-            const row=document.createElement('div');row.className='mapped-area-editor-save-actions';
+            const row=document.createElement('div');row.className='dispersed-road-section-card';row.classList.toggle('is-selected',i===active);
             const select=document.createElement('select');select.setAttribute('aria-label','Section '+(i+1)+' camping status');
             Object.entries(labels).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);});
             select.value=s.status;select.onchange=()=>{s.status=select.value;changed();render();};
-            const button=document.createElement('button');button.type='button';button.textContent='Section '+(i+1)+(s.road_id?' · '+s.road_id:'');
-            button.onclick=()=>{active=i;map.fitBounds(L.latLngBounds(coords),{padding:[25,25],maxZoom:17});render();};
+            const button=document.createElement('button');button.type='button';button.textContent='Edit '+roadUI.name(s,i);button.className='dispersed-road-section-title';button.setAttribute('aria-expanded',String(i===active));
+            button.onclick=()=>{active=active===i?-1:i;if(active===i)map.fitBounds(L.latLngBounds(coords),{padding:[25,25],maxZoom:17});render();};
             const split=document.createElement('button');split.type='button';split.textContent='Split here';split.disabled=draft!==null||splitIndex!==-1;
             split.onclick=()=>{active=i;splitIndex=i;render();setStatus('Tap the selected road at the point where camping starts, ends, or a closure begins.');};
             const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.disabled=splitIndex!==-1||draft!==null;remove.onclick=()=>{sections.splice(i,1);active=-1;changed();render();};
             const land=document.createElement('span');land.textContent=({usfs:'USFS land',blm:'BLM land',private_unknown:'Private/unknown: avoid camping',unverified:'Land unverified'})[s.land]||'Land not checked';
             select.disabled=splitIndex!==-1||draft!==null;
             button.disabled=splitIndex!==-1||draft!==null;
-            row.append(button,select,land,split,remove);list.append(row);
+            const summary=document.createElement('span');summary.className='dispersed-road-section-summary';summary.textContent=roadUI.access(s).join(' · ')||'Vehicle access not recorded';
+            row.append(button,select,land,summary,split,remove);list.append(row);
             if(i===active){
-                const settings=document.createElement('div');settings.className='mapped-area-editor-object-fields';
+                const settings=document.createElement('div');settings.className='dispersed-road-section-fields mapped-area-editor-card';
                 const field=(name,input)=>{const label=document.createElement('label');const caption=document.createElement('span');caption.textContent=name;label.append(caption,input);settings.append(label);};
+                const heading=document.createElement('h2');heading.textContent='Edit '+roadUI.name(s,i);settings.append(heading);
+                const sectionName=document.createElement('input');sectionName.type='text';sectionName.maxLength=120;sectionName.value=s.label||'';sectionName.placeholder=s.road_name||'e.g. Main road or East spur';
+                sectionName.disabled=splitIndex!==-1||draft!==null;
+                sectionName.oninput=()=>{s.label=sectionName.value;button.textContent='Edit '+roadUI.name(s,i);heading.textContent='Edit '+roadUI.name(s,i);changed();};
+                field('Section name',sectionName);
+                for(const [key,label,options] of [
+                    ['clearance','Vehicle clearance',{unknown:'Not provided',standard:'Standard clearance suitable',recommended:'High clearance recommended',required:'High clearance required'}],
+                    ['drive','Drive type',{unknown:'Not provided',two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'}]
+                ]){
+                    const input=document.createElement('select');
+                    Object.entries(options).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;input.append(o);});
+                    input.value=s[key]||'unknown';input.disabled=splitIndex!==-1||draft!==null;
+                    input.onchange=()=>{s[key]=input.value;changed();render();};
+                    field(label,input);
+                }
                 const closure=document.createElement('select');
                 Object.entries({none:'No closure',temporary:'Temporary closure',annual:'Seasonal closure (every year)',seasonal:'Seasonal closure (one-time)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
                 closure.value=s.closure?.repeat_annually?'annual':s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
@@ -140,7 +156,7 @@
                     reason.oninput=()=>{s.closure.reason=reason.value;changed();};field('Closure reason',reason);
                     const note=document.createElement('small');note.textContent=s.closure.repeat_annually?'Repeats each year. The reopening day is open; winter closures can span New Year. February 29 takes effect March 1 in non-leap years.':'Blank start means closed now. Blank reopening means no scheduled end. A dated closure applies only to this section.';settings.append(note);
                 }
-                list.append(settings);
+                row.append(settings);
             }
             if(i===active&&draft===null&&splitIndex===-1&&s.geometry.coordinates.length<=500){
                 s.geometry.coordinates.forEach((p,j)=>{
@@ -226,5 +242,5 @@
     };
     window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});
     render();setStatus('Tap Draw section to trace an unmapped road, or Find USFS roads / Find BLM roads to select existing road geometry.');
-    if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
+    if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(active>=0?latlngs(sections[active].geometry.coordinates):sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
 })();

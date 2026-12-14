@@ -37,6 +37,17 @@ function llama_dispersed_road_validate(array $sections): array {
         if (strlen($roadId)>100||strlen($roadName)>200) throw new InvalidArgumentException('Road source label is too long.');
         $clean[]=['status'=>$section['status'],'geometry'=>['type'=>'LineString','coordinates'=>$points],
             'source'=>$source,'road_id'=>$source!=='manual'?$roadId:'','road_name'=>$source!=='manual'?$roadName:''];
+        // Optional user labels and independent access restrictions are not
+        // provider route names. Old sections remain valid without these fields.
+        if (isset($section['label'])) {
+            if (!is_string($section['label'])||mb_strlen(trim($section['label']))>120) throw new InvalidArgumentException('Section name must be at most 120 characters.');
+            if (trim($section['label'])!=='') $clean[array_key_last($clean)]['label']=trim($section['label']);
+        }
+        foreach (['clearance'=>['standard','recommended','required'],'drive'=>['two_wheel','recommended','required']] as $key=>$values) {
+            if (!isset($section[$key])||$section[$key]==='unknown') continue;
+            if (!in_array($section[$key],$values,true)) throw new InvalidArgumentException('Invalid section vehicle access.');
+            $clean[array_key_last($clean)][$key]=$section[$key];
+        }
         // Keep baseline camping eligibility separate from operating closures.
         // The existing Place closure calendar uses the same date semantics.
         if (isset($section['closure'])) {

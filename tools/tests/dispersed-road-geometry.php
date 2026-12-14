@@ -126,3 +126,16 @@ if(isset($db)){
     check(llama_dispersed_road_read($db,3)['sections'][0]['closure']===$annual['closure'],'Annual closure survives database round trip');
 }
 echo "Annual road closure persistence passed\n";
+
+$named=$road;$named['label']='East spur';$named['clearance']='required';$named['drive']='recommended';
+$named=llama_dispersed_road_validate([$named])[0];
+$namedPieces=llama_road_land_split([$named],[$public,$private]);
+check(count($namedPieces)===3&&$namedPieces[1]['label']==='East spur'&&$namedPieces[2]['clearance']==='required'&&$namedPieces[0]['drive']==='recommended','Land splits preserve section names and vehicle restrictions');
+$bad=$named;$bad['clearance']='invalid';$rejected=false;
+try{llama_dispersed_road_validate([$bad]);}catch(InvalidArgumentException $e){$rejected=true;}
+check($rejected,'Unknown vehicle restriction rejected');
+if(isset($db)){
+    $previous=llama_dispersed_road_read($db,3);
+    llama_dispersed_road_save($db,3,1,[$named],$previous['revision']);
+    check(llama_dispersed_road_read($db,3)['sections'][0]===$named,'Section label and vehicle restrictions survive database round trip');
+}
