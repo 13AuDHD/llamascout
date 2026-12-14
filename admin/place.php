@@ -392,6 +392,7 @@ $sharedReportVersion = is_file($sharedReportAsset) ? (int) filemtime($sharedRepo
 <script src="https://llamascout.com/js/admin/place-report-area.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/place-report-area.js') ?>"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="stylesheet" href="https://llamascout.com/css/map-markers.css?v=<?= (int) filemtime(dirname(__DIR__) . '/css/map-markers.css') ?>">
+<link rel="stylesheet" href="https://llamascout.com/css/site/features/road-map-popup.css?v=<?= (int) filemtime(dirname(__DIR__) . '/css/site/features/road-map-popup.css') ?>">
 <script src="https://llamascout.com/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/map-markers.js') ?>"></script>
 <script src="https://llamascout.com/js/dispersed-road-state.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/dispersed-road-state.js') ?>"></script>
 <script src="https://llamascout.com/js/admin/place-map.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/place-map.js') ?>"></script>

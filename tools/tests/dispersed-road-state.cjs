@@ -116,3 +116,22 @@ assert.equal(road.status({...local,reported_land:'private_unknown',land:'blm'},'
 assert.equal(road.status(local,'2026-12-14',true),'closed');
 assert.match(page,/data-road-land-all/);
 assert.match(page,/data-road-land-apply/);
+
+function popupElement(tag){
+    return {tag,className:'',textContent:'',children:[],append(...nodes){this.children.push(...nodes);}};
+}
+const popupDoc={createElement:popupElement};
+const cardText=node=>[node.textContent,...node.children.flatMap(cardText)].filter(Boolean);
+const roadCard=road.popupCard(popupDoc,{label:'Silver Hills Rd.',status:'scouted',land:'unverified',reported_land:'blm',clearance:'standard',drive:'two_wheel'},0,'2026-07-01');
+assert.deepEqual(cardText(roadCard),['Dispersed camping road','Silver Hills Rd.','Reported open camping','Land','BLM land (locally reported)','Clearance','Standard clearance','Drive type','2WD suitable','Check current camping rules.']);
+assert.equal(roadCard.children[2].className,'road-map-popup-status is-scouted');
+const closedCard=road.popupCard(popupDoc,{...local,label:'<b>Road</b>',closure:{status:'permanent',reason:'<img src=x>'},clearance:'required'},0,'2026-07-01');
+assert.equal(closedCard.children[2].className,'road-map-popup-status is-closed');
+assert.ok(cardText(closedCard).includes('Closed: <img src=x>'));
+assert.ok(cardText(closedCard).includes('<b>Road</b>'));
+assert.ok(cardText(closedCard).includes('High clearance required'));
+assert.ok(!cardText(closedCard).includes('Check current camping rules.'));
+assert.equal(road.popupOptions(true).className,'road-map-popup-shell');
+assert.ok(road.popupOptions(true).autoPanPaddingTopLeft[1]>road.popupOptions().autoPanPaddingTopLeft[1]);
+for(const file of ['js/place-dispersed-roads.js','js/admin/place-map.js'])assert.match(fs.readFileSync(path.join(root,file),'utf8'),/roadUI\.popupCard\(/);
+console.log('Road popup cards use structured, safely rendered status and access details');

@@ -444,13 +444,10 @@
             const coords=s.geometry.coordinates.map(p=>[p[1],p[0]]);
             const shown=roadUI.status(s,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id);
             const line=roadUI.addCorridor(L,map,map,coords,shown);
-            const popup=document.createElement('div');
-            const title=document.createElement('strong');title.textContent=roadUI.name(s,i);popup.append(title);
-            const detail=document.createElement('p');detail.textContent=[roadUI.label(s,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id),...roadUI.access(s)].join(' · ');popup.append(detail);
-            const link=document.createElement('a');const url=new URL('https://llamascout.com/place-road-editor.php');
+             const link=document.createElement('a');const url=new URL('https://llamascout.com/place-road-editor.php');
             url.searchParams.set('slug',String(place.slug||''));url.searchParams.set('from','admin');url.searchParams.set('section',String(i+1));
-            link.href=url.toString();link.textContent='Edit section';link.target='_blank';link.rel='noopener';popup.append(link);
-            line.bindPopup(popup);
+            link.href=url.toString();link.textContent='Edit section';link.target='_blank';link.rel='noopener';link.className='road-map-popup-edit';
+            line.bindPopup(roadUI.popupCard(document,s,i,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id,link),roadUI.popupOptions());
             coords.forEach(point=>allBounds.extend(point));
             if(s.source==='usfs_reference')map.attributionControl.addAttribution('Road reference: U.S. Forest Service');
             if(s.source==='blm_reference'||s.land)map.attributionControl.addAttribution('Road or surface management: Bureau of Land Management');

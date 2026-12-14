@@ -14,6 +14,7 @@ on:
       - 'admin/place.php'
       - 'js/admin/place-map.js'
       - 'css/site/pages/place-map-editor.css'
+      - 'css/site/features/road-map-popup.css'
       - 'place-map-editor.php'
       - 'partials/place/map.php'
       - 'js/place-road-editor.js'
