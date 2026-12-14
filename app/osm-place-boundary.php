@@ -149,17 +149,57 @@ function llama_osm_boundary_response_usable(?array $response): bool {
     return $response!==null && !isset($response['remark']) && is_array($response['elements'] ?? null)
         && array_is_list($response['elements']);
 }
-function llama_osm_boundary_lookup(array $place,?callable $fetch=null): ?array {
-    if ($fetch===null) {
-        require_once __DIR__.'/location-engine.php';
-        $fetch='location_lookup_json';
+/** Keep safe diagnostics without leaking URLs, query coordinates or raw server bodies. */
+function llama_osm_boundary_http_result(int $errno,int $status,$body): array {
+    if ($errno!==0) return ['response'=>null,'detail'=>match($errno) {
+        5,6=>'DNS lookup failed',
+        7=>'connection refused or unreachable',
+        28=>'connection/request timed out',
+        35,51,58,60,77,83,90,91=>'TLS/certificate error (cURL '.$errno.')',
+        default=>'connection error (cURL '.$errno.')',
+    }];
+    if ($status<200 || $status>=300) return ['response'=>null,'detail'=>'HTTP '.$status];
+    if (!is_string($body) || $body==='') return ['response'=>null,'detail'=>'empty HTTP response'];
+    $response=json_decode($body,true);
+    if (!is_array($response)) return ['response'=>null,'detail'=>'invalid JSON (HTTP '.$status.')'];
+    if (isset($response['remark'])) {
+        $remark=is_string($response['remark'])?strtolower($response['remark']):'';
+        return ['response'=>null,'detail'=>str_contains($remark,'timed out') || str_contains($remark,'timeout')?'Overpass query timed out':'Overpass returned an incomplete result'];
     }
+    if (!llama_osm_boundary_response_usable($response)) return ['response'=>null,'detail'=>'missing or invalid elements'];
+    return ['response'=>$response,'detail'=>'OK'];
+}
+/** Overpass recommends form-encoded POST. Keep TLS verification enabled;
+ * do not redirect a POST containing coordinates to an unconfigured host. */
+function llama_osm_boundary_http(string $endpoint,string $query,int $timeout): array {
+    if (!function_exists('curl_init')) return ['response'=>null,'detail'=>'PHP cURL is unavailable'];
+    $curl=curl_init($endpoint);
+    if ($curl===false) return ['response'=>null,'detail'=>'could not initialize cURL'];
+    curl_setopt_array($curl,[
+        CURLOPT_POST=>true,
+        CURLOPT_POSTFIELDS=>$query,
+        CURLOPT_RETURNTRANSFER=>true,
+        CURLOPT_FOLLOWLOCATION=>false,
+        CURLOPT_CONNECTTIMEOUT=>5,
+        CURLOPT_TIMEOUT=>$timeout,
+        CURLOPT_ENCODING=>'',
+        CURLOPT_HTTPHEADER=>['Accept: application/json','Content-Type: application/x-www-form-urlencoded','User-Agent: LlamaScout/1.0 (https://llamascout.com)'],
+    ]);
+    $body=curl_exec($curl);
+    $errno=curl_errno($curl);
+    $status=(int)curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
+    curl_close($curl);
+    return llama_osm_boundary_http_result($errno,$status,$body);
+}
+function llama_osm_boundary_lookup(array $place,?callable $fetch=null,?array &$diagnostics=null): ?array {
+    $fetch=$fetch??'llama_osm_boundary_http';
+    $diagnostics=[];
     $query=http_build_query(['data'=>llama_osm_boundary_query($place)],'','&',PHP_QUERY_RFC3986);
-    // Sequential, bounded requests. Do not query another server after a
-    // complete response (including zero results), or retry indefinitely.
     foreach (['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'] as $endpoint) {
-        $response=$fetch($endpoint.'?'.$query,[],12);
+        $result=$fetch($endpoint,$query,12);
+        $response=$result['response']??null;
         if (llama_osm_boundary_response_usable($response)) return $response;
+        $diagnostics[]=parse_url($endpoint,PHP_URL_HOST).': '.($result['detail']??'incomplete response');
     }
     return null;
 }
@@ -187,8 +227,11 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) return ['state'=>'unavailable','reason'=>'offline_config'];
         $sites=llama_osm_boundary_site_points($db,$placeId);
         if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
-        $response=($lookup??'llama_osm_boundary_lookup')($place+['site_points'=>$sites]);
-        if (!is_array($response)) return ['state'=>'unavailable','reason'=>$lookup===null?'providers_unavailable':'lookup_failed'];
+        $diagnostics=[];
+        $response=$lookup===null
+            ? llama_osm_boundary_lookup($place+['site_points'=>$sites],null,$diagnostics)
+            : $lookup($place+['site_points'=>$sites]);
+        if (!is_array($response)) return ['state'=>'unavailable','reason'=>$lookup===null?'providers_unavailable':'lookup_failed','diagnostics'=>$diagnostics];
         $match=llama_osm_boundary_match($place+['site_points'=>$sites],$response);
         if ($match['state']!=='matched') return $match;
         $db->beginTransaction();
