@@ -486,6 +486,16 @@ $rejected=false;
 try {llama_boundary_origin_classify($db,[$originId.':'.str_repeat('0',64)],'osm_traced',1);} catch (RuntimeException $error) {$rejected=true;}
 verify($rejected,'Stale geometry token rejected');
 verify(llama_boundary_origin_classify($db,[$originToken],'unknown',1)===1,'Origin review can be corrected without geometry changes');
+$manualId=llama_place_map_feature_save($db,$boundaryPlace,1,'place_boundary','Manual fixture',['type'=>'Polygon','coordinates'=>[$ring]]);
+$manualHash=$db->query('SELECT SHA2(ST_AsWKB(geometry),256) FROM place_map_features WHERE id='.$manualId)->fetchColumn();
+verify(llama_boundary_origin_classify($db,[$manualId.':'.$manualHash],'osm_traced',1)===1,'Manually traced OSM source is explicitly recorded');
+llama_place_map_feature_save($db,$boundaryPlace,1,'place_boundary','Renamed fixture',['type'=>'Polygon','coordinates'=>[$ring]],$manualId);
+$originQuery->execute([$manualId]);$manualMeta=json_decode($originQuery->fetch(PDO::FETCH_ASSOC)['metadata_json'],true);
+verify($manualMeta['boundary_origin']['kind']==='osm_traced'&&!$manualMeta['boundary_origin']['needs_review'],'Non-geometry edits retain known origin');
+$originEditedRing=$ring;$originEditedRing[1][0]=-106.989;
+llama_place_map_feature_save($db,$boundaryPlace,1,'place_boundary','Edited manual fixture',['type'=>'Polygon','coordinates'=>[$originEditedRing]],$manualId);
+$originQuery->execute([$manualId]);$manualMeta=json_decode($originQuery->fetch(PDO::FETCH_ASSOC)['metadata_json'],true);
+verify($manualMeta['boundary_origin']['kind']==='osm_traced'&&$manualMeta['boundary_origin']['needs_review']===true,'Geometry edit preserves origin and requests review');
 $db->exec('DELETE FROM place_map_features WHERE place_id='.$boundaryPlace);
 $db->exec('DELETE FROM places WHERE id='.$boundaryPlace);
 echo "PASS: automatic OSM campground polygon, source metadata, unsupported geometry and existing-boundary protection\n";
