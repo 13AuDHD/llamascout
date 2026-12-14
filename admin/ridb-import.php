@@ -161,7 +161,8 @@ if (
                             $mainDb,
                             $ridbDb,
                             $userId,
-                            $facilityId
+                            $facilityId,
+                            deferBoundary: $pair !== null
                         );
 
                     $canonical =
@@ -275,6 +276,12 @@ if (
                 if ($pair !== null) {
                     try {
                         $linked = llama_ridb_pair_finish_import($mainDb,$ridbDb,$userId,$pair,(int)$result['place_id']);
+                        // Both records have now committed their Sites. Only
+                        // this newly created Place can receive a new outline.
+                        if (($result['osm_boundary']['state']??'')==='deferred_pair') {
+                            $boundary=llama_osm_boundary_after_import($mainDb,(int)$result['place_id'],$userId,!empty($result['created']));
+                            $results[array_key_last($results)]['osm_boundary']=$boundary;
+                        }
                         $linked['camp_hosts']=llama_ridb_camp_hosts_after_import($mainDb,$ridbDb,(int)$result['place_id'],$userId,$pair['secondary_id']);
                         $results[] = ['facility_id'=>$pair['secondary_id'],'ok'=>true] + $linked;
                     } catch (Throwable $linkError) {
