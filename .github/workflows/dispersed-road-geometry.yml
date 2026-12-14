@@ -1,0 +1,29 @@
+name: Dispersed Road Geometry
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/place-dispersed-roads.php'
+      - 'place-road-editor.php'
+      - 'place-map-editor.php'
+      - 'partials/place/map.php'
+      - 'js/place-road-editor.js'
+      - 'js/place-dispersed-roads.js'
+      - 'tools/tests/dispersed-road-geometry.php'
+      - 'tools/migrations/20261213_place_dispersed_roads.sql'
+      - '.github/workflows/dispersed-road-geometry.yml'
+permissions:
+  contents: read
+jobs:
+  road-geometry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          php -l app/place-dispersed-roads.php
+          php -l place-road-editor.php
+          php -l place-map-editor.php
+          php -l partials/place/map.php
+          php tools/tests/dispersed-road-geometry.php
+          node --check js/place-road-editor.js
+          node --check js/place-dispersed-roads.js

@@ -85,6 +85,15 @@ $placeMapCanEditAreas =
     );
 
 $placeMapMaxZoom = 20;
+$dispersedRoadSections=[];
+if ($placeMapHasLayerAccess && ($place['type']??'')==='dispersed-camping') {
+    require_once dirname(__DIR__,2).'/app/place-dispersed-roads.php';
+    try {
+        $dispersedRoadSections=llama_dispersed_road_read(db(),(int)$place['id'])['sections'];
+    } catch (Throwable $exception) {
+        llama_log_caught_exception($exception,'place.map.dispersed_road',['place_id'=>(int)$place['id']]);
+    }
+}
 
 $placeMapIsScopedContributor =
     $placeMapHasLayerAccess
@@ -546,7 +555,13 @@ $placeMapEditorUrl =
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>"></script>
+<?php if ($dispersedRoadSections): ?>
+<script type="application/json" id="place-dispersed-road-data"><?= json_encode($dispersedRoadSections,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+<?php endif; ?>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>
+<?php if ($dispersedRoadSections): ?>
+<script src="/js/place-dispersed-roads.js?v=<?= (int)filemtime(dirname(__DIR__,2).'/js/place-dispersed-roads.js') ?>"></script>
+<?php endif; ?>
 
 <!--
     The Place/Site explorer is part of the shared V3 navigation shell, not a

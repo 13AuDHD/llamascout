@@ -1,0 +1,72 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/app/bootstrap.php';
+require_once __DIR__.'/app/place-dispersed-roads.php';
+require_verified_email();
+$user=current_user();$userId=(int)($user['id']??0);
+if ($userId<1||(!user_is_admin($userId)&&!user_is_owner($userId))) {http_response_code(403);exit('Admin or Owner access required.');}
+$slug=trim((string)($_GET['slug']??''));
+$place=$slug!==''?place_member_by_slug($slug):null;
+if (!$place||($place['type']??'')!=='dispersed-camping'||!is_numeric($place['latitude']??null)||!is_numeric($place['longitude']??null)) {http_response_code(404);exit('A dispersed camping Place with coordinates is required.');}
+$db=db();$placeId=(int)$place['id'];$ready=llama_dispersed_road_ready($db);
+$record=llama_dispersed_road_read($db,$placeId);$error='';
+$return='/place-map-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
+$action='/place-road-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
+if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
+    try {
+        if (!community_verify_csrf((string)($_POST['csrf_token']??''))) throw new RuntimeException('Session expired. Reload before saving.');
+        $raw=(string)($_POST['sections']??'');
+        if (strlen($raw)>2000000) throw new InvalidArgumentException('Road data exceeds size limit.');
+        $sections=json_decode($raw,true,64,JSON_THROW_ON_ERROR);
+        if (!is_array($sections)) throw new InvalidArgumentException('Invalid road sections.');
+        $sections=llama_dispersed_road_validate($sections);
+        llama_dispersed_road_save($db,$placeId,$userId,$sections,(string)($_POST['revision']??''));
+        header('Location: '.$action.'&saved=1',true,303);exit;
+    } catch (Throwable $e) {
+        $error=$e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'Unable to save road. Reload and try again.';
+        if (isset($sections)&&is_array($sections)) {try {$record['sections']=llama_dispersed_road_validate($sections);}catch(Throwable $ignored) {}}
+        // Preserve submitted revision so a stale draft cannot silently overwrite.
+        $record['revision']=(string)($_POST['revision']??'');
+    }
+}
+$sites=[];
+try {
+    $q=$db->prepare('SELECT site_code,latitude,longitude FROM place_campsites WHERE place_id=? AND is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL LIMIT 5000');
+    $q->execute([$placeId]);$sites=$q->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {llama_log_caught_exception($e,'place.road.site_context',['place_id'=>$placeId]);}
+$e=static fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
+$pageTitle='Dispersed camping road | '.$place['name'].' | Llama Scout';
+$pageStyles=['site/pages/place-map-editor.css'];
+require __DIR__.'/partials/header.php';
+?>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>">
+    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green means reported camping, not verified legal permission.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
+    <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
+    <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
+    <div class="mapped-area-map-toolbar">
+        <button type="button" data-road-new>Draw section</button>
+        <button type="button" data-road-finish disabled>Finish section</button>
+        <button type="button" data-road-undo disabled>Undo point</button>
+        <button type="button" data-road-cancel disabled>Cancel drawing</button>
+        <button type="button" data-road-find>Find USFS roads here</button>
+        <button type="button" data-road-clear-candidates>Clear reference roads</button>
+    </div>
+    <div id="road-editor-map" style="height: min(60vh, 600px);min-height: 320px" aria-label="Road section map"></div>
+    <p data-road-status role="status" aria-live="polite">Click Draw section, or select a nearby USFS reference road. The Place and Site pins are context only.</p>
+    <form method="post" action="<?= $e($action) ?>" data-road-form>
+        <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
+        <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
+        <input type="hidden" name="sections" value="">
+        <div data-road-sections></div>
+        <p>Reported camping sections still require current land ownership, access and closure checks. Imported roads start unverified.</p>
+        <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
+    </form>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <?php endif; ?>
+</section>
+<?php if ($ready): ?>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/js/place-road-editor.js?v=<?= (int)filemtime(__DIR__.'/js/place-road-editor.js') ?>"></script>
+<?php endif; ?>
+<?php require __DIR__.'/partials/footer.php'; ?>

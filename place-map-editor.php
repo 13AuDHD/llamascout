@@ -139,6 +139,9 @@ require __DIR__ . '/partials/header.php';
             <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
                 <button type="button" data-import-osm-boundary hidden disabled>Import OSM Boundary</button>
             <?php endif; ?>
+            <?php if (($place['type'] ?? '')==='dispersed-camping' && (user_is_admin($userId) || user_is_owner($userId))): ?>
+                <a class="mapped-area-editor-back" href="/place-road-editor.php?slug=<?= rawurlencode((string)$place['slug']) ?><?= $returnToAdmin?'&amp;from=admin':'' ?>">Edit dispersed camping road</a>
+            <?php endif; ?>
             <button type="button" data-start-drawing>Draw boundary</button>
             <button type="button" data-finish-drawing disabled>Finish</button>
             <button type="button" data-undo-point disabled>Undo</button>
