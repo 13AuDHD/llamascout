@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/osm-resource-import.php';
 require_once __DIR__ . '/resources.php';
 require_once __DIR__ . '/location-engine.php';
+require_once __DIR__ . '/osm-resource-facts.php';
 
 const LLAMA_OSM_PUBLICATION_BATCH = 25;
 
@@ -190,6 +191,7 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
     $insertService=$db->prepare("INSERT INTO resource_services (resource_id,service_type,status,fee_status,sort_order,is_active)
         VALUES (?,?,'unknown','unknown',?,1)");
     foreach ($services as $order=>$service) $insertService->execute([$id,$service==='public_trash'?'trash':$service,$order]);
+    llama_osm_facts_apply($db,$id,$candidate['address_tags'] ?? []);
     return $id;
 }
 
