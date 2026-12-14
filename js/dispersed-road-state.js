@@ -59,6 +59,41 @@
     function description(s,index,today,placeClosed=false,seasonId=0){
         return [name(s,index),label(s,today,placeClosed,seasonId),...access(s)].join(' · ');
     }
+    /** Shared compact map card content. Keep closure and access semantics
+     * separate; all locally entered text is assigned as textContent. */
+    function popupCard(doc,s,index,today,placeClosed=false,seasonId=0,editLink=null){
+        const shown=status(s,today,placeClosed,seasonId);
+        const card=doc.createElement('div');card.className='road-map-popup-card';
+        const add=(parent,tag,cls,value)=>{
+            const node=doc.createElement(tag);node.className=cls;
+            if(value!==undefined)node.textContent=value;
+            parent.append(node);return node;
+        };
+        add(card,'div','road-map-popup-eyebrow','Dispersed camping road');
+        add(card,'strong','road-map-popup-title',name(s,index));
+        add(card,'span','road-map-popup-status is-'+shown,({scouted:'Reported open camping',closed:'Closed',unknown:'Avoid camping'})[shown]);
+        if(shown!=='scouted'){
+            const detail=label(s,today,placeClosed,seasonId);
+            if(detail!=='Closed')add(card,'div','road-map-popup-detail',detail);
+        }
+        const facts=add(card,'dl','road-map-popup-facts');
+        const row=(title,value,warning=false)=>{
+            const item=add(facts,'div','road-map-popup-row');
+            add(item,'dt','',title);
+            add(item,'dd',warning?'is-restricted':'',value);
+        };
+        row('Land',landLabel(s));
+        const requirements=access(s);
+        if(s.clearance)row('Clearance',requirements[0]||'Not recorded',s.clearance==='required'||s.clearance==='recommended');
+        if(s.drive)row('Drive type',requirements.at(-1)||'Not recorded',s.drive==='required'||s.drive==='recommended');
+        if(!s.clearance&&!s.drive)row('Vehicle access','Not recorded');
+        if(shown==='scouted')add(card,'small','road-map-popup-note','Check current camping rules.');
+        if(editLink)card.append(editLink);
+        return card;
+    }
+    function popupOptions(publicMap=false){
+        return {className:'road-map-popup-shell',maxWidth:258,minWidth:180,autoPanPaddingTopLeft:[12,publicMap?76:16],autoPanPaddingBottomRight:[12,16]};
+    }
     // Project a clicked point onto the nearest actual segment, inserting
     // exactly one shared endpoint. Preserve all original vertices in order.
     function split(coords,point){
@@ -137,5 +172,5 @@
         group.addTo(parent);
         return hit;
     }
-    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor,effectiveLand,landLabel};
+    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor,effectiveLand,landLabel,popupCard,popupOptions};
 });

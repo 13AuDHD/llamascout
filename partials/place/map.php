@@ -204,6 +204,9 @@ $placeMapEditorUrl =
 
 <link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/css/map-markers.css') ?>">
 <link rel="stylesheet" href="/css/site/features/place-map-site-popup.css?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/css/site/features/place-map-site-popup.css') ?>">
+<?php if ($dispersedRoadSections): ?>
+<link rel="stylesheet" href="/css/site/features/road-map-popup.css?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/css/site/features/road-map-popup.css') ?>">
+<?php endif; ?>
 <link rel="stylesheet" href="/css/site/features/place-explorer.css">
 
 <section

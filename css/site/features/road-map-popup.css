@@ -1,0 +1,119 @@
+/* Shared compact road cards for public and administrative Leaflet maps. */
+.leaflet-container .road-map-popup-shell .leaflet-popup-content-wrapper {
+    padding: 0;
+    background: #19201d;
+    color: #f4f6f5;
+    border: 1px solid #4b5650;
+    border-radius: 12px;
+    box-shadow: 0 6px 22px rgba(0,0,0,.38);
+}
+.leaflet-container .road-map-popup-shell .leaflet-popup-content {
+    margin: 0;
+    line-height: 1.4;
+    font-family: inherit;
+}
+.leaflet-container .road-map-popup-shell .leaflet-popup-tip { background: #19201d; }
+.leaflet-container .road-map-popup-shell a.leaflet-popup-close-button {
+    z-index: 2;
+    top: 6px;
+    right: 6px;
+    width: 30px;
+    height: 30px;
+    line-height: 28px;
+    text-align: center;
+    background: #303a35;
+    color: #f4f6f5;
+    border-radius: 50%;
+}
+.road-map-popup-card {
+    box-sizing: border-box;
+    display: grid;
+    gap: 7px;
+    padding: 13px 14px;
+    color: #f4f6f5;
+    overflow-wrap: anywhere;
+    font-size: .85rem;
+}
+.road-map-popup-eyebrow {
+    color: #b5c0ba;
+    font-size: .66rem;
+    font-weight: 700;
+    letter-spacing: .035em;
+    text-transform: uppercase;
+    padding-right: 26px;
+}
+.road-map-popup-title {
+    color: #f4f6f5;
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1.25;
+    padding-right: 24px;
+}
+.road-map-popup-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-weight: 700;
+    font-size: .76rem;
+    color: #e6e9eb;
+    background: #333a40;
+}
+.road-map-popup-status::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #aeb6bf;
+    flex: none;
+}
+.road-map-popup-status.is-scouted { color: #b7f3cd; background: #213e2e; }
+.road-map-popup-status.is-scouted::before { background: #6add91; }
+.road-map-popup-status.is-closed { color: #ffd6d2; background: #502c29; }
+.road-map-popup-status.is-closed::before { background: #ff827a; }
+.road-map-popup-detail { color: #e3e8e5; font-size: .78rem; }
+.road-map-popup-card .road-map-popup-facts {
+    display: grid;
+    gap: 0;
+    margin: 1px 0 0;
+    padding: 0;
+}
+.road-map-popup-row {
+    display: grid;
+    grid-template-columns: 74px minmax(0,1fr);
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid #38423d;
+}
+.road-map-popup-row dt {
+    color: #bac3be;
+    font-size: .74rem;
+    font-weight: 500;
+}
+.road-map-popup-row dd {
+    margin: 0;
+    color: #f4f6f5;
+    font-size: .79rem;
+    font-weight: 600;
+}
+.road-map-popup-row dd.is-restricted { font-weight: 800; }
+.road-map-popup-note { color: #bac3be; font-size: .71rem; line-height: 1.3; }
+.leaflet-container .road-map-popup-card a.road-map-popup-edit {
+    display: block;
+    padding: 8px;
+    margin-top: 3px;
+    text-align: center;
+    background: #f0f4f1;
+    color: #19201d;
+    border-radius: 7px;
+    font-weight: 700;
+    text-decoration: none;
+}
+.leaflet-container .road-map-popup-card a:focus-visible,
+.leaflet-container .road-map-popup-shell a.leaflet-popup-close-button:focus-visible {
+    outline: 2px solid #b7f3cd;
+    outline-offset: 2px;
+}
