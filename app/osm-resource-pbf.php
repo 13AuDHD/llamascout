@@ -134,7 +134,8 @@ function llama_pbf_services(array $t): array
     $tap=($t['man_made'] ?? '')==='water_tap' && ($t['man_made'] ?? '')!=='drinking_fountain';
     if ($tank || ($tap && !$bottle)) $types[]='water_fill';
     if ($bottle && ($t['drinking_water'] ?? '')!=='no') $types[]='bottle_refill';
-    // A water point or bottle-shaped dispenser does not by itself establish potability.
+    // OSM water_point explicitly means drinking water for tank filling.
+    if ($tank && in_array($t['drinking_water'] ?? '',['','yes'],true) && !in_array('potable_water',$types,true)) $types[]='potable_water';
     if ($amenity==='toilets') $types[]='toilet';
     if ($amenity==='sanitary_dump_station') $types[]='dump_station';
     if ($amenity==='shower') $types[]='shower';
