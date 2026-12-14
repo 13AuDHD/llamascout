@@ -80,6 +80,9 @@ on:
       - 'tools/migrations/20261213_osm_full_state_queue.sql'
       - 'app/osm-campground-catalog.php'
       - 'api/osm-campground-boundaries.php'
+      - 'app/osm-boundary-baselines.php'
+      - 'api/osm-boundary-baselines.php'
+      - 'tools/migrations/20261213_osm_boundary_source_baselines.sql'
       - 'tools/tests/osm-resource-browser-mariadb.php'
       - 'app/osm-resource-extract.py'
       - 'jobs/osm-resource-import.php'
@@ -173,6 +176,8 @@ jobs:
           php -l jobs/osm-resource-import.php
           php -l app/osm-campground-catalog.php
           php -l api/osm-campground-boundaries.php
+          php -l app/osm-boundary-baselines.php
+          php -l api/osm-boundary-baselines.php
           php -l tools/import-osm-campground-boundaries.php
           python -m py_compile app/osm-resource-extract.py app/osm-campground-extract.py
       - name: Verify atomic refresh and retry behavior
