@@ -77,6 +77,8 @@ on:
       - 'admin/resource-map-data-step.php'
       - 'admin/js/admin-osm-resource-import.js'
       - 'tools/migrations/20261127_osm_browser_import.sql'
+      - 'tools/migrations/20261213_osm_full_state_queue.sql'
+      - 'app/osm-campground-catalog.php'
       - 'tools/tests/osm-resource-browser-mariadb.php'
       - 'app/osm-resource-extract.py'
       - 'jobs/osm-resource-import.php'
