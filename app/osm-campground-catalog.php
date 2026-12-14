@@ -147,3 +147,10 @@ function llama_osm_campground_catalog_lookup(PDO $db,array $centers): ?array {
     }
     return ['elements'=>$out];
 }
+
+/** Admin coverage is based only on committed catalog metadata, not Resource jobs. */
+function llama_osm_campground_catalog_inventory(PDO $db): array {
+    if (!llama_osm_campground_catalog_ready($db)) return [];
+    $rows=$db->query('SELECT region,snapshot_date,feature_count FROM osm_campground_boundary_snapshots WHERE snapshot_date IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC);
+    return array_column($rows,null,'region');
+}
