@@ -1409,7 +1409,7 @@
             marker.bindTooltip(String(row.name));
             marker.on('click', (event) => {
                 if (osmBoundaryBusy) return;
-            if (handlePointPlacement(event)) return;
+                if (handlePointPlacement(event)) return;
                 if (resourceBusy || (dirty && !window.confirm('Discard the unsaved map changes?'))) return;
                 setDirty(false);
                 setMode('resource',{resourceId:row.id});
@@ -3044,6 +3044,7 @@
     map.on(
         'click',
         (event) => {
+            if (osmBoundaryBusy) return;
             if (handlePointPlacement(event)) return;
             if (editorMode === 'site' || resourceMode() || facilityMode()) return;
             geometry.addManualPoint(event.latlng);
@@ -3051,7 +3052,7 @@
     );
 
     placePinEdit?.addEventListener('click', () => {
-        if (editor.dataset.canEditPlacePin !== '1' || editorMode !== 'place' || placePinEditing || resourceBusy) return;
+        if (osmBoundaryBusy || editor.dataset.canEditPlacePin !== '1' || editorMode !== 'place' || placePinEditing || resourceBusy) return;
         if (dirty || drawButton?.disabled) {
             setStatus('Save or discard the current boundary changes before moving the Place pin.',true);
             return;
@@ -3108,7 +3109,9 @@
         if (osmBoundaryBusy || dirty || placePinEditing || !osmBoundaryLoaded || editorMode!=='place' || features.some(f=>f.feature_type==='place_boundary')) return;
         osmBoundaryBusy=true;
         const drawWasDisabled=drawButton?.disabled;
+        const pinWasDisabled=placePinEdit?.disabled;
         if (drawButton) drawButton.disabled=true;
+        if (placePinEdit) placePinEdit.disabled=true;
         syncOsmBoundaryButton();
         setStatus('Searching OpenStreetMap for the campground outline…');
         try {
@@ -3130,6 +3133,7 @@
         } finally {
             osmBoundaryBusy=false;
             if (drawButton && !features.some(f=>f.feature_type==='place_boundary')) drawButton.disabled=!!drawWasDisabled;
+            if (placePinEdit) placePinEdit.disabled=!!pinWasDisabled;
             syncOsmBoundaryButton();
         }
     });
