@@ -42,8 +42,8 @@ if (($place['type']??'')==='dispersed-camping') {
         $mapRoadToday=llama_closure_local_today((string)($place['state']??''));
         require_once dirname(__DIR__,2).'/app/closure-map-status.php';
         $mapRoadClosed=!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
-    } catch (Throwable $e) {
-        llama_log_caught_exception($e,'admin.place.map.roads',['place_id'=>(int)$placeId]);
+    } catch (Throwable $roadError) {
+        llama_log_caught_exception($roadError,'admin.place.map.roads',['place_id'=>(int)$placeId]);
     }
 }
 
