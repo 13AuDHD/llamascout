@@ -99,20 +99,30 @@ function llama_osm_boundary_baseline_lookup(PDO $db,array $centers): ?array {
     require_once __DIR__.'/research-scout-resource-matching.php';
     // Refuse to use a partial scan. A large cache belongs in the indexed state
     // catalog rather than an unbounded PHP query.
-    $stmt=$db->query('SELECT osm_type,osm_id,source_hash,
-        CASE WHEN OCTET_LENGTH(source_snapshot)<=131072 THEN source_snapshot ELSE NULL END AS source_snapshot
-        FROM osm_boundary_source_baselines ORDER BY osm_type,osm_id,source_hash LIMIT 2001');
-    $groups=[];$count=0;$bytes=0;
+    $groups=[];$count=0;$bytes=0;$nearCount=0;
+    // Avoid PDO buffering the entire cache before the PHP limits can apply.
+    $buffered=$db->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY);
+    $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,false);
+    $stmt=null;
     try {
+        $stmt=$db->query('SELECT osm_type,osm_id,source_hash,
+            CASE WHEN OCTET_LENGTH(source_snapshot)<=131072 THEN source_snapshot ELSE NULL END AS source_snapshot
+            FROM osm_boundary_source_baselines ORDER BY osm_type,osm_id,source_hash LIMIT 2001');
         while ($row=$stmt->fetch(PDO::FETCH_ASSOC)) {
             if (++$count>2000||$row['source_snapshot']===null||($bytes+=strlen($row['source_snapshot']))>16777216) return null;
             $record=json_decode($row['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
             $identity=$row['osm_type'].'/'.$row['osm_id'];
             if (!isset($groups[$identity])) $groups[$identity]=['count'=>0,'near'=>null];
             ++$groups[$identity]['count'];
-            if (llama_osm_campground_catalog_near($record,$centers)) $groups[$identity]['near']=$record;
+            if (llama_osm_campground_catalog_near($record,$centers)) {
+                if ($groups[$identity]['near']===null && ++$nearCount>100) return null;
+                $groups[$identity]['near']=$record;
+            }
         }
-    } finally { $stmt->closeCursor(); }
+    } finally {
+        if ($stmt!==null) $stmt->closeCursor();
+        $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,(bool)$buffered);
+    }
     $out=[];
     foreach ($groups as $group) {
         if ($group['near']===null) continue;
