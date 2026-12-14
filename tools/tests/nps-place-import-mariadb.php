@@ -629,7 +629,7 @@ verify($manualSaved['state']==='imported' && $manualCalls===1,'Explicit editor i
 verify(llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup)['state']==='existing_boundary' && $manualCalls===1,'Repeated editor action does not purchase or replace another polygon');
 verify((int)$db->query("SELECT COUNT(*) FROM place_map_features WHERE place_id=".$offsetPlace." AND feature_type='place_boundary'")->fetchColumn()===1,'Real green Place polygon saved');
 verify((float)$db->query("SELECT latitude FROM places WHERE id=".$offsetPlace)->fetchColumn()===37.12,'Agency Place coordinates unchanged');
-$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261213_osm_campground_boundaries.sql'));
+foreach (explode(';',file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261213_osm_campground_boundaries.sql')) as $statement) if (trim($statement)!=='') $db->exec($statement);
 $catalogElement=['type'=>'way','id'=>12345,'tags'=>$element['tags'],'catalog_geometry'=>['type'=>'MultiPolygon','coordinates'=>[[$ring]]]];
 $catalogHeader=['format'=>'llama-osm-campground-boundaries-v1','region'=>'colorado','snapshot_date'=>'2026-12-12','license'=>'ODbL-1.0'];
 $catalogStream=static function(array $rows) {
@@ -641,6 +641,12 @@ $stream=$catalogStream([$catalogHeader,$catalogElement,['end'=>true,'count'=>1]]
 verify(llama_osm_campground_catalog_import($db,$stream)===1,'Full state campground catalog committed');fclose($stream);
 $local=llama_osm_campground_catalog_lookup($db,llama_osm_boundary_centers($far));
 verify(llama_osm_boundary_match($far,$local)['geometry']['coordinates'][0]===$ring,'Local catalog retains exact vertices and matches offset Site cluster');
+$complex=$catalogElement;$complex['type']='relation';$complex['id']=12346;
+$complex['tags']['name']='Complex Camp';
+$complex['catalog_geometry']['coordinates'][0][]=[[-107.002,37.005],[-106.998,37.005],[-106.998,37.015],[-107.002,37.015],[-107.002,37.005]];
+verify(llama_osm_campground_catalog_bounds($complex)===llama_osm_campground_catalog_bounds($catalogElement),'Complex source polygon bounds preserve interior rings');
+$complexMatch=llama_osm_boundary_match(array_replace($far,['name'=>'Complex Camp']),['elements'=>[$complex]]);
+verify($complexMatch['reason']==='unsupported_geometry','Complex catalog outline is not simplified for publication');
 $incomplete=$catalogStream([$catalogHeader]);
 try {llama_osm_campground_catalog_import($db,$incomplete);$rolledBack=false;} catch (RuntimeException $e) {$rolledBack=true;} finally {fclose($incomplete);}
 verify($rolledBack && (int)$db->query('SELECT COUNT(*) FROM osm_campground_boundaries')->fetchColumn()===1,'Incomplete state refresh preserves previous catalog');
