@@ -68,37 +68,81 @@ function llama_osm_boundary_ring(array $element): ?array {
     }
     return $ring;
 }
+/** Site locations belong to the imported campground and are independent
+ * of the agency's entrance/representative Place point. */
+function llama_osm_boundary_site_points(PDO $db,int $placeId): array {
+    try {
+        $q=$db->prepare('SELECT DISTINCT latitude,longitude FROM place_campsites
+            WHERE place_id=? AND is_active=1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+            ORDER BY latitude,longitude LIMIT 5001');
+        $q->execute([$placeId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows)>5000) throw new RuntimeException('Too many Site coordinates for safe automatic matching.');
+        return array_values(array_filter($rows,static fn($p)=>llama_resource_coordinates_valid($p['latitude'],$p['longitude'])));
+    } catch (PDOException $e) {
+        // Older partial installations may not yet have Site coordinate storage.
+        if (!in_array($e->getCode(),['42S02','42S22'],true)) throw $e;
+        return [];
+    }
+}
+function llama_osm_boundary_base_name(string $name): string {
+    $name=trim(mb_strtolower($name));
+    $name=preg_replace('/\s+(?:campground|camp ground|campsite|camp site|rv park|caravan park)$/u','',$name) ?? $name;
+    return llama_osm_boundary_name($name);
+}
 function llama_osm_boundary_match(array $place,array $response): array {
     if (isset($response['remark']) || !is_array($response['elements'] ?? null)) return ['state'=>'unavailable'];
     $name=llama_osm_boundary_name((string)$place['name']);
+    $base=llama_osm_boundary_base_name((string)$place['name']);
     if ($name==='') return ['state'=>'manual_required'];
-    $matching=[];
+    $sites=$place['site_points'] ?? [];
+    $matching=[];$unsupported=false;
     foreach ($response['elements'] as $element) {
         $tags=$element['tags'] ?? [];
         if (!in_array($tags['tourism'] ?? '',['camp_site','caravan_site'],true)) continue;
-        $aliases=[];
-        foreach (['name','official_name','alt_name'] as $key) foreach (explode(';',(string)($tags[$key] ?? '')) as $alias) $aliases[]=llama_osm_boundary_name($alias);
-        if (!in_array($name,$aliases,true)) continue;
+        $named=false;
+        foreach (['name','official_name','alt_name'] as $key) foreach (explode(';',(string)($tags[$key] ?? '')) as $alias) {
+            if (llama_osm_boundary_name($alias)===$name || (mb_strlen($base)>=4 && llama_osm_boundary_base_name($alias)===$base)) $named=true;
+        }
+        if (!$named) continue;
         $id=(string)($element['id'] ?? '');$type=$element['type'] ?? '';
         if (!in_array($type,['way','relation'],true)||!preg_match('/^[1-9][0-9]{0,19}$/D',$id)) continue;
         $identity=$type.'/'.$id;
         if (isset($matching[$identity])) continue;
         $ring=llama_osm_boundary_ring($element);
-        // A same-name unsupported shape makes auto-selection unsafe.
-        if (!$ring) return ['state'=>'manual_required'];
-        if (!llama_research_resource_strict_interior($ring,(float)$place['latitude'],(float)$place['longitude'])) continue;
-        $matching[$identity]=['state'=>'matched','identity'=>$identity,'geometry'=>llama_place_map_feature_validate_polygon(['type'=>'Polygon','coordinates'=>[$ring]])];
+        if (!$ring) {$unsupported=true;continue;}
+        $inside=0;
+        foreach ($sites as $site) if (llama_research_resource_strict_interior($ring,(float)$site['latitude'],(float)$site['longitude'])) ++$inside;
+        // A Place marker can be at an entrance or miles away. Site evidence,
+        // when present, takes precedence. Without sites, a unique named
+        // polygon returned by the geographically bounded lookup is sufficient.
+        if ($sites && $inside<=count($sites)/2) continue;
+        $matching[$identity]=['state'=>'matched','identity'=>$identity,'geometry'=>llama_place_map_feature_validate_polygon(['type'=>'Polygon','coordinates'=>[$ring]]),
+            'site_matches'=>$inside,'site_count'=>count($sites)];
     }
-    if (count($matching)!==1) return ['state'=>count($matching)>1?'ambiguous':'manual_required'];
+    if ($unsupported || count($matching)!==1) return ['state'=>count($matching)>1?'ambiguous':'manual_required'];
     return reset($matching);
 }
-/** One bounded OSM query, no geocoder credits. Uses the existing HTTP helper. */
+/** Search the existing local radius around the agency point and the median
+ * Site point. A bad agency pin must not constrain the Site-based search. */
+function llama_osm_boundary_query(array $place): string {
+    $centers=[];
+    if (llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) $centers[]=[$place['latitude'],$place['longitude']];
+    $sites=$place['site_points'] ?? [];
+    if ($sites) {
+        $lat=array_map('floatval',array_column($sites,'latitude'));sort($lat,SORT_NUMERIC);
+        $lon=array_map('floatval',array_column($sites,'longitude'));sort($lon,SORT_NUMERIC);
+        $mid=(int)floor(count($sites)/2);$centers[]=[$lat[$mid],$lon[$mid]];
+    }
+    $parts=[];
+    foreach ($centers as [$lat,$lon]) {
+        $around='around:3000,'.number_format((float)$lat,7,'.','').','.number_format((float)$lon,7,'.','');
+        foreach (['way','relation'] as $type) $parts[]=$type.'('.$around.')["tourism"~"^(camp_site|caravan_site)$"];';
+    }
+    return '[out:json][timeout:8];('.implode('',array_unique($parts)).');out geom;';
+}
 function llama_osm_boundary_lookup(array $place): ?array {
     require_once __DIR__.'/location-engine.php';
-    $lat=number_format((float)$place['latitude'],7,'.','');$lon=number_format((float)$place['longitude'],7,'.','');
-    $query='[out:json][timeout:8];(way(around:3000,'.$lat.','.$lon.')["tourism"~"^(camp_site|caravan_site)$"];'
-        .'relation(around:3000,'.$lat.','.$lon.')["tourism"~"^(camp_site|caravan_site)$"];);out geom;';
-    return location_lookup_json('https://overpass-api.de/api/interpreter?'.http_build_query(['data'=>$query]),[],12);
+    return location_lookup_json('https://overpass-api.de/api/interpreter?'.http_build_query(['data'=>llama_osm_boundary_query($place)]),[],12);
 }
 /** New-import hook only. The caller must have committed its Place import.
  * Lock the Place, recheck coordinates and existing geometry before writing.
@@ -111,22 +155,25 @@ function llama_osm_boundary_after_import(PDO $db,int $placeId,int $actor,bool $c
         $q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
         if (!$place || !in_array($place['type'],['developed-campground','rv-park-resort','dispersed-camping','camping-area'],true)
             || !in_array($place['status'],['active','featured'],true)
-            || !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
+            ) return ['state'=>'not_applicable'];
         $existing=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1");
         $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) return ['state'=>'existing_boundary'];
         if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) return ['state'=>'unavailable'];
-        $response=($lookup??'llama_osm_boundary_lookup')($place);
+        $sites=llama_osm_boundary_site_points($db,$placeId);
+        if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
+        $response=($lookup??'llama_osm_boundary_lookup')($place+['site_points'=>$sites]);
         if (!is_array($response)) return ['state'=>'unavailable'];
-        $match=llama_osm_boundary_match($place,$response);
+        $match=llama_osm_boundary_match($place+['site_points'=>$sites],$response);
         if ($match['state']!=='matched') return $match;
         $db->beginTransaction();
         $locked=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=? FOR UPDATE');
         $locked->execute([$placeId]);if ($locked->fetch(PDO::FETCH_ASSOC)!==$place) { $db->rollBack();return ['state'=>'place_changed']; }
         $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) { $db->rollBack();return ['state'=>'existing_boundary']; }
+        if (llama_osm_boundary_site_points($db,$placeId)!==$sites) {$db->rollBack();return ['state'=>'place_changed'];}
         $source=['provider'=>'OpenStreetMap','identity'=>$match['identity'],'url'=>'https://www.openstreetmap.org/'.$match['identity']];
         $id=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',(string)mb_substr($place['name'],0,120),$match['geometry'],0,'manual',null,['osm_source'=>$source]);
         admin_users_audit($db,$actor,null,'place.osm_boundary_imported','Imported mapped campground outline from OpenStreetMap; not a surveyed property line.',
-            ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source]);
+            ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'site_matches'=>$match['site_matches'],'site_count'=>$match['site_count']]);
         $db->commit();
         return ['state'=>'imported','feature_id'=>$id,'source'=>$source];
     } catch (Throwable $e) {
