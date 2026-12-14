@@ -36,6 +36,7 @@
         $('[data-road-undo]').disabled=!draft||draft.length===0;
         $('[data-road-cancel]').disabled=draft===null;
         $('[data-road-save]').disabled=!dirty||draft!==null;
+        const auto=$('[data-auto-road-import]');if(auto)auto.disabled=dirty||draft!==null||searching;
         $('[data-road-find]').disabled=searching||draft!==null;
     }
     function renderDraft(){
