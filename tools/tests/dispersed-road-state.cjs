@@ -55,3 +55,8 @@ const style=css.match(/\.dispersed-road-toolbar\s*\{([^}]+)\}/);
 assert.ok(style&&/position:\s*static/.test(style[1])&&/flex-wrap:\s*wrap/.test(style[1]),'Toolbar stays in normal flow and wraps');
 assert.ok(!page.includes('class="mapped-area-map-toolbar"'),'Road editor does not use the absolute polygon toolbar');
 console.log('Road editor visible toolbar layout contract passed');
+
+assert.equal(road.name({label:'East spur',road_name:'Reference'},0),'East spur');
+assert.deepEqual(road.access({clearance:'required',drive:'recommended'}),['High clearance required','4WD recommended']);
+assert.deepEqual(road.access({}),[]);
+assert.match(road.description({...s,label:'East spur',clearance:'required'},0,date),/East spur.*High clearance required/);

@@ -52,11 +52,14 @@ try {
 $e=static fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
 $pageTitle='Dispersed camping road | '.$place['name'].' | Llama Scout';
 $pageStyles=['site/pages/place-map-editor.css'];
+$selectedSection=filter_var($_GET['section']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100]]);
+$selectedSection=$selectedSection===false?-1:$selectedSection-1;
 require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&($_POST['action']??'')!=='import_road'?'1':'0' ?>">
     <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: reported open camping. Red: closed. Grey: do not camp here or camping unverified.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
+    <?php if ($placeClosed): ?><p role="status" class="mapped-area-editor-status">This entire Place is currently marked closed in Rates &amp; Closures. All road sections are red while that closure is active.</p><?php endif; ?>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
     <?php if (!$record['sections'] && $record['revision']===hash('sha256','[]')): ?>
@@ -83,10 +86,10 @@ require __DIR__.'/partials/header.php';
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
         <input type="hidden" name="sections" value="">
         <div data-road-sections></div>
-        <p>On save, the system checks surface-management boundaries and splits the road at changes. Select a section and use Split here to mark where camping starts or ends. Set a closure for just the affected section. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped USFS or BLM land, not a legal determination.</p>
+        <p>On save, the system checks surface-management boundaries and splits the road at changes. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Set a closure for just the affected section. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped USFS or BLM land, not a legal determination.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
-    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>

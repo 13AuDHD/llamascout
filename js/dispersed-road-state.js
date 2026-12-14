@@ -29,6 +29,17 @@
         if(s.status==='excluded')return 'Not a camping section';
         return 'Camping unverified; avoid camping here';
     }
+    function name(s,index){
+        return s.label||s.road_name||(s.road_id?'Road '+s.road_id:'Section '+(index+1));
+    }
+    function access(s){
+        const clearance={standard:'Standard clearance',recommended:'High clearance recommended',required:'High clearance required'};
+        const drive={two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'};
+        return [clearance[s.clearance],drive[s.drive]].filter(Boolean);
+    }
+    function description(s,index,today,placeClosed=false){
+        return [name(s,index),label(s,today,placeClosed),...access(s)].join(' · ');
+    }
     // Project a clicked point onto the nearest actual segment, inserting
     // exactly one shared endpoint. Preserve all original vertices in order.
     function split(coords,point){
@@ -54,5 +65,5 @@
         if(before.length<2||after.length<2)return null;
         return [before,after];
     }
-    return {colors,status,label,split,closureActive};
+    return {colors,status,label,split,closureActive,name,access,description};
 });
