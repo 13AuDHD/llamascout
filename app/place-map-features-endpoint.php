@@ -1085,7 +1085,7 @@ try {
         $ratesInput = (array) ($existingFeature['rates'] ?? []);
         $siteClassesInput = (array) ($existingFeature['site_classes'] ?? []);
         $editorMetadata=(array)($input['metadata']??[]);
-        unset($editorMetadata['osm_source']);
+        unset($editorMetadata['osm_source'],$editorMetadata['boundary_origin']);
 
         $featureId =
             llama_place_map_feature_save(
