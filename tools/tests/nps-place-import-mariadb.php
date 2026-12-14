@@ -646,6 +646,14 @@ $failedRecovery=false;
 try { llama_osm_boundary_recover_baseline($db,$featureId,static fn()=>['elements'=>[]]); }
 catch (RuntimeException $error) { $failedRecovery=true; }
 verify($failedRecovery,'Missing source cannot be reconstructed from private saved geometry');
+$different=$element;$different['geometry']=$geom($changedRing);
+$failedRecovery=false;
+try { llama_osm_boundary_recover_baseline($db,$featureId,static fn()=>['elements'=>[$different]]); }
+catch (RuntimeException $error) { $failedRecovery=true; }
+verify($failedRecovery,'Changed external source cannot be substituted for saved geometry');
+$rotated=array_slice($ring,1,-1);$rotated[]=$ring[0];$rotated[]=$rotated[0];
+verify(llama_osm_boundary_ring_key(['type'=>'Polygon','coordinates'=>[$rotated]])===llama_osm_boundary_ring_key(['type'=>'Polygon','coordinates'=>[$ring]]),'Ring comparison ignores starting vertex');
+verify(llama_osm_boundary_ring_key(['type'=>'Polygon','coordinates'=>[array_reverse($ring)]])===llama_osm_boundary_ring_key(['type'=>'Polygon','coordinates'=>[$ring]]),'Ring comparison ignores direction');
 $recovery=llama_osm_boundary_recover_baseline($db,$featureId,static function($query) use ($element) {
     verify(str_contains($query,'way(12345)'),'Recovery requests exact public object identity');
     return ['elements'=>[$element]];
