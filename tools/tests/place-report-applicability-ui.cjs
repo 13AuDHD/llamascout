@@ -303,7 +303,9 @@ async function testAdminSiteEditing(overrides = null) {
         const points = [];
         const pins = [];
         const views = [];
+        const attributionCredits = [];
         const map = {
+            attributionControl: {addAttribution: credit => attributionCredits.push(credit)},
             createPane() {},
             getPane: () => ({style: {}}),
             fitBounds() {},
@@ -352,6 +354,7 @@ async function testAdminSiteEditing(overrides = null) {
             control.dispatchEvent(new w.Event('change', {bubbles: true}));
         };
         const picker = get('[data-admin-campsite-selector]');
+        assert.deepEqual(attributionCredits, ['&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'], 'Admin map registers persistent source attribution');
         assert.equal(get('[data-admin-site-picker]').hidden, false, 'The Site picker is independent of questions and Place type');
         assert.equal(pins.length, 1, 'A saved Site point renders without any map feature geometry');
         assert.match(pins[0].options.icon.options.html, /#d78218/, 'Site marker retains the shared orange identity');
