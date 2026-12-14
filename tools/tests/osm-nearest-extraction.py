@@ -90,3 +90,25 @@ with tempfile.TemporaryDirectory() as temp:
     assert gzip.open(sql,"rt",encoding="utf-8").read() == text
 
 print("PASS: OSM classification, node and area extraction, access exclusion and licensed snapshot.")
+
+# The campground catalog retains actual rings, not representative points.
+camp_tool = tool.parents[1] / "app" / "osm-campground-extract.py"
+camp_fixture = fixture.replace('<tag k="amenity" v="hospital"/><tag k="name" v="Example Hospital"/>',
+                               '<tag k="tourism" v="camp_site"/><tag k="name" v="Example Campground"/>')
+with tempfile.TemporaryDirectory() as temp:
+    source, output = Path(temp)/"camp.osm", Path(temp)/"boundaries.ndjson"
+    source.write_text(camp_fixture)
+    subprocess.run([sys.executable,str(camp_tool),str(source),str(output),
+                    "--region","colorado","--snapshot",datetime.date.today().isoformat()],check=True)
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert rows[0]["format"] == "llama-osm-campground-boundaries-v1"
+    assert rows[0]["license"] == "ODbL-1.0"
+    assert rows[-1] == {"end":True,"count":1}
+    camp = rows[1]
+    assert camp["type"] == "way" and camp["id"] == 20
+    assert camp["tags"]["name"] == "Example Campground"
+    polygon = camp["catalog_geometry"]
+    ring = polygon["coordinates"][0][0]
+    assert ring[0] == ring[-1]
+    assert set(map(tuple,ring)) == {(-107.13,37.26),(-107.13,37.27),(-107.12,37.27),(-107.12,37.26)}
+print("PASS: exact campground source geometry, name, identity and attribution.")

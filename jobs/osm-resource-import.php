@@ -6,6 +6,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once dirname(__DIR__) . '/app/database.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
+require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
 umask(0077);
 set_time_limit(0);
 
@@ -113,6 +114,8 @@ try {
     $directory = $root . '/' . $region . '-' . $job['batch_id'];
     if (!is_dir($directory) && !mkdir($directory,0700) && !is_dir($directory)) throw new RuntimeException('Cannot create state work directory.');
     $snapshot = $directory . '/snapshot.ndjson';
+    $boundarySnapshot = $directory . '/campground-boundaries.ndjson';
+    $boundaryReady = llama_osm_campground_catalog_ready($db);
     $raw = $directory . '/source.osm.pbf';
     $filtered = $directory . '/filtered.osm.pbf';
     $heartbeat = static function() use ($db,$job): void {
@@ -138,14 +141,39 @@ try {
         osm_local_command(['osmium','tags-filter',$raw,'-o',$filtered,'--overwrite',
             'nwr/amenity=fuel,charging_station,drinking_water,toilets,hospital,sanitary_dump_station,shower,waste_disposal',
             'nwr/shop=alcohol,wine,supermarket,grocery,convenience,laundry',
-            'nwr/place=city,town,village','nwr/healthcare=hospital','nwr/drinking_water=yes','nwr/fuel:propane=yes','nwr/propane=yes'],
+            'nwr/place=city,town,village','nwr/healthcare=hospital','nwr/drinking_water=yes','nwr/fuel:propane=yes','nwr/propane=yes',
+            ...($boundaryReady?['wr/tourism=camp_site,caravan_site']:[])],
             $directory,3600,$heartbeat);
         unlink($raw);
         $phase = 'extracting';
         osm_local_update($db,$job,'Extracting compact reference records');
         osm_local_command([osm_local_python(),dirname(__DIR__) . '/app/osm-resource-extract.py',$filtered,$snapshot,
             '--region',$region,'--snapshot',$date],$directory,3600,$heartbeat);
+        if ($boundaryReady) {
+            // Use the same filtered extract; no second state download.
+            // Keep a failed boundary extraction separate from Resource import.
+            try {
+                osm_local_update($db,$job,'Extracting campground boundaries');
+                osm_local_command([osm_local_python(),dirname(__DIR__) . '/app/osm-campground-extract.py',$filtered,$boundarySnapshot,
+                    '--region',$region,'--snapshot',$date],$directory,3600,$heartbeat);
+            } catch (Throwable $e) {
+                fwrite(STDERR,'Campground catalog extraction failed: '.$e->getMessage()."\n");
+            }
+        }
         unlink($filtered);
+    }
+    if ($boundaryReady && is_file($boundarySnapshot)) {
+        try {
+            $heartbeat();
+            $stream=fopen($boundarySnapshot,'rb');
+            if ($stream===false) throw new RuntimeException('Cannot open campground snapshot.');
+            try {
+                $boundaryCount=llama_osm_campground_catalog_import($db,$stream);
+                fwrite(STDOUT,$region.': imported '.$boundaryCount." campground boundaries.\n");
+            } finally { fclose($stream); }
+        } catch (Throwable $e) {
+            fwrite(STDERR,'Campground catalog refresh failed: '.$e->getMessage()."\n");
+        }
     }
     $phase = 'importing';
     osm_local_update($db,$job,'Importing directly into the database in paced batches');
@@ -175,7 +203,7 @@ try {
     // Keep raw extracts out of persistent storage on normal exit. Abrupt
     // interruptions resume the same batch using its finished compact file.
     if ($directory && is_dir($directory)) {
-        foreach (['source.osm.pbf','filtered.osm.pbf','snapshot.ndjson','snapshot.ndjson.partial','command.stdout','command.stderr'] as $file) {
+        foreach (['source.osm.pbf','filtered.osm.pbf','snapshot.ndjson','snapshot.ndjson.partial','campground-boundaries.ndjson','campground-boundaries.ndjson.partial','command.stdout','command.stderr'] as $file) {
             if (is_file($directory . '/' . $file)) unlink($directory . '/' . $file);
         }
         rmdir($directory);

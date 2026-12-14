@@ -168,7 +168,9 @@ jobs:
           php -l admin/resource-map-data-step.php
           node --check admin/js/admin-osm-resource-import.js
           php -l jobs/osm-resource-import.php
-          python -m py_compile app/osm-resource-extract.py
+          php -l app/osm-campground-catalog.php
+          php -l tools/import-osm-campground-boundaries.php
+          python -m py_compile app/osm-resource-extract.py app/osm-campground-extract.py
       - name: Verify atomic refresh and retry behavior
         env:
           LLAMA_OSM_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_osm_import_test;charset=utf8mb4
