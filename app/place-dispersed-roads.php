@@ -23,14 +23,18 @@ function llama_dispersed_road_validate(array $sections): array {
             $points[]=$point;
         }
         $source=$section['source']??'manual';
-        if (!in_array($source,['manual','usfs_reference'],true)) throw new InvalidArgumentException('Invalid road source.');
+        if (!in_array($source,['manual','usfs_reference','blm_reference'],true)) throw new InvalidArgumentException('Invalid road source.');
         $roadId=trim((string)($section['road_id']??''));
         $roadName=trim((string)($section['road_name']??''));
         if (strlen($roadId)>100||strlen($roadName)>200) throw new InvalidArgumentException('Road source label is too long.');
         $clean[]=['status'=>$section['status'],'geometry'=>['type'=>'LineString','coordinates'=>$points],
-            'source'=>$source,'road_id'=>$source==='usfs_reference'?$roadId:'','road_name'=>$source==='usfs_reference'?$roadName:''];
-        if ($source==='usfs_reference'&&isset($section['route_key'])) {
-            if (!is_string($section['route_key'])||!preg_match('/^[A-Za-z0-9{}_.\-]{1,80}$/D',$section['route_key'])) throw new InvalidArgumentException('Invalid USFS route key.');
+            'source'=>$source,'road_id'=>$source!=='manual'?$roadId:'','road_name'=>$source!=='manual'?$roadName:''];
+        if (isset($section['land'])) {
+            if (!in_array($section['land'],['usfs','blm','private_unknown','unverified'],true)) throw new InvalidArgumentException('Invalid surface-management classification.');
+            $clean[array_key_last($clean)]['land']=$section['land'];
+        }
+        if ($source!=='manual'&&isset($section['route_key'])) {
+            if (!is_string($section['route_key'])||!preg_match('/^[A-Za-z0-9{}_.\-]{1,80}$/D',$section['route_key'])) throw new InvalidArgumentException('Invalid agency route key.');
             $clean[array_key_last($clean)]['route_key']=$section['route_key'];
         }
     }

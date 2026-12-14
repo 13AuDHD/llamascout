@@ -134,7 +134,9 @@ function llama_road_import_missing(PDO $db,int $placeId,int $actor,?callable $qu
             $existing->execute([$placeId]);$hasBoundary=$existing->fetchColumn()!==false;$existing->closeCursor();
             if($place!==$current||$hasBoundary||$sites!==llama_osm_boundary_site_points($db,$placeId))throw new RuntimeException('Place or Site coordinates changed during road lookup.');
         };
-        llama_dispersed_road_save($db,$placeId,$actor,$plan['sections'],$record['revision'],$guard);
-        return ['state'=>'road_imported','section_count'=>count($plan['sections']),'route_key'=>$plan['route_key']];
+        require_once __DIR__.'/place-road-land.php';
+        $sections=llama_road_land_apply($plan['sections'],$query!==null?static fn()=>null:null);
+        llama_dispersed_road_save($db,$placeId,$actor,$sections,$record['revision'],$guard);
+        return ['state'=>'road_imported','section_count'=>count($sections),'route_key'=>$plan['route_key']];
     }catch(Throwable $e){if(function_exists('llama_log_caught_exception'))llama_log_caught_exception($e,'place.road.auto_import',['place_id'=>$placeId]);return ['state'=>'road_unavailable'];}
 }

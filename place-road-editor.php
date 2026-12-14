@@ -27,6 +27,8 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
         $sections=json_decode($raw,true,64,JSON_THROW_ON_ERROR);
         if (!is_array($sections)) throw new InvalidArgumentException('Invalid road sections.');
         $sections=llama_dispersed_road_validate($sections);
+        require_once __DIR__.'/app/place-road-land.php';
+        $sections=llama_road_land_apply($sections);
         llama_dispersed_road_save($db,$placeId,$userId,$sections,(string)($_POST['revision']??''));
         header('Location: '.$action.'&saved=1',true,303);exit;
     } catch (Throwable $e) {
@@ -48,7 +50,7 @@ require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&($_POST['action']??'')!=='import_road'?'1':'0' ?>">
-    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green means reported camping, not verified legal permission.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
+    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green means reported camping on mapped USFS or BLM land, not verified legal permission.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
     <?php if (!$record['sections'] && $record['revision']===hash('sha256','[]')): ?>
@@ -62,7 +64,8 @@ require __DIR__.'/partials/header.php';
         <button type="button" data-road-finish disabled>Finish section</button>
         <button type="button" data-road-undo disabled>Undo point</button>
         <button type="button" data-road-cancel disabled>Cancel drawing</button>
-        <button type="button" data-road-find>Find USFS roads here</button>
+        <button type="button" data-road-find data-road-provider="usfs">Find USFS roads</button>
+        <button type="button" data-road-find data-road-provider="blm">Find BLM roads</button>
         <button type="button" data-road-clear-candidates>Clear reference roads</button>
     </div>
     <div id="road-editor-map" style="height: min(60vh, 600px);min-height: 320px" aria-label="Road section map"></div>
@@ -72,7 +75,7 @@ require __DIR__.'/partials/header.php';
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
         <input type="hidden" name="sections" value="">
         <div data-road-sections></div>
-        <p>Reported camping sections still require current land ownership, access and closure checks. Imported roads start unverified.</p>
+        <p>On save, the system checks surface-management boundaries and splits the road at changes. Green means reported camping on mapped USFS or BLM land, not legal permission. Private/unknown land is excluded; missing or conflicting map evidence stays unverified.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
     <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>

@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/place-dispersed-roads.php'
       - 'app/place-road-import.php'
+      - 'app/place-road-land.php'
       - 'app/osm-place-boundary.php'
       - 'app/ridb-import.php'
       - 'place-road-editor.php'
@@ -46,6 +47,7 @@ jobs:
           fi
           php -l app/place-dispersed-roads.php
           php -l app/place-road-import.php
+          php -l app/place-road-land.php
           php -l app/osm-place-boundary.php
           php -l place-road-editor.php
           php -l place-map-editor.php

@@ -71,9 +71,24 @@ if (isset($db)) {
     $saved=llama_road_import_missing($db,3,1,$query);
     check($saved['state']==='road_imported'&&$saved['section_count']===2,'Automatic import writes multiple sections to the canonical road store');
     $actual=llama_dispersed_road_read($db,3)['sections'];
-    check($actual===$plan['sections'],'Automatic import stores exact route coordinates, identity and unverified status');
+    check(array_map(static function($s){unset($s['land']);return $s;},$actual)===$plan['sections']&&$actual[0]['land']==='unverified','Automatic import stores exact route coordinates, identity and unverified status');
     check(llama_road_import_missing($db,3,1,$query)['state']==='road_existing','Repeated import does not replace a saved road');
     check(llama_road_import_missing($db,4,1,$query)['state']==='existing_boundary','Existing polygon is protected');
     check(count($calls)===$beforeCalls+2,'Saved roads and polygons avoid network lookup');
     echo "Automatic road import persistence and protections passed\n";
 }
+
+require_once __DIR__.'/../../app/place-road-land.php';
+$road=['status'=>'scouted','geometry'=>['type'=>'LineString','coordinates'=>[[-107.04,37.01],[-107,37.01]]]];
+$box=static fn($west,$east)=>[[$west,37],[$east,37],[$east,37.02],[$west,37.02],[$west,37]];
+$public=['land'=>'blm','rings'=>[$box(-107.05,-106.99)]];
+$private=['land'=>'private_unknown','rings'=>[$box(-107.03,-107.02)]];
+$split=llama_road_land_split(llama_dispersed_road_validate([$road]),[$public,$private]);
+check(array_column($split,'land')===['blm','private_unknown','blm'],'Private parcel splits road even when both endpoints are on public land');
+check($split[0]['geometry']['coordinates'][1]=== [-107.03,37.01]&&$split[1]['geometry']['coordinates'][1]=== [-107.02,37.01],'Actual crossing coordinates retained');
+$hole=['land'=>'blm','rings'=>[$box(-107.05,-106.99),$box(-107.03,-107.02)]];
+check(array_column(llama_road_land_split(llama_dispersed_road_validate([$road]),[$hole]),'land')===['blm','unverified','blm'],'Polygon holes do not become public land');
+check(llama_road_land_apply([$road],static fn()=>null)[0]['land']==='unverified','Missing land service cannot mark a section green');
+$blm=$imported;$blm['source']='blm_reference';$blm['route_key']='{example}';
+check(llama_dispersed_road_validate([$blm])[0]['source']==='blm_reference','Selected BLM road source retained');
+echo "Road parcel intersection tests passed\n";
