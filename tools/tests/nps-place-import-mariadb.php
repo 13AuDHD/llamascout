@@ -465,6 +465,27 @@ verify($again['state']==='existing_boundary' && $lookupCalls===1,'Existing bound
 verify($before===$db->query('SELECT ST_AsText(geometry) FROM place_map_features WHERE id='.(int)$saved['feature_id'])->fetchColumn(),'Saved boundary unchanged');
 $handDrawn=llama_osm_boundary_after_import($db,(int)$blmResult['place_id'],1,true,$lookup);
 verify($handDrawn['state']==='existing_boundary' && $lookupCalls===1,'Previously saved non-OSM boundary never replaced');
+$originRows=llama_boundary_origin_rows($db);
+$officialOrigin=null;
+foreach ($originRows as $row) if ((int)$row['place_id']===(int)$blmResult['place_id']) {$officialOrigin=$row;break;}
+verify(is_array($officialOrigin),'Untagged official boundary starts unknown and available for review');
+$originId=(int)$officialOrigin['id'];$originToken=$originId.':'.$officialOrigin['geometry_hash'];
+$originQuery=$db->prepare('SELECT metadata_json,ST_AsText(geometry) AS shape FROM place_map_features WHERE id=?');
+$originQuery->execute([$originId]);$originBefore=$originQuery->fetch(PDO::FETCH_ASSOC);
+verify(llama_boundary_origin_classify($db,[$originToken],'other_source',1)===1,'Known source explicitly classified');
+$originQuery->execute([$originId]);$originAfter=$originQuery->fetch(PDO::FETCH_ASSOC);
+verify($originAfter['shape']===$originBefore['shape'],'Origin review does not redraw existing boundary');
+verify(json_decode($originAfter['metadata_json'],true)['boundary_origin']['kind']==='other_source','Origin recorded separately from existing metadata');
+$taggedId=(int)$saved['feature_id'];
+$taggedHash=$db->query('SELECT SHA2(ST_AsWKB(geometry),256) FROM place_map_features WHERE id='.$taggedId)->fetchColumn();
+$rejected=false;
+try {llama_boundary_origin_classify($db,[$originToken,$taggedId.':'.$taggedHash],'independent',1);} catch (RuntimeException $error) {$rejected=true;}
+verify($rejected,'Imported OSM provenance cannot be reclassified as independent');
+$originQuery->execute([$originId]);verify($originQuery->fetch(PDO::FETCH_ASSOC)===$originAfter,'Invalid mixed batch rolls back all changes');
+$rejected=false;
+try {llama_boundary_origin_classify($db,[$originId.':'.str_repeat('0',64)],'osm_traced',1);} catch (RuntimeException $error) {$rejected=true;}
+verify($rejected,'Stale geometry token rejected');
+verify(llama_boundary_origin_classify($db,[$originToken],'unknown',1)===1,'Origin review can be corrected without geometry changes');
 $db->exec('DELETE FROM place_map_features WHERE place_id='.$boundaryPlace);
 $db->exec('DELETE FROM places WHERE id='.$boundaryPlace);
 echo "PASS: automatic OSM campground polygon, source metadata, unsupported geometry and existing-boundary protection\n";
