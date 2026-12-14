@@ -387,6 +387,9 @@ $geom=static fn($points)=>array_map(static fn($p)=>['lon'=>$p[0],'lat'=>$p[1]],$
 $element=['type'=>'way','id'=>12345,'tags'=>['tourism'=>'camp_site','name'=>'OSM Fixture Campground'],'geometry'=>$geom($ring)];
 $point=['name'=>'OSM Fixture Campground','latitude'=>37.01,'longitude'=>-107.0];
 $matched=llama_osm_boundary_match($point,['elements'=>[$element]]);
+verify(llama_osm_boundary_endpoints($point)===['https://ovp.dresel.systems/api-na/interpreter','https://overpass.private.coffee/api/interpreter'],'US lookup uses commercial-permitted North America provider first');
+verify(llama_osm_boundary_endpoints(['latitude'=>48.85,'longitude'=>2.35])===['https://overpass.private.coffee/api/interpreter'],'Outside US coverage avoids regional false empty results');
+verify(llama_osm_boundary_endpoints(['latitude'=>0,'longitude'=>0,'site_points'=>[$point]])===llama_osm_boundary_endpoints($point),'Site locations route lookup even when Place coordinates are missing');
 $providerCalls=[];$diagnostics=[];
 $failover=llama_osm_boundary_lookup($point,static function($url,$query,$timeout) use (&$providerCalls,$element) {
     $providerCalls[]=[$url,$query];
@@ -395,16 +398,16 @@ $failover=llama_osm_boundary_lookup($point,static function($url,$query,$timeout)
 },$diagnostics);
 verify($failover===json_decode(json_encode(['elements'=>[$element]],JSON_THROW_ON_ERROR),true,512,JSON_THROW_ON_ERROR) && count($providerCalls)===2,'Incomplete primary response falls back to another Overpass server');
 verify(llama_osm_boundary_match($point,$failover)['geometry']['coordinates'][0]===$ring,'Decoded provider coordinates retain exact boundary geometry');
-verify($providerCalls[0][0]==='https://overpass-api.de/api/interpreter' && $providerCalls[1][0]==='https://overpass.private.coffee/api/interpreter','Only fixed approved Overpass endpoints used');
+verify($providerCalls[0][0]==='https://ovp.dresel.systems/api-na/interpreter' && $providerCalls[1][0]==='https://overpass.private.coffee/api/interpreter','Only fixed approved Overpass endpoints used');
 verify($providerCalls[0][1]===$providerCalls[1][1] && str_starts_with($providerCalls[0][1],'data='),'Both providers receive identical form-encoded POST query');
-verify($diagnostics===['overpass-api.de: Overpass query timed out'],'Incomplete primary response is diagnosed');
+verify($diagnostics===['ovp.dresel.systems: Overpass query timed out'],'Incomplete primary response is diagnosed');
 $emptyCalls=0;
 $empty=llama_osm_boundary_lookup($point,static function() use (&$emptyCalls) {++$emptyCalls;return llama_osm_boundary_http_result(0,200,'{"elements":[]}');});
 verify($empty===['elements'=>[]] && $emptyCalls===1,'Complete empty response does not trigger fallback');
 $failedCalls=0;
 $failed=llama_osm_boundary_lookup($point,static function() use (&$failedCalls) {++$failedCalls;return $failedCalls===1?llama_osm_boundary_http_result(6,0,false):llama_osm_boundary_http_result(0,403,'Forbidden');},$diagnostics);
 verify($failed===null && $failedCalls===2,'Two failed requests stop without further retries');
-verify($diagnostics===['overpass-api.de: DNS lookup failed','overpass.private.coffee: HTTP 403'],'Actual failure categories preserved for both endpoints');
+verify($diagnostics===['ovp.dresel.systems: DNS lookup failed','overpass.private.coffee: HTTP 403'],'Actual failure categories preserved for both endpoints');
 verify(llama_osm_boundary_http_result(60,0,false)['detail']==='TLS/certificate error (cURL 60)','TLS errors not disguised as missing outline');
 verify(llama_osm_boundary_http_result(0,200,'<html>blocked</html>')['detail']==='invalid JSON (HTTP 200)','Unexpected HTML response diagnosed');
 verify($matched['state']==='matched' && $matched['geometry']['coordinates'][0]===$ring,'Exact mapped boundary retained without loss');
