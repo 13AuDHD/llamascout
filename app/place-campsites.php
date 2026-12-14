@@ -822,6 +822,35 @@ function llama_place_campsite_map_associations(
     return $associations;
 }
 
+/** Retire only a linked legacy Site outline, preserving the canonical Site
+ * and its exact saved GPS. The caller must authorize Admin/Owner access. */
+function llama_place_campsite_remove_outline(PDO $db,int $placeId,int $siteId,int $featureId,int $actor): void
+{
+    if(min($placeId,$siteId,$featureId,$actor)<1||$db->inTransaction()) throw new InvalidArgumentException('Select a saved Site outline.');
+    $db->beginTransaction();
+    try {
+        // Use the same feature-before-Site lock order as association saves.
+        $q=$db->prepare("SELECT id FROM place_map_features WHERE id=? AND place_id=? AND feature_type='camping_site' AND is_active=1 FOR UPDATE");
+        $q->execute([$featureId,$placeId]);
+        if(!$q->fetchColumn()) throw new InvalidArgumentException('This Site outline is no longer available.');
+        $q=$db->prepare('SELECT id,place_id,is_active,latitude,longitude FROM place_campsites WHERE map_feature_id=? FOR UPDATE');
+        $q->execute([$featureId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+        if(count($rows)!==1||(int)$rows[0]['id']!==$siteId||(int)$rows[0]['place_id']!==$placeId||(int)$rows[0]['is_active']!==1) throw new InvalidArgumentException('The outline association changed or is shared. Reload the map.');
+        $lat=$rows[0]['latitude'];$lon=$rows[0]['longitude'];
+        if(!is_numeric($lat)||!is_numeric($lon)||!is_finite((float)$lat)||!is_finite((float)$lon)||abs((float)$lat)>90||abs((float)$lon)>180||((float)$lat===0.0&&(float)$lon===0.0)) throw new InvalidArgumentException('Save an exact Site pin before removing its outline.');
+        $q=$db->prepare('UPDATE place_campsites SET map_feature_id=NULL WHERE id=? AND place_id=? AND map_feature_id=?');
+        $q->execute([$siteId,$placeId,$featureId]);
+        if($q->rowCount()!==1) throw new RuntimeException('Site outline association changed.');
+        $q=$db->prepare("UPDATE place_map_features SET is_active=0,updated_by=?,updated_at=UTC_TIMESTAMP() WHERE id=? AND place_id=? AND feature_type='camping_site' AND is_active=1");
+        $q->execute([$actor,$featureId,$placeId]);
+        if($q->rowCount()!==1) throw new RuntimeException('Site outline changed.');
+        $db->commit();
+    } catch(Throwable $error) {
+        if($db->inTransaction())$db->rollBack();
+        throw $error;
+    }
+}
+
 function llama_place_campsite_map_association_clear(
     PDO $db,
     int $placeId,

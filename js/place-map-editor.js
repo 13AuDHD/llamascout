@@ -1033,7 +1033,17 @@
         && Number.isFinite(Number(site.longitude))
         && !(Number(site.latitude) === 0 && Number(site.longitude) === 0);
 
+    const removeSiteOutlineButton=editor.querySelector('[data-remove-site-outline]');
+    let removingSiteOutline=false;
+    const syncSiteOutlineButton=()=>{
+        if(!removeSiteOutlineButton)return;
+        const site=currentSite();
+        const outline=features.find(f=>Number(f.id)===Number(site?.map_feature_id)&&f.feature_type==='camping_site'&&f.geometry?.type==='Polygon');
+        removeSiteOutlineButton.hidden=!(editorMode==='site'&&canDeleteSite&&siteHasSavedPoint(site)&&outline);
+        removeSiteOutlineButton.disabled=removingSiteOutline||!!sitePreviewMarker;
+    };
     const syncDeleteSiteButton = () => {
+        syncSiteOutlineButton();
         if (!deleteSiteButton) return;
         deleteSiteButton.hidden = !(
             editorMode === 'site'
@@ -2771,9 +2781,31 @@
             }
         };
 
+    const removeSiteOutline=async()=>{
+        const site=currentSite();
+        if(!canDeleteSite||!siteHasSavedPoint(site)||!site.map_feature_id||removingSiteOutline||sitePreviewMarker)return;
+        const outline=features.find(f=>Number(f.id)===Number(site.map_feature_id)&&f.feature_type==='camping_site'&&f.geometry?.type==='Polygon');
+        if(!outline)return;
+        if(!window.confirm('Remove the old outline for '+String(site.display_name||site.site_name||'this Site')+'? The Site, its GPS pin, photos and reports will remain.'))return;
+        removingSiteOutline=true;syncSiteOutlineButton();
+        if(deleteSiteButton)deleteSiteButton.disabled=true;
+        setStatus('Removing legacy Site outline…');
+        try{
+            const data=await request({action:'remove_site_outline',site_id:Number(site.id),feature_id:Number(outline.id)});
+            applyApiState(data);
+            geometry?.clearGeometry();
+            selectedFeatureId=0;
+            featureState.resetEditor(true);
+            setMode('site',{siteId:Number(site.id)});
+            setStatus('Site outline removed. The original Site and GPS pin are unchanged.');
+        }catch(error){setStatus(error.message||'The Site outline could not be removed.',true);}
+        finally{removingSiteOutline=false;if(deleteSiteButton)deleteSiteButton.disabled=false;syncDeleteSiteButton();}
+    };
+    removeSiteOutlineButton?.addEventListener('click',removeSiteOutline);
+
     const deleteSitePermanently = async () => {
         const site = currentSite();
-        if (!canDeleteSite || !site || !deleteSiteButton) return;
+        if (!canDeleteSite || !site || !deleteSiteButton || removingSiteOutline) return;
 
         const id = Number(site.id);
         const name = String(site.display_name || site.site_name || 'Site');

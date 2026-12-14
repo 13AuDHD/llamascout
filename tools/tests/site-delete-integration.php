@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/app/place-site-delete.php';
+require_once dirname(__DIR__, 2) . '/app/place-campsites.php';
 
 /**
  * Disposable MariaDB integration test for permanent Site deletion.
@@ -134,6 +135,22 @@ $doc = llama_pricing_validate($doc);
 $db->prepare('INSERT INTO place_rules VALUES (1,?)')
     ->execute([json_encode($doc, JSON_THROW_ON_ERROR)]);
 
+// Removing a legacy outline is independent of permanent Site deletion.
+$db->exec("INSERT INTO place_map_features(id,place_id,feature_type,is_active) VALUES(802,1,'camping_site',1),(803,1,'camping_site',1)");
+$db->exec("UPDATE place_campsites SET map_feature_id=802 WHERE id=13");
+$db->exec("UPDATE place_campsites SET map_feature_id=803 WHERE id=11");
+foreach([[1,13,801],[2,13,802],[1,11,803],[1,12,802]] as [$placeId,$siteId,$featureId]){
+    $blocked=false;
+    try{llama_place_campsite_remove_outline($db,$placeId,$siteId,$featureId,1);}catch(InvalidArgumentException $error){$blocked=true;}
+    ensure_site_deleted($blocked,'Invalid outline removal must be rejected');
+}
+llama_place_campsite_remove_outline($db,1,13,802,1);
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_map_features WHERE id=802 AND is_active=0")===1,'Legacy outline retired');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsites WHERE id=13 AND map_feature_id IS NULL AND latitude=37.1000000 AND longitude=-107.1000000 AND is_active=1")===1,'Canonical Site and original GPS retained');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsite_facts WHERE campsite_id=13")===1,'Site facts retained');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=13")===1,'Site photos retained');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM scout_reports WHERE id=92")===1,'Site reports retained');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_map_features WHERE id IN(800,801,803) AND is_active=1")===3,'Other outlines and Place boundary retained');
 // A blank-GPS Site must be deletable without any history migration.
 llama_site_delete_permanently($db, 1, 11, 1);
 ensure_site_deleted(site_delete_count($db,
