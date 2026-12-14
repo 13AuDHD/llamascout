@@ -21,6 +21,10 @@ on:
       - 'app/places.php'
       - 'partials/place/gallery.php'
       - 'app/nps-place-import.php'
+      - 'app/osm-place-boundary.php'
+      - 'app/place-map-features.php'
+      - 'app/ridb-import.php'
+      - 'app/public-lands-import.php'
       - 'app/universal-import-place.php'
       - 'app/universal-import-focus.php'
       - 'app/universal-import-review.php'
@@ -63,6 +67,10 @@ on:
       - 'app/places.php'
       - 'partials/place/gallery.php'
       - 'app/nps-place-import.php'
+      - 'app/osm-place-boundary.php'
+      - 'app/place-map-features.php'
+      - 'app/ridb-import.php'
+      - 'app/public-lands-import.php'
       - 'app/universal-import-place.php'
       - 'app/universal-import-focus.php'
       - 'app/universal-import-review.php'
@@ -141,6 +149,7 @@ jobs:
             sudo apt-get install -y php-mysql
           fi
           php -l app/nps-place-import.php
+          php -l app/osm-place-boundary.php
           php -l admin/nps-place-import.php
           php -l app/nps-place-bulk.php
           php -l app/nps-place-combine.php
