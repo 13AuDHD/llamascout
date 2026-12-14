@@ -109,7 +109,9 @@ assert.match(mapPartial,/'current_season_id'=>\$dispersedRoadView\['season_id'\]
 
 const local={status:'scouted',land:'unverified',reported_land:'blm'};
 assert.equal(road.status(local,'2026-06-01'),'scouted');
-assert.match(road.landLabel(local),/BLM land.*locally reported/);
+assert.equal(road.landLabel(local),'BLM');
+assert.equal(road.landLabel({...local,land:'blm'}),'BLM');
+assert.equal(road.landLabel({land:'usfs'}),'USFS');
 assert.equal(road.status({...local,land:'private_unknown'},'2026-06-01'),'unknown');
 assert.equal(road.status({...local,land:'usfs'},'2026-06-01'),'unknown');
 assert.equal(road.status({...local,reported_land:'private_unknown',land:'blm'},'2026-06-01'),'unknown');
@@ -123,7 +125,7 @@ function popupElement(tag){
 const popupDoc={createElement:popupElement};
 const cardText=node=>[node.textContent,...node.children.flatMap(cardText)].filter(Boolean);
 const roadCard=road.popupCard(popupDoc,{label:'Silver Hills Rd.',status:'scouted',land:'unverified',reported_land:'blm',clearance:'standard',drive:'two_wheel'},0,'2026-07-01');
-assert.deepEqual(cardText(roadCard),['Dispersed camping road','Silver Hills Rd.','Reported open camping','Land','BLM land (locally reported)','Clearance','Standard clearance','Drive type','2WD suitable','Check current camping rules.']);
+assert.deepEqual(cardText(roadCard),['Dispersed camping road','Silver Hills Rd.','Reported open camping','Land management','BLM','Clearance','Standard clearance','Drive type','2WD suitable','Check current camping rules.']);
 assert.equal(roadCard.children[2].className,'road-map-popup-status is-scouted');
 const closedCard=road.popupCard(popupDoc,{...local,label:'<b>Road</b>',closure:{status:'permanent',reason:'<img src=x>'},clearance:'required'},0,'2026-07-01');
 assert.equal(closedCard.children[2].className,'road-map-popup-status is-closed');
