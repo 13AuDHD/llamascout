@@ -1,0 +1,120 @@
+(() => {
+    'use strict';
+    const root=document.getElementById('dispersed-road-editor');
+    const data=document.getElementById('road-editor-data');
+    if (!root||!data||typeof L==='undefined') return;
+    const initial=JSON.parse(data.textContent);
+    let sections=initial.sections;
+    let draft=null,dirty=false,active=-1,searching=false;
+    const $=s=>root.querySelector(s);
+    const status=$('[data-road-status]');
+    const labels={unknown:'Camping not verified',scouted:'Reported camping section',excluded:'Do not camp here'};
+    const colors={unknown:'#78818b',scouted:'#2f9a52',excluded:'#b84b41'};
+    const map=L.map('road-editor-map').setView([Number(root.dataset.latitude),Number(root.dataset.longitude)],14);
+    const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(map);
+    const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'Tiles &copy; Esri and contributors'});
+    // Official surface-management display includes private/unknown parcels.
+    // This tile layer is visual context, not a legal decision or clipping input.
+    const land=L.tileLayer('https://gis.blm.gov/natl/rest/services/lands/BLM_Natl_SMA_Cached_with_PriUnk/MapServer/tile/{z}/{y}/{x}',{opacity:.45,maxNativeZoom:17,maxZoom:20,attribution:'Surface management: Bureau of Land Management'});
+    L.control.layers({Street:street,Satellite:satellite},{'Surface management (BLM / USFS / other)':land}).addTo(map);
+    land.addTo(map);
+    L.marker(map.getCenter()).addTo(map).bindTooltip('Saved Place pin');
+    map.attributionControl.addAttribution('Road mapping: OpenStreetMap contributors');
+    initial.sites.forEach(s=>{
+        const lat=Number(s.latitude),lng=Number(s.longitude);
+        if (!Number.isFinite(lat)||!Number.isFinite(lng)||(!lat&&!lng)) return;
+        const label=document.createElement('span');label.textContent='Site '+String(s.site_code??'');
+        L.circleMarker([lat,lng],{radius:5,color:'#d78218',fillOpacity:1}).bindTooltip(label).addTo(map);
+    });
+    const lines=L.layerGroup().addTo(map),candidates=L.layerGroup().addTo(map),draftLayer=L.layerGroup().addTo(map),vertices=L.layerGroup().addTo(map);
+    const latlngs=coords=>coords.map(p=>[p[1],p[0]]);
+    const setStatus=s=>{status.textContent=s;};
+    const changed=()=>{dirty=true;sync();};
+    function sync(){
+        $('[data-road-new]').disabled=draft!==null;
+        $('[data-road-finish]').disabled=!draft||draft.length<2;
+        $('[data-road-undo]').disabled=!draft||draft.length===0;
+        $('[data-road-cancel]').disabled=draft===null;
+        $('[data-road-save]').disabled=!dirty||draft!==null;
+        $('[data-road-find]').disabled=searching||draft!==null;
+    }
+    function renderDraft(){
+        draftLayer.clearLayers();
+        if (draft?.length) {
+            L.polyline(latlngs(draft),{color:'#2f9a52',weight:5,dashArray:'6 4'}).addTo(draftLayer);
+            L.circleMarker(latlngs(draft).at(-1),{radius:4,color:'#2f9a52'}).addTo(draftLayer);
+        }
+        sync();
+    }
+    function render(){
+        lines.clearLayers();vertices.clearLayers();
+        const list=$('[data-road-sections]');list.replaceChildren();
+        sections.forEach((s,i)=>{
+            const coords=latlngs(s.geometry.coordinates);
+            if(s.status==='scouted') L.polyline(coords,{color:colors.scouted,weight:12,opacity:.22,interactive:false}).addTo(lines);
+            L.polyline(coords,{color:colors[s.status],weight:i===active?6:4,dashArray:s.status==='unknown'?'7 5':null,bubblingMouseEvents:false}).addTo(lines).on('click',()=>{if(draft===null){active=i;render();}});
+            const row=document.createElement('div');row.className='mapped-area-editor-save-actions';
+            const select=document.createElement('select');select.setAttribute('aria-label','Section '+(i+1)+' camping status');
+            Object.entries(labels).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);});
+            select.value=s.status;select.onchange=()=>{s.status=select.value;changed();render();};
+            const button=document.createElement('button');button.type='button';button.textContent='Section '+(i+1)+(s.road_id?' · '+s.road_id:'');
+            button.onclick=()=>{active=i;map.fitBounds(L.latLngBounds(coords),{padding:[25,25],maxZoom:17});render();};
+            const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.onclick=()=>{sections.splice(i,1);active=-1;changed();render();};
+            row.append(button,select,remove);list.append(row);
+            if(i===active&&draft===null&&s.geometry.coordinates.length<=500){
+                s.geometry.coordinates.forEach((p,j)=>{
+                    const marker=L.marker([p[1],p[0]],{draggable:true,icon:L.divIcon({className:'',html:'<span style="display:block;width:10px;height:10px;background:white;border:2px solid #2f9a52;border-radius:50%"></span>',iconSize:[14,14]})}).addTo(vertices);
+                    marker.on('dragend',()=>{const q=marker.getLatLng();s.geometry.coordinates[j]=[q.lng,q.lat];changed();render();});
+                });
+            }
+        });
+        sync();
+    }
+    function append(coords,source='manual',roadId='',roadName='',sectionStatus='scouted'){
+        if(sections.length>=100||coords.length<2||coords.length>10000||sections.reduce((n,s)=>n+s.geometry.coordinates.length,0)+coords.length>20000){setStatus('Road section exceeds the supported point or section limit.');return false;}
+        sections.push({status:sectionStatus,geometry:{type:'LineString',coordinates:coords},source,road_id:roadId,road_name:roadName});
+        active=sections.length-1;changed();render();return true;
+    }
+    $('[data-road-new]').onclick=()=>{draft=[];active=-1;render();renderDraft();setStatus('Click along the road. Finish section before starting another.');};
+    map.on('click',event=>{if(draft!==null&&draft.length<10000){draft.push([event.latlng.lng,event.latlng.lat]);renderDraft();}});
+    $('[data-road-undo]').onclick=()=>{draft?.pop();renderDraft();};
+    $('[data-road-cancel]').onclick=()=>{draft=null;renderDraft();render();setStatus('Drawing canceled.');};
+    $('[data-road-finish]').onclick=()=>{if(!draft||draft.length<2)return;const coords=draft;draft=null;renderDraft();append(coords);setStatus('Section added. Save when finished.');};
+    $('[data-road-clear-candidates]').onclick=()=>{candidates.clearLayers();};
+    $('[data-road-find]').onclick=async()=>{
+        if(map.getZoom()<13){setStatus('Zoom in to find nearby Forest Service road sections.');return;}
+        const b=map.getBounds();
+        if(b.getEast()-b.getWest()>.15||b.getNorth()-b.getSouth()>.15){setStatus('Zoom in to search a smaller road area.');return;}
+        searching=true;sync();candidates.clearLayers();setStatus('Searching Forest Service road data…');
+        const params=new URLSearchParams({where:'1=1',geometry:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].join(','),geometryType:'esriGeometryEnvelope',inSR:'4326',outSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'id,name,globalid',returnGeometry:'true',resultRecordCount:'201',f:'geojson'});
+        try {
+            const response=await fetch('https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0/query?'+params,{signal:AbortSignal.timeout(15000)});
+            if(!response.ok)throw Error('Road service unavailable');
+            const result=await response.json();
+            if(result.error||!Array.isArray(result.features)||result.exceededTransferLimit||result.features.length>200)throw Error('Road search incomplete; zoom in and retry');
+            let count=0;
+            for(const feature of result.features){
+                const g=feature.geometry;
+                const parts=g?.type==='LineString'?[g.coordinates]:g?.type==='MultiLineString'?g.coordinates:[];
+                for(const coords of parts){
+                    if(!Array.isArray(coords)||coords.length<2||coords.length>10000||!coords.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))continue;
+                    const id=String(feature.properties?.id??'').slice(0,100),name=String(feature.properties?.name??'').slice(0,200);
+                    const layer=L.polyline(latlngs(coords),{color:'#3b82f6',weight:5,dashArray:'6 4',bubblingMouseEvents:false}).addTo(candidates);
+                    const label=document.createElement('span');label.textContent=[id,name].filter(Boolean).join(' · ')||'Forest Service road section';
+                    layer.bindTooltip(label);
+                    layer.on('click',()=>{if(draft!==null)return;if(append(coords,'usfs_reference',id,name,'unknown')){candidates.removeLayer(layer);setStatus('Reference section added as unverified.');}});
+                    count++;
+                }
+            }
+            map.attributionControl.addAttribution('Road reference: U.S. Forest Service');
+            setStatus(count?count+' reference sections found. Tap the road section to add it.':'No usable USFS road geometry found in this view.');
+        }catch(error){setStatus('Road reference unavailable or incomplete. Zoom in, retry, or draw manually.');}
+        finally{searching=false;sync();}
+    };
+    $('[data-road-form]').onsubmit=event=>{
+        if(draft!==null||!dirty){event.preventDefault();return;}
+        $('[name="sections"]').value=JSON.stringify(sections);dirty=false;
+    };
+    window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});
+    render();if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
+})();
