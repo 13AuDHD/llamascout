@@ -9,6 +9,7 @@ $db=new PDO($dsn,(string)getenv('LLAMA_OSM_TEST_USER'),(string)getenv('LLAMA_OSM
 $assert=static function(bool $ok,string $message):void { if (!$ok) throw new RuntimeException('FAIL: '.$message); };
 $root=dirname(__DIR__,2);
 foreach (['20261108_resource_submissions.sql','20261115_facility_parent_place.sql','20261115_resource_facility_experience.sql','20261118_resource_scout_report_ledger.sql'] as $migration) {
+    if ($migration==='20261115_resource_facility_experience.sql' && $db->query("SHOW COLUMNS FROM resources LIKE 'experience_json'")->fetch()) continue;
     $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
 }
 $region='new-mexico'; $date=gmdate('Y-m-d'); $batch=str_repeat('a',32);
