@@ -230,3 +230,20 @@
     pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+(mode==='refresh'?'Resume the state refresh.':summary()));});
     checkStatus();
 })();
+
+(() => {
+    'use strict';
+    const form=document.querySelector('[data-boundary-origin-form]');
+    if (!form) return;
+    const all=form.querySelector('[data-boundary-origin-all]');
+    const rows=Array.from(form.querySelectorAll('input[name="boundary_tokens[]"]'));
+    if (!all) return;
+    const sync=()=>{
+        const count=rows.filter(row=>row.checked).length;
+        all.checked=rows.length>0&&count===rows.length;
+        all.indeterminate=count>0&&count<rows.length;
+    };
+    all.addEventListener('change',()=>{rows.forEach(row=>{row.checked=all.checked;});sync();});
+    rows.forEach(row=>row.addEventListener('change',sync));
+    sync();
+})();
