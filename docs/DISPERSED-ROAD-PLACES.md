@@ -12,3 +12,7 @@ Use Split here on an existing section, then tap its line at the transition. Both
 
 ## Named road sections and vehicle access
 Admin Place layout now renders saved road sections, independent of polygon storage, with direct road editing links. Sections can have optional names, independent clearance and drive-type requirements. High clearance and 4WD each have recommended and required options. Land clipping retains both fields. Open a specific section using Edit, or use a road popup in the Admin map. No migration or redraw required. Whole-Place closure overrides are explicitly explained in the editor.
+
+
+## Shared Place seasons and road questions
+Close individual road sections during named seasons already managed under the parent Place. The stored IDs reference the canonical calendar, so changes to dates and recurrence are reflected without re-entering them. Additional temporary/permanent closures can coexist. Existing independent seasonal dates remain readable and editable until explicitly removed. Admin and individual Place maps use the same current season ID. Road conditions, selected hazards, vehicle/access, gate and winter questions reuse the approved Place catalog and its answer parser; they are stored as section-specific answers, not written to the entire Place. Explicit clearance/drive requirements remain separate because they distinguish recommended from required. This is not yet a full new Scout Report scope, nor are all Place questions or seasonal answer overrides available to sections. No migration.

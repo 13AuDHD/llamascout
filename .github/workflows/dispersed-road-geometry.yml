@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'app/place-dispersed-roads.php'
+      - 'app/place-report/**'
       - 'app/place-road-import.php'
       - 'app/place-road-land.php'
       - 'app/osm-place-boundary.php'

@@ -60,3 +60,12 @@ assert.equal(road.name({label:'East spur',road_name:'Reference'},0),'East spur')
 assert.deepEqual(road.access({clearance:'required',drive:'recommended'}),['High clearance required','4WD recommended']);
 assert.deepEqual(road.access({}),[]);
 assert.match(road.description({...s,label:'East spur',clearance:'required'},0,date),/East spur.*High clearance required/);
+
+const linked={...s,closed_season_ids:[42,73]};
+assert.equal(road.status(linked,date,false,42),'closed');
+assert.equal(road.status(linked,date,false,73),'closed');
+assert.equal(road.status(linked,date,false,41),'scouted');
+assert.equal(road.status(linked,date,false,0),'scouted');
+assert.equal(road.status(linked,date,true,41),'closed');
+assert.match(road.label(linked,date,false,42),/current Place season/);
+assert.equal(road.status({...linked,land:'private_unknown'},date,false,41),'unknown');

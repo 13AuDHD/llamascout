@@ -12,12 +12,13 @@
     let draft=null,dirty=false,active=Number.isInteger(initial.selected_section)&&initial.selected_section>=0&&initial.selected_section<sections.length?initial.selected_section:-1,searching=false,splitIndex=-1;
     const roadUI=window.LlamaDispersedRoads;
     if(!roadUI)return;
-    const today=initial.today,placeClosed=Boolean(initial.place_closed);
+    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.current_season_id||0;
+    const placeSeasons=initial.seasons||[],questions=initial.questions||[];
     const $=s=>root.querySelector(s);
     const status=$('[data-road-status]');
     const labels={unknown:'Camping not verified',scouted:'Reported open camping',excluded:'Not a camping section'};
     const colors=roadUI.colors;
-    const displayStatus=s=>roadUI.status(s,today,placeClosed);
+    const displayStatus=s=>roadUI.status(s,today,placeClosed,seasonId);
     const map=L.map('road-editor-map').setView([Number(root.dataset.latitude),Number(root.dataset.longitude)],14);
     const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(map);
     const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'Tiles &copy; Esri and contributors'});
@@ -68,7 +69,7 @@
             const shown=displayStatus(s);
             if(shown==='scouted') L.polyline(coords,{color:colors.scouted,weight:12,opacity:.22,interactive:false}).addTo(lines);
             const line=L.polyline(coords,{color:colors[shown],weight:i===active?6:4,dashArray:shown==='unknown'?'7 5':null,bubblingMouseEvents:false}).addTo(lines);
-            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed);line.bindTooltip(tooltip);
+            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed,seasonId);line.bindTooltip(tooltip);
             line.on('click',event=>{
                 if(draft!==null)return;
                 if(splitIndex!==-1){
@@ -113,8 +114,55 @@
                     input.onchange=()=>{s[key]=input.value;changed();render();};
                     field(label,input);
                 }
+                const questionsHeading=document.createElement('h2');questionsHeading.textContent='Road conditions & vehicle access';settings.append(questionsHeading);
+                const answerValue=value=>typeof value==='boolean'?(value?'1':'0'):String(value??'');
+                function condition(rule){
+                    if(Array.isArray(rule.any))return rule.any.some(condition);
+                    if(Array.isArray(rule.all))return rule.all.every(condition);
+                    const value=s.answers?.[rule.field];
+                    const expected=Array.isArray(rule.value)?rule.value.map(answerValue):[answerValue(rule.value)];
+                    const actual=Array.isArray(value)?value.map(answerValue):[answerValue(value)];
+                    if(rule.operator==='in'||rule.operator==='equals')return actual.some(x=>expected.includes(x));
+                    if(rule.operator==='not_equals'||rule.operator==='not_in')return !actual.some(x=>expected.includes(x));
+                    return true;
+                }
+                for(const q of questions){
+                    if(!(q.applicable_if||[]).every(condition))continue;
+                    if(q.type==='multiselect'){
+                        const group=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent=q.label;group.append(legend);
+                        const selected=Array.isArray(s.answers?.[q.key])?s.answers[q.key]:[];
+                        for(const [value,label] of Object.entries(q.options)){
+                            const row=document.createElement('label');const box=document.createElement('input');box.type='checkbox';box.checked=selected.includes(value);box.disabled=splitIndex!==-1||draft!==null;
+                            box.onchange=()=>{let values=new Set(s.answers?.[q.key]||[]);if(box.checked){if(value==='none'||value==='unknown')values.clear();else{values.delete('none');values.delete('unknown');}values.add(value);}else values.delete(value);s.answers={...s.answers,[q.key]:[...values]};changed();render();};
+                            const caption=document.createElement('span');caption.textContent=label;row.append(box,caption);group.append(row);
+                        }
+                        settings.append(group);continue;
+                    }
+                    const input=document.createElement('select');
+                    for(const [value,label] of [['','Not provided'],...Object.entries(q.options)]){
+                        const o=document.createElement('option');o.value=value;o.textContent=label;input.append(o);
+                    }
+                    input.value=answerValue(s.answers?.[q.key]);input.disabled=splitIndex!==-1||draft!==null;
+                    input.onchange=()=>{s.answers={...s.answers};if(input.value==='')delete s.answers[q.key];else s.answers[q.key]=input.value;changed();render();};field(q.label,input);
+                }
+                const seasonHeading=document.createElement('h2');seasonHeading.textContent='Rates & Closures · Place seasons';settings.append(seasonHeading);
+                const seasonNote=document.createElement('p');seasonNote.textContent=placeSeasons.length?'Select the existing Place seasons when this section is closed. Dates and recurrence follow Manage Seasons. Whole-Place closures still apply.':'No Place seasons yet. Create seasons in Rates & Closures, then return to select them here.';settings.append(seasonNote);
+                const selectedIds=new Set(s.closed_season_ids||[]);
+                for(const season of placeSeasons){
+                    const label=document.createElement('label');label.className='dispersed-road-season-choice';
+                    const box=document.createElement('input');box.type='checkbox';box.checked=season.closed||selectedIds.has(season.id);box.disabled=season.closed||splitIndex!==-1||draft!==null;
+                    const text=document.createElement('span');text.textContent=season.name+' · '+season.range+(season.closed?' (entire Place closed)':'')+(season.id===seasonId?' · Current':'');
+                    box.onchange=()=>{const ids=new Set(s.closed_season_ids||[]);if(box.checked)ids.add(season.id);else ids.delete(season.id);s.closed_season_ids=[...ids];changed();render();};
+                    label.append(box,text);settings.append(label);
+                }
+                const staleIds=[...selectedIds].filter(id=>!placeSeasons.some(season=>season.id===id));
+                if(staleIds.length){const note=document.createElement('p');note.textContent='An archived season is no longer active.';settings.append(note);}
                 const closure=document.createElement('select');
-                Object.entries({none:'No closure',temporary:'Temporary closure',annual:'Seasonal closure (every year)',seasonal:'Seasonal closure (one-time)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
+                const closureOptions={none:'No additional closure',temporary:'Temporary closure',permanent:'Permanent closure'};
+                // Previously saved independent seasonal closures are preserved
+                // until explicitly replaced with a linked Place season.
+                if(s.closure?.status==='seasonal')closureOptions[s.closure.repeat_annually?'annual':'seasonal']='Existing independent seasonal closure';
+                Object.entries(closureOptions).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
                 closure.value=s.closure?.repeat_annually?'annual':s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
                 closure.onchange=()=>{
                     const old=s.closure||{},reason=old.reason||'';
@@ -123,7 +171,7 @@
                     else s.closure={status:closure.value,closure_began:old.closure_began||null,expected_reopening:closure.value==='permanent'?null:old.expected_reopening||null,reason};
                     changed();render();
                 };
-                field('Section closure',closure);
+                field('Additional closure',closure);
                 if(s.closure){
                     if(s.closure.repeat_annually){
                         const months=['January','February','March','April','May','June','July','August','September','October','November','December'];

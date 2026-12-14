@@ -16,14 +16,18 @@
         }
         return (!c.closure_began||c.closure_began<=today)&&(!c.expected_reopening||today<c.expected_reopening);
     }
-    function status(s,today,placeClosed=false){
-        if(placeClosed||closureActive(s.closure,today))return 'closed';
+    function seasonClosed(s,seasonId){
+        return Number(seasonId)>0&&(s.closed_season_ids||[]).includes(Number(seasonId));
+    }
+    function status(s,today,placeClosed=false,seasonId=0){
+        if(placeClosed||closureActive(s.closure,today)||seasonClosed(s,seasonId))return 'closed';
         return s.status==='scouted'&&['usfs','blm'].includes(s.land)?'scouted':'unknown';
     }
-    function label(s,today,placeClosed=false){
-        const shown=status(s,today,placeClosed);
+    function label(s,today,placeClosed=false,seasonId=0){
+        const shown=status(s,today,placeClosed,seasonId);
         if(placeClosed)return 'Place closed';
-        if(shown==='closed')return 'Closed'+(s.closure?.reason?': '+s.closure.reason:'');
+        if(closureActive(s.closure,today))return 'Closed'+(s.closure?.reason?': '+s.closure.reason:'');
+        if(seasonClosed(s,seasonId))return 'Closed during current Place season';
         if(shown==='scouted')return 'Reported open camping; check current rules';
         if(s.land==='private_unknown')return 'Private or unknown land; do not camp here';
         if(s.status==='excluded')return 'Not a camping section';
@@ -37,8 +41,8 @@
         const drive={two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'};
         return [clearance[s.clearance],drive[s.drive]].filter(Boolean);
     }
-    function description(s,index,today,placeClosed=false){
-        return [name(s,index),label(s,today,placeClosed),...access(s)].join(' · ');
+    function description(s,index,today,placeClosed=false,seasonId=0){
+        return [name(s,index),label(s,today,placeClosed,seasonId),...access(s)].join(' · ');
     }
     // Project a clicked point onto the nearest actual segment, inserting
     // exactly one shared endpoint. Preserve all original vertices in order.
