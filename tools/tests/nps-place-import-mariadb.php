@@ -393,7 +393,8 @@ $failover=llama_osm_boundary_lookup($point,static function($url,$query,$timeout)
     verify($timeout===12,'Each lookup has a bounded timeout');
     return count($providerCalls)===1?llama_osm_boundary_http_result(0,200,'{"remark":"runtime error: timeout","elements":[]}'):llama_osm_boundary_http_result(0,200,json_encode(['elements'=>[$element]]));
 },$diagnostics);
-verify($failover===['elements'=>[$element]] && count($providerCalls)===2,'Incomplete primary response falls back to another Overpass server');
+verify($failover===json_decode(json_encode(['elements'=>[$element]],JSON_THROW_ON_ERROR),true,512,JSON_THROW_ON_ERROR) && count($providerCalls)===2,'Incomplete primary response falls back to another Overpass server');
+verify(llama_osm_boundary_match($point,$failover)['geometry']['coordinates'][0]===$ring,'Decoded provider coordinates retain exact boundary geometry');
 verify($providerCalls[0][0]==='https://overpass-api.de/api/interpreter' && $providerCalls[1][0]==='https://overpass.private.coffee/api/interpreter','Only fixed approved Overpass endpoints used');
 verify($providerCalls[0][1]===$providerCalls[1][1] && str_starts_with($providerCalls[0][1],'data='),'Both providers receive identical form-encoded POST query');
 verify($diagnostics===['overpass-api.de: Overpass query timed out'],'Incomplete primary response is diagnosed');
