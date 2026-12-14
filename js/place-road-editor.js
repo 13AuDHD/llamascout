@@ -156,7 +156,8 @@
                     label.append(box,text);settings.append(label);
                 }
                 const staleIds=[...selectedIds].filter(id=>!placeSeasons.some(season=>season.id===id));
-                if(staleIds.length){const note=document.createElement('p');note.textContent='An archived season is no longer active.';settings.append(note);}
+                if(staleIds.length){const note=document.createElement('p');note.textContent='An archived season is no longer active.';settings.append(note);
+                    const clear=document.createElement('button');clear.type='button';clear.textContent='Remove archived season links';clear.disabled=splitIndex!==-1||draft!==null;clear.onclick=()=>{s.closed_season_ids=(s.closed_season_ids||[]).filter(id=>!staleIds.includes(id));changed();render();};settings.append(clear);}
                 const closure=document.createElement('select');
                 const closureOptions={none:'No additional closure',temporary:'Temporary closure',permanent:'Permanent closure'};
                 // Previously saved independent seasonal closures are preserved

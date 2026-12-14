@@ -49,13 +49,15 @@ function llama_road_validate_season_ownership(PDO $db,int $placeId,array $sectio
 /** Reuse approved question definitions and parsing. Road answers are scoped
  * to this line, not written into the parent Place's report. */
 function llama_road_question_catalog(): array {
+    static $catalog=null;
+    if($catalog!==null)return $catalog;
     require_once __DIR__.'/place-report.php';
     $keys=['approach_road_type','road_surface','approach_road_condition','approach_road_hazards','approach_deep_ruts','rocks','washboards','potholes','mud_risk','sand_depth','steep_grades','drop_off_exposure','water_crossing_depth','downed_tree_severity',
         'sedan_accessible','approach_turnaround_available','approach_overhead_obstacles','approach_permit_required','approach_gate_present','approach_gate_access_type','approach_winter_maintenance','approach_snow_chains'];
     $available=llama_report_questions_for_scope('place',true);
     $result=[];
     foreach($keys as $key)if(isset($available[$key])&&in_array($available[$key]['type']??'',['tri','select','rating','multiselect'],true)&&empty($available[$key]['precise_control']))$result[$key]=$available[$key];
-    return $result;
+    return $catalog=$result;
 }
 function llama_road_question_manifest(): array {
     $out=[];

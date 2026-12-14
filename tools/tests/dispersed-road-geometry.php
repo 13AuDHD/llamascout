@@ -162,3 +162,18 @@ if(isset($db)){
     check(llama_road_season_context($db,3,'2027-11-15')['current_id']===0,'Editing the Place calendar immediately changes the linked road schedule');
 }
 echo "Canonical Place season linkage passed\n";
+
+$catalog=llama_road_question_catalog();
+check(isset($catalog['approach_road_type'],$catalog['approach_gate_present']),'Road section uses approved Place question identities');
+$answered=$road;$answered['answers']=['approach_road_type'=>'blm','approach_gate_present'=>false];
+$answered=llama_dispersed_road_validate([$answered])[0];
+check($answered['answers']['approach_road_type']==='blm'&&$answered['answers']['approach_gate_present']===false,'Canonical parser preserves select and explicit No');
+$invalid=$answered;$invalid['answers']['approach_road_type']='not_a_valid_option';
+$rejected=false;try{llama_dispersed_road_validate([$invalid]);}catch(InvalidArgumentException $e){$rejected=true;}
+check($rejected,'Road answer must use canonical options');
+if(isset($db)){
+    $previous=llama_dispersed_road_read($db,3);
+    llama_dispersed_road_save($db,3,1,[$answered],$previous['revision']);
+    check(llama_dispersed_road_read($db,3)['sections'][0]['answers']===$answered['answers'],'Section-scoped Place question answers round trip');
+}
+echo "Canonical road question validation passed\n";
