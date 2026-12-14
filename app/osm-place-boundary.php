@@ -270,12 +270,27 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
                 if (($candidate['reason']??'')!=='no_named_outline') $match=$candidate;
             }
         }
+        $lookupOrigin='state_catalog';
         if ($match===null) {
-            if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) return ['state'=>'unavailable','reason'=>'offline_config'];
+            $offline=$lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE;
             $diagnostics=[];
-            $response=$lookup===null ? llama_osm_boundary_lookup($target,null,$diagnostics) : $lookup($target);
-            if (!is_array($response)) return ['state'=>'unavailable','reason'=>$lookup===null?'providers_unavailable':'lookup_failed','diagnostics'=>$diagnostics];
-            $match=llama_osm_boundary_match($target,$response);
+            $response=$offline?null:($lookup===null ? llama_osm_boundary_lookup($target,null,$diagnostics) : $lookup($target));
+            $lookupOrigin='live_osm';
+            if (!is_array($response)) {
+                // Partial historical source copies may rescue a failed lookup.
+                // Never substitute a cached outline for a valid empty live response.
+                // An injected lookup remains isolated for tests/explicit callers.
+                $failure=['state'=>'unavailable','reason'=>$offline?'offline_config':($lookup===null?'providers_unavailable':'lookup_failed'),'diagnostics'=>$diagnostics];
+                if ($lookup!==null) return $failure;
+                $cached=llama_osm_boundary_baseline_lookup($db,llama_osm_boundary_centers($target));
+                if ($cached===null) return $failure;
+                $candidate=llama_osm_boundary_match($target,$cached);
+                if ($candidate['state']!=='matched') return $failure;
+                $match=$candidate;
+                $lookupOrigin='stored_source';
+            } else {
+                $match=llama_osm_boundary_match($target,$response);
+            }
         }
         if ($match['state']!=='matched') return $match;
         $db->beginTransaction();
@@ -288,9 +303,9 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         $source['baseline_hash']=llama_osm_boundary_baseline_store($db,$match['source_record']);
         $id=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',(string)mb_substr($place['name'],0,120),$match['geometry'],0,'manual',null,['osm_source'=>$source]);
         admin_users_audit($db,$actor,null,'place.osm_boundary_imported','Imported mapped campground outline from OpenStreetMap; not a surveyed property line.',
-            ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'site_matches'=>$match['site_matches'],'site_count'=>$match['site_count']]);
+            ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin,'site_matches'=>$match['site_matches'],'site_count'=>$match['site_count']]);
         $db->commit();
-        return ['state'=>'imported','feature_id'=>$id,'source'=>$source];
+        return ['state'=>'imported','feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'place.osm_boundary_import',['place_id'=>$placeId]);
