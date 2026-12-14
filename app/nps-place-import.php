@@ -109,7 +109,9 @@ function llama_nps_import_create(PDO $cache,PDO $db,string $park,string $id,int 
         $seasons=llama_nps_season_apply($db,$placeId,$actor,$plan['source']);
         $resources=llama_nps_resource_apply($db,$placeId,$actor,$plan['source']);
         $db->commit();
-        return ['place_id'=>$placeId,'created'=>true,'photos_added'=>$photosAdded,'answers_added'=>$report['applied'],'answers_skipped'=>$report['skipped'],'rates_added'=>$rates,'seasons_added'=>$seasons,'resources_added'=>$resources['added'],'resources_held'=>$resources['held'],'resource_outcomes'=>$resources['outcomes']];
+        require_once __DIR__.'/osm-place-boundary.php';
+        $boundary=llama_osm_boundary_after_import($db,$placeId,$actor,true);
+        return ['place_id'=>$placeId,'created'=>true,'osm_boundary'=>$boundary,'photos_added'=>$photosAdded,'answers_added'=>$report['applied'],'answers_skipped'=>$report['skipped'],'rates_added'=>$rates,'seasons_added'=>$seasons,'resources_added'=>$resources['added'],'resources_held'=>$resources['held'],'resource_outcomes'=>$resources['outcomes']];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
