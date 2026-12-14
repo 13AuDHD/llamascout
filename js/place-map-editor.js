@@ -571,6 +571,14 @@
     let campsites = [];
     let selectedFeatureId = 0;
     let dirty = false;
+    const osmBoundaryButton=editor.querySelector('[data-import-osm-boundary]');
+    let osmBoundaryBusy=false, osmBoundaryLoaded=false;
+    const syncOsmBoundaryButton=()=>{
+        if (!osmBoundaryButton) return;
+        osmBoundaryButton.hidden=!osmBoundaryLoaded || editorMode!=='place' || features.some(f=>f.feature_type==='place_boundary');
+        osmBoundaryButton.disabled=osmBoundaryBusy || dirty || placePinEditing;
+        osmBoundaryButton.textContent=osmBoundaryBusy?'Importing OSM boundary…':'Import OSM Boundary';
+    };
     let existingLayers = [];
 
     let siteFields = null;
@@ -609,6 +617,7 @@
         (value = true) => {
             dirty =
                 value === true;
+            syncOsmBoundaryButton();
 
             if (unsavedState) {
                 unsavedState.hidden =
@@ -1399,7 +1408,8 @@
             }).addTo(map);
             marker.bindTooltip(String(row.name));
             marker.on('click', (event) => {
-                if (handlePointPlacement(event)) return;
+                if (osmBoundaryBusy) return;
+            if (handlePointPlacement(event)) return;
                 if (resourceBusy || (dirty && !window.confirm('Discard the unsaved map changes?'))) return;
                 setDirty(false);
                 setMode('resource',{resourceId:row.id});
@@ -1669,13 +1679,14 @@
                     ? mode
                     : 'place';
 
-            if (placePinEditing || (resourceBusy && nextMode !== editorMode)) return;
+            if (osmBoundaryBusy || placePinEditing || (resourceBusy && nextMode !== editorMode)) return;
             if (resourceMode() && nextMode !== 'resource') clearResourcePreview();
             editorMode =
                 nextMode;
 
             editor.dataset.mapMode =
                 nextMode;
+            syncOsmBoundaryButton();
             if (placePinEdit) placePinEdit.hidden = nextMode !== 'place';
 
             modeButtons.forEach(
@@ -2409,6 +2420,8 @@
                 canDeleteSite = data.can_delete_site;
             }
             syncDeleteSiteButton();
+            osmBoundaryLoaded=true;
+            syncOsmBoundaryButton();
         };
 
     const writeResourcePoint = async (clear = false) => {
@@ -2499,6 +2512,7 @@
 
     const saveFeature =
         async () => {
+            if (osmBoundaryBusy) return;
             const geometryPayload =
                 geometry
                     .geometryPayload();
@@ -3087,6 +3101,36 @@
             placePinCancel.disabled = false;
             placePinPreview?.dragging.enable();
             syncPlacePin();
+        }
+    });
+
+    osmBoundaryButton?.addEventListener('click',async ()=>{
+        if (osmBoundaryBusy || dirty || placePinEditing || !osmBoundaryLoaded || editorMode!=='place' || features.some(f=>f.feature_type==='place_boundary')) return;
+        osmBoundaryBusy=true;
+        const drawWasDisabled=drawButton?.disabled;
+        if (drawButton) drawButton.disabled=true;
+        syncOsmBoundaryButton();
+        setStatus('Searching OpenStreetMap for the campground outline…');
+        try {
+            const data=await request({action:'import_osm_boundary'});
+            applyApiState(data);
+            osmBoundaryBusy=false;
+            if (['imported','existing_boundary'].includes(data.boundary_state) && !dirty) {
+                const boundary=features.find(f=>f.feature_type==='place_boundary');
+                if (boundary) {
+                    featureState.resetEditor(true);
+                    featureState.selectFeature(Number(boundary.id));
+                    featureState.fitAllAreas();
+                }
+            }
+            renderExistingLayers();
+            setStatus(data.message,!['imported','existing_boundary'].includes(data.boundary_state));
+        } catch(error) {
+            setStatus(error.message||'OSM lookup could not be completed. Reload to check the saved boundary.',true);
+        } finally {
+            osmBoundaryBusy=false;
+            if (drawButton && !features.some(f=>f.feature_type==='place_boundary')) drawButton.disabled=!!drawWasDisabled;
+            syncOsmBoundaryButton();
         }
     });
 
