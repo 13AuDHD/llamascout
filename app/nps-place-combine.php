@@ -289,7 +289,9 @@ function llama_nps_combine_create(PDO $cache,PDO $db,array $selection,int $actor
                 ['place_id'=>$placeId,'sources'=>$evidence,'answers'=>$reconciled['answers'],'held'=>$reconciled['held'],'rates'=>$reconciled['rates'],'resources'=>$resources,
                     'core_fields_added'=>$coreAdded,'existing_place'=>$targetId>0,'count_update_approved'=>$countUpdated,'previous_site_total'=>$targetId?$target['site_total']:null]);
             $db->commit();
-            return ['place_id'=>$placeId,'created'=>!$targetId,'core_fields_added'=>count($coreAdded),'count_updated'=>$countUpdated,'answers_added'=>$report['applied'],'photos_added'=>$photos,'rates_added'=>$rates,
+            require_once __DIR__.'/osm-place-boundary.php';
+            $boundary=llama_osm_boundary_after_import($db,$placeId,$actor,!$targetId);
+            return ['place_id'=>$placeId,'created'=>!$targetId,'osm_boundary'=>$boundary,'core_fields_added'=>count($coreAdded),'count_updated'=>$countUpdated,'answers_added'=>$report['applied'],'photos_added'=>$photos,'rates_added'=>$rates,
                 'seasons_added'=>$seasons,'resources_added'=>$resources['added'],'resources_held'=>$resources['held']];
         } catch (Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();
