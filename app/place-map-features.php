@@ -1465,12 +1465,12 @@ function llama_place_map_feature_save(
         unset($metadata['osm_source']);
         $previousMetadata=json_decode((string)($existing['metadata_json']??''),true);
         $previousOrigin=$previousMetadata['boundary_origin']??null;
-        if (is_array($previousOrigin) && $featureType==='place_boundary') {
+        if (is_array($previousOrigin)) {
             require_once __DIR__.'/osm-boundary-baselines.php';
             $metadata['boundary_origin']=$previousOrigin;
             $oldGeometry=json_decode((string)($existing['geometry_json']??''),true);
             $oldKey=llama_osm_boundary_ring_key((array)$oldGeometry);
-            if ($oldKey===null || $oldKey!==llama_osm_boundary_ring_key($geometry)) $metadata['boundary_origin']['needs_review']=true;
+            if ($featureType!=='place_boundary' || $oldKey===null || $oldKey!==llama_osm_boundary_ring_key($geometry)) $metadata['boundary_origin']['needs_review']=true;
         }
         $previousSource=$previousMetadata['osm_source']??null;
         if (is_array($previousSource)) {
