@@ -96,7 +96,9 @@ function llama_import_place_create(PDO $db,array $workspace,int $actor,string $r
                 'source_identity_evidence'=>array_intersect_key($plan['candidate']['answers'],array_fill_keys(['name','type','latitude','longitude','city','state'],true)),
                 'possible_match_ids'=>array_column($plan['candidates'],'id')]);
         $db->commit();
-        return ['place_id'=>$placeId,'created'=>true];
+        require_once __DIR__.'/osm-place-boundary.php';
+        $boundary=llama_osm_boundary_after_import($db,$placeId,$actor,true);
+        return ['place_id'=>$placeId,'created'=>true,'osm_boundary'=>$boundary];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
