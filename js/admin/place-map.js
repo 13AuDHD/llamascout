@@ -443,8 +443,7 @@
         config.roads.forEach((s,i)=>{
             const coords=s.geometry.coordinates.map(p=>[p[1],p[0]]);
             const shown=roadUI.status(s,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id);
-            if(shown==='scouted')L.polyline(coords,{color:roadUI.colors[shown],weight:12,opacity:.22,interactive:false}).addTo(map);
-            const line=L.polyline(coords,{color:roadUI.colors[shown],weight:5,dashArray:shown==='unknown'?'7 5':null}).addTo(map);
+            const line=roadUI.addCorridor(L,map,map,coords,shown);
             const popup=document.createElement('div');
             const title=document.createElement('strong');title.textContent=roadUI.name(s,i);popup.append(title);
             const detail=document.createElement('p');detail.textContent=[roadUI.label(s,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id),...roadUI.access(s)].join(' · ');popup.append(detail);

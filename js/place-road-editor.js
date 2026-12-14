@@ -17,8 +17,7 @@
     const $=s=>root.querySelector(s);
     const status=$('[data-road-status]');
     const labels={unknown:'Camping not verified',scouted:'Reported open camping',excluded:'Not a camping section'};
-    const colors=roadUI.colors;
-    const displayStatus=s=>roadUI.status(s,today,placeClosed,seasonId);
+     const displayStatus=s=>roadUI.status(s,today,placeClosed,seasonId);
     const map=L.map('road-editor-map').setView([Number(root.dataset.latitude),Number(root.dataset.longitude)],14);
     const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(map);
     const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'Tiles &copy; Esri and contributors'});
@@ -67,8 +66,7 @@
         sections.forEach((s,i)=>{
             const coords=latlngs(s.geometry.coordinates);
             const shown=displayStatus(s);
-            if(shown==='scouted') L.polyline(coords,{color:colors.scouted,weight:12,opacity:.22,interactive:false}).addTo(lines);
-            const line=L.polyline(coords,{color:colors[shown],weight:i===active?6:4,dashArray:shown==='unknown'?'7 5':null,bubblingMouseEvents:false}).addTo(lines);
+            const line=roadUI.addCorridor(L,map,lines,coords,shown,i===active);
             const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed,seasonId);line.bindTooltip(tooltip);
             line.on('click',event=>{
                 if(draft!==null)return;

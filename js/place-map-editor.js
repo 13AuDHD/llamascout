@@ -2411,19 +2411,9 @@
 
     const applyApiState =
         (data) => {
-            features =
-                Array.isArray(
-                    data.features
-                )
-                    ? data.features
-                    : [];
-
-            campsites =
-                Array.isArray(
-                    data.campsites
-                )
-                    ? data.campsites
-                    : [];
+            // Partial mutation responses must not clear unrelated records.
+            if (Array.isArray(data.features)) features = data.features;
+            if (Array.isArray(data.campsites)) campsites = data.campsites;
 
             if (Array.isArray(data.resource_points)) resourcePoints = data.resource_points;
             if (typeof data.can_edit_resource_pins === 'boolean') canEditResourcePins = data.can_edit_resource_pins;
@@ -2888,6 +2878,7 @@
                 applyApiState(
                     data
                 );
+                syncSiteOptions();
 
                 featureState
                     .resetEditor(

@@ -134,3 +134,10 @@ assert.match(editor,/siteHasSavedPoint\(site\)&&outline/);
 assert.match(endpoint,/if \(\$action === 'remove_site_outline'\)/);
 assert.match(endpoint,/llama_place_campsite_remove_outline\(\$db,\$placeId/);
 console.log('PASS: legacy outline removal uses a separate Site-preserving action');
+
+const partialState=editor.slice(editor.indexOf('const applyApiState ='),editor.indexOf('const writeResourcePoint ='));
+assert.match(partialState,/if \(Array\.isArray\(data\.campsites\)\) campsites = data\.campsites/);
+assert.match(partialState,/if \(Array\.isArray\(data\.features\)\) features = data\.features/);
+const areaDelete=endpoint.slice(endpoint.indexOf("if ($action === 'delete')"),endpoint.indexOf("if ($action !== 'save')"));
+assert.match(areaDelete,/'campsites' => llama_place_map_api_sites\(\$db, \$placeId\)/);
+console.log('PASS: partial map mutations preserve the Site inventory and refresh associations');
