@@ -451,6 +451,7 @@ $db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES 
 $boundaryPlace=(int)$db->lastInsertId();
 $lookupCalls=0;
 $lookup=static function($place) use (&$lookupCalls,$element) {++$lookupCalls;return ['elements'=>[$element]];};
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261213_osm_boundary_source_baselines.sql'));
 $skipped=llama_osm_boundary_after_import($db,$boundaryPlace,1,false,$lookup);
 verify($skipped['state']==='existing_place' && $lookupCalls===0,'Existing Places are not looked up');
 $saved=llama_osm_boundary_after_import($db,$boundaryPlace,1,true,$lookup);
@@ -619,6 +620,38 @@ $offsetSaved=llama_osm_boundary_after_import($db,$offsetPlace,1,true,static func
     return ['elements'=>[$element]];
 });
 verify($offsetSaved['state']==='imported','Offset agency pin does not block new campground boundary save');
+$baselineHash=$offsetSaved['source']['baseline_hash'];
+$baselineQuery=$db->prepare('SELECT source_snapshot FROM osm_boundary_source_baselines WHERE source_hash=?');
+$baselineQuery->execute([$baselineHash]);$originalBaseline=json_decode($baselineQuery->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
+verify($originalBaseline['catalog_geometry']['coordinates'][0]===$ring,'Original source geometry stored separately');
+$sourceDownload=fopen('php://temp','w+');
+verify(llama_osm_boundary_baseline_export($db,$sourceDownload)>=1,'Independent baseline export available');
+rewind($sourceDownload);$baselineText=stream_get_contents($sourceDownload);fclose($sourceDownload);
+verify(str_contains($baselineText,$baselineHash)&&!str_contains($baselineText,'"place_id"')&&!str_contains($baselineText,'"site_points"'),'Export excludes Place and Site identifiers');
+$featureId=(int)$offsetSaved['feature_id'];
+$metadataQuery=$db->prepare('SELECT metadata_json FROM place_map_features WHERE id=?');
+$metadataQuery->execute([$featureId]);$storedMeta=json_decode($metadataQuery->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
+verify($storedMeta['osm_source']['baseline_hash']===$baselineHash,'Provenance hash survives canonical save');
+$changedRing=$ring;$changedRing[1][0]=-106.989;
+llama_place_map_feature_save($db,$offsetPlace,1,'place_boundary','Edited fixture',['type'=>'Polygon','coordinates'=>[$changedRing]],$featureId);
+$metadataQuery->execute([$featureId]);$editedMeta=json_decode($metadataQuery->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
+verify($editedMeta['osm_source']['baseline_hash']===$baselineHash && $editedMeta['osm_source']['geometry_edited']===true,'Editor preserves source identity and marks changed geometry');
+$baselineQuery->execute([$baselineHash]);
+verify(json_decode($baselineQuery->fetchColumn(),true,32,JSON_THROW_ON_ERROR)===$originalBaseline,'Editing cannot mutate the source baseline');
+llama_place_map_feature_save($db,$offsetPlace,1,'place_boundary','Original fixture',['type'=>'Polygon','coordinates'=>[$ring]],$featureId);
+$metadataQuery->execute([$featureId]);$legacyMeta=json_decode($metadataQuery->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
+unset($legacyMeta['osm_source']['baseline_hash'],$legacyMeta['osm_source']['geometry_edited']);
+$db->prepare('UPDATE place_map_features SET metadata_json=? WHERE id=?')->execute([json_encode($legacyMeta,JSON_THROW_ON_ERROR),$featureId]);
+$failedRecovery=false;
+try { llama_osm_boundary_recover_baseline($db,$featureId,static fn()=>['elements'=>[]]); }
+catch (RuntimeException $error) { $failedRecovery=true; }
+verify($failedRecovery,'Missing source cannot be reconstructed from private saved geometry');
+$recovery=llama_osm_boundary_recover_baseline($db,$featureId,static function($query) use ($element) {
+    verify(str_contains($query,'way(12345)'),'Recovery requests exact public object identity');
+    return ['elements'=>[$element]];
+});
+$metadataQuery->execute([$featureId]);$recoveredMeta=json_decode($metadataQuery->fetchColumn(),true,32,JSON_THROW_ON_ERROR);
+verify(str_contains($recovery,'recovered')&&$recoveredMeta['osm_source']['baseline_hash']===$baselineHash,'Exact legacy source recovered without replacing Place geometry');
 $manualCalls=0;
 $manualLookup=static function($place) use (&$manualCalls,$element) {++$manualCalls;return ['elements'=>[$element]];};
 verify(llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup)['state']==='existing_boundary' && $manualCalls===0,'Explicit editor import cannot replace an existing outline');
