@@ -7085,7 +7085,7 @@ $check('Owner matrix Facility and Resource definitions rows 295–374 remain cor
         }
     }
     $serviceKeys = [
-        'service_water_type', 'service_water_key_required', 'service_water_key_type',
+        'service_water_type', 'service_water_source_type', 'service_water_key_required', 'service_water_key_type',
         'service_water_fill_points', 'service_shower_minutes', 'service_toilet_stalls',
         'service_toilet_urinals', 'service_laundry_machine_types',
         // Owner-approved Laundry additions, December 1, 2026.
@@ -7116,7 +7116,7 @@ $check('Owner matrix Facility and Resource definitions rows 295–374 remain cor
         $assert(isset($seen[$key]), 'Approved Resource-only question missing from Experience manifest: ' . $key);
         $assert(!isset($catalog[$key]), 'Resource-only question leaked into Place/Site/Area catalog: ' . $key);
     }
-    $assert(array_keys($manifest['toilet']) === ['men', 'women', 'all_gender'],
+    $assert(array_keys($manifest['toilet']) === ['general', 'men', 'women', 'all_gender'],
         'Restroom groups must remain independent');
     $assert(!isset($catalog['resource_base.name'], $catalog['resource_service.service_type']),
         'Resource record metadata must not become Scout Report questions');
