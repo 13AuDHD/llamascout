@@ -110,3 +110,49 @@ const selected = rows.filter(p=>prefs.matchesPlaceGroup(p,['scout']) && p.is_sav
 assert.equal(clusters.plan(selected,4,[-90,-180,90,180]).clusters.reduce((n,c)=>n+c.count,0),1);
 assert.equal(clusters.plan([],4,[-90,-180,90,180]).clusters.length,0);
 console.log('PASS: state grouping, regional cells, local viewport pins, density fallback, accurate filtered counts and world wrap.');
+
+// Exercise the real editor basemap switching module with Leaflet-like
+// attribution reference counts. Source credit must survive tile removal.
+{
+    const fs = require('node:fs');
+    const vm = require('node:vm');
+    const path = require('node:path');
+    const root = path.resolve(__dirname,'../..');
+    const code = fs.readFileSync(path.join(root,'js/place-map-editor/map-styles.js'),'utf8');
+    const window = {};
+    vm.runInNewContext(code,{window});
+    const credits = new Map();
+    const add = credit => credits.set(credit,(credits.get(credit)||0)+1);
+    const remove = credit => credits.set(credit,(credits.get(credit)||0)-1);
+    const map = {
+        attributionControl:{addAttribution:add},
+        removeLayer:layer=>remove(layer.options.attribution)
+    };
+    const leaflet = {
+        tileLayer:(url,options)=>({
+            options,
+            addTo(){add(options.attribution);return this;},
+            bringToBack(){return this;},
+            on(){return this;}
+        })
+    };
+    const editor={querySelectorAll:()=>[],querySelector:()=>null};
+    const styles=window.LlamaPlaceMapEditor.createMapStyles({editor,map,leaflet});
+    const osm='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+    assert.equal(credits.get(osm),1,'Satellite starts with persistent OSM data credit');
+    assert.equal(credits.get('Tiles &copy; Esri and imagery contributors'),1,'Satellite credit retained');
+    styles.setMapStyle('street');
+    assert.equal(credits.get(osm),2,'Street layer shares identical attribution entry');
+    styles.setMapStyle('terrain');
+    assert.equal(credits.get(osm),1,'Removing OSM street tiles cannot remove data credit');
+    assert.equal(credits.get('Tiles &copy; Esri and contributors'),1,'Terrain credit retained');
+    styles.setMapStyle('satellite');
+    assert.equal(credits.get(osm),1,'Switching to satellite preserves OSM credit');
+    for(const file of ['js/map.js','js/place-map.js','js/admin/place-map.js','admin/js/admin-nearby-place-map.js']){
+        const source=fs.readFileSync(path.join(root,file),'utf8');
+        assert.match(source,/map\.attributionControl\.addAttribution\(/,file+' adds persistent attribution');
+        assert.ok(source.includes(osm),file+' links the copyright notice');
+        assert.ok(source.includes('Esri'),file+' retains imagery provider credit');
+    }
+    console.log('PASS: persistent source attribution and basemap provider credits.');
+}

@@ -78,6 +78,9 @@
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
+    // Imported reference resources are independent of the selected basemap.
+    map.attributionControl.addAttribution('&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>');
+
     const sources = {
         light: {
             url: String(data.light_tiles || ''),

@@ -102,6 +102,11 @@
             initialZoom
         );
 
+    // OSM-derived Scout overlays remain visible independently of the basemap.
+    // Register the data credit on the map, not on a replaceable tile layer.
+    const osmDataCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+    map.attributionControl.addAttribution(osmDataCredit);
+
     // Number labels are scoped to this Place map and its already-authorized
     // Site layers. Keep overview zoom clean; never synthesize a Site number.
     const siteNumberMinZoom = 18;
@@ -168,7 +173,7 @@
                 maxZoom: 20,
 
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    osmDataCredit
             }
         },
 
@@ -185,7 +190,7 @@
                 maxZoom: 20,
 
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.geoapify.com/">Geoapify</a>'
+                    '&copy; <a href="https://www.geoapify.com/">Geoapify</a>'
             }
         },
 
@@ -198,7 +203,7 @@
                 maxZoom: 20,
 
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    osmDataCredit
             }
         },
 
@@ -224,7 +229,7 @@
                 maxZoom: 20,
 
                 attribution:
-                    'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Map style &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
+                    'Elevation data: SRTM | Map style &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
             }
         },
 
@@ -241,7 +246,7 @@
                 maxZoom: 20,
 
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.geoapify.com/">Geoapify</a>'
+                    '&copy; <a href="https://www.geoapify.com/">Geoapify</a>'
             }
         },
 

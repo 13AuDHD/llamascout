@@ -5,6 +5,13 @@ on:
       - 'map.php'
       - 'js/map.js'
       - 'js/map-preferences.js'
+      - 'js/place-map.js'
+      - 'js/place-map-editor/map-styles.js'
+      - 'js/admin/place-map.js'
+      - 'admin/js/admin-nearby-place-map.js'
+      - 'js/map-contribute.js'
+      - 'js/map-proposal-review.js'
+      - 'place-map-editor.php'
       - 'css/map.css'
       - 'tools/tests/map-preferences.cjs'
       - '.github/workflows/map-preferences.yml'
@@ -17,4 +24,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: php -l map.php
       - run: node --check js/map.js && node --check js/map-preferences.js
+      - run: php -l place-map-editor.php
+      - run: for f in js/place-map.js js/place-map-editor/map-styles.js js/admin/place-map.js admin/js/admin-nearby-place-map.js js/map-contribute.js js/map-proposal-review.js; do node --check "$f" || exit; done
       - run: node tools/tests/map-preferences.cjs
