@@ -22,6 +22,10 @@
                 );
             }
 
+            // Keep OSM source credit when satellite/terrain tiles replace street tiles.
+            const osmDataCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+            map.attributionControl.addAttribution(osmDataCredit);
+
             const tileSources = {
                 street: {
                     url:
@@ -35,7 +39,7 @@
                             20,
 
                         attribution:
-                            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                            osmDataCredit
                     }
                 },
 
