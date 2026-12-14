@@ -621,6 +621,7 @@ try {
             'unavailable'=>match($result['reason']??'') {
                 'internal_error'=>'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.',
                 'offline_config'=>'OSM boundary lookups are disabled by the server configuration.',
+                'baseline_schema_missing'=>'Run the OSM boundary source baseline SQL migration before importing new outlines.',
                 'providers_unavailable'=>'OSM boundary import failed. '.implode('; ',$result['diagnostics']??[]).'. No outline was imported.',
                 default=>'OpenStreetMap did not return a usable response. No outline was imported.',
             },
@@ -1083,6 +1084,8 @@ try {
         }
         $ratesInput = (array) ($existingFeature['rates'] ?? []);
         $siteClassesInput = (array) ($existingFeature['site_classes'] ?? []);
+        $editorMetadata=(array)($input['metadata']??[]);
+        unset($editorMetadata['osm_source']);
 
         $featureId =
             llama_place_map_feature_save(
@@ -1099,8 +1102,7 @@ try {
                 ),
                 $input['accuracy_m']
                     ?? null,
-                $input['metadata']
-                    ?? [],
+                $editorMetadata,
                 $areaDetails,
                 $siteDetails,
                 $ratesInput,
