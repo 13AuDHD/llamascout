@@ -524,7 +524,7 @@ require __DIR__ . '/partials/header.php';
 <script src="/js/place-map-editor/feature-state.js"></script>
 <script src="/js/place-map-editor/geometry.js"></script>
 <script src="/js/place-map-editor/gps.js"></script>
-<script src="/js/place-map-editor/map-styles.js"></script>
+<script src="/js/place-map-editor/map-styles.js?v=<?= (int) filemtime(__DIR__ . '/js/place-map-editor/map-styles.js') ?>"></script>
 <script src="/js/place-map-editor.js?v=<?= (int) filemtime(__DIR__ . '/js/place-map-editor.js') ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>
