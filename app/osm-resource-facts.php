@@ -13,7 +13,7 @@ function llama_osm_fact_answers(array $tags,array $services): array {
         if (in_array($service,$services,true) && $value!==null && $value!=='' && $value!==[]) $answers[$service][$group][$key]=$value;
     };
     $water=$get('drinking_water');
-    $potable=match($water) {'yes'=>'potable','no'=>'non_potable',default=>($water==='' && $get('amenity')==='drinking_water'?'potable':null)};
+    $potable=match($water) {'yes'=>'potable','no'=>'non_potable',default=>($water==='' && (in_array($get('amenity'),['drinking_water','water_point'],true) || $get('water_point')==='yes' || $get('waterway')==='water_point')?'potable':null)};
     $hardware=match($get('fountain')) {
         'bubbler'=>'bubbler','bottle_refill'=>'bottle_refill',default=>match(true) {
             $get('man_made')==='water_tap'=>'spigot',
@@ -65,7 +65,7 @@ function llama_osm_fact_answers(array $tags,array $services): array {
         if ($get($tag)==='yes' || (ctype_digit($get($tag)) && (int)$get($tag)>0)) $connectors[]=$answer;
     }
     $add('ev_charging','general','service_ev_connectors',$connectors);
-    return llama_resource_experience_clean($answers,$services);
+    return $answers ? llama_resource_experience_clean($answers,$services) : [];
 }
 
 /** Map free/paid only for the described service, not unrelated attached services. */
