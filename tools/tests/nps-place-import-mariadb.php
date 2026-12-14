@@ -387,6 +387,21 @@ $geom=static fn($points)=>array_map(static fn($p)=>['lon'=>$p[0],'lat'=>$p[1]],$
 $element=['type'=>'way','id'=>12345,'tags'=>['tourism'=>'camp_site','name'=>'OSM Fixture Campground'],'geometry'=>$geom($ring)];
 $point=['name'=>'OSM Fixture Campground','latitude'=>37.01,'longitude'=>-107.0];
 $matched=llama_osm_boundary_match($point,['elements'=>[$element]]);
+$providerCalls=[];
+$failover=llama_osm_boundary_lookup($point,static function($url,$headers,$timeout) use (&$providerCalls,$element) {
+    $providerCalls[]=$url;
+    verify($timeout===12,'Each lookup has a bounded timeout');
+    return count($providerCalls)===1?['remark'=>'runtime error: timeout','elements'=>[]]:['elements'=>[$element]];
+});
+verify($failover===['elements'=>[$element]] && count($providerCalls)===2,'Incomplete primary response falls back to another Overpass server');
+verify(str_starts_with($providerCalls[0],'https://overpass-api.de/') && str_starts_with($providerCalls[1],'https://overpass.private.coffee/'),'Only fixed approved Overpass endpoints used');
+verify(parse_url($providerCalls[0],PHP_URL_QUERY)===parse_url($providerCalls[1],PHP_URL_QUERY),'Both providers receive identical geometry query');
+$emptyCalls=0;
+$empty=llama_osm_boundary_lookup($point,static function() use (&$emptyCalls) {++$emptyCalls;return ['elements'=>[]];});
+verify($empty===['elements'=>[]] && $emptyCalls===1,'Complete empty response does not trigger fallback');
+$failedCalls=0;
+$failed=llama_osm_boundary_lookup($point,static function() use (&$failedCalls) {++$failedCalls;return null;});
+verify($failed===null && $failedCalls===2,'Two failed requests stop without further retries');
 verify($matched['state']==='matched' && $matched['geometry']['coordinates'][0]===$ring,'Exact mapped boundary retained without loss');
 $outside=array_replace($point,['latitude'=>37.04]);
 verify(llama_osm_boundary_match($outside,['elements'=>[$element]])['state']==='matched','Unique local named boundary does not require Place pin containment');
