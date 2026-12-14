@@ -1010,6 +1010,7 @@ try {
                     $db,
                     $placeId
                 ),
+            'campsites' => llama_place_map_api_sites($db, $placeId),
         ]);
     }
 

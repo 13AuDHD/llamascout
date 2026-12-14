@@ -69,5 +69,58 @@
         if(before.length<2||after.length<2)return null;
         return [before,after];
     }
-    return {colors,status,label,split,closureActive,name,access,description};
+    /** Offset only the rendered edges in projected screen pixels.
+     * Saved coordinates always remain the actual road centerline.
+     * Bounded miters avoid spikes at sharp bends and switchbacks. */
+    function corridorEdges(points,gap){
+        const clean=[];
+        for(const p of points){
+            if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;
+            const previous=clean.at(-1);
+            if(!previous||Math.hypot(p.x-previous.x,p.y-previous.y)>1e-6)clean.push(p);
+        }
+        if(clean.length<2)return [[],[]];
+        const normals=clean.slice(1).map((p,i)=>{
+            const dx=p.x-clean[i].x,dy=p.y-clean[i].y,len=Math.hypot(dx,dy);
+            return {x:-dy/len,y:dx/len};
+        });
+        return [1,-1].map(side=>clean.flatMap((p,i)=>{
+            const a=normals[i-1]||normals[0],b=normals[i]||normals.at(-1);
+            const x=a.x+b.x,y=a.y+b.y,len=Math.hypot(x,y);
+            const offset=(n,d)=>({x:p.x+n.x*d*side,y:p.y+n.y*d*side});
+            if(len<1e-5)return [offset(a,gap),offset(b,gap)];
+            const n={x:x/len,y:y/len},dot=n.x*b.x+n.y*b.y;
+            if(dot<.5)return [offset(a,gap),offset(b,gap)];
+            return [offset(n,gap/dot)];
+        }));
+    }
+    /** Layered feathered edges leave the real basemap visible between them.
+     * A transparent center hit target preserves tap, popup and split behavior.
+     * Recalculate at the final zoom; remove listeners with the layer. */
+    function addCorridor(L,map,parent,coords,shown,selected=false){
+        const color=colors[shown]||colors.unknown;
+        const group=L.layerGroup();
+        const bands=[];
+        // Draw the softer outer bands first; no opaque fill or center stroke.
+        for(const [weight,opacity] of [[12,.10],[8,.22],[3.5,.88]]){
+            for(let side=0;side<2;side++){
+                const line=L.polyline([],{color,weight:weight+(selected?2:0),opacity:Math.min(1,opacity*(selected?1.25:1)),interactive:false,lineCap:'round',lineJoin:'round',smoothFactor:0});
+                group.addLayer(line);bands.push({line,side});
+            }
+        }
+        const hit=L.polyline(coords,{weight:selected?34:30,opacity:0,interactive:true,bubblingMouseEvents:false,lineCap:'round',lineJoin:'round',smoothFactor:0});
+        group.addLayer(hit);
+        const update=()=>{
+            const zoom=map.getZoom();
+            const gap=(zoom<12?6:8)+(selected?2:0);
+            const projected=coords.map(p=>map.project(L.latLng(p),zoom));
+            const edges=corridorEdges(projected,gap).map(edge=>edge.map(p=>map.unproject(L.point(p.x,p.y),zoom)));
+            for(const {line,side} of bands)line.setLatLngs(edges[side]);
+        };
+        group.on('add',()=>{update();map.on('zoomend',update);});
+        group.on('remove',()=>map.off('zoomend',update));
+        group.addTo(parent);
+        return hit;
+    }
+    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor};
 });
