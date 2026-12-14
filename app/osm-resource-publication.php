@@ -145,6 +145,7 @@ function llama_osm_publication_baseline(array $row): array
         'name'=>$row['name'],'latitude'=>(float)$row['latitude'],'longitude'=>(float)$row['longitude'],
         'snapshot_date'=>$row['snapshot_date'],'services'=>array_values($row['services']),
         'address_tags'=>llama_osm_address_tags($row['address_tags'] ?? []),
+        'source_tags'=>llama_osm_source_tags($row['address_tags'] ?? []),
     ];
 }
 
