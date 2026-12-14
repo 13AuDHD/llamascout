@@ -1260,6 +1260,8 @@ function llama_ridb_import_facility(
         }
 
         $mainDb->commit();
+        require_once __DIR__.'/osm-place-boundary.php';
+        $boundary=llama_osm_boundary_after_import($mainDb,$placeId,$userId,$created);
 
         llama_ridb_log_sync_run(
             $ridbDb,
@@ -1285,6 +1287,7 @@ function llama_ridb_import_facility(
             'place_id' => $placeId,
             'slug' => (string) ($placeStmt->fetchColumn() ?: ''),
             'created' => $created,
+            'osm_boundary' => $boundary,
             'campsites' => $siteCount,
             'review_sites' => count($review),
             'linked_source_records' => count($retained),
