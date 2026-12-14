@@ -94,6 +94,28 @@ function llama_osm_campground_catalog_import(PDO $db,$stream): int {
     }
 }
 
+/** The bounding box is only a prefilter. Require proximity to the actual
+ * outline or interior, so a diagonal or large polygon cannot win by its box. */
+function llama_osm_campground_catalog_near(array $element,array $centers): bool {
+    $geometry=$element['catalog_geometry'];
+    $polygons=$geometry['type']==='Polygon'?[$geometry['coordinates']]:$geometry['coordinates'];
+    foreach ($centers as [$lat,$lon]) {
+        $lat=(float)$lat;$lon=(float)$lon;$scale=111195.0*cos(deg2rad($lat));
+        foreach ($polygons as $polygon) {
+            $ring=$polygon[0];
+            if (llama_research_resource_strict_interior($ring,$lat,$lon)) return true;
+            for ($i=1;$i<count($ring);$i++) {
+                $ax=($ring[$i-1][0]-$lon)*$scale;$ay=($ring[$i-1][1]-$lat)*111195.0;
+                $bx=($ring[$i][0]-$lon)*$scale;$by=($ring[$i][1]-$lat)*111195.0;
+                $dx=$bx-$ax;$dy=$by-$ay;$den=$dx*$dx+$dy*$dy;
+                $t=$den>0?max(0,min(1,-($ax*$dx+$ay*$dy)/$den)):0;
+                if (hypot($ax+$t*$dx,$ay+$t*$dy)<=3000) return true;
+            }
+        }
+    }
+    return false;
+}
+
 /** Read only a bounded set of candidates around the Place and Site cluster.
  * Return null for unavailable/oversized data, not a partial candidate set. */
 function llama_osm_campground_catalog_lookup(PDO $db,array $centers): ?array {
@@ -107,15 +129,17 @@ function llama_osm_campground_catalog_lookup(PDO $db,array $centers): ?array {
         $clauses[]='(b.min_lat<=? AND b.max_lat>=? AND b.min_lon<=? AND b.max_lon>=?)';
         array_push($params,$lat+0.028,$lat-0.028,$lon+$dx,$lon-$dx);
     }
-    $q=$db->prepare('SELECT b.element_json,s.snapshot_date FROM osm_campground_boundaries b
+    $q=$db->prepare('SELECT CASE WHEN OCTET_LENGTH(b.element_json)<=131072 THEN b.element_json ELSE NULL END AS element_json,s.snapshot_date FROM osm_campground_boundaries b
         JOIN osm_campground_boundary_snapshots s ON s.region=b.region
         WHERE s.snapshot_date IS NOT NULL AND ('.implode(' OR ',$clauses).')
-        ORDER BY s.snapshot_date DESC,b.region,b.osm_type,b.osm_id LIMIT 1001');
+        ORDER BY s.snapshot_date DESC,b.region,b.osm_type,b.osm_id LIMIT 101');
     $q->execute($params);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
-    if (count($rows)>1000) return null;
+    if (count($rows)>100) return null;
     $out=[];$seen=[];
     foreach ($rows as $row) {
+        if ($row['element_json']===null) return null;
         $element=json_decode($row['element_json'],true,32,JSON_THROW_ON_ERROR);
+        if (!llama_osm_campground_catalog_near($element,$centers)) continue;
         $key=$element['type'].'/'.$element['id'];
         if (isset($seen[$key])) continue;
         $seen[$key]=true;$element['catalog_snapshot_date']=$row['snapshot_date'];
