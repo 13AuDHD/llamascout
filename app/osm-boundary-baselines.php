@@ -90,3 +90,73 @@ function llama_osm_boundary_baseline_review(PDO $db): array {
         ORDER BY f.id DESC");
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
+
+/** Explicit administrative statements of origin, not a license determination.
+ * Unknown is the default. Drawing by hand does not imply independent data. */
+function llama_boundary_origin_options(): array {
+    return [
+        'unknown'=>'Unknown / needs review',
+        'osm_traced'=>'Traced from OpenStreetMap',
+        'independent'=>'Independently mapped / field surveyed',
+        'other_source'=>'Other source / licensing review',
+        'mixed'=>'Mixed sources / licensing review',
+    ];
+}
+
+/** Return a bounded review page. Existing identified OSM imports use their
+ * own review workflow. The hash prevents classification of stale geometry. */
+function llama_boundary_origin_rows(PDO $db,string $filter='unknown',int $after=0): array {
+    if (!array_key_exists($filter,llama_boundary_origin_options()) && $filter!=='all') throw new InvalidArgumentException('Invalid origin filter.');
+    $meta="CASE WHEN JSON_VALID(f.metadata_json) THEN f.metadata_json ELSE '{}' END";
+    $origin="COALESCE(JSON_UNQUOTE(JSON_EXTRACT($meta,'$.boundary_origin.kind')),'unknown')";
+    $review="COALESCE(JSON_UNQUOTE(JSON_EXTRACT($meta,'$.boundary_origin.needs_review')),'false')";
+    $sql="SELECT f.id,f.place_id,p.name,f.label,$origin AS origin,$review AS needs_review,
+        SHA2(ST_AsWKB(f.geometry),256) AS geometry_hash
+        FROM place_map_features f JOIN places p ON p.id=f.place_id
+        WHERE f.feature_type='place_boundary' AND f.geometry_type='polygon' AND f.geometry IS NOT NULL AND f.is_active=1
+          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT($meta,'$.osm_source.provider')),'')<>'OpenStreetMap' AND f.id>?";
+    $params=[max(0,$after)];
+    if ($filter==='unknown') $sql.=" AND ($origin NOT IN ('osm_traced','independent','other_source','mixed') OR $review IN ('true','1'))";
+    elseif ($filter!=='all') {$sql.=" AND $origin=?";$params[]=$filter;}
+    $stmt=$db->prepare($sql.' ORDER BY f.id LIMIT 101');
+    $stmt->execute($params);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** Bulk classification writes metadata only. It neither exports geometry
+ * nor asserts source licensing. Never reclassify a verified OSM import. */
+function llama_boundary_origin_classify(PDO $db,array $tokens,string $kind,int $actor): int {
+    if ($actor<1||!array_key_exists($kind,llama_boundary_origin_options())) throw new InvalidArgumentException('Select a valid boundary origin.');
+    if (!$tokens||count($tokens)>100) throw new InvalidArgumentException('Select 1 to 100 boundaries.');
+    if ($db->inTransaction()) throw new LogicException('Origin review requires its own transaction.');
+    $selected=[];
+    foreach ($tokens as $token) {
+        if (!is_string($token)||!preg_match('/^([1-9][0-9]{0,18}):([a-f0-9]{64})$/D',$token,$m)) throw new InvalidArgumentException('Invalid boundary selection.');
+        if (isset($selected[(int)$m[1]])&&$selected[(int)$m[1]]!==$m[2]) throw new InvalidArgumentException('Conflicting boundary selection.');
+        $selected[(int)$m[1]]=$m[2];
+    }
+    ksort($selected,SORT_NUMERIC);
+    require_once __DIR__.'/admin-users.php';
+    $db->beginTransaction();
+    try {
+        $read=$db->prepare("SELECT metadata_json,SHA2(ST_AsWKB(geometry),256) AS geometry_hash FROM place_map_features
+            WHERE id=? AND feature_type='place_boundary' AND geometry_type='polygon' AND is_active=1 FOR UPDATE");
+        $write=$db->prepare('UPDATE place_map_features SET metadata_json=? WHERE id=?');
+        foreach ($selected as $id=>$hash) {
+            $read->execute([$id]);$row=$read->fetch(PDO::FETCH_ASSOC);$read->closeCursor();
+            if (!$row||$row['geometry_hash']!==$hash) throw new RuntimeException('A selected boundary changed. Reload and select it again.');
+            $meta=$row['metadata_json']===null||$row['metadata_json']===''?[]:json_decode($row['metadata_json'],true,32,JSON_THROW_ON_ERROR);
+            if (!is_array($meta)) throw new RuntimeException('Invalid existing source metadata.');
+            if (($meta['osm_source']['provider']??'')==='OpenStreetMap') throw new RuntimeException('Identified OSM imports must use Imported boundary sources.');
+            if ($kind==='unknown') unset($meta['boundary_origin']);
+            else $meta['boundary_origin']=['kind'=>$kind,'needs_review'=>false];
+            $write->execute([json_encode($meta,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),$id]);
+        }
+        admin_users_audit($db,$actor,null,'place.boundary_origin_reviewed','Recorded boundary origins; no geometry changed or exported.',
+            ['feature_ids'=>array_keys($selected),'origin'=>$kind]);
+        $db->commit();return count($selected);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
