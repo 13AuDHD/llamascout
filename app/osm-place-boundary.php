@@ -137,6 +137,54 @@ function llama_osm_boundary_match(array $place,array $response): array {
     if (!$matching) return ['state'=>'manual_required','reason'=>$siteConflicts?'site_conflict':($namedCandidates?'unsupported_geometry':'no_named_outline')];
     return reset($matching);
 }
+/** Only use an unnamed mapped campground as a live fallback when distinct
+ * saved Sites provide strong evidence. No name guessing, no alternate named
+ * property, no unsupported shape in the candidate set. */
+function llama_osm_boundary_unnamed_site_match(array $place,array $response): array {
+    $missing=['state'=>'manual_required','reason'=>'no_named_outline'];
+    if (!llama_osm_boundary_response_usable($response)) return $missing;
+    $sites=[];
+    foreach ($place['site_points']??[] as $site) {
+        if (!llama_resource_coordinates_valid($site['latitude']??null,$site['longitude']??null)) continue;
+        $lat=round((float)$site['latitude'],7);$lon=round((float)$site['longitude'],7);
+        $sites[sprintf('%.7F,%.7F',$lat,$lon)]=[$lat,$lon];
+    }
+    // Repeated pins and missing coordinates do not count as independent Sites.
+    if (count($sites)<3||count($sites)>5000) return $missing;
+    // Require some spatial spread; three slightly different copies of a pin
+    // at the same entrance are not meaningful campground coverage.
+    $lats=array_column($sites,0);$lons=array_column($sites,1);
+    if (hypot((max($lats)-min($lats))*111195,(max($lons)-min($lons))*111195*cos(deg2rad(reset($lats))))<30) return $missing;
+    if (count($response['elements'])>100) return $missing;
+    $matching=[];$seen=[];
+    foreach ($response['elements'] as $element) {
+        if (!in_array($element['tags']['tourism']??'',['camp_site','caravan_site'],true)) continue;
+        $type=$element['type']??'';$id=(string)($element['id']??'');
+        if (!in_array($type,['way','relation'],true)||!preg_match('/^[1-9][0-9]{0,18}$/D',$id)) continue;
+        $identity=$type.'/'.$id;
+        if (isset($seen[$identity])) continue;
+        $seen[$identity]=true;
+        $ring=llama_osm_boundary_ring($element);
+        // An unsupported campground outline may overlap the candidate. Do
+        // not discard it and declare the remaining polygon unambiguous.
+        if ($ring===null) return $missing;
+        $inside=0;
+        foreach ($sites as [$lat,$lon]) if (llama_research_resource_strict_interior($ring,$lat,$lon)) ++$inside;
+        if ($inside===0) continue;
+        // Any other mapped campground containing even one Site prevents an
+        // unnamed fallback; named but different campgrounds never qualify.
+        if ($inside!==count($sites)) return $missing;
+        foreach (['name','official_name','alt_name','short_name','loc_name','brand'] as $key)
+            if (trim((string)($element['tags'][$key]??''))!=='') return $missing;
+        $geometry=llama_place_map_feature_validate_polygon(['type'=>'Polygon','coordinates'=>[$ring]]);
+        $matching[$identity]=['state'=>'matched','identity'=>$identity,'geometry'=>$geometry,
+            'site_matches'=>$inside,'site_count'=>count($sites),'catalog_snapshot_date'=>null,
+            'source_record'=>llama_osm_boundary_source_record($element,$geometry),'match_method'=>'unnamed_site_cluster'];
+        if (count($matching)>1) return ['state'=>'ambiguous','reason'=>'multiple_matches'];
+    }
+    return $matching?reset($matching):$missing;
+}
+
 /** Search the existing local radius around the agency point and the median
  * Site point. A bad agency pin must not constrain the Site-based search. */
 function llama_osm_boundary_centers(array $place): array {
@@ -290,6 +338,11 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
                 $lookupOrigin='stored_source';
             } else {
                 $match=llama_osm_boundary_match($target,$response);
+                // Only a complete live response can establish the candidate
+                // set for an unnamed match. Partial historic caches cannot.
+                if (($match['reason']??'')==='no_named_outline') {
+                    $match=llama_osm_boundary_unnamed_site_match($target,$response);
+                }
             }
         }
         if ($match['state']!=='matched') return $match;
@@ -303,9 +356,9 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         $source['baseline_hash']=llama_osm_boundary_baseline_store($db,$match['source_record']);
         $id=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',(string)mb_substr($place['name'],0,120),$match['geometry'],0,'manual',null,['osm_source'=>$source]);
         admin_users_audit($db,$actor,null,'place.osm_boundary_imported','Imported mapped campground outline from OpenStreetMap; not a surveyed property line.',
-            ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin,'site_matches'=>$match['site_matches'],'site_count'=>$match['site_count']]);
+            ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin,'match_method'=>$match['match_method']??'name','site_matches'=>$match['site_matches'],'site_count'=>$match['site_count']]);
         $db->commit();
-        return ['state'=>'imported','feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin];
+        return ['state'=>'imported','feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin,'match_method'=>$match['match_method']??'name'];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'place.osm_boundary_import',['place_id'=>$placeId]);
