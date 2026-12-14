@@ -103,7 +103,7 @@ try {
 
     // Resume interrupted imports first. A cron run processes only one state.
     $browserReady = llama_osm_resource_browser_ready($db);
-    $where = $browserReady ? "status='queued' OR (status='importing' AND import_mode='local')" : "status IN ('queued','importing')";
+    $where = $browserReady ? "status='queued' OR (status='importing' AND import_mode IN ('local','full'))" : "status IN ('queued','importing')";
     $job = $db->query("SELECT * FROM osm_resource_import_jobs WHERE " . $where .
         " ORDER BY CASE WHEN status='importing' THEN 0 ELSE 1 END,updated_at,region LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: null;
     if (!$job) exit(0);
@@ -116,6 +116,8 @@ try {
     $snapshot = $directory . '/snapshot.ndjson';
     $boundarySnapshot = $directory . '/campground-boundaries.ndjson';
     $boundaryReady = llama_osm_campground_catalog_ready($db);
+    if (($job['import_mode']??'')==='full' && !$boundaryReady) throw new RuntimeException('Run the campground catalog SQL migration first.');
+    $boundaryResult=null;
     $raw = $directory . '/source.osm.pbf';
     $filtered = $directory . '/filtered.osm.pbf';
     $heartbeat = static function() use ($db,$job): void {
@@ -169,6 +171,7 @@ try {
             if ($stream===false) throw new RuntimeException('Cannot open campground snapshot.');
             try {
                 $boundaryCount=llama_osm_campground_catalog_import($db,$stream);
+                $boundaryResult='Campground catalog: '.number_format($boundaryCount).' polygons committed.';
                 fwrite(STDOUT,$region.': imported '.$boundaryCount." campground boundaries.\n");
             } finally { fclose($stream); }
         } catch (Throwable $e) {
@@ -179,6 +182,11 @@ try {
     osm_local_update($db,$job,'Importing directly into the database in paced batches');
     $result = llama_osm_local_import_snapshot($db,$job,$snapshot,(int)(llama_osm_resource_config()['max_state_rows'] ?? LLAMA_OSM_IMPORT_DEFAULT_MAX_ROWS));
     if ($result['status']!=='complete') throw new RuntimeException('Snapshot was not committed.');
+    if ($boundaryReady) {
+        $boundaryResult??='Campground catalog was not refreshed; previous polygons retained. See worker log or refresh state again.';
+        $db->prepare("UPDATE osm_resource_import_jobs SET message=? WHERE region=? AND batch_id=? AND status='complete'")
+            ->execute(['Resource snapshot complete. '.$boundaryResult,$region,$job['batch_id']]);
+    }
     osm_local_status($root,'ready','Finished ' . llama_osm_resource_states()[$region] . '.');
     fwrite(STDOUT,$region . ': imported ' . (int)$result['received_rows'] . " reference records.\n");
 } catch (Throwable $e) {

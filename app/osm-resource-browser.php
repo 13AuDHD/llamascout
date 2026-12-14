@@ -103,7 +103,7 @@ function llama_osm_browser_job(PDO $db,string $region=''): ?array
 {
     if ($region!=='' && !isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
     $stmt=$db->prepare("SELECT * FROM osm_resource_import_jobs
-        WHERE (status='queued' OR (status='importing' AND import_mode='browser'))"
+        WHERE ((status='queued' AND import_mode<>'full') OR (status='importing' AND import_mode='browser'))"
         .($region!==''?' AND region=?':'')."
         ORDER BY CASE WHEN status='importing' THEN 0 ELSE 1 END,updated_at,region LIMIT 1");
     $stmt->execute($region!==''?[$region]:[]);

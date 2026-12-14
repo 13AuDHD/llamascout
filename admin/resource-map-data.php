@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
 require_once dirname(__DIR__) . '/app/osm-resource-publication.php';
+require_once dirname(__DIR__) . '/app/osm-resource-local.php';
+require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
 
 $adminUser = moderation_require_admin();
 $adminPageTitle = 'Resources';
@@ -12,6 +14,10 @@ $db = db();
 $ready = llama_osm_resource_ready($db);
 $browserReady = $ready && llama_osm_resource_browser_ready($db);
 $autoRun = false;
+$catalogReady=llama_osm_campground_catalog_ready($db);
+$fullQueueReady=$ready && $catalogReady && llama_osm_resource_full_queue_ready($db);
+$catalogInventory=$catalogReady?llama_osm_campground_catalog_inventory($db):[];
+$fullWorkerStatus=llama_osm_local_worker_status();
 $publicationReady = $ready && llama_osm_publication_ready($db);
 $reviewReady=$publicationReady && llama_osm_publication_review_ready($db);
 $selectedRegions=(array)($_POST['regions'] ?? []);
@@ -30,7 +36,17 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             throw new InvalidArgumentException('Session expired. Reload this page.');
         }
         $action = (string)($_POST['action'] ?? '');
-        if ($action === 'preview_publication') {
+        if (in_array($action,['full_selected','full_missing'],true)) {
+            if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
+            $regions=$action==='full_missing'
+                ? array_keys(array_diff_key(llama_osm_resource_states(),$catalogInventory))
+                : (array)($_POST['regions']??[]);
+            if (!$regions && $action==='full_selected') throw new InvalidArgumentException('Select at least one state.');
+            $queued=$regions?llama_osm_resource_queue($db,$regions,false,true):[];
+            $notice=$queued?count($queued).' state(s) queued for the full server worker. Browser point imports will not consume these jobs.'
+                : 'No additional full states queued. Existing active jobs were left untouched.';
+            // No auto-run: a web request cannot start the full extractor.
+        } elseif ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
         } elseif ($action === 'decide_review') {
             if (!$reviewReady) throw new RuntimeException('Run 20261213_osm_review_archive.sql first.');
@@ -132,6 +148,7 @@ require __DIR__ . '/_header.php';
 <?php if ($error !== ''): ?><p class="admin-panel" role="alert"><?= $e($error) ?></p><?php endif; ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>State imports and refreshes</h2></div>
+        <a class="admin-button" href="#campground-boundaries">Campground boundaries</a>
         <a class="admin-button" href="/resource-enrichment.php">Resource Enrichment</a>
         <a class="admin-button" href="/resource-map-data.php">Refresh status</a>
     </header>
@@ -170,7 +187,7 @@ require __DIR__ . '/_header.php';
                             <td><?= $e($state['name']) ?></td>
                             <td><?= $e($snapshot['snapshot_date'] ?? 'Not imported') ?></td>
                             <td><?= number_format((int)($snapshot['service_rows'] ?? 0)) ?></td>
-                            <td data-osm-job-status><?= $e(ucfirst((string)($job['status'] ?? ($snapshot?'Imported':'Missing')))) ?>
+                            <td data-osm-job-status><?= $e(ucfirst((string)($job['status'] ?? ($snapshot?'Imported':'Missing'))).(($job['import_mode']??'')==='full'?' (full worker)':'')) ?>
                                 <?php if (!empty($job['message'])): ?><small><?= $e($job['message']) ?></small><?php endif; ?></td>
                             <td data-osm-received><?= $job ? number_format((int)$job['received_rows']) : '' ?></td>
                             <td><?= $e($job['updated_at'] ?? '') ?></td>
@@ -180,6 +197,52 @@ require __DIR__ . '/_header.php';
                 </table>
             </div>
         </form>
+    <?php endif; ?>
+</section>
+<section class="admin-panel" id="campground-boundaries">
+    <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>Campground boundaries</h2></div>
+        <a class="admin-button" href="/resource-map-data.php#campground-boundaries">Refresh status</a>
+    </header>
+    <?php if (!$catalogReady): ?>
+        <p>Run <code>20261213_osm_campground_boundaries.sql</code> to enable the campground reference catalog.</p>
+    <?php else: ?>
+        <?php $coverage=array_intersect_key($catalogInventory,llama_osm_resource_states()); ?>
+        <p><strong><?= number_format(count($coverage)) ?> of <?= count(llama_osm_resource_states()) ?> regions imported</strong> · <?= number_format(array_sum(array_column($coverage,'feature_count'))) ?> stored source outlines (state records; border features may occur twice).</p>
+        <p>These are source polygons available for local Place matching, not published Places. A completed point-only Resource import does not populate this catalog. Previously saved Place boundaries are never changed by a refresh.</p>
+        <?php if ($fullWorkerStatus): ?>
+            <p>Full worker last reported: <?= $e(ucfirst($fullWorkerStatus['state'])) ?> · <?= $e($fullWorkerStatus['message']) ?> (<?= $e($fullWorkerStatus['at']) ?>). This is a recorded status, not a live worker check.</p>
+        <?php else: ?>
+            <p>Full worker has not reported a status. Full imports require the server CLI worker; they cannot run in this browser. Queued jobs wait until that worker is configured.</p>
+        <?php endif; ?>
+        <?php if (!$fullQueueReady): ?><p>Run <code>20261213_osm_full_state_queue.sql</code> (and the existing Resource import migrations if missing) to enable full-state queue controls.</p><?php endif; ?>
+        <form method="post" action="/resource-map-data.php#campground-boundaries">
+            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+            <div class="admin-panel-header">
+                <button class="admin-button is-primary" name="action" value="full_selected" <?= $fullQueueReady?'':'disabled' ?>>Import / refresh selected states (full)</button>
+                <button class="admin-button" name="action" value="full_missing" <?= $fullQueueReady?'':'disabled' ?>>Queue all missing boundary states</button>
+            </div>
+            <p>Full imports refresh Resources and campground outlines from the same state download. The server processes one state at a time. Existing queued/importing states are not restarted.</p>
+            <div class="admin-table-wrap"><table class="admin-table">
+                <thead><tr><th>Select</th><th>State</th><th>Boundary snapshot</th><th>Stored outlines</th><th>Full job status</th></tr></thead>
+                <tbody><?php foreach (llama_osm_resource_states() as $slug=>$name):
+                    $snapshot=$catalogInventory[$slug]??null;$job=$inventory[$slug]['job']??null;
+                    $isFull=($job['import_mode']??'')==='full';
+                ?>
+                    <tr>
+                        <td><input type="checkbox" name="regions[]" value="<?= $e($slug) ?>" aria-label="Select <?= $e($name) ?> for full import"></td>
+                        <td><?= $e($name) ?></td>
+                        <td><?= $e($snapshot['snapshot_date']??'Not imported') ?></td>
+                        <td><?= $snapshot?number_format((int)$snapshot['feature_count']):'—' ?></td>
+                        <td><?php if ($isFull): ?>
+                            <?= $e(ucfirst((string)$job['status'])) ?>
+                            <?php if (!empty($job['message'])): ?><small><?= $e($job['message']) ?></small><?php endif; ?>
+                        <?php elseif (in_array($job['status']??'',['queued','importing'],true)): ?>Other state import active
+                        <?php else: ?>Not queued<?php endif; ?></td>
+                    </tr>
+                <?php endforeach; ?></tbody>
+            </table></div>
+        </form>
+        <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>
