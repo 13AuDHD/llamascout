@@ -141,3 +141,9 @@ assert.match(partialState,/if \(Array\.isArray\(data\.features\)\) features = da
 const areaDelete=endpoint.slice(endpoint.indexOf("if ($action === 'delete')"),endpoint.indexOf("if ($action !== 'save')"));
 assert.match(areaDelete,/'campsites' => llama_place_map_api_sites\(\$db, \$placeId\)/);
 console.log('PASS: partial map mutations preserve the Site inventory and refresh associations');
+
+assert.match(page,/data-site-rename-save disabled>Save Site name/);
+assert.match(editor,/action:'rename_site'/);
+assert.match(endpoint,/if \(\$action === 'rename_site'\)/);
+assert.match(endpoint,/llama_place_campsite_rename\(\$db,\$placeId/);
+console.log('PASS: Site rename is independent of GPS and deletion');

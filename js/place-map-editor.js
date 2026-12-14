@@ -1033,6 +1033,19 @@
         && Number.isFinite(Number(site.longitude))
         && !(Number(site.latitude) === 0 && Number(site.longitude) === 0);
 
+    const renameControls=editor.querySelector('[data-site-rename-controls]');
+    const renameCode=editor.querySelector('[data-site-rename-code]');
+    const renameSave=editor.querySelector('[data-site-rename-save]');
+    let renamingSite=false;
+    const syncRenameButton=()=>{
+        const site=currentSite();
+        if(!renameControls||!renameSave)return;
+        renameControls.hidden=!(editorMode==='site'&&canDeleteSite&&site);
+        const changed=site&&(String(siteName?.value||'').trim()!==String(site.site_name||'')||String(renameCode?.value||'').trim()!==String(site.site_code||''));
+        renameSave.disabled=renamingSite||!!sitePreviewMarker||!changed||!(siteName?.value.trim()||renameCode?.value.trim());
+    };
+    siteName?.addEventListener('input',syncRenameButton);
+    renameCode?.addEventListener('input',syncRenameButton);
     const removeSiteOutlineButton=editor.querySelector('[data-remove-site-outline]');
     let removingSiteOutline=false;
     const syncSiteOutlineButton=()=>{
@@ -1044,6 +1057,7 @@
     };
     const syncDeleteSiteButton = () => {
         syncSiteOutlineButton();
+        syncRenameButton();
         if (!deleteSiteButton) return;
         deleteSiteButton.hidden = !(
             editorMode === 'site'
@@ -1159,15 +1173,15 @@
                     === 'new';
 
             if (siteNameField) {
-                siteNameField.hidden =
-                    !creating;
+                siteNameField.hidden = !creating&&!canDeleteSite;
             }
 
             if (siteName) {
-                siteName.disabled =
-                    !creating;
+                siteName.disabled = !creating&&!canDeleteSite;
+                siteName.value = creating?'':String(currentSite()?.site_name||'');
             }
 
+            if(renameCode)renameCode.value=creating?'':String(currentSite()?.site_code||'');
             clearSitePreview();
 
             if (creating) {
@@ -2770,6 +2784,26 @@
                 );
             }
         };
+
+    renameSave?.addEventListener('click',async()=>{
+        const site=currentSite();
+        if(!site||!canDeleteSite||renamingSite||sitePreviewMarker)return;
+        const name=String(siteName?.value||'').trim(),code=String(renameCode?.value||'').trim();
+        if(!name&&!code)return;
+        renamingSite=true;syncRenameButton();
+        try{
+            const data=await request({action:'rename_site',site_id:Number(site.id),site_name:name,site_code:code});
+            applyApiState(data);
+            // Refresh the renamed option without discarding another Site's draft.
+            const saved=campsites.find(row=>Number(row.id)===Number(site.id));
+            const option=Array.from(siteTarget?.options||[]).find(row=>Number(row.value)===Number(site.id));
+            if(option&&saved)option.textContent=String(saved.display_name||saved.site_code||saved.site_name||'Site '+saved.id);
+            if(editorMode==='site'&&Number(currentSite()?.id)===Number(site.id)&&!sitePreviewMarker&&String(siteName?.value||'').trim()===name&&String(renameCode?.value||'').trim()===code)syncSiteOptions(site.id);
+            renderExistingLayers();
+            setStatus('Site name saved.');
+        }catch(error){setStatus(error.message||'Could not save Site name.',true);}
+        finally{renamingSite=false;syncRenameButton();}
+    });
 
     const removeSiteOutline=async()=>{
         const site=currentSite();
