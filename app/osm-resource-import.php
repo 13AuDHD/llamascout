@@ -92,25 +92,37 @@ function llama_osm_resource_inventory(PDO $db): array
     return $states;
 }
 
-function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false): array
+/** Full jobs must remain reserved for the geometry-capable CLI worker. */
+function llama_osm_resource_full_queue_ready(PDO $db): bool
 {
+    if (!llama_osm_resource_browser_ready($db)) return false;
+    $column=$db->query("SHOW COLUMNS FROM osm_resource_import_jobs LIKE 'import_mode'")->fetch(PDO::FETCH_ASSOC);
+    return is_array($column) && str_contains((string)($column['Type']??''),"'full'");
+}
+
+function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false, bool $full = false): array
+{
+    if ($full && !llama_osm_resource_full_queue_ready($db)) throw new RuntimeException('Run the full state queue migration first.');
     $regions = llama_osm_resource_validate_regions($regions);
     $batch = bin2hex(random_bytes(16));
     $queued = [];
     $db->beginTransaction();
     try {
-        $read = $db->prepare('SELECT status FROM osm_resource_import_jobs WHERE region=? FOR UPDATE');
         $browserReady = llama_osm_resource_browser_ready($db);
-        $reset = $browserReady ? ",import_mode='local',source_bytes=0,source_offset=0,source_row_offset=0,source_validator=NULL" : '';
-        $message = $browserReady ? 'Queued; ready to process from Admin' : 'Waiting for local import worker';
-        $write = $db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status,message)
-            VALUES (?,?,'queued',?)
+        $read = $db->prepare('SELECT status'.($browserReady?',import_mode':'').' FROM osm_resource_import_jobs WHERE region=? FOR UPDATE');
+        $reset = $browserReady ? ",import_mode=VALUES(import_mode),source_bytes=0,source_offset=0,source_row_offset=0,source_validator=NULL" : '';
+        $mode=$full?'full':'local';
+        $message=$full?'Queued for full worker (Resources and campground polygons)':($browserReady?'Queued; ready to process from Admin':'Waiting for local import worker');
+        $write = $db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status,message".($browserReady?',import_mode':'').")
+            VALUES (?,?,'queued',?".($browserReady?',?':'').")
             ON DUPLICATE KEY UPDATE batch_id=VALUES(batch_id),status='queued',snapshot_date=NULL,
             expected_rows=0,received_rows=0,next_chunk=0,message=VALUES(message),updated_at=UTC_TIMESTAMP()" . $reset);
         foreach ($regions as $region) {
-            $read->execute([$region]);
-            if (!$restart && in_array($read->fetchColumn(),['queued','importing'],true)) continue;
-            $write->execute([$region,$batch,$message]);
+            $read->execute([$region]);$current=$read->fetch(PDO::FETCH_ASSOC);
+            if ($current && in_array($current['status'],['queued','importing'],true)) {
+                if (!$restart || (!$full && ($current['import_mode']??'')==='full')) continue;
+            }
+            $write->execute($browserReady?[$region,$batch,$message,$mode]:[$region,$batch,$message]);
             $queued[] = $region;
         }
         $db->commit();
