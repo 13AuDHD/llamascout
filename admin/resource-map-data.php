@@ -304,7 +304,7 @@ require __DIR__ . '/_header.php';
         <button class="admin-button" type="submit">Filter</button>
     </form>
     <?php if ($originRows): ?>
-        <form method="post" action="/resource-map-data.php#boundary-origin-review">
+        <form method="post" action="/resource-map-data.php#boundary-origin-review" data-boundary-origin-form>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <div class="admin-panel-header">
                 <label>Selected boundaries came from <select name="boundary_origin" required>
@@ -314,7 +314,7 @@ require __DIR__ . '/_header.php';
                 <button class="admin-button is-primary" name="action" value="classify_boundary_origin">Save selected origins</button>
             </div>
             <div class="admin-table-wrap"><table class="admin-table">
-                <thead><tr><th>Select</th><th>Place</th><th>Boundary</th><th>Recorded origin</th></tr></thead>
+                <thead><tr><th><input type="checkbox" data-boundary-origin-all aria-label="Select all displayed boundaries"> Select</th><th>Place</th><th>Boundary</th><th>Recorded origin</th></tr></thead>
                 <tbody><?php foreach ($originRows as $row): ?>
                     <tr>
                         <td><input type="checkbox" name="boundary_tokens[]" value="<?= $e($row['id'].':'.$row['geometry_hash']) ?>" aria-label="Select boundary for <?= $e($row['name']) ?>"></td>
@@ -463,6 +463,6 @@ require __DIR__ . '/_header.php';
 <script src="/js/admin-osm-resource-import.js?v=20261127-2" defer></script>
 <?php endif; ?>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-review" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261213-boundary-origin" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
