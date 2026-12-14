@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+// All provider responses in this disposable integration suite are fixtures.
+define('LLAMA_OSM_PLACE_LOOKUP_OFFLINE',true);
 require_once dirname(__DIR__,2).'/app/nps-place-import.php';
 $dsn=(string)getenv('LLAMA_NPS_IMPORT_TEST_DSN');
 if (!str_contains($dsn,'dbname=llama_nps_import_test')) throw new RuntimeException('Dedicated test database required.');
@@ -377,6 +379,53 @@ try {llama_public_lands_publish($db,$db,'22222222-2222-3333-4444-555555555555',1
 catch (RuntimeException $e) {$held=str_contains($e->getMessage(),'geometry review');}
 verify($held && llama_nps_import_existing_link($db,'blm','22222222-2222-3333-4444-555555555555')===null,'Unsupported boundary request rolls back entire publication');
 echo "PASS: BLM camping catalog, canonical boundary, complex geometry protection\n";
+
+// Exact OSM geometry, source attribution, and protection of existing hand-drawn boundaries.
+require_once dirname(__DIR__,2).'/app/osm-place-boundary.php';
+$ring=[[-107.01,37.0],[-106.99,37.0],[-106.99,37.02],[-107.01,37.02],[-107.01,37.0]];
+$geom=static fn($points)=>array_map(static fn($p)=>['lon'=>$p[0],'lat'=>$p[1]],$points);
+$element=['type'=>'way','id'=>12345,'tags'=>['tourism'=>'camp_site','name'=>'OSM Fixture Campground'],'geometry'=>$geom($ring)];
+$point=['name'=>'OSM Fixture Campground','latitude'=>37.01,'longitude'=>-107.0];
+$matched=llama_osm_boundary_match($point,['elements'=>[$element]]);
+verify($matched['state']==='matched' && $matched['geometry']['coordinates'][0]===$ring,'Exact mapped boundary retained without loss');
+$outside=array_replace($point,['latitude'=>37.04]);
+verify(llama_osm_boundary_match($outside,['elements'=>[$element]])['state']==='manual_required','Nearby but outside campground not selected');
+$wrong=$element;$wrong['tags']['name']='Another Campground';
+verify(llama_osm_boundary_match($point,['elements'=>[$wrong]])['state']==='manual_required','Different name not guessed');
+$duplicate=$element;$duplicate['id']=12346;
+verify(llama_osm_boundary_match($point,['elements'=>[$element,$duplicate]])['state']==='ambiguous','Multiple containing matches not guessed');
+$open=$element;array_pop($open['geometry']);
+verify(llama_osm_boundary_ring($open)===null,'Open way not artificially closed');
+$cross=$element;$cross['geometry']=$geom([$ring[0],$ring[2],$ring[1],$ring[3],$ring[0]]);
+verify(llama_osm_boundary_ring($cross)===null,'Self-intersection rejected');
+$relation=['type'=>'relation','id'=>999,'tags'=>['tourism'=>'camp_site','name'=>$point['name'],'type'=>'multipolygon'],'members'=>[
+    ['type'=>'way','role'=>'outer','geometry'=>$geom(array_slice($ring,0,3))],
+    ['type'=>'way','role'=>'outer','geometry'=>$geom(array_reverse(array_slice($ring,2)))],
+]];
+verify(llama_osm_boundary_ring($relation)===$ring,'Outer member ways joined in correct direction without simplification');
+$relation['members'][]=['type'=>'way','role'=>'inner','geometry'=>$geom($ring)];
+verify(llama_osm_boundary_ring($relation)===null,'Inner ring cannot be dropped to fit existing editor');
+$db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES ('osm-boundary-fixture','OSM Fixture Campground','developed-campground','active',37.01,-107)");
+$boundaryPlace=(int)$db->lastInsertId();
+$lookupCalls=0;
+$lookup=static function($place) use (&$lookupCalls,$element) {++$lookupCalls;return ['elements'=>[$element]];};
+$skipped=llama_osm_boundary_after_import($db,$boundaryPlace,1,false,$lookup);
+verify($skipped['state']==='existing_place' && $lookupCalls===0,'Existing Places are not looked up');
+$saved=llama_osm_boundary_after_import($db,$boundaryPlace,1,true,$lookup);
+verify($saved['state']==='imported' && $lookupCalls===1,'New Place imports polygon through canonical map writer');
+$feature=$db->query('SELECT metadata_json,ST_AsGeoJSON(geometry,7) AS shape FROM place_map_features WHERE id='.(int)$saved['feature_id'])->fetch(PDO::FETCH_ASSOC);
+verify(json_decode($feature['metadata_json'],true)['osm_source']['identity']==='way/12345','OSM source persisted');
+verify(json_decode($feature['shape'],true)['coordinates'][0]==$ring,'Exact geographic coordinates actually saved');
+$before=$db->query('SELECT ST_AsText(geometry) FROM place_map_features WHERE id='.(int)$saved['feature_id'])->fetchColumn();
+$again=llama_osm_boundary_after_import($db,$boundaryPlace,1,true,$lookup);
+verify($again['state']==='existing_boundary' && $lookupCalls===1,'Existing boundary protected even if called again as new');
+verify($before===$db->query('SELECT ST_AsText(geometry) FROM place_map_features WHERE id='.(int)$saved['feature_id'])->fetchColumn(),'Saved boundary unchanged');
+$handDrawn=llama_osm_boundary_after_import($db,(int)$blmResult['place_id'],1,true,$lookup);
+verify($handDrawn['state']==='existing_boundary' && $lookupCalls===1,'Previously saved non-OSM boundary never replaced');
+$db->exec('DELETE FROM place_map_features WHERE place_id='.$boundaryPlace);
+$db->exec('DELETE FROM places WHERE id='.$boundaryPlace);
+echo "PASS: automatic OSM campground polygon, source metadata, unsupported geometry and existing-boundary protection\n";
+
 
 
 // LTVA gateway fallback uses cached recreation areas, not facility IDs.
