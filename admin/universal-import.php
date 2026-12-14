@@ -38,6 +38,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
                 ($_POST['focus_confirm']??'')==='1',($_POST['focus_distinct']??'')==='1');
             $focusDestination=$focusResult['place_id'];
             $notice=($focusResult['created']?'Place created. ':'Place updated. ').$focusResult['place_answers'].' Place answers, '.$focusResult['sites'].' new Sites and '.$focusResult['site_answers'].' Site answers saved.';
+            if (!empty($focusResult['osm_boundary'])) $notice.=' '.llama_osm_boundary_message($focusResult['osm_boundary']);
             $workspace['focus_name']=$focusName;$_SESSION['universal_import_workspace']=$workspace;
         } elseif ($action==='remove_source' || $action==='clear_workspace') {
             if ($action==='clear_workspace') $workspace=['actor'=>$actor,'sources'=>[]];
@@ -82,6 +83,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
                 $createdPlaceId=$result['place_id'];
                 $notice=$result['created']?'Reviewed Place created. Continue with its Site inventory and approved answers.':'Source already linked. No duplicate Place created.';
             }
+            if ($action==='publish_place' && !empty($result['osm_boundary'])) $notice.=' '.llama_osm_boundary_message($result['osm_boundary']);
             $placePlan=llama_import_place_preview($database,$workspace,$ref,$type,$officialUrl);
         } elseif (in_array($action,['preview_bulk','publish_bulk'],true)) {
             $placeId=filter_var($_POST['bulk_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
