@@ -1,4 +1,4 @@
--- Separate ODbL source reference catalog; never updates published Place geometry.
+-- Separate ODbL source reference catalog. Never updates published Place geometry.
 CREATE TABLE IF NOT EXISTS osm_campground_boundary_snapshots (
     region VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     snapshot_date DATE NULL,
