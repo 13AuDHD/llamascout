@@ -299,13 +299,13 @@
         image.alt = '';
         image.loading = 'lazy';
         image.decoding = 'async';
-        image.width = 64;
-        image.height = 64;
+        image.addEventListener('load', () => {
+            button.classList.add('has-site-photo');
+        }, { once: true });
         image.addEventListener('error', () => {
             image.remove();
             button.classList.remove('has-site-photo');
         }, { once: true });
-        button.classList.add('has-site-photo');
         button.appendChild(image);
         image.src = url.href;
     };

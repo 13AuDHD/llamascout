@@ -229,7 +229,7 @@ jobs:
           node --check js/admin/place-report-photos.js
           node --check js/photo-gallery-editor.js
           node --check js/admin/resources.js
-      - name: Verify Site card hero thumbnails
+      - name: Verify Site card hero backgrounds
         run: node tools/tests/place-map-site-labels.cjs
 
       - name: Run V3 reporting smoke tests

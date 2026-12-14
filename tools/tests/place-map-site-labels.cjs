@@ -57,9 +57,14 @@ addPhoto(button,'//other.example/photo.jpg');assert.equal(button.photo,undefined
 addPhoto(button,'/uploads/site-hero.jpg');
 assert.equal(button.photo.src,'https://llamascout.com/uploads/site-hero.jpg');
 assert.equal(button.photo.loading,'lazy');
-assert.equal(button.photo.width,64);
+assert.equal(button.photo.width,undefined);
+assert.ok(!classes.has('has-site-photo'),'Keep the original theme until the image loads');
+button.photo.load();
 assert.ok(classes.has('has-site-photo'));
 button.photo.error();assert.ok(button.photo.removed);assert.ok(!classes.has('has-site-photo'));
-assert.match(cardCss,/grid-template-columns: minmax\(0, 1fr\) 64px/);
-assert.match(cardCss,/object-fit: cover/);
-console.log('PASS: Site card hero uses shared authorized image, lazy loading and broken-image fallback');
+const heroCss = cardCss.slice(cardCss.indexOf('/* The hero is a decorative background'));
+assert.match(heroCss,/\.place-campsite-row-photo\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*width: 100%;[^}]*height: 100%;[^}]*object-fit: cover/);
+assert.match(heroCss,/\.has-site-photo::before\s*\{[^}]*linear-gradient[^}]*z-index: 1/);
+assert.match(heroCss,/> :not\(\.place-campsite-row-photo\)\s*\{[^}]*z-index: 2/);
+assert.doesNotMatch(heroCss,/grid-template-columns|flex-basis|min-width|column-gap/,'Photo does not change card layout');
+console.log('PASS: full-card hero background, unchanged grid, readable overlay and broken-image fallback');

@@ -418,22 +418,42 @@ button.place-campsite-row[data-campsite-id] {
     .site-stay-estimate-fields { grid-template-columns:minmax(0,1fr); }
 }
 
-/* Keep the existing card widths and all status information. Only Sites
-   with a real hero get a small thumbnail; no placeholder is necessary. */
+/* The hero is a decorative background, never a second grid column.
+   All original rows, sizing, selection borders and controls remain intact. */
+button.place-campsite-row[data-campsite-id] {
+    position: relative;
+    isolation: isolate;
+}
+button.place-campsite-row[data-campsite-id] > .place-campsite-row-photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 0;
+}
 button.place-campsite-row[data-campsite-id].has-site-photo {
-    grid-template-columns: minmax(0, 1fr) 64px;
-    column-gap: 9px;
+    --text: #fff;
+    --text-muted: #e5e5e5;
+    --background: #202020;
+    color: var(--text);
+}
+button.place-campsite-row[data-campsite-id].has-site-photo > .place-campsite-row-photo {
+    opacity: 1;
+}
+button.place-campsite-row[data-campsite-id].has-site-photo::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(to top, rgba(0,0,0,.76), rgba(0,0,0,.55));
+    pointer-events: none;
+    z-index: 1;
 }
 button.place-campsite-row[data-campsite-id].has-site-photo > :not(.place-campsite-row-photo) {
-    grid-column: 1;
-}
-.place-campsite-row-photo {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-    align-self: center;
-    width: 64px;
-    height: 64px;
-    object-fit: cover;
-    border-radius: 7px;
-    display: block;
+    position: relative;
+    z-index: 2;
 }
