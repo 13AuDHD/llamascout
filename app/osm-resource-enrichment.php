@@ -14,13 +14,7 @@ function llama_enrichment_ready(PDO $db): bool {
 
 /** Only business/location attributes; no contributor information or arbitrary tags. */
 function llama_enrichment_tags(array $tags): array {
-    $allowed=['name','brand','operator','addr:housenumber','addr:street','addr:full','addr:city','addr:town','addr:village','addr:municipality','addr:hamlet','addr:postcode','addr:state','addr:country','addr:county','contact:phone','phone','contact:website','website','opening_hours','fee','access','wheelchair','description','drinking_water','toilets','shower','sanitary_dump_station','fuel:propane','propane','self_service','payment:cash','payment:credit_cards','payment:debit_cards','disused','abandoned','construction','demolished','tourism','amenity','highway','motor_vehicle'];
-    $result=[];
-    foreach ($allowed as $key) {
-        $value=$tags[$key] ?? '';
-        if (is_string($value) && trim($value)!=='') $result[$key]=mb_substr(trim($value),0,2000);
-    }
-    return $result;
+    return llama_osm_source_tags($tags);
 }
 
 function llama_enrichment_decode_tags(string $keys,string $vals,array $strings): array {
