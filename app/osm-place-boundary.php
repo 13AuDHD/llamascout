@@ -371,6 +371,7 @@ function llama_osm_boundary_message(array $result): string {
     return match($result['state'] ?? '') {
         'imported'=>'Campground boundary imported from OpenStreetMap.',
         'existing_boundary'=>'Existing boundary preserved.',
+        'deferred_pair'=>'Boundary lookup deferred until both RIDB records finish importing.',
         'manual_required','ambiguous','place_changed'=>'No unambiguous supported OSM boundary; draw it manually if needed.',
         'unavailable'=>($result['reason']??'')==='baseline_schema_missing'?'Run the OSM boundary source baseline SQL migration; Place saved.':'OSM boundary lookup unavailable; Place saved.',
         default=>'',

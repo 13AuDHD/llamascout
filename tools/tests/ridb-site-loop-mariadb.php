@@ -550,3 +550,17 @@ llama_ridb_complete_site_metadata($db,$id,'1006026301',$raw);
 $loaded=llama_place_campsite($db,9,$id);
 check(count(array_filter($loaded['features'],static fn($f)=>$f['feature_key']==='permitted_equipment'))===5,'Supplemental metadata does not duplicate equipment');
 echo "Normal RIDB Site amenity and equipment database round-trip regression passed\n";
+
+// Check the paired-import orchestration contract; full boundary geometry and
+// no-overwrite behavior are exercised by the NPS MariaDB integration suite.
+$importSource=file_get_contents(__DIR__.'/../../app/ridb-import.php');
+$controllerSource=file_get_contents(__DIR__.'/../../admin/ridb-import.php');
+check((new ReflectionFunction('llama_ridb_import_facility'))->getParameters()[4]->getDefaultValue()===false,'Single-facility import still attempts its boundary normally');
+check(str_contains($importSource,'$created && $deferBoundary')&&str_contains($importSource,"['state'=>'deferred_pair']"),'Only new paired imports defer the lookup');
+check(str_contains($controllerSource,'deferBoundary: $pair !== null'),'Paired controller opts into deferral');
+$pairStart=strpos($controllerSource,'$linked = llama_ridb_pair_finish_import(');
+check($pairStart!==false,'Paired import links the secondary source');
+$boundaryStart=strpos($controllerSource,'$boundary=llama_osm_boundary_after_import(', $pairStart);
+$pairCatch=strpos($controllerSource,'} catch (Throwable $linkError)', $pairStart);
+check($boundaryStart!==false&&$pairCatch!==false&&$pairStart<$boundaryStart&&$boundaryStart<$pairCatch,'Boundary is attempted only after successful paired linking');
+echo "Paired RIDB boundary timing contract passed\n";

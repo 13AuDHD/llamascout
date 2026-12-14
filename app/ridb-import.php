@@ -1082,7 +1082,8 @@ function llama_ridb_import_facility(
     PDO $mainDb,
     PDO $ridbDb,
     int $userId,
-    string $facilityId
+    string $facilityId,
+    bool $deferBoundary = false
 ): array {
     if ($userId < 1) {
         throw new InvalidArgumentException(
@@ -1261,7 +1262,10 @@ function llama_ridb_import_facility(
 
         $mainDb->commit();
         require_once __DIR__.'/osm-place-boundary.php';
-        $boundary=llama_osm_boundary_after_import($mainDb,$placeId,$userId,$created);
+        // Paired imports must wait for the secondary record's committed Sites.
+        $boundary=$created && $deferBoundary
+            ? ['state'=>'deferred_pair']
+            : llama_osm_boundary_after_import($mainDb,$placeId,$userId,$created);
 
         llama_ridb_log_sync_run(
             $ridbDb,
