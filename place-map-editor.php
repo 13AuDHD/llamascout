@@ -133,6 +133,9 @@ require __DIR__ . '/partials/header.php';
                 <button type="button" data-place-pin-save hidden disabled>Save Place pin</button>
                 <button type="button" data-place-pin-cancel hidden>Cancel</button>
             <?php endif; ?>
+            <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
+                <button type="button" data-import-osm-boundary hidden disabled>Import OSM Boundary</button>
+            <?php endif; ?>
             <button type="button" data-start-drawing>Draw boundary</button>
             <button type="button" data-finish-drawing disabled>Finish</button>
             <button type="button" data-undo-point disabled>Undo</button>
