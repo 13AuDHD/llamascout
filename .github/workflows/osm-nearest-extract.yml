@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'app/osm-resource-extract.py'
+      - 'app/osm-campground-extract.py'
       - 'tools/extract-osm-nearest.py'
       - 'tools/osm-nearest-to-sql.py'
       - 'tools/tests/osm-nearest-extraction.py'
