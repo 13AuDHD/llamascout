@@ -10,6 +10,12 @@ $place=$slug!==''?place_member_by_slug($slug):null;
 if (!$place||($place['type']??'')!=='dispersed-camping'||!is_numeric($place['latitude']??null)||!is_numeric($place['longitude']??null)) {http_response_code(404);exit('A dispersed camping Place with coordinates is required.');}
 $db=db();$placeId=(int)$place['id'];$ready=llama_dispersed_road_ready($db);
 $record=llama_dispersed_road_read($db,$placeId);$error='';
+$today=llama_closure_local_today((string)($place['state']??''));
+$placeClosed=false;
+try {
+    require_once __DIR__.'/app/closure-map-status.php';
+    $placeClosed=!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
+} catch (Throwable $e) {llama_log_caught_exception($e,'place.road.closure_context',['place_id'=>$placeId]);}
 $return='/place-map-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
 $action='/place-road-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
 if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
@@ -50,7 +56,7 @@ require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&($_POST['action']??'')!=='import_road'?'1':'0' ?>">
-    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green means reported camping on mapped USFS or BLM land, not verified legal permission.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
+    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: reported open camping. Red: closed. Grey: do not camp here or camping unverified.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
     <?php if (!$record['sections'] && $record['revision']===hash('sha256','[]')): ?>
@@ -64,6 +70,7 @@ require __DIR__.'/partials/header.php';
         <button type="button" data-road-finish disabled>Finish section</button>
         <button type="button" data-road-undo disabled>Undo point</button>
         <button type="button" data-road-cancel disabled>Cancel drawing</button>
+        <button type="button" data-road-split-cancel hidden>Cancel split</button>
         <button type="button" data-road-find data-road-provider="usfs">Find USFS roads</button>
         <button type="button" data-road-find data-road-provider="blm">Find BLM roads</button>
         <button type="button" data-road-clear-candidates>Clear reference roads</button>
@@ -75,14 +82,15 @@ require __DIR__.'/partials/header.php';
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
         <input type="hidden" name="sections" value="">
         <div data-road-sections></div>
-        <p>On save, the system checks surface-management boundaries and splits the road at changes. Green means reported camping on mapped USFS or BLM land, not legal permission. Private/unknown land is excluded; missing or conflicting map evidence stays unverified.</p>
+        <p>On save, the system checks surface-management boundaries and splits the road at changes. Select a section and use Split here to mark where camping starts or ends. Set a closure for just the affected section. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped USFS or BLM land, not a legal determination.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
-    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/js/dispersed-road-state.js?v=<?= (int)filemtime(__DIR__.'/js/dispersed-road-state.js') ?>"></script>
 <script src="/js/place-road-editor.js?v=<?= (int)filemtime(__DIR__.'/js/place-road-editor.js') ?>"></script>
 <?php endif; ?>
 <?php require __DIR__.'/partials/footer.php'; ?>

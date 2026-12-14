@@ -1,10 +1,11 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/operating-closures.php';
 
 /** A road is a set of open LineStrings, not a filled campground polygon.
  * These statuses describe observations, not a legal access determination. */
 function llama_dispersed_road_statuses(): array {
-    return ['unknown'=>'Camping not verified','scouted'=>'Reported camping section','excluded'=>'Do not camp here'];
+    return ['unknown'=>'Camping not verified','scouted'=>'Reported open camping','excluded'=>'Not a camping section'];
 }
 
 function llama_dispersed_road_validate(array $sections): array {
@@ -29,6 +30,19 @@ function llama_dispersed_road_validate(array $sections): array {
         if (strlen($roadId)>100||strlen($roadName)>200) throw new InvalidArgumentException('Road source label is too long.');
         $clean[]=['status'=>$section['status'],'geometry'=>['type'=>'LineString','coordinates'=>$points],
             'source'=>$source,'road_id'=>$source!=='manual'?$roadId:'','road_name'=>$source!=='manual'?$roadName:''];
+        // Keep baseline camping eligibility separate from operating closures.
+        // The existing Place closure calendar uses the same date semantics.
+        if (isset($section['closure'])) {
+            $closure=$section['closure'];
+            if (!is_array($closure)||!in_array($closure['status']??null,['temporary','seasonal','permanent'],true)) throw new InvalidArgumentException('Invalid road closure.');
+            $start=llama_closure_date($closure['closure_began']??null);
+            $end=llama_closure_date($closure['expected_reopening']??null);
+            if ($closure['status']==='permanent'&&$end!==null) throw new InvalidArgumentException('A permanent closure cannot have a reopening date.');
+            if ($start!==null&&$end!==null&&$end<=$start) throw new InvalidArgumentException('Reopening must be after the closure begins.');
+            $reason=trim((string)($closure['reason']??''));
+            if (strlen($reason)>500) throw new InvalidArgumentException('Closure reason is too long.');
+            $clean[array_key_last($clean)]['closure']=['status'=>$closure['status'],'closure_began'=>$start,'expected_reopening'=>$end,'reason'=>$reason];
+        }
         if (isset($section['land'])) {
             if (!in_array($section['land'],['usfs','blm','private_unknown','unverified'],true)) throw new InvalidArgumentException('Invalid surface-management classification.');
             $clean[array_key_last($clean)]['land']=$section['land'];

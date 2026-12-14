@@ -92,3 +92,18 @@ check(llama_road_land_apply([$road],static fn()=>null)[0]['land']==='unverified'
 $blm=$imported;$blm['source']='blm_reference';$blm['route_key']='{example}';
 check(llama_dispersed_road_validate([$blm])[0]['source']==='blm_reference','Selected BLM road source retained');
 echo "Road parcel intersection tests passed\n";
+
+$closed=$road;$closed['closure']=['status'=>'temporary','closure_began'=>'2027-01-01','expected_reopening'=>'2027-02-01','reason'=>'Gate closed'];
+$closed=llama_dispersed_road_validate([$closed])[0];
+check(!llama_closure_is_active($closed['closure'],'2026-12-31')&&llama_closure_is_active($closed['closure'],'2027-01-01')&&!llama_closure_is_active($closed['closure'],'2027-02-01'),'Dated road closure uses existing Place closure semantics');
+$pieces=llama_road_land_split([$closed],[$public,$private]);
+check(count($pieces)===3&&$pieces[1]['closure']===$closed['closure']&&$pieces[2]['status']==='scouted','Land clipping preserves closure dates and baseline camping status');
+$bad=$closed;$bad['closure']['expected_reopening']='2027-01-01';
+$rejected=false;try{llama_dispersed_road_validate([$bad]);}catch(InvalidArgumentException $e){$rejected=true;}
+check($rejected,'Invalid reopening date rejected');
+if(isset($db)){
+    $previous=llama_dispersed_road_read($db,3);
+    llama_dispersed_road_save($db,3,1,[$closed],$previous['revision']);
+    check(llama_dispersed_road_read($db,3)['sections'][0]['closure']===$closed['closure'],'Section closure round trip uses existing JSON storage');
+}
+echo "Dispersed road closure validation passed\n";

@@ -5,12 +5,15 @@
     if (!root||!data||typeof L==='undefined') return;
     const initial=JSON.parse(data.textContent);
     let sections=initial.sections;
-    let draft=null,dirty=false,active=-1,searching=false;
+    let draft=null,dirty=false,active=-1,searching=false,splitIndex=-1;
+    const roadUI=window.LlamaDispersedRoads;
+    if(!roadUI)return;
+    const today=initial.today,placeClosed=Boolean(initial.place_closed);
     const $=s=>root.querySelector(s);
     const status=$('[data-road-status]');
-    const labels={unknown:'Camping not verified',scouted:'Reported camping section',excluded:'Do not camp here'};
-    const colors={unknown:'#78818b',scouted:'#2f9a52',excluded:'#b84b41'};
-    const displayStatus=s=>s.land==='private_unknown'||s.status==='excluded'?'excluded':s.status==='scouted'&&['usfs','blm'].includes(s.land)?'scouted':'unknown';
+    const labels={unknown:'Camping not verified',scouted:'Reported open camping',excluded:'Not a camping section'};
+    const colors=roadUI.colors;
+    const displayStatus=s=>roadUI.status(s,today,placeClosed);
     const map=L.map('road-editor-map').setView([Number(root.dataset.latitude),Number(root.dataset.longitude)],14);
     const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(map);
     const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'Tiles &copy; Esri and contributors'});
@@ -32,13 +35,14 @@
     const setStatus=s=>{status.textContent=s;};
     const changed=()=>{dirty=true;sync();};
     function sync(){
-        $('[data-road-new]').disabled=draft!==null;
+        $('[data-road-new]').disabled=draft!==null||splitIndex!==-1;
+        $('[data-road-split-cancel]').hidden=splitIndex===-1;
         $('[data-road-finish]').disabled=!draft||draft.length<2;
         $('[data-road-undo]').disabled=!draft||draft.length===0;
         $('[data-road-cancel]').disabled=draft===null;
-        $('[data-road-save]').disabled=!dirty||draft!==null;
-        const auto=$('[data-auto-road-import]');if(auto)auto.disabled=dirty||draft!==null||searching;
-        root.querySelectorAll('[data-road-find]').forEach(button=>{button.disabled=searching||draft!==null;});
+        $('[data-road-save]').disabled=!dirty||draft!==null||splitIndex!==-1;
+        const auto=$('[data-auto-road-import]');if(auto)auto.disabled=dirty||draft!==null||searching||splitIndex!==-1;
+        root.querySelectorAll('[data-road-find]').forEach(button=>{button.disabled=searching||draft!==null||splitIndex!==-1;});
     }
     function renderDraft(){
         draftLayer.clearLayers();
@@ -55,17 +59,54 @@
             const coords=latlngs(s.geometry.coordinates);
             const shown=displayStatus(s);
             if(shown==='scouted') L.polyline(coords,{color:colors.scouted,weight:12,opacity:.22,interactive:false}).addTo(lines);
-            L.polyline(coords,{color:colors[shown],weight:i===active?6:4,dashArray:shown==='unknown'?'7 5':null,bubblingMouseEvents:false}).addTo(lines).on('click',()=>{if(draft===null){active=i;render();}});
+            const line=L.polyline(coords,{color:colors[shown],weight:i===active?6:4,dashArray:shown==='unknown'?'7 5':null,bubblingMouseEvents:false}).addTo(lines);
+            const tooltip=document.createElement('span');tooltip.textContent=roadUI.label(s,today,placeClosed);line.bindTooltip(tooltip);
+            line.on('click',event=>{
+                if(draft!==null)return;
+                if(splitIndex!==-1){
+                    if(splitIndex!==i){setStatus('Tap the selected road section to split it.');return;}
+                    const parts=roadUI.split(s.geometry.coordinates,[event.latlng.lng,event.latlng.lat]);
+                    const total=sections.reduce((n,r)=>n+r.geometry.coordinates.length,0);
+                    if(!parts||sections.length>=100||total-s.geometry.coordinates.length+parts[0].length+parts[1].length>20000){setStatus('Choose a point inside the section, away from its endpoints, within the section limit.');return;}
+                    sections.splice(i,1,...parts.map(coordinates=>({...s,closure:s.closure?{...s.closure}:undefined,geometry:{type:'LineString',coordinates}})));
+                    splitIndex=-1;active=i+1;changed();render();setStatus('Section split. Set the camping status or closure independently for each part.');return;
+                }
+                active=i;render();
+            });
             const row=document.createElement('div');row.className='mapped-area-editor-save-actions';
             const select=document.createElement('select');select.setAttribute('aria-label','Section '+(i+1)+' camping status');
             Object.entries(labels).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);});
             select.value=s.status;select.onchange=()=>{s.status=select.value;changed();render();};
             const button=document.createElement('button');button.type='button';button.textContent='Section '+(i+1)+(s.road_id?' · '+s.road_id:'');
             button.onclick=()=>{active=i;map.fitBounds(L.latLngBounds(coords),{padding:[25,25],maxZoom:17});render();};
-            const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.onclick=()=>{sections.splice(i,1);active=-1;changed();render();};
-            const land=document.createElement('span');land.textContent=({usfs:'USFS land',blm:'BLM land',private_unknown:'Private/unknown: excluded',unverified:'Land unverified'})[s.land]||'Land not checked';
-            row.append(button,select,land,remove);list.append(row);
-            if(i===active&&draft===null&&s.geometry.coordinates.length<=500){
+            const split=document.createElement('button');split.type='button';split.textContent='Split here';split.disabled=draft!==null||splitIndex!==-1;
+            split.onclick=()=>{active=i;splitIndex=i;render();setStatus('Tap the selected road at the point where camping starts, ends, or a closure begins.');};
+            const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.disabled=splitIndex!==-1||draft!==null;remove.onclick=()=>{sections.splice(i,1);active=-1;changed();render();};
+            const land=document.createElement('span');land.textContent=({usfs:'USFS land',blm:'BLM land',private_unknown:'Private/unknown: avoid camping',unverified:'Land unverified'})[s.land]||'Land not checked';
+            select.disabled=splitIndex!==-1||draft!==null;
+            button.disabled=splitIndex!==-1||draft!==null;
+            row.append(button,select,land,split,remove);list.append(row);
+            if(i===active){
+                const settings=document.createElement('div');settings.className='mapped-area-editor-object-fields';
+                const field=(name,input)=>{const label=document.createElement('label');const caption=document.createElement('span');caption.textContent=name;label.append(caption,input);settings.append(label);};
+                const closure=document.createElement('select');
+                Object.entries({none:'No closure',temporary:'Temporary closure',seasonal:'Seasonal closure (dated)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
+                closure.value=s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
+                closure.onchange=()=>{if(closure.value==='none')delete s.closure;else{s.closure={...s.closure,status:closure.value};if(closure.value==='permanent')s.closure.expected_reopening=null;}changed();render();};
+                field('Section closure',closure);
+                if(s.closure){
+                    for(const [key,name] of [['closure_began','Closure begins'],['expected_reopening','Expected reopening']]){
+                        if(key==='expected_reopening'&&s.closure.status==='permanent')continue;
+                        const input=document.createElement('input');input.type='date';input.value=s.closure[key]||'';input.disabled=splitIndex!==-1||draft!==null;
+                        input.onchange=()=>{s.closure[key]=input.value||null;changed();render();};field(name,input);
+                    }
+                    const reason=document.createElement('input');reason.type='text';reason.maxLength=500;reason.value=s.closure.reason||'';reason.disabled=splitIndex!==-1||draft!==null;
+                    reason.oninput=()=>{s.closure.reason=reason.value;changed();};field('Closure reason',reason);
+                    const note=document.createElement('small');note.textContent='Blank start means closed now. Blank reopening means no scheduled end. A dated closure applies only to this section.';settings.append(note);
+                }
+                list.append(settings);
+            }
+            if(i===active&&draft===null&&splitIndex===-1&&s.geometry.coordinates.length<=500){
                 s.geometry.coordinates.forEach((p,j)=>{
                     const marker=L.marker([p[1],p[0]],{draggable:true,icon:L.divIcon({className:'',html:'<span style="display:block;width:10px;height:10px;background:white;border:2px solid #2f9a52;border-radius:50%"></span>',iconSize:[14,14]})}).addTo(vertices);
                     marker.on('dragend',()=>{const q=marker.getLatLng();s.geometry.coordinates[j]=[q.lng,q.lat];delete s.land;changed();render();});
@@ -81,6 +122,7 @@
         sections.push(section);
         active=sections.length-1;changed();render();return true;
     }
+    $('[data-road-split-cancel]').onclick=()=>{splitIndex=-1;render();setStatus('Split canceled.');};
     $('[data-road-new]').onclick=()=>{draft=[];active=-1;render();renderDraft();setStatus('Click along the road. Finish section before starting another.');};
     map.on('click',event=>{if(draft!==null&&draft.length<10000){draft.push([event.latlng.lng,event.latlng.lat]);renderDraft();}});
     $('[data-road-undo]').onclick=()=>{draft?.pop();renderDraft();};
@@ -114,7 +156,7 @@
                     const layer=L.polyline(latlngs(coords),{color:'#3b82f6',weight:5,dashArray:'6 4',bubblingMouseEvents:false}).addTo(candidates);
                     const label=document.createElement('span');label.textContent=[id,name].filter(Boolean).join(' · ')||agency+' road section';
                     layer.bindTooltip(label);
-                    layer.on('click',()=>{if(draft!==null)return;if(append(coords,isBlm?'blm_reference':'usfs_reference',id,name,'unknown',routeKey)){candidates.removeLayer(layer);setStatus('Reference section added as unverified.');}});
+                    layer.on('click',()=>{if(draft!==null||splitIndex!==-1)return;if(append(coords,isBlm?'blm_reference':'usfs_reference',id,name,'unknown',routeKey)){candidates.removeLayer(layer);setStatus('Reference section added as unverified.');}});
                     count++;
                 }
             }
@@ -124,7 +166,8 @@
         finally{searching=false;sync();}
     };});
     $('[data-road-form]').onsubmit=event=>{
-        if(draft!==null||!dirty){event.preventDefault();return;}
+        if(draft!==null||splitIndex!==-1||!dirty){event.preventDefault();return;}
+        for(const s of sections){const c=s.closure;if(c?.closure_began&&c.expected_reopening&&c.expected_reopening<=c.closure_began){event.preventDefault();setStatus('Reopening must be after the closure begins.');return;}}
         $('[name="sections"]').value=JSON.stringify(sections);dirty=false;
     };
     window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});
