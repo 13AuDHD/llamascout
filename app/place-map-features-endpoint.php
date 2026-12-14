@@ -618,9 +618,12 @@ try {
         $message=match($result['state']) {
             'imported'=>'OSM boundary imported and saved.',
             'existing_boundary'=>'A saved Place boundary already exists. It was not changed.',
-            'unavailable'=>($result['reason']??'')==='internal_error'
-                ? 'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.'
-                : 'OpenStreetMap did not return a usable response. Try again or draw manually.',
+            'unavailable'=>match($result['reason']??'') {
+                'internal_error'=>'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.',
+                'offline_config'=>'OSM boundary lookups are disabled by the server configuration.',
+                'providers_unavailable'=>'Both OpenStreetMap Overpass servers failed to return a complete response. No outline was imported.',
+                default=>'OpenStreetMap did not return a usable response. No outline was imported.',
+            },
             'place_changed'=>'Place or Site coordinates changed during the lookup. Reload and try again.',
             'not_applicable'=>'A camping Place with usable Place or Site coordinates is required.',
             'ambiguous'=>'Multiple matching OSM outlines were found. No boundary was saved.',
