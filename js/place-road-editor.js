@@ -110,7 +110,7 @@
                 }
                 manager.value=s.reported_land||'automatic';manager.disabled=splitIndex!==-1||draft!==null;
                 manager.onchange=()=>{if(manager.value==='automatic')delete s.reported_land;else s.reported_land=manager.value;changed();render();};
-                field('Land management (locally reported)',manager);
+                field('Land management',manager);
                 for(const [key,label,options] of [
                     ['clearance','Vehicle clearance',{unknown:'Not provided',standard:'Standard clearance suitable',recommended:'High clearance recommended',required:'High clearance required'}],
                     ['drive','Drive type',{unknown:'Not provided',two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'}]

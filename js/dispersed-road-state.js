@@ -32,7 +32,7 @@
         if(effective==='private_unknown')return 'Private/unsuitable: avoid camping';
         if(effective==='unverified'&&s.reported_land)return 'Conflicting land information';
         if(effective==='unverified')return 'Land unverified';
-        return (effective==='blm'?'BLM land':'USFS land')+(['blm','usfs'].includes(s.land)?' (mapped)':' (locally reported)');
+        return effective==='blm'?'BLM':'USFS';
     }
     function status(s,today,placeClosed=false,seasonId=0){
         if(placeClosed||closureActive(s.closure,today)||seasonClosed(s,seasonId))return 'closed';
@@ -82,7 +82,7 @@
             add(item,'dt','',title);
             add(item,'dd',warning?'is-restricted':'',value);
         };
-        row('Land',landLabel(s));
+        row('Land management',landLabel(s));
         const requirements=access(s);
         if(s.clearance)row('Clearance',requirements[0]||'Not recorded',s.clearance==='required'||s.clearance==='recommended');
         if(s.drive)row('Drive type',requirements.at(-1)||'Not recorded',s.drive==='required'||s.drive==='recommended');
