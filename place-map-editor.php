@@ -511,6 +511,7 @@ require __DIR__ . '/partials/header.php';
     </section>
 </section>
 
+<p><small>Mapped outlines may include data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small></p>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(__DIR__ . '/css/map-markers.css') ?>">
 <script src="/js/map-markers.js?v=<?= (int) filemtime(__DIR__ . '/js/map-markers.js') ?>"></script>
