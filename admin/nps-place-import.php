@@ -74,6 +74,7 @@ try {
             $notice=$result['created'] ? 'Place imported from the existing NPS cache. '.(int)($result['photos_added'] ?? 0).' credited photos and '.(int)($result['answers_added'] ?? 0).' Scout Report answers, '.(int)($result['rates_added'] ?? 0).' rates and '.(int)($result['seasons_added'] ?? 0).' operating seasons and '.(int)($result['resources_added'] ?? 0).' Resources added. '.(int)($result['resources_held'] ?? 0).' Resource candidates held for review.' : 'Source is already linked; existing Place preserved.';
         }
     }
+    if (!empty($result['osm_boundary'])) $notice.=' '.llama_osm_boundary_message($result['osm_boundary']);
     if ($id!=='') $plan=llama_nps_import_plan($cache,$db,$park,$id);
     $offset=($page-1)*30;
     $q=$cache->prepare("SELECT record_id,park_code,record_name,source_hash FROM nps_raw_records
