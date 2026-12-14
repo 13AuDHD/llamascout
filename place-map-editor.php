@@ -123,6 +123,9 @@ require __DIR__ . '/partials/header.php';
         </a>
     </header>
 
+    <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
+        <p class="mapped-area-editor-status" data-osm-boundary-status role="status" aria-live="polite" hidden></p>
+    <?php endif; ?>
     <div class="mapped-area-editor-map-card">
         <div
             class="mapped-area-map-toolbar mapped-area-map-toolbar--draw"

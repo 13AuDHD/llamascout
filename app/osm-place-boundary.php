@@ -93,9 +93,9 @@ function llama_osm_boundary_match(array $place,array $response): array {
     if (isset($response['remark']) || !is_array($response['elements'] ?? null)) return ['state'=>'unavailable'];
     $name=llama_osm_boundary_name((string)$place['name']);
     $base=llama_osm_boundary_base_name((string)$place['name']);
-    if ($name==='') return ['state'=>'manual_required'];
+    if ($name==='') return ['state'=>'manual_required','reason'=>'missing_name'];
     $sites=$place['site_points'] ?? [];
-    $matching=[];$unsupported=false;
+    $matching=[];$unsupported=false;$namedCandidates=0;$siteConflicts=0;
     foreach ($response['elements'] as $element) {
         $tags=$element['tags'] ?? [];
         if (!in_array($tags['tourism'] ?? '',['camp_site','caravan_site'],true)) continue;
@@ -104,6 +104,7 @@ function llama_osm_boundary_match(array $place,array $response): array {
             if (llama_osm_boundary_name($alias)===$name || (mb_strlen($base)>=4 && llama_osm_boundary_base_name($alias)===$base)) $named=true;
         }
         if (!$named) continue;
+        ++$namedCandidates;
         $id=(string)($element['id'] ?? '');$type=$element['type'] ?? '';
         if (!in_array($type,['way','relation'],true)||!preg_match('/^[1-9][0-9]{0,19}$/D',$id)) continue;
         $identity=$type.'/'.$id;
@@ -115,11 +116,13 @@ function llama_osm_boundary_match(array $place,array $response): array {
         // A Place marker can be at an entrance or miles away. Site evidence,
         // when present, takes precedence. Without sites, a unique named
         // polygon returned by the geographically bounded lookup is sufficient.
-        if ($sites && $inside<=count($sites)/2) continue;
+        if ($sites && $inside<=count($sites)/2) {++$siteConflicts;continue;}
         $matching[$identity]=['state'=>'matched','identity'=>$identity,'geometry'=>llama_place_map_feature_validate_polygon(['type'=>'Polygon','coordinates'=>[$ring]]),
             'site_matches'=>$inside,'site_count'=>count($sites)];
     }
-    if ($unsupported || count($matching)!==1) return ['state'=>count($matching)>1?'ambiguous':'manual_required'];
+    if (count($matching)>1) return ['state'=>'ambiguous','reason'=>'multiple_matches'];
+    if ($unsupported) return ['state'=>'manual_required','reason'=>'unsupported_geometry'];
+    if (!$matching) return ['state'=>'manual_required','reason'=>$siteConflicts?'site_conflict':($namedCandidates?'unsupported_geometry':'no_named_outline')];
     return reset($matching);
 }
 /** Search the existing local radius around the agency point and the median
@@ -186,7 +189,7 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'place.osm_boundary_import',['place_id'=>$placeId]);
-        return ['state'=>'unavailable'];
+        return ['state'=>'unavailable','reason'=>'internal_error'];
     }
 }
 

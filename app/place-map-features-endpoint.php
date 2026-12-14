@@ -618,10 +618,20 @@ try {
         $message=match($result['state']) {
             'imported'=>'OSM boundary imported and saved.',
             'existing_boundary'=>'A saved Place boundary already exists. It was not changed.',
-            'unavailable'=>'OpenStreetMap lookup unavailable. No boundary was changed. Try again or draw manually.',
+            'unavailable'=>($result['reason']??'')==='internal_error'
+                ? 'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.'
+                : 'OpenStreetMap did not return a usable response. Try again or draw manually.',
             'place_changed'=>'Place or Site coordinates changed during the lookup. Reload and try again.',
             'not_applicable'=>'A camping Place with usable Place or Site coordinates is required.',
-            default=>'No unambiguous matching OSM outline was found. Draw the boundary manually if needed.',
+            'ambiguous'=>'Multiple matching OSM outlines were found. No boundary was saved.',
+            'manual_required'=>match($result['reason']??'') {
+                'no_named_outline'=>'No named campground outline matching this Place was found within 3 km of the saved Place pin or Site cluster.',
+                'site_conflict'=>'An OSM outline matched the name, but too few saved Site pins fall inside it. No boundary was saved.',
+                'unsupported_geometry'=>'A matching OSM outline was found, but its geometry cannot be safely imported by the current editor.',
+                'missing_name'=>'A Place name is required to identify an OSM outline.',
+                default=>'No unambiguous matching OSM outline was found. No boundary was saved.',
+            },
+            default=>'The boundary import did not complete. No new boundary was confirmed.',
         };
         llama_place_map_api_json([
             'ok'=>true,'boundary_state'=>$result['state'],'message'=>$message,

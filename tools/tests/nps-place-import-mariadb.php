@@ -408,6 +408,9 @@ verify(llama_osm_boundary_match($far,['elements'=>[$nearbySameName,$element]])['
 verify(llama_osm_boundary_match($outside,['elements'=>[$nearbySameName,$element]])['state']==='ambiguous','No Site evidence means no guessing between same-name outlines');
 $wrong=$element;$wrong['tags']['name']='Another Campground';
 verify(llama_osm_boundary_match($point,['elements'=>[$wrong]])['state']==='manual_required','Different name not guessed');
+verify(llama_osm_boundary_match($point,['elements'=>[$wrong]])['reason']==='no_named_outline','Missing name match is explained');
+verify(llama_osm_boundary_match($conflict,['elements'=>[$element]])['reason']==='site_conflict','Contradictory Site evidence is explained');
+verify(llama_osm_boundary_match($point,['elements'=>[]])['reason']==='no_named_outline','Empty successful response is distinguished from unavailable provider');
 $duplicate=$element;$duplicate['id']=12346;
 verify(llama_osm_boundary_match($point,['elements'=>[$element,$duplicate]])['state']==='ambiguous','Multiple containing matches not guessed');
 $open=$element;array_pop($open['geometry']);
