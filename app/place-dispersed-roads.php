@@ -29,6 +29,10 @@ function llama_dispersed_road_validate(array $sections): array {
         if (strlen($roadId)>100||strlen($roadName)>200) throw new InvalidArgumentException('Road source label is too long.');
         $clean[]=['status'=>$section['status'],'geometry'=>['type'=>'LineString','coordinates'=>$points],
             'source'=>$source,'road_id'=>$source==='usfs_reference'?$roadId:'','road_name'=>$source==='usfs_reference'?$roadName:''];
+        if ($source==='usfs_reference'&&isset($section['route_key'])) {
+            if (!is_string($section['route_key'])||!preg_match('/^[A-Za-z0-9{}_.\-]{1,80}$/D',$section['route_key'])) throw new InvalidArgumentException('Invalid USFS route key.');
+            $clean[array_key_last($clean)]['route_key']=$section['route_key'];
+        }
     }
     return $clean;
 }
@@ -44,7 +48,7 @@ function llama_dispersed_road_read(PDO $db,int $placeId): array {
     $json=$raw===false?'[]':(string)$raw;
     return ['sections'=>llama_dispersed_road_validate(json_decode($json,true,64,JSON_THROW_ON_ERROR)), 'revision'=>hash('sha256',$json)];
 }
-function llama_dispersed_road_save(PDO $db,int $placeId,int $actor,array $sections,string $revision): void {
+function llama_dispersed_road_save(PDO $db,int $placeId,int $actor,array $sections,string $revision,?callable $guard=null): void {
     if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{64}$/D',$revision)||$db->inTransaction()) throw new InvalidArgumentException('Invalid road save.');
     if (!llama_dispersed_road_ready($db)) throw new RuntimeException('Run the dispersed roads migration first.');
     $clean=llama_dispersed_road_validate($sections);
@@ -54,6 +58,7 @@ function llama_dispersed_road_save(PDO $db,int $placeId,int $actor,array $sectio
         $q=$db->prepare('SELECT type,status FROM places WHERE id=? FOR UPDATE');$q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
         if (!$place||$place['type']!=='dispersed-camping'||!in_array($place['status'],['active','featured'],true)) throw new RuntimeException('Only active dispersed camping Places can store roads.');
         if (!hash_equals(llama_dispersed_road_read($db,$placeId)['revision'],$revision)) throw new RuntimeException('The road changed in another session. Reload before saving.');
+        if ($guard!==null) $guard();
         $db->prepare('INSERT INTO place_dispersed_roads(place_id,sections_json,updated_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE sections_json=VALUES(sections_json),updated_by=VALUES(updated_by)')->execute([$placeId,$json,$actor]);
         $db->commit();
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
