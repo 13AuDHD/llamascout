@@ -383,7 +383,7 @@ require __DIR__ . '/partials/header.php';
                 </label>
 
                 <label data-site-point-new-name>
-                    <span>New Site name</span>
+                    <span data-site-name-label>Site name</span>
                     <input
                         type="text"
                         maxlength="120"
@@ -393,6 +393,13 @@ require __DIR__ . '/partials/header.php';
                 </label>
             </div>
 
+            <div class="mapped-area-editor-site-coordinates" data-site-rename-controls hidden>
+                <label>
+                    <span>Site number / identifier</span>
+                    <input type="text" maxlength="100" data-site-rename-code>
+                </label>
+                <button type="button" data-site-rename-save disabled>Save Site name</button>
+            </div>
             <div class="mapped-area-editor-site-coordinates">
                 <label>
                     <span>Latitude</span>

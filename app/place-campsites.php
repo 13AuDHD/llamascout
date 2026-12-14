@@ -824,6 +824,31 @@ function llama_place_campsite_map_associations(
 
 /** Retire only a linked legacy Site outline, preserving the canonical Site
  * and its exact saved GPS. The caller must authorize Admin/Owner access. */
+function llama_place_campsite_rename(PDO $db,int $placeId,int $siteId,string $name,string $code): void
+{
+    $name=trim($name);$code=trim($code);
+    if(min($placeId,$siteId)<1||($name===''&&$code==='')||mb_strlen($name)>120||mb_strlen($code)>100) throw new InvalidArgumentException('Enter a valid Site name or identifier.');
+    require_once __DIR__.'/site-creation-guard.php';
+    $db->beginTransaction();
+    try {
+        llama_site_creation_lock($db,$placeId);
+        $q=$db->prepare('SELECT site_name,site_code FROM place_campsites WHERE id=? AND place_id=? AND is_active=1 FOR UPDATE');
+        $q->execute([$siteId,$placeId]);$site=$q->fetch(PDO::FETCH_ASSOC);
+        if(!$site)throw new InvalidArgumentException('The selected Site is not available for this Place.');
+        // Only changed identifiers are checked; existing repeated loop codes
+        // are not invalidated by an unrelated rename.
+        foreach([[$name,'site_name'],[$code,'site_code']] as [$value,$field]){
+            if($value===''||$value===(string)($site[$field]??''))continue;
+            $q=$db->prepare('SELECT id FROM place_campsites WHERE place_id=? AND id<>? AND is_active=1 AND (site_name=? OR site_code=?) LIMIT 1');
+            $q->execute([$placeId,$siteId,$value,$value]);
+            if($q->fetchColumn())throw new InvalidArgumentException('A Site with this name or identifier already exists.');
+        }
+        $db->prepare('UPDATE place_campsites SET site_name=?,site_code=? WHERE id=? AND place_id=? AND is_active=1')->execute([$name===''?null:$name,$code===''?null:$code,$siteId,$placeId]);
+        $db->commit();
+    }catch(Throwable $error){if($db->inTransaction())$db->rollBack();throw $error;}
+}
+
+/** Retire only the linked outline; keep the canonical Site. */
 function llama_place_campsite_remove_outline(PDO $db,int $placeId,int $siteId,int $featureId,int $actor): void
 {
     if(min($placeId,$siteId,$featureId,$actor)<1||$db->inTransaction()) throw new InvalidArgumentException('Select a saved Site outline.');

@@ -151,6 +151,16 @@ ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsite_f
 ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsite_images WHERE campsite_id=13")===1,'Site photos retained');
 ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM scout_reports WHERE id=92")===1,'Site reports retained');
 ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_map_features WHERE id IN(800,801,803) AND is_active=1")===3,'Other outlines and Place boundary retained');
+// Rename the canonical record without writing any GPS, photos or reports.
+llama_place_campsite_rename($db,1,13,'Rocky Camp','W01');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsites WHERE id=13 AND site_name='Rocky Camp' AND site_code='W01' AND latitude=37.1000000 AND longitude=-107.1000000")===1,'Rename preserves identity and coordinates');
+foreach([[2,13,'Other','W01'],[1,13,'Populated Site','W01'],[1,13,'','']] as [$placeId,$siteId,$name,$code]){
+    $blocked=false;try{llama_place_campsite_rename($db,$placeId,$siteId,$name,$code);}catch(InvalidArgumentException $error){$blocked=true;}
+    ensure_site_deleted($blocked,'Reject invalid or duplicate rename');
+}
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM place_campsite_facts WHERE campsite_id=13")===1,'Rename preserves Site facts');
+ensure_site_deleted(site_delete_count($db,"SELECT COUNT(*) FROM scout_reports WHERE id=92")===1,'Rename preserves report history');
+llama_place_campsite_rename($db,1,13,'Keep Site','');
 // A blank-GPS Site must be deletable without any history migration.
 llama_site_delete_permanently($db, 1, 11, 1);
 ensure_site_deleted(site_delete_count($db,
