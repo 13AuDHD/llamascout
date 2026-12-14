@@ -2,7 +2,11 @@
     'use strict';
     const root=document.getElementById('dispersed-road-editor');
     const data=document.getElementById('road-editor-data');
-    if (!root||!data||typeof L==='undefined') return;
+    if (!root||!data) return;
+    if(typeof L==='undefined'||!window.LlamaDispersedRoads){
+        root.querySelector('[data-road-status]').textContent='Map scripts could not load. Reload this page to enable drawing.';
+        return;
+    }
     const initial=JSON.parse(data.textContent);
     let sections=initial.sections;
     let draft=null,dirty=false,active=-1,searching=false,splitIndex=-1;
@@ -35,7 +39,11 @@
     const setStatus=s=>{status.textContent=s;};
     const changed=()=>{dirty=true;sync();};
     function sync(){
-        $('[data-road-new]').disabled=draft!==null||splitIndex!==-1;
+        const drawing=draft!==null;
+        root.classList.toggle('is-road-drawing',drawing);
+        $('[data-road-new]').disabled=drawing||splitIndex!==-1;
+        for(const selector of ['[data-road-finish]','[data-road-undo]','[data-road-cancel]'])$(selector).hidden=!drawing;
+        $('[data-road-clear-candidates]').disabled=searching||drawing||splitIndex!==-1;
         $('[data-road-split-cancel]').hidden=splitIndex===-1;
         $('[data-road-finish]').disabled=!draft||draft.length<2;
         $('[data-road-undo]').disabled=!draft||draft.length===0;
@@ -90,19 +98,47 @@
                 const settings=document.createElement('div');settings.className='mapped-area-editor-object-fields';
                 const field=(name,input)=>{const label=document.createElement('label');const caption=document.createElement('span');caption.textContent=name;label.append(caption,input);settings.append(label);};
                 const closure=document.createElement('select');
-                Object.entries({none:'No closure',temporary:'Temporary closure',seasonal:'Seasonal closure (dated)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
-                closure.value=s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
-                closure.onchange=()=>{if(closure.value==='none')delete s.closure;else{s.closure={...s.closure,status:closure.value};if(closure.value==='permanent')s.closure.expected_reopening=null;}changed();render();};
+                Object.entries({none:'No closure',temporary:'Temporary closure',annual:'Seasonal closure (every year)',seasonal:'Seasonal closure (one-time)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
+                closure.value=s.closure?.repeat_annually?'annual':s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
+                closure.onchange=()=>{
+                    const old=s.closure||{},reason=old.reason||'';
+                    if(closure.value==='none')delete s.closure;
+                    else if(closure.value==='annual')s.closure={status:'seasonal',repeat_annually:true,start_mmdd:old.start_mmdd||old.closure_began?.slice(5)||'',reopen_mmdd:old.reopen_mmdd||old.expected_reopening?.slice(5)||'',reason};
+                    else s.closure={status:closure.value,closure_began:old.closure_began||null,expected_reopening:closure.value==='permanent'?null:old.expected_reopening||null,reason};
+                    changed();render();
+                };
                 field('Section closure',closure);
                 if(s.closure){
-                    for(const [key,name] of [['closure_began','Closure begins'],['expected_reopening','Expected reopening']]){
+                    if(s.closure.repeat_annually){
+                        const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+                        const days=[31,29,31,30,31,30,31,31,30,31,30,31];
+                        for(const [key,name] of [['start_mmdd','Closes every year'],['reopen_mmdd','Reopens every year']]){
+                            const wrap=document.createElement('div');
+                            const heading=document.createElement('span');heading.textContent=name;wrap.append(heading);
+                            const month=document.createElement('select'),day=document.createElement('select');
+                            month.setAttribute('aria-label',name+' month');day.setAttribute('aria-label',name+' day');
+                            const option=(target,value,text)=>{const o=document.createElement('option');o.value=value;o.textContent=text;target.append(o);};
+                            option(month,'','Month');months.forEach((m,i)=>option(month,String(i+1).padStart(2,'0'),m));
+                            const stored=s.closure[key]||'';
+                            month.value=stored.slice(0,2);
+                            option(day,'','Day');
+                            const count=days[Number(month.value)-1]||31;
+                            for(let n=1;n<=count;n++)option(day,String(n).padStart(2,'0'),String(n));
+                            day.value=stored.slice(3,5);
+                            month.disabled=day.disabled=splitIndex!==-1||draft!==null;
+                            const update=()=>{s.closure[key]=month.value+'-'+day.value;changed();render();};
+                            month.onchange=()=>{if(Number(day.value)>(days[Number(month.value)-1]||31))day.value='';update();};
+                            day.onchange=update;
+                            wrap.append(month,day);settings.append(wrap);
+                        }
+                    } else for(const [key,name] of [['closure_began','Closure begins'],['expected_reopening','Expected reopening']]){
                         if(key==='expected_reopening'&&s.closure.status==='permanent')continue;
                         const input=document.createElement('input');input.type='date';input.value=s.closure[key]||'';input.disabled=splitIndex!==-1||draft!==null;
                         input.onchange=()=>{s.closure[key]=input.value||null;changed();render();};field(name,input);
                     }
                     const reason=document.createElement('input');reason.type='text';reason.maxLength=500;reason.value=s.closure.reason||'';reason.disabled=splitIndex!==-1||draft!==null;
                     reason.oninput=()=>{s.closure.reason=reason.value;changed();};field('Closure reason',reason);
-                    const note=document.createElement('small');note.textContent='Blank start means closed now. Blank reopening means no scheduled end. A dated closure applies only to this section.';settings.append(note);
+                    const note=document.createElement('small');note.textContent=s.closure.repeat_annually?'Repeats each year. The reopening day is open; winter closures can span New Year. February 29 takes effect March 1 in non-leap years.':'Blank start means closed now. Blank reopening means no scheduled end. A dated closure applies only to this section.';settings.append(note);
                 }
                 list.append(settings);
             }
@@ -124,10 +160,22 @@
     }
     $('[data-road-split-cancel]').onclick=()=>{splitIndex=-1;render();setStatus('Split canceled.');};
     $('[data-road-new]').onclick=()=>{draft=[];active=-1;render();renderDraft();setStatus('Click along the road. Finish section before starting another.');};
-    map.on('click',event=>{if(draft!==null&&draft.length<10000){draft.push([event.latlng.lng,event.latlng.lat]);renderDraft();}});
+    map.on('click',event=>{
+        if(draft===null||draft.length>=10000)return;
+        const point=[event.latlng.lng,event.latlng.lat].map(n=>Math.round(n*1e7)/1e7);
+        const previous=draft.at(-1);
+        if(previous&&previous[0]===point[0]&&previous[1]===point[1])return;
+        draft.push(point);renderDraft();
+        setStatus(draft.length+' points. '+(draft.length<2?'Tap another point along the road.':'Keep tapping along the road, then tap Finish section.'));
+    });
     $('[data-road-undo]').onclick=()=>{draft?.pop();renderDraft();};
     $('[data-road-cancel]').onclick=()=>{draft=null;renderDraft();render();setStatus('Drawing canceled.');};
-    $('[data-road-finish]').onclick=()=>{if(!draft||draft.length<2)return;const coords=draft;draft=null;renderDraft();append(coords);setStatus('Section added. Save when finished.');};
+    $('[data-road-finish]').onclick=()=>{
+        if(!draft||draft.length<2)return;
+        const coords=draft;draft=null;renderDraft();
+        if(append(coords))setStatus('Section added. Save road sections when finished.');
+        else {draft=coords;renderDraft();}
+    };
     $('[data-road-clear-candidates]').onclick=()=>{candidates.clearLayers();};
     root.querySelectorAll('[data-road-find]').forEach(button=>{button.onclick=async()=>{
         const isBlm=button.dataset.roadProvider==='blm';
@@ -167,9 +215,16 @@
     };});
     $('[data-road-form]').onsubmit=event=>{
         if(draft!==null||splitIndex!==-1||!dirty){event.preventDefault();return;}
-        for(const s of sections){const c=s.closure;if(c?.closure_began&&c.expected_reopening&&c.expected_reopening<=c.closure_began){event.preventDefault();setStatus('Reopening must be after the closure begins.');return;}}
+        for(const s of sections){
+            const c=s.closure;
+            if(c?.repeat_annually){
+                const valid=value=>/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(value||'')&&Number(value.slice(3))<=[31,29,31,30,31,30,31,31,30,31,30,31][Number(value.slice(0,2))-1];
+                if(!valid(c.start_mmdd)||!valid(c.reopen_mmdd)||c.start_mmdd===c.reopen_mmdd){event.preventDefault();setStatus('Choose different valid annual closure and reopening dates.');return;}
+            }else if(c?.closure_began&&c.expected_reopening&&c.expected_reopening<=c.closure_began){event.preventDefault();setStatus('Reopening must be after the closure begins.');return;}
+        }
         $('[name="sections"]').value=JSON.stringify(sections);dirty=false;
     };
     window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});
-    render();if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
+    render();setStatus('Tap Draw section to trace an unmapped road, or Find USFS roads / Find BLM roads to select existing road geometry.');
+    if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
 })();

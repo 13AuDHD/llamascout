@@ -1348,3 +1348,36 @@
 }
 .mapped-area-nearby-popup a { color:#075985; }
 .mapped-area-nearby-warning { color:#92400e;font-weight:600; }
+
+/* The road toolbar is above its map, not an absolutely positioned map overlay.
+   Keep every control visible and wrapping on narrow touch screens. */
+.dispersed-road-toolbar {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.dispersed-road-toolbar button {
+    min-height: 44px;
+    max-width: 100%;
+}
+.dispersed-road-toolbar button.is-primary:not(:disabled) {
+    background: var(--text);
+    color: var(--background);
+}
+.dispersed-road-map {
+    width: 100%;
+    min-width: 0;
+    height: min(60vh, 600px);
+    min-height: 320px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+}
+/* Existing road and Site layers cannot steal taps during manual tracing. */
+#dispersed-road-editor.is-road-drawing .leaflet-overlay-pane .leaflet-interactive,
+#dispersed-road-editor.is-road-drawing .leaflet-marker-pane .leaflet-interactive {
+    pointer-events: none;
+}

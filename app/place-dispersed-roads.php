@@ -8,6 +8,13 @@ function llama_dispersed_road_statuses(): array {
     return ['unknown'=>'Camping not verified','scouted'=>'Reported open camping','excluded'=>'Not a camping section'];
 }
 
+/** Month/day dates are deliberately yearless. Feb 29 takes effect March 1
+ * in non-leap years, since the first following calendar date is March 1. */
+function llama_dispersed_road_mmdd(mixed $value): string {
+    if (!is_string($value)||!preg_match('/^(\d{2})-(\d{2})$/D',$value,$m)||!checkdate((int)$m[1],(int)$m[2],2000)) throw new InvalidArgumentException('Choose a valid annual month and day.');
+    return $value;
+}
+
 function llama_dispersed_road_validate(array $sections): array {
     if (!array_is_list($sections)||count($sections)>100) throw new InvalidArgumentException('Use up to 100 road sections.');
     $clean=[];$total=0;
@@ -35,13 +42,23 @@ function llama_dispersed_road_validate(array $sections): array {
         if (isset($section['closure'])) {
             $closure=$section['closure'];
             if (!is_array($closure)||!in_array($closure['status']??null,['temporary','seasonal','permanent'],true)) throw new InvalidArgumentException('Invalid road closure.');
-            $start=llama_closure_date($closure['closure_began']??null);
-            $end=llama_closure_date($closure['expected_reopening']??null);
-            if ($closure['status']==='permanent'&&$end!==null) throw new InvalidArgumentException('A permanent closure cannot have a reopening date.');
-            if ($start!==null&&$end!==null&&$end<=$start) throw new InvalidArgumentException('Reopening must be after the closure begins.');
             $reason=trim((string)($closure['reason']??''));
             if (strlen($reason)>500) throw new InvalidArgumentException('Closure reason is too long.');
-            $clean[array_key_last($clean)]['closure']=['status'=>$closure['status'],'closure_began'=>$start,'expected_reopening'=>$end,'reason'=>$reason];
+            $annual=$closure['repeat_annually']??false;
+            if (!is_bool($annual)) throw new InvalidArgumentException('Invalid closure recurrence.');
+            if ($annual) {
+                if ($closure['status']!=='seasonal') throw new InvalidArgumentException('Only seasonal closures can repeat annually.');
+                $start=llama_dispersed_road_mmdd($closure['start_mmdd']??null);
+                $end=llama_dispersed_road_mmdd($closure['reopen_mmdd']??null);
+                if ($start===$end) throw new InvalidArgumentException('Annual closure and reopening must be on different days. Use permanent closure for year-round closure.');
+                $clean[array_key_last($clean)]['closure']=['status'=>'seasonal','repeat_annually'=>true,'start_mmdd'=>$start,'reopen_mmdd'=>$end,'reason'=>$reason];
+            } else {
+                $start=llama_closure_date($closure['closure_began']??null);
+                $end=llama_closure_date($closure['expected_reopening']??null);
+                if ($closure['status']==='permanent'&&$end!==null) throw new InvalidArgumentException('A permanent closure cannot have a reopening date.');
+                if ($start!==null&&$end!==null&&$end<=$start) throw new InvalidArgumentException('Reopening must be after the closure begins.');
+                $clean[array_key_last($clean)]['closure']=['status'=>$closure['status'],'closure_began'=>$start,'expected_reopening'=>$end,'reason'=>$reason];
+            }
         }
         if (isset($section['land'])) {
             if (!in_array($section['land'],['usfs','blm','private_unknown','unverified'],true)) throw new InvalidArgumentException('Invalid surface-management classification.');

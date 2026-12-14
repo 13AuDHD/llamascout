@@ -107,3 +107,22 @@ if(isset($db)){
     check(llama_dispersed_road_read($db,3)['sections'][0]['closure']===$closed['closure'],'Section closure round trip uses existing JSON storage');
 }
 echo "Dispersed road closure validation passed\n";
+
+$annual=$road;
+$annual['closure']=['status'=>'seasonal','repeat_annually'=>true,'start_mmdd'=>'11-01','reopen_mmdd'=>'05-15','reason'=>'Winter closure'];
+$annual=llama_dispersed_road_validate([$annual])[0];
+check($annual['closure']['start_mmdd']==='11-01'&&$annual['closure']['reopen_mmdd']==='05-15','Annual closure supports winter wrap without a year');
+$annualPieces=llama_road_land_split([$annual],[$public,$private]);
+check(count($annualPieces)===3&&$annualPieces[1]['closure']===$annual['closure'],'Land clipping retains annual recurrence');
+foreach (['02-30','11-01','2027-05-15',''] as $invalidDate){
+    $bad=$annual;$bad['closure']['reopen_mmdd']=$invalidDate;
+    $rejected=false;try{llama_dispersed_road_validate([$bad]);}catch(InvalidArgumentException $e){$rejected=true;}
+    check($rejected,'Invalid or identical annual dates rejected');
+}
+check(llama_dispersed_road_mmdd('02-29')==='02-29','Leap day is a valid annual date');
+if(isset($db)){
+    $previous=llama_dispersed_road_read($db,3);
+    llama_dispersed_road_save($db,3,1,[$annual],$previous['revision']);
+    check(llama_dispersed_road_read($db,3)['sections'][0]['closure']===$annual['closure'],'Annual closure survives database round trip');
+}
+echo "Annual road closure persistence passed\n";
