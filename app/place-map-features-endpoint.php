@@ -721,6 +721,18 @@ try {
             'resource_points'=>llama_place_map_resource_points($db,$placeId),
         ]);
     }
+    if ($action === 'remove_site_outline') {
+        if (!$canDeleteSite) {
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only the Owner or an Admin may remove legacy Site outlines.'],403);
+        }
+        llama_place_campsite_remove_outline($db,$placeId,(int)($input['site_id']??0),(int)($input['feature_id']??0),$userId);
+        llama_place_map_api_json([
+            'ok'=>true,
+            'features'=>llama_place_map_api_features($db,$placeId),
+            'campsites'=>llama_place_map_api_sites($db,$placeId),
+        ]);
+    }
+
     if ($action === 'delete_site') {
         if (!$canDeleteSite) {
             llama_place_map_api_json([

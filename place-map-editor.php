@@ -407,6 +407,7 @@ require __DIR__ . '/partials/header.php';
             <p class="mapped-area-editor-help" data-site-point-status>
                 Select an existing Site or create a new one, then place its exact point.
             </p>
+            <button type="button" data-remove-site-outline hidden>Remove Site outline (keep pin)</button>
         </div>
 
         <div class="mapped-area-editor-tool-grid">

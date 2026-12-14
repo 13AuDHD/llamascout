@@ -127,3 +127,10 @@ assert.match(editor, /if \(version!==nearbyVersion\) return;/);
 assert.match(editor, /if \(dirty\) \{\s*nearbyStatus\.textContent='Save or discard/);
 assert.match(editor, /L\.popup\(\)\.setLatLng\(marker\.getLatLng\(\)\)\.setContent\(makeNearbyPopup\(row\)\)\.openOn\(map\)/);
 console.log('PASS: Nearby layer, ownership authorization, stale request protection, geometry isolation and popup lifecycle.');
+
+assert.match(page,/data-remove-site-outline hidden>Remove Site outline \(keep pin\)/);
+assert.match(editor,/action:'remove_site_outline'/);
+assert.match(editor,/siteHasSavedPoint\(site\)&&outline/);
+assert.match(endpoint,/if \(\$action === 'remove_site_outline'\)/);
+assert.match(endpoint,/llama_place_campsite_remove_outline\(\$db,\$placeId/);
+console.log('PASS: legacy outline removal uses a separate Site-preserving action');
