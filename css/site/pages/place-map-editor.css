@@ -1401,3 +1401,8 @@
 .dispersed-road-section-card > span { font-size:.8rem; color:var(--text-muted); overflow-wrap:anywhere; }
 .dispersed-road-section-fields { grid-column:1/-1; min-width:0; }
 @media(max-width:520px) { .dispersed-road-section-card { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .dispersed-road-section-card .dispersed-road-section-title,.dispersed-road-section-card > select {grid-column:1/-1;} }
+
+/* Match the Place editor's compact labeled controls without stretching checkboxes. */
+.dispersed-road-section-fields fieldset {border:1px solid var(--border);border-radius:8px;min-width:0;margin:0;padding:10px;display:grid;gap:8px;}
+.dispersed-road-section-fields fieldset label,.dispersed-road-section-fields .dispersed-road-season-choice {display:flex;align-items:center;gap:9px;}
+.dispersed-road-section-fields input[type=checkbox] {width:20px;height:20px;flex:none;padding:0;}

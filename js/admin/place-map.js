@@ -442,12 +442,12 @@
     if(roadUI&&Array.isArray(config.roads)){
         config.roads.forEach((s,i)=>{
             const coords=s.geometry.coordinates.map(p=>[p[1],p[0]]);
-            const shown=roadUI.status(s,config.road_today,Boolean(config.road_place_closed));
+            const shown=roadUI.status(s,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id);
             if(shown==='scouted')L.polyline(coords,{color:roadUI.colors[shown],weight:12,opacity:.22,interactive:false}).addTo(map);
             const line=L.polyline(coords,{color:roadUI.colors[shown],weight:5,dashArray:shown==='unknown'?'7 5':null}).addTo(map);
             const popup=document.createElement('div');
             const title=document.createElement('strong');title.textContent=roadUI.name(s,i);popup.append(title);
-            const detail=document.createElement('p');detail.textContent=[roadUI.label(s,config.road_today,Boolean(config.road_place_closed)),...roadUI.access(s)].join(' · ');popup.append(detail);
+            const detail=document.createElement('p');detail.textContent=[roadUI.label(s,config.road_today,Boolean(config.road_place_closed),config.road_current_season_id),...roadUI.access(s)].join(' · ');popup.append(detail);
             const link=document.createElement('a');const url=new URL('https://llamascout.com/place-road-editor.php');
             url.searchParams.set('slug',String(place.slug||''));url.searchParams.set('from','admin');url.searchParams.set('section',String(i+1));
             link.href=url.toString();link.textContent='Edit section';link.target='_blank';link.rel='noopener';popup.append(link);

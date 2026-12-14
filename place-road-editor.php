@@ -11,6 +11,10 @@ if (!$place||($place['type']??'')!=='dispersed-camping'||!is_numeric($place['lat
 $db=db();$placeId=(int)$place['id'];$ready=llama_dispersed_road_ready($db);
 $record=llama_dispersed_road_read($db,$placeId);$error='';
 $today=llama_closure_local_today((string)($place['state']??''));
+$roadSeasons=['current_id'=>0,'seasons'=>[]];
+try {$roadSeasons=llama_road_season_context($db,$placeId,$today);}
+catch(Throwable $seasonError){llama_log_caught_exception($seasonError,'place.road.seasons',['place_id'=>$placeId]);}
+$roadQuestions=llama_road_question_manifest();
 $placeClosed=false;
 try {
     require_once __DIR__.'/app/closure-map-status.php';
@@ -86,10 +90,10 @@ require __DIR__.'/partials/header.php';
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
         <input type="hidden" name="sections" value="">
         <div data-road-sections></div>
-        <p>On save, the system checks surface-management boundaries and splits the road at changes. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Set a closure for just the affected section. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped USFS or BLM land, not a legal determination.</p>
+        <p>On save, the system checks surface-management boundaries and splits the road at changes. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped USFS or BLM land, not a legal determination.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
-    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>

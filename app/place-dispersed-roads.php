@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/operating-closures.php';
+require_once __DIR__.'/place-report/season-definitions.php';
 
 /** A road is a set of open LineStrings, not a filled campground polygon.
  * These statuses describe observations, not a legal access determination. */
@@ -13,6 +14,75 @@ function llama_dispersed_road_statuses(): array {
 function llama_dispersed_road_mmdd(mixed $value): string {
     if (!is_string($value)||!preg_match('/^(\d{2})-(\d{2})$/D',$value,$m)||!checkdate((int)$m[1],(int)$m[2],2000)) throw new InvalidArgumentException('Choose a valid annual month and day.');
     return $value;
+}
+
+/** Road sections reference existing Place seasons; never copy their dates. */
+function llama_road_season_context(PDO $db,int $placeId,string $today): array {
+    $seasons=llama_seasons_for_place($db,$placeId);
+    $current=llama_season_for_date($seasons,$today);
+    return ['current_id'=>(int)($current['id']??0),'seasons'=>array_map(static function($s){
+        $range=llama_season_calendar_repeats($s)
+            ? ($s['start_mmdd']??'').' to '.($s['end_mmdd']??'')
+            : ($s['starts_on']??'').' to '.($s['ends_on']??'');
+        return ['id'=>(int)$s['id'],'name'=>(string)$s['name'],'range'=>$range,'closed'=>llama_season_operating_type($s)==='closed'];
+    },$seasons)];
+}
+function llama_road_season_ids(mixed $ids): array {
+    if(!is_array($ids)||!array_is_list($ids)||count($ids)>100)throw new InvalidArgumentException('Choose valid Place seasons.');
+    $out=[];
+    foreach($ids as $id){
+        if(!is_int($id)||$id<1)throw new InvalidArgumentException('Invalid Place season.');
+        $out[$id]=$id;
+    }
+    return array_values($out);
+}
+function llama_road_validate_season_ownership(PDO $db,int $placeId,array $sections): void {
+    $ids=[];
+    foreach($sections as $s)foreach($s['closed_season_ids']??[] as $id)$ids[$id]=true;
+    if(!$ids)return;
+    // Archived seasons can remain in saved sections for history; they never
+    // participate in the active season calculation.
+    $q=$db->prepare('SELECT id FROM place_seasons WHERE place_id=?');
+    $q->execute([$placeId]);$owned=array_fill_keys($q->fetchAll(PDO::FETCH_COLUMN),true);
+    if(array_diff_key($ids,$owned))throw new InvalidArgumentException('A selected season does not belong to this Place.');
+}
+/** Reuse approved question definitions and parsing. Road answers are scoped
+ * to this line, not written into the parent Place's report. */
+function llama_road_question_catalog(): array {
+    static $catalog=null;
+    if($catalog!==null)return $catalog;
+    require_once __DIR__.'/place-report.php';
+    $keys=['approach_road_type','road_surface','approach_road_condition','approach_road_hazards','approach_deep_ruts','rocks','washboards','potholes','mud_risk','sand_depth','steep_grades','drop_off_exposure','water_crossing_depth','downed_tree_severity',
+        'sedan_accessible','approach_turnaround_available','approach_overhead_obstacles','approach_permit_required','approach_gate_present','approach_gate_access_type','approach_winter_maintenance','approach_snow_chains'];
+    $available=llama_report_questions_for_scope('place',true);
+    $result=[];
+    foreach($keys as $key)if(isset($available[$key])&&in_array($available[$key]['type']??'',['tri','select','rating','multiselect'],true)&&empty($available[$key]['precise_control']))$result[$key]=$available[$key];
+    return $catalog=$result;
+}
+function llama_road_question_manifest(): array {
+    $out=[];
+    foreach(llama_road_question_catalog() as $key=>$field){
+        $options=(array)($field['options']??[]);
+        if($field['type']==='tri')$options=['0'=>'No','1'=>'Yes'];
+        if($field['type']==='rating'){
+            $meta=llama_place_report_rating_metadata($field);
+            $options=[];
+            foreach(llama_place_report_rating_values() as $value)$options[$value]=$value.((int)$value===$meta['rating_min']?' · '.($meta['low']??'') : ((int)$value===5?' · '.($meta['high']??''):''));
+        }
+        $out[]=['key'=>$key,'label'=>$field['label'],'type'=>$field['type'],'options'=>(object)$options,'applicable_if'=>$field['applicable_if']??[]];
+    }
+    return $out;
+}
+function llama_road_question_answers(mixed $input): array {
+    if(!is_array($input)||count($input)>50)throw new InvalidArgumentException('Invalid road question answers.');
+    if(!$input)return [];
+    $fields=llama_road_question_catalog();$out=[];
+    foreach($input as $key=>$value){
+        if(!isset($fields[$key]))throw new InvalidArgumentException('Question does not apply to a road section.');
+        $parsed=llama_place_report_parse_answer($fields[$key],$value);
+        if($parsed['state']==='answered')$out[$key]=$parsed['value'];
+    }
+    return $out;
 }
 
 function llama_dispersed_road_validate(array $sections): array {
@@ -47,6 +117,14 @@ function llama_dispersed_road_validate(array $sections): array {
             if (!isset($section[$key])||$section[$key]==='unknown') continue;
             if (!in_array($section[$key],$values,true)) throw new InvalidArgumentException('Invalid section vehicle access.');
             $clean[array_key_last($clean)][$key]=$section[$key];
+        }
+        if (isset($section['closed_season_ids'])) {
+            $ids=llama_road_season_ids($section['closed_season_ids']);
+            if ($ids) $clean[array_key_last($clean)]['closed_season_ids']=$ids;
+        }
+        if (isset($section['answers'])) {
+            $answers=llama_road_question_answers($section['answers']);
+            if ($answers) $clean[array_key_last($clean)]['answers']=$answers;
         }
         // Keep baseline camping eligibility separate from operating closures.
         // The existing Place closure calendar uses the same date semantics.
@@ -105,6 +183,7 @@ function llama_dispersed_road_save(PDO $db,int $placeId,int $actor,array $sectio
         if (!$place||$place['type']!=='dispersed-camping'||!in_array($place['status'],['active','featured'],true)) throw new RuntimeException('Only active dispersed camping Places can store roads.');
         if (!hash_equals(llama_dispersed_road_read($db,$placeId)['revision'],$revision)) throw new RuntimeException('The road changed in another session. Reload before saving.');
         if ($guard!==null) $guard();
+        llama_road_validate_season_ownership($db,$placeId,$clean);
         $db->prepare('INSERT INTO place_dispersed_roads(place_id,sections_json,updated_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE sections_json=VALUES(sections_json),updated_by=VALUES(updated_by)')->execute([$placeId,$json,$actor]);
         $db->commit();
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}

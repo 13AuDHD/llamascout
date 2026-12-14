@@ -85,11 +85,12 @@ $placeMapCanEditAreas =
     );
 
 $placeMapMaxZoom = 20;
-$dispersedRoadSections=[];
+$dispersedRoadSections=[];$dispersedRoadSeasonId=0;
 if ($placeMapHasLayerAccess && ($place['type']??'')==='dispersed-camping') {
     require_once dirname(__DIR__,2).'/app/place-dispersed-roads.php';
     try {
         $dispersedRoadSections=llama_dispersed_road_read(db(),(int)$place['id'])['sections'];
+        if($dispersedRoadSections)$dispersedRoadSeasonId=llama_road_season_context(db(),(int)$place['id'],llama_closure_local_today((string)($place['state']??'')))['current_id'];
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception,'place.map.dispersed_road',['place_id'=>(int)$place['id']]);
     }
@@ -556,7 +557,7 @@ $placeMapEditorUrl =
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
-<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>llama_closure_local_today((string)($place['state']??'')),'place_closed'=>!empty($placeMarker['is_closed'])],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>llama_closure_local_today((string)($place['state']??'')),'place_closed'=>!empty($placeMarker['is_closed']),'current_season_id'=>$dispersedRoadSeasonId],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
 <?php endif; ?>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
