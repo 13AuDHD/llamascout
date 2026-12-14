@@ -57,6 +57,7 @@ function llama_osm_boundary_ring_key(array $geometry): ?string {
 /** Export only independent OSM source baselines, including earlier versions.
  * No canonical feature IDs, member data or later Scout edits are read. */
 function llama_osm_boundary_baseline_export(PDO $db,$stream): int {
+    if (!llama_osm_boundary_baselines_ready($db)) throw new RuntimeException('Baseline catalog not installed.');
     $emit=static function(array $row) use ($stream): void {
         $line=json_encode($row,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_PRESERVE_ZERO_FRACTION)."\n";
         if (fwrite($stream,$line)!==strlen($line)) throw new RuntimeException('Could not write complete export.');
@@ -64,16 +65,14 @@ function llama_osm_boundary_baseline_export(PDO $db,$stream): int {
     $emit(['format'=>'llama-osm-boundary-source-baselines-v1','attribution'=>'© OpenStreetMap contributors',
         'license'=>'ODbL-1.0','license_url'=>'https://opendatacommons.org/licenses/odbl/1-0/']);
     $count=0;
-    if (llama_osm_boundary_baselines_ready($db)) {
-        $stmt=$db->query('SELECT source_hash,source_snapshot,captured_at FROM osm_boundary_source_baselines ORDER BY osm_type,osm_id,source_hash');
-        try {
-            while ($row=$stmt->fetch(PDO::FETCH_ASSOC)) {
-                $record=llama_osm_campground_catalog_export_row(json_decode($row['source_snapshot'],true,32,JSON_THROW_ON_ERROR));
-                $emit(['source_hash'=>$row['source_hash'],'captured_at'=>$row['captured_at']]+$record);
-                ++$count;
-            }
-        } finally { $stmt->closeCursor(); }
-    }
+    $stmt=$db->query('SELECT source_hash,source_snapshot,captured_at FROM osm_boundary_source_baselines ORDER BY osm_type,osm_id,source_hash');
+    try {
+        while ($row=$stmt->fetch(PDO::FETCH_ASSOC)) {
+            $record=llama_osm_campground_catalog_export_row(json_decode($row['source_snapshot'],true,32,JSON_THROW_ON_ERROR));
+            $emit(['source_hash'=>$row['source_hash'],'captured_at'=>$row['captured_at']]+$record);
+            ++$count;
+        }
+    } finally { $stmt->closeCursor(); }
     $emit(['end'=>true,'count'=>$count]);
     return $count;
 }
