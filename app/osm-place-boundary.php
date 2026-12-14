@@ -149,6 +149,13 @@ function llama_osm_boundary_lookup(array $place): ?array {
  * A failed OSM lookup never rolls back the already imported Place. */
 function llama_osm_boundary_after_import(PDO $db,int $placeId,int $actor,bool $created,?callable $lookup=null): array {
     if (!$created) return ['state'=>'existing_place'];
+    return llama_osm_boundary_import_missing($db,$placeId,$actor,$lookup);
+}
+
+/** Explicit editor action and new-import hook share the same no-overwrite path. */
+function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?callable $lookup=null): array {
+    if ($actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place and user required.');
+    require_once __DIR__.'/admin-users.php';
     if ($db->inTransaction()) throw new LogicException('Boundary lookup requires a committed Place.');
     try {
         $q=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=?');
