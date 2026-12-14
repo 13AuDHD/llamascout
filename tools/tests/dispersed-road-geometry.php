@@ -49,6 +49,7 @@ $query=static function($params)use(&$calls,$collection,$first,$second,$other){$c
 $plan=llama_road_import_plan($roadPlace,[],$query);
 check($plan['state']==='road_matched'&&count($plan['sections'])===2&&$calls[1]['where']==="rte_cn = 'route-1'",'Unique road name and nearby pin select complete route identity');
 check($plan['sections'][0]['status']==='unknown','Road import never declares camping permitted');
+check($plan['sections'][0]['route_key']==='route-1','Official route identity preserved in saved geometry');
 $ambiguous=$feature('route-3','Lincoln Creek','107',[[-107,37],[-107,37.01]]);
 check(llama_road_import_plan($roadPlace,[],static fn($q)=>$collection([$first,$ambiguous]))['state']==='road_ambiguous','Same-name competing route rejected');
 check(llama_road_import_plan($roadPlace,[],static fn($q)=>$collection([$other]))['state']==='road_no_match','Unrelated nearby road rejected');
@@ -58,3 +59,21 @@ check(llama_road_import_plan($numbered,[],$query)['state']==='road_matched','Exp
 $far=array_replace($roadPlace,['latitude'=>39.0,'longitude'=>-106.0]);
 check(llama_road_import_plan($far,[['latitude'=>37.005,'longitude'=>-107]],$query)['state']==='road_matched','Site coordinates take priority over misplaced Place pin');
 echo "Automatic dispersed road matching passed\n";
+
+if (isset($db)) {
+    require_once __DIR__.'/../../app/osm-place-boundary.php';
+    $db->exec("ALTER TABLE places ADD name VARCHAR(255), ADD latitude DOUBLE, ADD longitude DOUBLE");
+    $db->exec("CREATE TABLE place_map_features(id BIGINT PRIMARY KEY,place_id BIGINT,feature_type VARCHAR(64),is_active TINYINT)");
+    $db->exec("CREATE TABLE place_campsites(id BIGINT PRIMARY KEY,place_id BIGINT,is_active TINYINT,latitude DOUBLE,longitude DOUBLE)");
+    $db->exec("INSERT INTO places(id,type,status,name,latitude,longitude) VALUES(3,'dispersed-camping','active','Lincoln Creek Dispersed Campground',37.005,-107),(4,'dispersed-camping','active','Lincoln Creek Dispersed Campground',37.005,-107)");
+    $db->exec("INSERT INTO place_map_features VALUES(1,4,'place_boundary',1)");
+    $beforeCalls=count($calls);
+    $saved=llama_road_import_missing($db,3,1,$query);
+    check($saved['state']==='road_imported'&&$saved['section_count']===2,'Automatic import writes multiple sections to the canonical road store');
+    $actual=llama_dispersed_road_read($db,3)['sections'];
+    check($actual===$plan['sections'],'Automatic import stores exact route coordinates, identity and unverified status');
+    check(llama_road_import_missing($db,3,1,$query)['state']==='road_existing','Repeated import does not replace a saved road');
+    check(llama_road_import_missing($db,4,1,$query)['state']==='existing_boundary','Existing polygon is protected');
+    check(count($calls)===$beforeCalls+2,'Saved roads and polygons avoid network lookup');
+    echo "Automatic road import persistence and protections passed\n";
+}
