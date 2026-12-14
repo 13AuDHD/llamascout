@@ -32,3 +32,39 @@ assert.match(css,/\.place-map-site-popup-pill\.is-closed\s*\{[^}]*background: #b
 assert.match(css,/\.leaflet-container\.show-site-numbers \.leaflet-tooltip\.place-map-site-number/);
 assert.equal((read('partials/place/gallery.php').match(/>Place Gallery<\/h2>/g)||[]).length,2);
 console.log('PASS: close-zoom Site numbers, canonical Site labels, closure pill, and Place Gallery heading');
+
+const browser = read('js/place-campsites.js');
+const siteCatalog = read('api/place-campsites.php');
+const siteService = read('app/place-campsites.php');
+const cardCss = read('css/site/features/place-campsites.css');
+assert.match(siteCatalog,/\$heroImages = \$canRead \? llama_place_campsite_hero_images/);
+assert.match(api,/\$heroImages = \$canRead \? llama_place_campsite_hero_images/);
+assert.equal((siteCatalog.match(/'hero_image' =>/g)||[]).length,1);
+assert.match(siteService,/ORDER BY campsite_id ASC, is_featured DESC, sort_order ASC, id ASC/);
+assert.match(browser,/if \(hasCompleteAccess\) addSiteCardPhoto\(/);
+const photoStart = browser.indexOf('    const addSiteCardPhoto =');
+const photoEnd = browser.indexOf('    const cellSignal =',photoStart);
+let image;
+const addPhoto = vm.runInNewContext(browser.slice(photoStart,photoEnd)+'; addSiteCardPhoto',{
+    URL,window:{location:{origin:'https://llamascout.com'}},
+    document:{createElement(tag){assert.equal(tag,'img');image={addEventListener(event,callback){this[event]=callback;},remove(){this.removed=true;}};return image;}}
+});
+const classes=new Set();
+const button={classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},appendChild(node){this.photo=node;}};
+addPhoto(button,null);assert.equal(button.photo,undefined);
+addPhoto(button,'javascript:alert(1)');assert.equal(button.photo,undefined);
+addPhoto(button,'//other.example/photo.jpg');assert.equal(button.photo,undefined);
+addPhoto(button,'/uploads/site-hero.jpg');
+assert.equal(button.photo.src,'https://llamascout.com/uploads/site-hero.jpg');
+assert.equal(button.photo.loading,'lazy');
+assert.equal(button.photo.width,undefined);
+assert.ok(!classes.has('has-site-photo'),'Keep the original theme until the image loads');
+button.photo.load();
+assert.ok(classes.has('has-site-photo'));
+button.photo.error();assert.ok(button.photo.removed);assert.ok(!classes.has('has-site-photo'));
+const heroCss = cardCss.slice(cardCss.indexOf('/* The hero is a decorative background'));
+assert.match(heroCss,/\.place-campsite-row-photo\s*\{[^}]*position: absolute;[^}]*inset: 0;[^}]*width: 100%;[^}]*height: 100%;[^}]*object-fit: cover/);
+assert.match(heroCss,/\.has-site-photo::before\s*\{[^}]*linear-gradient[^}]*z-index: 1/);
+assert.match(heroCss,/> :not\(\.place-campsite-row-photo\)\s*\{[^}]*z-index: 2/);
+assert.doesNotMatch(heroCss,/grid-template-columns|flex-basis|min-width|column-gap/,'Photo does not change card layout');
+console.log('PASS: full-card hero background, unchanged grid, readable overlay and broken-image fallback');
