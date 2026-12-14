@@ -177,3 +177,16 @@ if(isset($db)){
     check(llama_dispersed_road_read($db,3)['sections'][0]['answers']===$answered['answers'],'Section-scoped Place question answers round trip');
 }
 echo "Canonical road question validation passed\n";
+
+$peak=['id'=>101,'name'=>'Peak Season','start_mmdd'=>'05-01','end_mmdd'=>'11-30','is_active'=>1];
+$winter=['id'=>102,'name'=>'Closed','start_mmdd'=>'12-01','end_mmdd'=>'04-30','is_active'=>1];
+$preview=llama_road_map_season_preview([$peak],[],'101','2026-12-14',true,false);
+check($preview['season_id']===101&&!$preview['place_closed']&&$preview['preview_name']==='Peak Season','Durfield peak season preview removes only current calendar gap closure');
+check(llama_road_map_season_preview([$peak],[],'0','2026-12-14',true,false)['place_closed'],'Current conditions preserve winter gap closure');
+check(llama_road_map_season_preview([$peak],[],'999','2026-12-14',true,false)['place_closed'],'Unrelated season cannot open map');
+check(llama_road_map_season_preview([$peak],[],'101','2026-12-14',true,true)['place_closed'],'Verified closure overrides open season preview');
+check(llama_road_map_season_preview([$peak],[101=>['closed'=>true]],'101','2026-12-14',true,false)['place_closed'],'Canonical seasonal closure answer overrides peak season');
+check(llama_road_map_season_preview([$peak,$winter],[],'102','2026-07-14',false,false)['place_closed'],'Closed season preview stays closed even in summer');
+$undated=['id'=>103,'name'=>'Peak Season','is_active'=>1];
+check(llama_road_map_season_preview([$peak,$undated],[],'103','2026-12-14',true,false)['preview_id']===0,'Undated report does not open a road');
+echo "Road season preview projection passed\n";

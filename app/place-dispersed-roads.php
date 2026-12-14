@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/operating-closures.php';
 require_once __DIR__.'/place-report/season-definitions.php';
+require_once __DIR__.'/operating-calendar.php';
 
 /** A road is a set of open LineStrings, not a filled campground polygon.
  * These statuses describe observations, not a legal access determination. */
@@ -26,6 +27,22 @@ function llama_road_season_context(PDO $db,int $placeId,string $today): array {
             : ($s['starts_on']??'').' to '.($s['ends_on']??'');
         return ['id'=>(int)$s['id'],'name'=>(string)$s['name'],'range'=>$range,'closed'=>llama_season_operating_type($s)==='closed'];
     },$seasons)];
+}
+/** Preview the canonical selected schedule, not an invented future date.
+ * Active verified Place closures and additional section closures remain
+ * current-day safety overrides. Normal report and invalid IDs use today. */
+function llama_road_map_season_preview(array $seasons,array $facts,mixed $requested,string $today,bool $currentClosed,bool $verifiedClosed): array {
+    $current=llama_season_for_date($seasons,$today);
+    $result=['season_id'=>(int)($current['id']??0),'place_closed'=>$currentClosed,'preview_name'=>null,'preview_id'=>0];
+    if(!is_scalar($requested)||!preg_match('/^[1-9][0-9]{0,9}$/D',(string)$requested))return $result;
+    foreach($seasons as $season){
+        if((int)($season['id']??0)!==(int)$requested||(int)($season['is_active']??1)!==1)continue;
+        // An undated report view cannot establish an open operating season.
+        if(!llama_operating_calendar_has_dated_seasons([$season]))return $result;
+        $id=(int)$season['id'];
+        return ['season_id'=>$id,'place_closed'=>$verifiedClosed||llama_season_place_closed($season,true,($facts[$id]['closed']??false)===true),'preview_name'=>(string)$season['name'],'preview_id'=>$id];
+    }
+    return $result;
 }
 function llama_road_season_ids(mixed $ids): array {
     if(!is_array($ids)||!array_is_list($ids)||count($ids)>100)throw new InvalidArgumentException('Choose valid Place seasons.');

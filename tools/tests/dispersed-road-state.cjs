@@ -95,3 +95,14 @@ assert.notEqual(made[0].coords[0][0],previous);
 target.group.remove();assert.equal(listeners.size,0);
 for(const file of ['js/place-road-editor.js','js/place-dispersed-roads.js','js/admin/place-map.js'])assert.match(fs.readFileSync(path.join(root,file),'utf8'),/roadUI\.addCorridor\(/);
 console.log('PASS: hollow road corridor, bounded corner offsets, transparent click target and zoom lifecycle');
+
+const durfield={status:'scouted',land:'blm',closed_season_ids:[102]};
+assert.equal(road.status(durfield,'2026-12-14',true,0),'closed');
+assert.equal(road.status(durfield,'2026-12-14',false,101),'scouted');
+assert.equal(road.status({...durfield,land:'unverified'},'2026-12-14',false,101),'unknown');
+assert.equal(road.status(durfield,'2026-12-14',false,102),'closed');
+assert.equal(road.status({...durfield,closure:{status:'temporary'}},'2026-12-14',false,101),'closed');
+const mapPartial=fs.readFileSync(path.join(root,'partials/place/map.php'),'utf8');
+assert.match(mapPartial,/llama_road_map_season_preview\(/);
+assert.match(mapPartial,/'place_closed'=>\$dispersedRoadView\['place_closed'\]/);
+assert.match(mapPartial,/'current_season_id'=>\$dispersedRoadView\['season_id'\]/);
