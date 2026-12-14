@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/osm-resource-browser.php';
 require_once __DIR__ . '/location-engine.php';
+require_once __DIR__ . '/osm-resource-facts.php';
 
 function llama_enrichment_ready(PDO $db): bool {
     try {
@@ -141,6 +142,7 @@ function llama_enrichment_apply(PDO $db,array $object,array $source,string $regi
             $params[]=$id;
             $db->prepare('UPDATE resources SET '.implode(',',$set).' WHERE id=?')->execute($params);
         }
+        $applied=array_merge($applied,llama_osm_facts_apply($db,$id,$tags));
         if (!$applied && !$reason) $reason='No additional blank fields could be filled';
     }
     $db->prepare('INSERT INTO osm_resource_enrichment_facts (osm_type,osm_id,region,snapshot_date,tags,applied_fields,review_reason)
