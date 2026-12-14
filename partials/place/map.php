@@ -535,6 +535,7 @@ $placeMapEditorUrl =
         </div>
     </div>
 
+    <?php if ($placeMapHasLayerAccess): ?><p class="place-map-note"><small>Mapped outlines may include data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small></p><?php endif; ?>
     <?php if (!$placeMapHasLayerAccess): ?>
         <p class="place-map-note">
             This map uses the Place's stored coordinates.

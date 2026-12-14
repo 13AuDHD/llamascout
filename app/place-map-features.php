@@ -808,6 +808,14 @@ function llama_place_map_feature_validate_metadata(
         }
     }
 
+    // Preserve the precise source identity for imported OSM geometry.
+    // Never accept an arbitrary URL as an OSM source.
+    $osm=$metadata['osm_source'] ?? null;
+    if (is_array($osm) && ($osm['provider'] ?? '')==='OpenStreetMap'
+        && preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',(string)($osm['identity'] ?? ''))) {
+        $clean['osm_source']=['provider'=>'OpenStreetMap','identity'=>$osm['identity'],
+            'url'=>'https://www.openstreetmap.org/'.$osm['identity']];
+    }
     return $clean;
 }
 

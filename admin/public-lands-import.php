@@ -42,6 +42,7 @@ try {
             $result=llama_public_lands_publish($cache,$db,$id,$actor,(string)($_POST['signature']??''),
                 ($_POST['confirmed']??'')==='1',(int)($_POST['target_id']??0),$provider,($_POST['boundary']??'')==='1');
             $notice=$result['created']?'Place imported.':'Source linked or already imported. Existing Place preserved.';
+            if (!empty($result['osm_boundary'])) $notice.=' '.llama_osm_boundary_message($result['osm_boundary']);
         } else throw new InvalidArgumentException('Unknown importer action.');
     }
     if ($id!=='') $plan=llama_nps_bulk_with_budget($cache,$db,static fn()=>($provider==='blm'?llama_public_lands_blm_plan($cache,$db,$id):llama_public_lands_usfs_plan($cache,$db,$id)));

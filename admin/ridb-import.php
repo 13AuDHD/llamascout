@@ -409,6 +409,7 @@ require __DIR__ . '/_header.php';
         <?= !empty($result['created'])
             ? 'Imported'
             : 'Synchronized' ?>
+        <?php if (!empty($result['osm_boundary'])): ?><small><?= moderation_e(llama_osm_boundary_message($result['osm_boundary'])) ?></small><?php endif; ?>
     <?php else: ?>
         Failed
         <small>

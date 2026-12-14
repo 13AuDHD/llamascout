@@ -285,7 +285,10 @@ function llama_import_focus_publish(PDO $db,array $workspace,int $actor,string $
                     ['place_id'=>$placeId,'site_id'=>$id,'key'=>$key,'value'=>$entry['value'],'evidence'=>$entry['evidence']]);
             }
         }
-        $db->commit();return ['place_id'=>$placeId,'created'=>!$destination,'place_answers'=>count($placeKeys),'sites'=>count($created),'site_answers'=>$count];
+        $db->commit();
+        require_once __DIR__.'/osm-place-boundary.php';
+        $boundary=llama_osm_boundary_after_import($db,$placeId,$actor,!$destination);
+        return ['place_id'=>$placeId,'created'=>!$destination,'osm_boundary'=>$boundary,'place_answers'=>count($placeKeys),'sites'=>count($created),'site_answers'=>$count];
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
     finally {$q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);}
 }

@@ -191,7 +191,10 @@ function llama_public_lands_publish(PDO $cache,PDO $db,string $id,int $actor,str
             }
             admin_users_audit($db,$actor,null,$provider.'.campground_source_linked','Reviewed official '.$providerLabel.' campground source.',
                 ['place_id'=>$placeId,'source_id'=>$id,'source_hash'=>$plan['source']['source_hash'],'created'=>!$targetId,'boundary_id'=>$boundaryId,'source_url'=>$plan['source']['source_url']]);
-            $db->commit();return ['place_id'=>$placeId,'created'=>!$targetId,'boundary_id'=>$boundaryId];
+            $db->commit();
+            require_once __DIR__.'/osm-place-boundary.php';
+            $boundary=llama_osm_boundary_after_import($db,$placeId,$actor,!$targetId);
+            return ['place_id'=>$placeId,'created'=>!$targetId,'boundary_id'=>$boundaryId??($boundary['feature_id']??null),'osm_boundary'=>$boundary];
         } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
         finally {$q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);}
     });

@@ -57,7 +57,7 @@ function llama_nps_bulk_process(PDO $cache,PDO $db,array $item,int $actor): arra
         if ($plan['candidates']) return ['status'=>'review','message'=>'Possible existing Place; inspect and match.','place_id'=>null];
         $r=llama_nps_import_create($cache,$db,$item['park'],$item['id'],$actor,$plan['signature'],true,true);
         return ['status'=>$r['created']?'created':'existing','message'=>$r['created']?
-            (int)$r['answers_added'].' answers, '.(int)$r['photos_added'].' photos, '.(int)$r['rates_added'].' rates, '.(int)$r['resources_added'].' Resources. '.(int)$r['resources_held'].' Resources held for review.':'Already linked; unchanged.',
+            (int)$r['answers_added'].' answers, '.(int)$r['photos_added'].' photos, '.(int)$r['rates_added'].' rates, '.(int)$r['resources_added'].' Resources. '.(int)$r['resources_held'].' Resources held for review. '.llama_osm_boundary_message($r['osm_boundary']??[]):'Already linked; unchanged.',
             'place_id'=>(int)$r['place_id']];
     });
 }
