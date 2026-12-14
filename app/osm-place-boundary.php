@@ -143,9 +143,25 @@ function llama_osm_boundary_query(array $place): string {
     }
     return '[out:json][timeout:8];('.implode('',array_unique($parts)).');out geom;';
 }
-function llama_osm_boundary_lookup(array $place): ?array {
-    require_once __DIR__.'/location-engine.php';
-    return location_lookup_json('https://overpass-api.de/api/interpreter?'.http_build_query(['data'=>llama_osm_boundary_query($place)]),[],12);
+/** A usable empty response is authoritative for this lookup; only transport
+ * failures or incomplete/malformed responses qualify for one failover attempt. */
+function llama_osm_boundary_response_usable(?array $response): bool {
+    return $response!==null && !isset($response['remark']) && is_array($response['elements'] ?? null)
+        && array_is_list($response['elements']);
+}
+function llama_osm_boundary_lookup(array $place,?callable $fetch=null): ?array {
+    if ($fetch===null) {
+        require_once __DIR__.'/location-engine.php';
+        $fetch='location_lookup_json';
+    }
+    $query=http_build_query(['data'=>llama_osm_boundary_query($place)],'','&',PHP_QUERY_RFC3986);
+    // Sequential, bounded requests. Do not query another server after a
+    // complete response (including zero results), or retry indefinitely.
+    foreach (['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'] as $endpoint) {
+        $response=$fetch($endpoint.'?'.$query,[],12);
+        if (llama_osm_boundary_response_usable($response)) return $response;
+    }
+    return null;
 }
 /** New-import hook only. The caller must have committed its Place import.
  * Lock the Place, recheck coordinates and existing geometry before writing.
@@ -168,11 +184,11 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
             ) return ['state'=>'not_applicable'];
         $existing=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1");
         $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) return ['state'=>'existing_boundary'];
-        if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) return ['state'=>'unavailable'];
+        if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) return ['state'=>'unavailable','reason'=>'offline_config'];
         $sites=llama_osm_boundary_site_points($db,$placeId);
         if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
         $response=($lookup??'llama_osm_boundary_lookup')($place+['site_points'=>$sites]);
-        if (!is_array($response)) return ['state'=>'unavailable'];
+        if (!is_array($response)) return ['state'=>'unavailable','reason'=>$lookup===null?'providers_unavailable':'lookup_failed'];
         $match=llama_osm_boundary_match($place+['site_points'=>$sites],$response);
         if ($match['state']!=='matched') return $match;
         $db->beginTransaction();
