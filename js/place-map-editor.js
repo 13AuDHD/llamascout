@@ -572,6 +572,13 @@
     let selectedFeatureId = 0;
     let dirty = false;
     const osmBoundaryButton=editor.querySelector('[data-import-osm-boundary]');
+    const osmBoundaryStatus=editor.querySelector('[data-osm-boundary-status]');
+    const setOsmBoundaryStatus=(message,isError=false)=>{
+        if (!osmBoundaryStatus) return;
+        osmBoundaryStatus.hidden=!message;
+        osmBoundaryStatus.textContent=message;
+        osmBoundaryStatus.classList.toggle('is-error',isError);
+    };
     let osmBoundaryBusy=false, osmBoundaryLoaded=false;
     const syncOsmBoundaryButton=()=>{
         if (!osmBoundaryButton) return;
@@ -3115,7 +3122,7 @@
         if (drawButton) drawButton.disabled=true;
         if (placePinEdit) placePinEdit.disabled=true;
         syncOsmBoundaryButton();
-        setStatus('Searching OpenStreetMap for the campground outline…');
+        setOsmBoundaryStatus('Searching OpenStreetMap for the campground outline…');
         try {
             const data=await request({action:'import_osm_boundary'});
             applyApiState(data);
@@ -3129,9 +3136,13 @@
                 }
             }
             renderExistingLayers();
-            setStatus(data.message,!['imported','existing_boundary'].includes(data.boundary_state));
+            const success=['imported','existing_boundary'].includes(data.boundary_state);
+            const visibleBoundary=features.some(f=>f.feature_type==='place_boundary');
+            setOsmBoundaryStatus(success && !visibleBoundary
+                ? 'The server reported a saved boundary, but the editor did not receive it. Reload to verify.'
+                : (data.message || 'No boundary import result was returned.'), !success || !visibleBoundary);
         } catch(error) {
-            setStatus(error.message||'OSM lookup could not be completed. Reload to check the saved boundary.',true);
+            setOsmBoundaryStatus((error.message||'OSM lookup could not be completed.')+' Reload the editor to check whether a boundary was saved.',true);
         } finally {
             osmBoundaryBusy=false;
             if (drawButton && !features.some(f=>f.feature_type==='place_boundary')) drawButton.disabled=!!drawWasDisabled;
