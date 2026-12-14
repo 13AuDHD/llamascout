@@ -815,6 +815,9 @@ function llama_place_map_feature_validate_metadata(
         && preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',(string)($osm['identity'] ?? ''))) {
         $clean['osm_source']=['provider'=>'OpenStreetMap','identity'=>$osm['identity'],
             'url'=>'https://www.openstreetmap.org/'.$osm['identity']];
+        if (preg_match('/^[a-f0-9]{64}$/D',(string)($osm['baseline_hash']??''))) $clean['osm_source']['baseline_hash']=$osm['baseline_hash'];
+        if (!empty($osm['geometry_edited'])) $clean['osm_source']['geometry_edited']=true;
+        if (is_string($osm['snapshot_date']??null) && preg_match('/^\d{4}-\d{2}-\d{2}$/D',$osm['snapshot_date'])) $clean['osm_source']['snapshot_date']=$osm['snapshot_date'];
     }
     return $clean;
 }
@@ -1454,6 +1457,17 @@ function llama_place_map_feature_save(
                 'That mapped area could not be found.'
             );
         }
+
+        // Imported geometry remains attributed even after a manual edit. Never accept a replacement source tag from the editor.
+        unset($metadata['osm_source']);
+        $previousSource=$existing['metadata']['osm_source']??null;
+        if (is_array($previousSource)) {
+            require_once __DIR__.'/osm-boundary-baselines.php';
+            $metadata['osm_source']=$previousSource;
+            $oldKey=llama_osm_boundary_ring_key((array)($existing['geometry']??[]));
+            if ($oldKey===null || $oldKey!==llama_osm_boundary_ring_key($geometry)) $metadata['osm_source']['geometry_edited']=true;
+        }
+        $metadataJson=$metadata?json_encode($metadata,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR):null;
 
         $stmt = $db->prepare(
             'UPDATE place_map_features
