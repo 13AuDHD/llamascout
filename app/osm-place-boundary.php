@@ -191,11 +191,29 @@ function llama_osm_boundary_http(string $endpoint,string $query,int $timeout): a
     curl_close($curl);
     return llama_osm_boundary_http_result($errno,$status,$body);
 }
+/** Regional provider explicitly permits commercial use. Keep the worldwide
+ * service for locations outside our current US coverage, and as a failover. */
+function llama_osm_boundary_endpoints(array $place): array {
+    $global='https://overpass.private.coffee/api/interpreter';
+    $points=$place['site_points']??[];
+    $points[]=$place;
+    foreach ($points as $point) {
+        if (!llama_resource_coordinates_valid($point['latitude']??null,$point['longitude']??null)) continue;
+        $lat=(float)$point['latitude'];$lon=(float)$point['longitude'];
+        // Contiguous US, Alaska (including western Aleutians), and Hawaii.
+        if (($lat>=24 && $lat<=50 && $lon>=-125 && $lon<=-66)
+            || ($lat>=51 && $lat<=72 && ($lon<=-129 || $lon>=172))
+            || ($lat>=18 && $lat<=29 && $lon>=-179 && $lon<=-154)) {
+            return ['https://ovp.dresel.systems/api-na/interpreter',$global];
+        }
+    }
+    return [$global];
+}
 function llama_osm_boundary_lookup(array $place,?callable $fetch=null,?array &$diagnostics=null): ?array {
     $fetch=$fetch??'llama_osm_boundary_http';
     $diagnostics=[];
     $query=http_build_query(['data'=>llama_osm_boundary_query($place)],'','&',PHP_QUERY_RFC3986);
-    foreach (['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'] as $endpoint) {
+    foreach (llama_osm_boundary_endpoints($place) as $endpoint) {
         $result=$fetch($endpoint,$query,12);
         $response=$result['response']??null;
         if (llama_osm_boundary_response_usable($response)) return $response;
