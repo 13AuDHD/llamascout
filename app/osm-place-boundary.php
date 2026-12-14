@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/place-map-features.php';
 require_once __DIR__.'/research-scout-resource-matching.php';
 require_once __DIR__.'/osm-campground-catalog.php';
+require_once __DIR__.'/osm-boundary-baselines.php';
 
 /** Compare names without treating a different campground as an alias.
  * Only the explicit OSM name/official_name/alt_name tags are evidence. */
@@ -128,7 +129,8 @@ function llama_osm_boundary_match(array $place,array $response): array {
         // polygon returned by the geographically bounded lookup is sufficient.
         if ($sites && $inside<=count($sites)/2) {++$siteConflicts;continue;}
         $matching[$identity]=['state'=>'matched','identity'=>$identity,'geometry'=>llama_place_map_feature_validate_polygon(['type'=>'Polygon','coordinates'=>[$ring]]),
-            'site_matches'=>$inside,'site_count'=>count($sites),'catalog_snapshot_date'=>$element['catalog_snapshot_date']??null];
+            'site_matches'=>$inside,'site_count'=>count($sites),'catalog_snapshot_date'=>$element['catalog_snapshot_date']??null,
+            'source_record'=>llama_osm_boundary_source_record($element,['type'=>'Polygon','coordinates'=>[$ring]])];
     }
     if (count($matching)>1) return ['state'=>'ambiguous','reason'=>'multiple_matches'];
     if ($unsupported) return ['state'=>'manual_required','reason'=>'unsupported_geometry'];
@@ -222,10 +224,10 @@ function llama_osm_boundary_endpoints(array $place): array {
     }
     return [$global];
 }
-function llama_osm_boundary_lookup(array $place,?callable $fetch=null,?array &$diagnostics=null): ?array {
+function llama_osm_boundary_lookup(array $place,?callable $fetch=null,?array &$diagnostics=null,?string $queryOverride=null): ?array {
     $fetch=$fetch??'llama_osm_boundary_http';
     $diagnostics=[];
-    $query=http_build_query(['data'=>llama_osm_boundary_query($place)],'','&',PHP_QUERY_RFC3986);
+    $query=http_build_query(['data'=>$queryOverride??llama_osm_boundary_query($place)],'','&',PHP_QUERY_RFC3986);
     foreach (llama_osm_boundary_endpoints($place) as $endpoint) {
         $result=$fetch($endpoint,$query,12);
         $response=$result['response']??null;
@@ -257,6 +259,7 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) return ['state'=>'existing_boundary'];
         $sites=llama_osm_boundary_site_points($db,$placeId);
         if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
+        if (!llama_osm_boundary_baselines_ready($db)) return ['state'=>'unavailable','reason'=>'baseline_schema_missing'];
         $target=$place+['site_points'=>$sites];$match=null;
         if ($lookup===null) {
             $local=llama_osm_campground_catalog_lookup($db,llama_osm_boundary_centers($target));
@@ -282,6 +285,7 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         if (llama_osm_boundary_site_points($db,$placeId)!==$sites) {$db->rollBack();return ['state'=>'place_changed'];}
         $source=['provider'=>'OpenStreetMap','identity'=>$match['identity'],'url'=>'https://www.openstreetmap.org/'.$match['identity']];
         if (!empty($match['catalog_snapshot_date'])) $source['snapshot_date']=$match['catalog_snapshot_date'];
+        $source['baseline_hash']=llama_osm_boundary_baseline_store($db,$match['source_record']);
         $id=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',(string)mb_substr($place['name'],0,120),$match['geometry'],0,'manual',null,['osm_source'=>$source]);
         admin_users_audit($db,$actor,null,'place.osm_boundary_imported','Imported mapped campground outline from OpenStreetMap; not a surveyed property line.',
             ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'site_matches'=>$match['site_matches'],'site_count'=>$match['site_count']]);
@@ -300,7 +304,56 @@ function llama_osm_boundary_message(array $result): string {
         'imported'=>'Campground boundary imported from OpenStreetMap.',
         'existing_boundary'=>'Existing boundary preserved.',
         'manual_required','ambiguous','place_changed'=>'No unambiguous supported OSM boundary; draw it manually if needed.',
-        'unavailable'=>'OSM boundary lookup unavailable; Place saved.',
+        'unavailable'=>($result['reason']??'')==='baseline_schema_missing'?'Run the OSM boundary source baseline SQL migration; Place saved.':'OSM boundary lookup unavailable; Place saved.',
         default=>'',
     };
+}
+
+/** Explicit admin recovery of a legacy tagged outline. Query only its public
+ * OSM object, compare the exact saved geometry, and never change the polygon.
+ * A matching current source is recovered evidence, not an historical version. */
+function llama_osm_boundary_recover_baseline(PDO $db,int $featureId,?callable $lookup=null): string {
+    if ($featureId<1 || !llama_osm_boundary_baselines_ready($db) || $db->inTransaction()) throw new RuntimeException('Baseline recovery is unavailable.');
+    $sql="SELECT id,metadata_json,ST_AsGeoJSON(geometry,7) AS geometry_json FROM place_map_features
+        WHERE id=? AND feature_type='place_boundary' AND is_active=1 AND geometry_type='polygon'";
+    $read=$db->prepare($sql);$read->execute([$featureId]);$old=$read->fetch(PDO::FETCH_ASSOC);
+    if (!$old) throw new RuntimeException('Saved Place boundary not found.');
+    $metadata=json_decode((string)$old['metadata_json'],true,32,JSON_THROW_ON_ERROR);
+    $source=$metadata['osm_source']??[];
+    if (($source['provider']??'')!=='OpenStreetMap'||!preg_match('~^(way|relation)/([1-9][0-9]{0,18})$~D',(string)($source['identity']??''),$parts)) throw new RuntimeException('No verified OSM source identity on this boundary.');
+    if (!empty($source['baseline_hash'])) return 'Source baseline already linked.';
+    $geometry=json_decode((string)$old['geometry_json'],true,32,JSON_THROW_ON_ERROR);
+    $key=llama_osm_boundary_ring_key($geometry);
+    if ($key===null) throw new RuntimeException('Saved boundary geometry requires manual review.');
+    [$lon,$lat]=$geometry['coordinates'][0][0];
+    $query='[out:json][timeout:8];'.$parts[1].'('.$parts[2].');out geom;';
+    if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) throw new RuntimeException('Live OSM lookup disabled.');
+    $diagnostics=[];
+    $response=$lookup===null?llama_osm_boundary_lookup(['latitude'=>$lat,'longitude'=>$lon],null,$diagnostics,$query):$lookup($query);
+    if (!llama_osm_boundary_response_usable($response)) throw new RuntimeException('OSM source lookup failed. '.implode('; ',$diagnostics));
+    $record=null;
+    foreach ($response['elements'] as $element) {
+        if (($element['type']??'')!==$parts[1]||(string)($element['id']??'')!==$parts[2]
+            ||!in_array($element['tags']['tourism']??'',['camp_site','caravan_site'],true)) continue;
+        $ring=llama_osm_boundary_ring($element);
+        if ($ring===null) continue;
+        $shape=['type'=>'Polygon','coordinates'=>[$ring]];
+        if (llama_osm_boundary_ring_key($shape)!==$key) continue;
+        $record=llama_osm_boundary_source_record($element,$shape);
+    }
+    if ($record===null) throw new RuntimeException('Current OSM outline differs or is missing. Existing geometry was not changed or exported. Review its source manually.');
+    $db->beginTransaction();
+    try {
+        $locked=$db->prepare($sql.' FOR UPDATE');$locked->execute([$featureId]);
+        if ($locked->fetch(PDO::FETCH_ASSOC)!==$old) throw new RuntimeException('Boundary changed during lookup. Try again.');
+        $source['baseline_hash']=llama_osm_boundary_baseline_store($db,$record);
+        $metadata['osm_source']=$source;
+        $db->prepare('UPDATE place_map_features SET metadata_json=? WHERE id=?')
+            ->execute([json_encode($metadata,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE),$featureId]);
+        $db->commit();
+        return 'Matching current OSM source recovered. Saved Place geometry was not changed.';
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
 }

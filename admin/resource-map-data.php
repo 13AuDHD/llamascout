@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
 require_once dirname(__DIR__) . '/app/osm-resource-publication.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
 require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
+require_once dirname(__DIR__) . '/app/osm-place-boundary.php';
 
 $adminUser = moderation_require_admin();
 $adminPageTitle = 'Resources';
@@ -36,7 +37,9 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             throw new InvalidArgumentException('Session expired. Reload this page.');
         }
         $action = (string)($_POST['action'] ?? '');
-        if (in_array($action,['full_selected','full_missing'],true)) {
+        if ($action==='recover_boundary_baseline') {
+            $notice=llama_osm_boundary_recover_baseline($db,(int)($_POST['feature_id']??0));
+        } elseif (in_array($action,['full_selected','full_missing'],true)) {
             if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
             $regions=$action==='full_missing'
                 ? array_keys(array_diff_key(llama_osm_resource_states(),$catalogInventory))
@@ -243,6 +246,37 @@ require __DIR__ . '/_header.php';
             </table></div>
         </form>
         <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
+    <?php endif; ?>
+</section>
+<section class="admin-panel" id="boundary-baselines">
+    <header class="admin-panel-header"><div><p>OpenStreetMap source provenance</p><h2>Imported boundary sources</h2></div>
+        <a class="admin-button" href="https://llamascout.com/api/osm-boundary-baselines.php">Source download (public site)</a>
+    </header>
+    <?php if (!llama_osm_boundary_baselines_ready($db)): ?>
+        <p>Run <code>20261213_osm_boundary_source_baselines.sql</code> before importing more OSM boundaries.</p>
+    <?php else: $baselineRows=llama_osm_boundary_baseline_review($db);
+        $needsReview=array_filter($baselineRows,static fn($row)=>empty($row['baseline_hash'])||$row['geometry_edited']==='true'||$row['geometry_edited']==='1');
+    ?>
+        <p><?= count($baselineRows) ?> active OSM-tagged boundaries · <?= count($needsReview) ?> need provenance or edit review.</p>
+        <p>Recover source only when its current OSM geometry exactly matches the saved outline. Edited or changed outlines are not automatically released as source data. Independent hand-drawn boundaries are not included.</p>
+        <?php if ($needsReview): ?>
+            <div class="admin-table-wrap"><table class="admin-table">
+                <thead><tr><th>Place</th><th>OSM source</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody><?php foreach (array_slice($needsReview,0,100) as $row): ?>
+                    <tr><td><?= $e($row['name']) ?></td><td><?= $e($row['identity']) ?></td>
+                        <td><?= empty($row['baseline_hash'])?'Source copy missing':'Geometry edited; review derivative obligations' ?></td>
+                        <td><?php if (empty($row['baseline_hash'])): ?>
+                            <form method="post" action="/resource-map-data.php#boundary-baselines">
+                                <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                                <input type="hidden" name="feature_id" value="<?= (int)$row['id'] ?>">
+                                <button class="admin-button" name="action" value="recover_boundary_baseline">Recover matching source</button>
+                            </form>
+                        <?php endif; ?></td>
+                    </tr>
+                <?php endforeach; ?></tbody>
+            </table></div>
+            <?php if (count($needsReview)>100): ?><p>Showing the first 100 review records.</p><?php endif; ?>
+        <?php else: ?><p>No explicitly tagged active boundaries require review.</p><?php endif; ?>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>
