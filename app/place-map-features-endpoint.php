@@ -609,6 +609,27 @@ $action =
     );
 
 try {
+    if ($action === 'import_osm_boundary') {
+        if (!user_is_admin($userId) && !user_is_owner($userId)) {
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins and Owners may import OSM boundaries.'],403);
+        }
+        require_once __DIR__.'/osm-place-boundary.php';
+        $result=llama_osm_boundary_import_missing($db,$placeId,$userId);
+        $message=match($result['state']) {
+            'imported'=>'OSM boundary imported and saved.',
+            'existing_boundary'=>'A saved Place boundary already exists. It was not changed.',
+            'unavailable'=>'OpenStreetMap lookup unavailable. No boundary was changed. Try again or draw manually.',
+            'place_changed'=>'Place or Site coordinates changed during the lookup. Reload and try again.',
+            'not_applicable'=>'A camping Place with usable Place or Site coordinates is required.',
+            default=>'No unambiguous matching OSM outline was found. Draw the boundary manually if needed.',
+        };
+        llama_place_map_api_json([
+            'ok'=>true,'boundary_state'=>$result['state'],'message'=>$message,
+            'feature_id'=>$result['feature_id']??null,
+            'features'=>llama_place_map_api_features($db,$placeId),
+            'campsites'=>llama_place_map_api_sites($db,$placeId),
+        ]);
+    }
     if ($action === 'save_place_point') {
         if (!user_is_admin($userId) && !user_is_owner($userId)) {
             llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins may move the published Place pin.'],403);
