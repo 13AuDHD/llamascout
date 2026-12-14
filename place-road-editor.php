@@ -38,7 +38,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
         if (!is_array($sections)) throw new InvalidArgumentException('Invalid road sections.');
         $sections=llama_dispersed_road_validate($sections);
         require_once __DIR__.'/app/place-road-land.php';
-        $sections=llama_road_land_apply($sections);
+        $sections=llama_road_land_editor_save($sections,$record['sections']);
         llama_dispersed_road_save($db,$placeId,$userId,$sections,(string)($_POST['revision']??''));
         header('Location: '.$action.'&saved=1',true,303);exit;
     } catch (Throwable $e) {
@@ -89,8 +89,22 @@ require __DIR__.'/partials/header.php';
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
         <input type="hidden" name="sections" value="">
+        <div class="mapped-area-editor-card">
+            <label for="road-land-all"><strong>Land management for all road sections</strong></label>
+            <div class="dispersed-road-toolbar">
+                <select id="road-land-all" data-road-land-all disabled>
+                    <option value="">Choose land management</option>
+                    <option value="blm">BLM land</option>
+                    <option value="usfs">USFS land</option>
+                    <option value="private_unknown">Private / not suitable for camping</option>
+                    <option value="automatic">Use automatic land lookup only</option>
+                </select>
+                <button type="button" data-road-land-apply disabled>Apply to all sections</button>
+            </div>
+            <p>Use this if you know the land management. Known conflicting parcel data still takes priority. You can also set individual sections below.</p>
+        </div>
         <div data-road-sections></div>
-        <p>On save, the system checks surface-management boundaries and splits the road at changes. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped USFS or BLM land, not a legal determination.</p>
+        <p>New or changed road geometry is checked against surface-management boundaries. You can record land management manually if automatic lookup is unavailable. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped or locally reported USFS or BLM land, not a legal determination.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
     <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>

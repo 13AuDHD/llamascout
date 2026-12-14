@@ -42,6 +42,8 @@
         const drawing=draft!==null;
         root.classList.toggle('is-road-drawing',drawing);
         $('[data-road-new]').disabled=drawing||splitIndex!==-1;
+        $('[data-road-land-all]').disabled=drawing||splitIndex!==-1||!sections.length;
+        $('[data-road-land-apply]').disabled=$('[data-road-land-all]').disabled||!$('[data-road-land-all]').value;
         for(const selector of ['[data-road-finish]','[data-road-undo]','[data-road-cancel]'])$(selector).hidden=!drawing;
         $('[data-road-clear-candidates]').disabled=searching||drawing||splitIndex!==-1;
         $('[data-road-split-cancel]').hidden=splitIndex===-1;
@@ -89,7 +91,7 @@
             const split=document.createElement('button');split.type='button';split.textContent='Split here';split.disabled=draft!==null||splitIndex!==-1;
             split.onclick=()=>{active=i;splitIndex=i;render();setStatus('Tap the selected road at the point where camping starts, ends, or a closure begins.');};
             const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.disabled=splitIndex!==-1||draft!==null;remove.onclick=()=>{sections.splice(i,1);active=-1;changed();render();};
-            const land=document.createElement('span');land.textContent=({usfs:'USFS land',blm:'BLM land',private_unknown:'Private/unknown: avoid camping',unverified:'Land unverified'})[s.land]||'Land not checked';
+            const land=document.createElement('span');land.textContent=roadUI.landLabel(s);
             select.disabled=splitIndex!==-1||draft!==null;
             button.disabled=splitIndex!==-1||draft!==null;
             const summary=document.createElement('span');summary.className='dispersed-road-section-summary';summary.textContent=roadUI.access(s).join(' · ')||'Vehicle access not recorded';
@@ -102,6 +104,13 @@
                 sectionName.disabled=splitIndex!==-1||draft!==null;
                 sectionName.oninput=()=>{s.label=sectionName.value;button.textContent='Edit '+roadUI.name(s,i);heading.textContent='Edit '+roadUI.name(s,i);changed();};
                 field('Section name',sectionName);
+                const manager=document.createElement('select');
+                for(const [value,label] of Object.entries({automatic:'Automatic lookup only',blm:'BLM land',usfs:'USFS land',private_unknown:'Private / not suitable for camping'})){
+                    const o=document.createElement('option');o.value=value;o.textContent=label;manager.append(o);
+                }
+                manager.value=s.reported_land||'automatic';manager.disabled=splitIndex!==-1||draft!==null;
+                manager.onchange=()=>{if(manager.value==='automatic')delete s.reported_land;else s.reported_land=manager.value;changed();render();};
+                field('Land management (locally reported)',manager);
                 for(const [key,label,options] of [
                     ['clearance','Vehicle clearance',{unknown:'Not provided',standard:'Standard clearance suitable',recommended:'High clearance recommended',required:'High clearance required'}],
                     ['drive','Drive type',{unknown:'Not provided',two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'}]
@@ -221,6 +230,13 @@
         sections.push(section);
         active=sections.length-1;changed();render();return true;
     }
+    $('[data-road-land-all]').onchange=sync;
+    $('[data-road-land-apply]').onclick=()=>{
+        const value=$('[data-road-land-all]').value;
+        if(!value||draft!==null||splitIndex!==-1)return;
+        for(const section of sections){if(value==='automatic')delete section.reported_land;else section.reported_land=value;}
+        changed();render();setStatus('Land management set for all sections. Save road sections to keep the changes.');
+    };
     $('[data-road-split-cancel]').onclick=()=>{splitIndex=-1;render();setStatus('Split canceled.');};
     $('[data-road-new]').onclick=()=>{draft=[];active=-1;render();renderDraft();setStatus('Click along the road. Finish section before starting another.');};
     map.on('click',event=>{

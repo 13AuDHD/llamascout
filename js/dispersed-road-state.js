@@ -19,17 +19,32 @@
     function seasonClosed(s,seasonId){
         return Number(seasonId)>0&&(s.closed_season_ids||[]).includes(Number(seasonId));
     }
+    function effectiveLand(s){
+        const automatic=s.land||'unverified',reported=s.reported_land;
+        if(automatic==='private_unknown'||reported==='private_unknown')return 'private_unknown';
+        if(['usfs','blm'].includes(automatic)){
+            return reported&&reported!==automatic?'unverified':automatic;
+        }
+        return ['usfs','blm'].includes(reported)?reported:'unverified';
+    }
+    function landLabel(s){
+        const effective=effectiveLand(s);
+        if(effective==='private_unknown')return 'Private/unsuitable: avoid camping';
+        if(effective==='unverified'&&s.reported_land)return 'Conflicting land information';
+        if(effective==='unverified')return 'Land unverified';
+        return (effective==='blm'?'BLM land':'USFS land')+(['blm','usfs'].includes(s.land)?' (mapped)':' (locally reported)');
+    }
     function status(s,today,placeClosed=false,seasonId=0){
         if(placeClosed||closureActive(s.closure,today)||seasonClosed(s,seasonId))return 'closed';
-        return s.status==='scouted'&&['usfs','blm'].includes(s.land)?'scouted':'unknown';
+        return s.status==='scouted'&&['usfs','blm'].includes(effectiveLand(s))?'scouted':'unknown';
     }
     function label(s,today,placeClosed=false,seasonId=0){
         const shown=status(s,today,placeClosed,seasonId);
         if(placeClosed)return 'Place closed';
         if(closureActive(s.closure,today))return 'Closed'+(s.closure?.reason?': '+s.closure.reason:'');
         if(seasonClosed(s,seasonId))return 'Closed during current Place season';
-        if(shown==='scouted')return 'Reported open camping; check current rules';
-        if(s.land==='private_unknown')return 'Private or unknown land; do not camp here';
+        if(shown==='scouted')return 'Reported open camping · '+landLabel(s)+'; check current rules';
+        if(effectiveLand(s)==='private_unknown')return 'Private or unsuitable land; do not camp here';
         if(s.status==='excluded')return 'Not a camping section';
         return 'Camping unverified; avoid camping here';
     }
@@ -122,5 +137,5 @@
         group.addTo(parent);
         return hit;
     }
-    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor};
+    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor,effectiveLand,landLabel};
 });

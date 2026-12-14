@@ -190,3 +190,21 @@ check(llama_road_map_season_preview([$peak,$winter],[],'102','2026-07-14',false,
 $undated=['id'=>103,'name'=>'Peak Season','is_active'=>1];
 check(llama_road_map_season_preview([$peak,$undated],[],'103','2026-12-14',true,false)['preview_id']===0,'Undated report does not open a road');
 echo "Road season preview projection passed\n";
+
+$manual=$road;$manual['reported_land']='blm';$manual['land']='unverified';
+$manual=llama_dispersed_road_validate([$manual])[0];
+check($manual['reported_land']==='blm','Local land report survives validation');
+$manualParts=llama_road_land_split([$manual],[$public,$private]);
+check($manualParts[1]['land']==='private_unknown'&&$manualParts[1]['reported_land']==='blm','Mapped private parcel is not overwritten by a local land report');
+$edited=$manual;$edited['land']='blm';$edited['label']='Main road';
+$queries=0;
+$editedSections=llama_road_land_editor_save([$edited],[$manual],static function()use(&$queries){++$queries;return null;});
+check($queries===0&&$editedSections[0]['land']==='unverified'&&$editedSections[0]['reported_land']==='blm','Metadata edit retains automatic result and does not require network');
+$knownPrivate=$manual;$knownPrivate['land']='private_unknown';
+check(llama_road_land_editor_save([$edited],[$knownPrivate])[0]['land']==='private_unknown','Existing mapped private classification cannot be replaced by submitted data');
+if(isset($db)){
+    $previous=llama_dispersed_road_read($db,3);
+    llama_dispersed_road_save($db,3,1,[$manual],$previous['revision']);
+    check(llama_dispersed_road_read($db,3)['sections'][0]['reported_land']==='blm','Local land report round trip');
+}
+echo "Manual road land confirmation passed\n";

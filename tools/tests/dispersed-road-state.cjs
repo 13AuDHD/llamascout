@@ -106,3 +106,13 @@ const mapPartial=fs.readFileSync(path.join(root,'partials/place/map.php'),'utf8'
 assert.match(mapPartial,/llama_road_map_season_preview\(/);
 assert.match(mapPartial,/'place_closed'=>\$dispersedRoadView\['place_closed'\]/);
 assert.match(mapPartial,/'current_season_id'=>\$dispersedRoadView\['season_id'\]/);
+
+const local={status:'scouted',land:'unverified',reported_land:'blm'};
+assert.equal(road.status(local,'2026-06-01'),'scouted');
+assert.match(road.landLabel(local),/BLM land.*locally reported/);
+assert.equal(road.status({...local,land:'private_unknown'},'2026-06-01'),'unknown');
+assert.equal(road.status({...local,land:'usfs'},'2026-06-01'),'unknown');
+assert.equal(road.status({...local,reported_land:'private_unknown',land:'blm'},'2026-06-01'),'unknown');
+assert.equal(road.status(local,'2026-12-14',true),'closed');
+assert.match(page,/data-road-land-all/);
+assert.match(page,/data-road-land-apply/);

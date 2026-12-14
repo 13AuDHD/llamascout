@@ -114,3 +114,39 @@ function llama_road_land_apply(array $sections,?callable $query=null): array {
         return llama_road_land_split($sections,$polygons);
     }catch(Throwable $e){if(function_exists('llama_log_caught_exception'))llama_log_caught_exception($e,'place.road.land_intersection');return $sections;}
 }
+
+/** Metadata-only edits keep the server's previous parcel result. Never
+ * accept an automated land classification supplied by the browser.
+ * New or changed lines still receive the normal parcel intersection. */
+function llama_road_land_editor_save(array $sections,array $previous,?callable $query=null): array {
+    $sections=llama_dispersed_road_validate($sections);
+    $known=[];
+    foreach($previous as $section){
+        $key=json_encode($section['geometry'],JSON_THROW_ON_ERROR);
+        $land=$section['land']??'unverified';
+        if(isset($known[$key])&&$known[$key]!==$land)$land='private_unknown';
+        $known[$key]=$land;
+    }
+    $out=[];
+    foreach($sections as $section){
+        $key=json_encode($section['geometry'],JSON_THROW_ON_ERROR);
+        unset($section['land']);
+        if(isset($known[$key])){
+            $section['land']=$known[$key];
+            $out[]=$section;
+        }else{
+            // Collect unmatched geometry for one bounded provider lookup.
+            $out[]=null;
+        }
+    }
+    $changed=[];
+    foreach($out as $i=>$section)if($section===null){$section=$sections[$i];unset($section['land']);$changed[$i]=$section;}
+    if(!$changed)return llama_dispersed_road_validate($out);
+    // Recheck all lines together so private parcels split all affected roads.
+    // If coverage fails, retain previous exact-geometry classifications.
+    $fresh=llama_road_land_apply($sections,$query);
+    if(count($fresh)===count($sections)&&!array_filter($fresh,static fn($s)=>($s['land']??'unverified')!=='unverified')){
+        foreach($out as $i=>$section)if($section!==null)$fresh[$i]['land']=$section['land'];
+    }
+    return llama_dispersed_road_validate($fresh);
+}

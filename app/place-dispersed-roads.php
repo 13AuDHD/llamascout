@@ -166,6 +166,11 @@ function llama_dispersed_road_validate(array $sections): array {
                 $clean[array_key_last($clean)]['closure']=['status'=>$closure['status'],'closure_began'=>$start,'expected_reopening'=>$end,'reason'=>$reason];
             }
         }
+        // Admin/Owner field knowledge is independent of automated parcel data.
+        if (isset($section['reported_land'])) {
+            if (!in_array($section['reported_land'],['usfs','blm','private_unknown'],true)) throw new InvalidArgumentException('Invalid reported land management.');
+            $clean[array_key_last($clean)]['reported_land']=$section['reported_land'];
+        }
         if (isset($section['land'])) {
             if (!in_array($section['land'],['usfs','blm','private_unknown','unverified'],true)) throw new InvalidArgumentException('Invalid surface-management classification.');
             $clean[array_key_last($clean)]['land']=$section['land'];
