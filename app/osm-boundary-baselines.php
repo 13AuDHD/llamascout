@@ -90,3 +90,37 @@ function llama_osm_boundary_baseline_review(PDO $db): array {
         ORDER BY f.id DESC");
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
+
+/** Individual source copies are a partial, historical cache, not a complete
+ * state snapshot. Use only when live lookup is unavailable. Do not query or
+ * reuse manually authored Place geometry. Bound scan size on shared hosting. */
+function llama_osm_boundary_baseline_lookup(PDO $db,array $centers): ?array {
+    if (!$centers||!llama_osm_boundary_baselines_ready($db)) return null;
+    require_once __DIR__.'/research-scout-resource-matching.php';
+    // Refuse to use a partial scan. A large cache belongs in the indexed state
+    // catalog rather than an unbounded PHP query.
+    $stmt=$db->query('SELECT osm_type,osm_id,source_hash,
+        CASE WHEN OCTET_LENGTH(source_snapshot)<=131072 THEN source_snapshot ELSE NULL END AS source_snapshot
+        FROM osm_boundary_source_baselines ORDER BY osm_type,osm_id,source_hash LIMIT 2001');
+    $groups=[];$count=0;$bytes=0;
+    try {
+        while ($row=$stmt->fetch(PDO::FETCH_ASSOC)) {
+            if (++$count>2000||$row['source_snapshot']===null||($bytes+=strlen($row['source_snapshot']))>16777216) return null;
+            $record=json_decode($row['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
+            $identity=$row['osm_type'].'/'.$row['osm_id'];
+            if (!isset($groups[$identity])) $groups[$identity]=['count'=>0,'near'=>null];
+            ++$groups[$identity]['count'];
+            if (llama_osm_campground_catalog_near($record,$centers)) $groups[$identity]['near']=$record;
+        }
+    } finally { $stmt->closeCursor(); }
+    $out=[];
+    foreach ($groups as $group) {
+        if ($group['near']===null) continue;
+        // Distinct stored versions of a nearby object may disagree. A capture
+        // date is not the OSM revision date; do not guess which version wins.
+        if ($group['count']!==1) return null;
+        $out[]=$group['near'];
+        if (count($out)>100) return null;
+    }
+    return ['elements'=>$out];
+}
