@@ -389,7 +389,23 @@ $point=['name'=>'OSM Fixture Campground','latitude'=>37.01,'longitude'=>-107.0];
 $matched=llama_osm_boundary_match($point,['elements'=>[$element]]);
 verify($matched['state']==='matched' && $matched['geometry']['coordinates'][0]===$ring,'Exact mapped boundary retained without loss');
 $outside=array_replace($point,['latitude'=>37.04]);
-verify(llama_osm_boundary_match($outside,['elements'=>[$element]])['state']==='manual_required','Nearby but outside campground not selected');
+verify(llama_osm_boundary_match($outside,['elements'=>[$element]])['state']==='matched','Unique local named boundary does not require Place pin containment');
+$far=array_replace($point,['latitude'=>37.12,'longitude'=>-107.15,'site_points'=>[
+    ['latitude'=>37.005,'longitude'=>-107.005],
+    ['latitude'=>37.010,'longitude'=>-107.000],
+    ['latitude'=>37.015,'longitude'=>-106.995],
+]]);
+$siteMatch=llama_osm_boundary_match($far,['elements'=>[$element]]);
+verify($siteMatch['state']==='matched' && $siteMatch['site_matches']===3,'Campsite locations identify exact outline when agency pin is miles away');
+$query=llama_osm_boundary_query($far);
+verify(str_contains($query,'around:3000,37.0100000,-107.0000000') && str_contains($query,'around:3000,37.1200000,-107.1500000'),'Actual Overpass search includes the site cluster independently of agency pin');
+$short=$element;$short['tags']['name']='OSM Fixture';
+verify(llama_osm_boundary_match($far,['elements'=>[$short]])['state']==='matched','Campground suffix is optional in mapped name');
+$conflict=array_replace($far,['site_points'=>[['latitude'=>38.0,'longitude'=>-107.0],['latitude'=>38.1,'longitude'=>-107.1]]]);
+verify(llama_osm_boundary_match($conflict,['elements'=>[$element]])['state']==='manual_required','Contradictory Site evidence prevents automatic match');
+$nearbySameName=$element;$nearbySameName['id']=12347;$nearbySameName['geometry']=$geom(array_map(static fn($p)=>[$p[0]+0.04,$p[1]],$ring));
+verify(llama_osm_boundary_match($far,['elements'=>[$nearbySameName,$element]])['identity']==='way/12345','Site coordinates disambiguate same-name campground polygons');
+verify(llama_osm_boundary_match($outside,['elements'=>[$nearbySameName,$element]])['state']==='ambiguous','No Site evidence means no guessing between same-name outlines');
 $wrong=$element;$wrong['tags']['name']='Another Campground';
 verify(llama_osm_boundary_match($point,['elements'=>[$wrong]])['state']==='manual_required','Different name not guessed');
 $duplicate=$element;$duplicate['id']=12346;
@@ -567,6 +583,22 @@ echo "PASS: Universal multi-day schedule and reviewed discount policy on MariaDB
 require_once dirname(__DIR__,2).'/app/universal-import-text.php';
 require_once dirname(__DIR__,2).'/app/universal-import-focus.php';
 $db->exec("ALTER TABLE place_campsites MODIFY id INT AUTO_INCREMENT, ADD raw_site_type VARCHAR(100), ADD site_type VARCHAR(60), ADD latitude DOUBLE NULL, ADD longitude DOUBLE NULL");
+$db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES ('osm-offset-fixture','OSM Fixture Campground','developed-campground','active',37.12,-107.15)");
+$offsetPlace=(int)$db->lastInsertId();
+$putSite=$db->prepare('INSERT INTO place_campsites (place_id,is_active,site_code,site_name,latitude,longitude) VALUES (?,1,?,?,?,?)');
+foreach ($far['site_points'] as $index=>$coords) $putSite->execute([$offsetPlace,'fixture-'.$index,'Fixture Site '.$index,$coords['latitude'],$coords['longitude']]);
+$offsetSaved=llama_osm_boundary_after_import($db,$offsetPlace,1,true,static function($place) use ($element,$far) {
+    verify(count($place['site_points'])===3,'Actual stored Site coordinates passed to lookup');
+    verify(str_contains(llama_osm_boundary_query($place),'around:3000,37.0100000,-107.0000000'),'Lookup centers on actual stored Site cluster');
+    return ['elements'=>[$element]];
+});
+verify($offsetSaved['state']==='imported','Offset agency pin does not block new campground boundary save');
+verify((int)$db->query("SELECT COUNT(*) FROM place_map_features WHERE place_id=".$offsetPlace." AND feature_type='place_boundary'")->fetchColumn()===1,'Real green Place polygon saved');
+verify((float)$db->query("SELECT latitude FROM places WHERE id=".$offsetPlace)->fetchColumn()===37.12,'Agency Place coordinates unchanged');
+$db->exec('DELETE FROM place_map_features WHERE place_id='.$offsetPlace);
+$db->exec('DELETE FROM place_campsites WHERE place_id='.$offsetPlace);
+$db->exec('DELETE FROM places WHERE id='.$offsetPlace);
+
 $db->exec("CREATE TABLE place_campsite_facts (campsite_id INT PRIMARY KEY,source_provider VARCHAR(100),source_external_id VARCHAR(128),source_url VARCHAR(2048)) ENGINE=InnoDB");
 $db->exec("CREATE TABLE place_report_scoped_answers (place_id INT,scope_type VARCHAR(16),scope_source VARCHAR(64),scope_id INT,field_key VARCHAR(191),value_json JSON,updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(place_id,scope_type,scope_source,scope_id,field_key)) ENGINE=InnoDB");
 $rose='Alpen Rose RV Park';
