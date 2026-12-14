@@ -13,8 +13,13 @@
     const map=L.map('road-editor-map').setView([Number(root.dataset.latitude),Number(root.dataset.longitude)],14);
     const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(map);
     const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'Tiles &copy; Esri and contributors'});
-    L.control.layers({Street:street,Satellite:satellite}).addTo(map);
+    // Official surface-management display includes private/unknown parcels.
+    // This tile layer is visual context, not a legal decision or clipping input.
+    const land=L.tileLayer('https://gis.blm.gov/natl/rest/services/lands/BLM_Natl_SMA_Cached_with_PriUnk/MapServer/tile/{z}/{y}/{x}',{opacity:.45,maxNativeZoom:17,maxZoom:20,attribution:'Surface management: Bureau of Land Management'});
+    L.control.layers({Street:street,Satellite:satellite},{'Surface management (BLM / USFS / other)':land}).addTo(map);
+    land.addTo(map);
     L.marker(map.getCenter()).addTo(map).bindTooltip('Saved Place pin');
+    map.attributionControl.addAttribution('Road mapping: OpenStreetMap contributors');
     initial.sites.forEach(s=>{
         const lat=Number(s.latitude),lng=Number(s.longitude);
         if (!Number.isFinite(lat)||!Number.isFinite(lng)||(!lat&&!lng)) return;
@@ -111,5 +116,5 @@
         $('[name="sections"]').value=JSON.stringify(sections);dirty=false;
     };
     window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});
-    render();if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
+    render();if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
 })();

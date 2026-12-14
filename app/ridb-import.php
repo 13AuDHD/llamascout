@@ -302,6 +302,12 @@ function llama_ridb_import_source_count(PDO $db,int $placeId): int {
     return (int)$stmt->fetchColumn();
 }
 
+/** A positive explicit facility name is evidence of dispersed use; never infer it from restrictions in the description. */
+function llama_ridb_import_place_type(string $name): string {
+    return preg_match('/\bdispersed\s+(?:camping|campgrounds?|campsites?|camp\s+sites?)\b/i',$name)===1
+        ? 'dispersed-camping' : 'developed-campground';
+}
+
 function llama_ridb_import_create_place(
     PDO $db,
     int $userId,
@@ -379,7 +385,7 @@ function llama_ridb_import_create_place(
     $stmt->execute([
         $slug,
         $name,
-        'developed-campground',
+        llama_ridb_import_place_type($name),
         'active',
         $userId,
         'ridb',

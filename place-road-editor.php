@@ -40,7 +40,7 @@ $pageStyles=['site/pages/place-map-editor.css'];
 require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>">
+<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''?'1':'0' ?>">
     <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green means reported camping, not verified legal permission.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
@@ -53,7 +53,7 @@ require __DIR__.'/partials/header.php';
         <button type="button" data-road-clear-candidates>Clear reference roads</button>
     </div>
     <div id="road-editor-map" style="height: min(60vh, 600px);min-height: 320px" aria-label="Road section map"></div>
-    <p data-road-status role="status" aria-live="polite">Click Draw section, or select a nearby USFS reference road. The Place and Site pins are context only.</p>
+    <p data-road-status role="status" aria-live="polite">Click Draw section, or select a nearby USFS reference road. The Place and Site pins are context only. Use the surface-management overlay to see land boundaries.</p>
     <form method="post" action="<?= $e($action) ?>" data-road-form>
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">
