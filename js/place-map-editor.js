@@ -1408,7 +1408,6 @@
             }).addTo(map);
             marker.bindTooltip(String(row.name));
             marker.on('click', (event) => {
-                if (osmBoundaryBusy) return;
                 if (handlePointPlacement(event)) return;
                 if (resourceBusy || (dirty && !window.confirm('Discard the unsaved map changes?'))) return;
                 setDirty(false);
@@ -3006,6 +3005,10 @@
     // Map objects receive clicks before the map itself. An armed pin tool
     // must consume that click before a saved boundary or marker changes modes.
     const handlePointPlacement = (event) => {
+        if (osmBoundaryBusy) {
+            L.DomEvent.stopPropagation(event);
+            return true;
+        }
         if (placePinEditing) {
             L.DomEvent.stopPropagation(event);
             if (!placePinBusy) setPlacePin(event.latlng);
@@ -3044,7 +3047,6 @@
     map.on(
         'click',
         (event) => {
-            if (osmBoundaryBusy) return;
             if (handlePointPlacement(event)) return;
             if (editorMode === 'site' || resourceMode() || facilityMode()) return;
             geometry.addManualPoint(event.latlng);
