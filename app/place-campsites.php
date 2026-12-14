@@ -5,6 +5,28 @@ declare(strict_types=1);
 require_once __DIR__ . '/site-visibility.php';
 require_once __DIR__ . '/place-report/scoped-answers.php';
 
+/** One hero per authorized Site, shared by the picker and map popups.
+ * Call only after the existing Place and Site photo-access checks. */
+function llama_place_campsite_hero_images(PDO $db, int $placeId, array $siteIds): array
+{
+    $allowed = array_fill_keys(array_filter(array_map('intval', $siteIds), static fn(int $id): bool => $id > 0), true);
+    if ($placeId < 1 || !$allowed) return [];
+    $stmt = $db->prepare(
+        'SELECT campsite_id, src
+         FROM place_campsite_images
+         WHERE place_id = ? AND src IS NOT NULL
+         ORDER BY campsite_id ASC, is_featured DESC, sort_order ASC, id ASC'
+    );
+    $stmt->execute([$placeId]);
+    $heroes = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $id = (int) $row['campsite_id'];
+        $src = trim((string) $row['src']);
+        if (isset($allowed[$id]) && $src !== '' && !isset($heroes[$id])) $heroes[$id] = $src;
+    }
+    return $heroes;
+}
+
 function llama_place_experience_mode(array $place): string
 {
     $type =

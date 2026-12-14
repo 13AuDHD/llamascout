@@ -162,6 +162,7 @@ try {
         }
         $state = llama_place_campsite_browser_state($place, $sites);
         $catalog = [];
+        $heroImages = $canRead ? llama_place_campsite_hero_images($db, $placeId, array_column($sites, 'id')) : [];
         $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id'),(string)($place['type'] ?? $publicPlace['type'] ?? '')) : [];
 
         foreach ($sites as $site) {
@@ -488,6 +489,7 @@ try {
                 'seasonal_operating_status' => $site['seasonal_operating_status'] ?? null,
                 'reservation_method' => $site['reservation_method'] ?? null,
                 'accessible_pill' => (bool) ($site['accessible_pill'] ?? false),
+                'hero_image' => $heroImages[(int) ($site['id'] ?? 0)] ?? null,
                 'cell_rating' => $cellRatings[(int) ($site['id'] ?? 0)] ?? null,
                 'occupancy_status' => $site['occupancy_status'] ?? null,
                 'occupancy_checkin' => !empty($site['occupancy_checkin']),

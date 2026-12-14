@@ -247,3 +247,10 @@ ensure_site_deleted(count($remainingRows) === 1 && $remainingRows[0]['id'] === '
     && ($remainingRows[0]['match']['site_ids'] ?? []) === [13],
     'Site-specific pricing cleanup affected another Site');
 echo "PASS: real MariaDB Site deletion (empty and populated), history guards, photos, scoped data, pricing, rollback, and Site isolation\n";
+
+$db->exec("ALTER TABLE place_campsite_images ADD is_featured TINYINT NOT NULL DEFAULT 0, ADD sort_order INT NOT NULL DEFAULT 0");
+$db->exec("INSERT INTO place_campsite_images (id,place_id,campsite_id,src,is_featured,sort_order) VALUES (1001,1,13,'/hero.jpg',1,10),(1002,1,13,'/later.jpg',0,0),(1003,1,13,'/second-hero.jpg',1,20),(1004,1,13,' ',1,0),(1005,2,21,'/other-place.jpg',1,0)");
+ensure_site_deleted(llama_place_campsite_hero_images($db,1,[13]) === [13=>'/hero.jpg'],'Site card and map use the featured photo before gallery order');
+ensure_site_deleted(llama_place_campsite_hero_images($db,1,[21]) === [],'Site hero lookup is scoped to the Place');
+ensure_site_deleted(llama_place_campsite_hero_images($db,1,[]) === [],'No authorized Sites yields no photo metadata');
+echo "PASS: shared Site hero selection and authorization scope\n";

@@ -417,3 +417,23 @@ button.place-campsite-row[data-campsite-id] {
 @media(max-width:360px) {
     .site-stay-estimate-fields { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Keep the existing card widths and all status information. Only Sites
+   with a real hero get a small thumbnail; no placeholder is necessary. */
+button.place-campsite-row[data-campsite-id].has-site-photo {
+    grid-template-columns: minmax(0, 1fr) 64px;
+    column-gap: 9px;
+}
+button.place-campsite-row[data-campsite-id].has-site-photo > :not(.place-campsite-row-photo) {
+    grid-column: 1;
+}
+.place-campsite-row-photo {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 7px;
+    display: block;
+}

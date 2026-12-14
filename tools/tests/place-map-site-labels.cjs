@@ -32,3 +32,34 @@ assert.match(css,/\.place-map-site-popup-pill\.is-closed\s*\{[^}]*background: #b
 assert.match(css,/\.leaflet-container\.show-site-numbers \.leaflet-tooltip\.place-map-site-number/);
 assert.equal((read('partials/place/gallery.php').match(/>Place Gallery<\/h2>/g)||[]).length,2);
 console.log('PASS: close-zoom Site numbers, canonical Site labels, closure pill, and Place Gallery heading');
+
+const browser = read('js/place-campsites.js');
+const siteCatalog = read('api/place-campsites.php');
+const siteService = read('app/place-campsites.php');
+const cardCss = read('css/site/features/place-campsites.css');
+assert.match(siteCatalog,/\$heroImages = \$canRead \? llama_place_campsite_hero_images/);
+assert.match(api,/\$heroImages = \$canRead \? llama_place_campsite_hero_images/);
+assert.equal((siteCatalog.match(/'hero_image' =>/g)||[]).length,1);
+assert.match(siteService,/ORDER BY campsite_id ASC, is_featured DESC, sort_order ASC, id ASC/);
+assert.match(browser,/if \(hasCompleteAccess\) addSiteCardPhoto\(/);
+const photoStart = browser.indexOf('    const addSiteCardPhoto =');
+const photoEnd = browser.indexOf('    const cellSignal =',photoStart);
+let image;
+const addPhoto = vm.runInNewContext(browser.slice(photoStart,photoEnd)+'; addSiteCardPhoto',{
+    URL,window:{location:{origin:'https://llamascout.com'}},
+    document:{createElement(tag){assert.equal(tag,'img');image={addEventListener(event,callback){this[event]=callback;},remove(){this.removed=true;}};return image;}}
+});
+const classes=new Set();
+const button={classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},appendChild(node){this.photo=node;}};
+addPhoto(button,null);assert.equal(button.photo,undefined);
+addPhoto(button,'javascript:alert(1)');assert.equal(button.photo,undefined);
+addPhoto(button,'//other.example/photo.jpg');assert.equal(button.photo,undefined);
+addPhoto(button,'/uploads/site-hero.jpg');
+assert.equal(button.photo.src,'https://llamascout.com/uploads/site-hero.jpg');
+assert.equal(button.photo.loading,'lazy');
+assert.equal(button.photo.width,64);
+assert.ok(classes.has('has-site-photo'));
+button.photo.error();assert.ok(button.photo.removed);assert.ok(!classes.has('has-site-photo'));
+assert.match(cardCss,/grid-template-columns: minmax\(0, 1fr\) 64px/);
+assert.match(cardCss,/object-fit: cover/);
+console.log('PASS: Site card hero uses shared authorized image, lazy loading and broken-image fallback');

@@ -283,6 +283,33 @@
         return node.innerHTML;
     };
 
+    const addSiteCardPhoto = (button, value) => {
+        const raw = String(value || '').trim();
+        if (!raw || raw.startsWith('//')) return;
+        let url;
+        try {
+            url = new URL(raw, window.location.origin);
+            if (url.protocol !== 'https:'
+                && !(url.protocol === 'http:' && url.origin === window.location.origin)) return;
+        } catch (_) {
+            return;
+        }
+        const image = document.createElement('img');
+        image.className = 'place-campsite-row-photo';
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.width = 64;
+        image.height = 64;
+        image.addEventListener('error', () => {
+            image.remove();
+            button.classList.remove('has-site-photo');
+        }, { once: true });
+        button.classList.add('has-site-photo');
+        button.appendChild(image);
+        image.src = url.href;
+    };
+
     const cellSignal = (value) => {
         if (!hasCompleteAccess) return '';
         const rating = Number(value);
@@ -2339,12 +2366,14 @@
                     )
                     .join('');
 
+            const visibleById = new Map(visible.map(site => [String(site.feature_id), site]));
             list
                 .querySelectorAll(
                     '[data-campsite-id]'
                 )
                 .forEach(
                     (button) => {
+                        if (hasCompleteAccess) addSiteCardPhoto(button, visibleById.get(button.dataset.campsiteId)?.hero_image);
                         button.addEventListener(
                             'click',
                             () => {
