@@ -2,7 +2,11 @@
     'use strict';
     const root=document.getElementById('dispersed-road-editor');
     const data=document.getElementById('road-editor-data');
-    if (!root||!data||typeof L==='undefined') return;
+    if (!root||!data) return;
+    if(typeof L==='undefined'||!window.LlamaDispersedRoads){
+        root.querySelector('[data-road-status]').textContent='Map scripts could not load. Reload this page to enable drawing.';
+        return;
+    }
     const initial=JSON.parse(data.textContent);
     let sections=initial.sections;
     let draft=null,dirty=false,active=-1,searching=false,splitIndex=-1;
@@ -35,7 +39,11 @@
     const setStatus=s=>{status.textContent=s;};
     const changed=()=>{dirty=true;sync();};
     function sync(){
-        $('[data-road-new]').disabled=draft!==null||splitIndex!==-1;
+        const drawing=draft!==null;
+        root.classList.toggle('is-road-drawing',drawing);
+        $('[data-road-new]').disabled=drawing||splitIndex!==-1;
+        for(const selector of ['[data-road-finish]','[data-road-undo]','[data-road-cancel]'])$(selector).hidden=!drawing;
+        $('[data-road-clear-candidates]').disabled=searching||drawing||splitIndex!==-1;
         $('[data-road-split-cancel]').hidden=splitIndex===-1;
         $('[data-road-finish]').disabled=!draft||draft.length<2;
         $('[data-road-undo]').disabled=!draft||draft.length===0;
@@ -152,10 +160,22 @@
     }
     $('[data-road-split-cancel]').onclick=()=>{splitIndex=-1;render();setStatus('Split canceled.');};
     $('[data-road-new]').onclick=()=>{draft=[];active=-1;render();renderDraft();setStatus('Click along the road. Finish section before starting another.');};
-    map.on('click',event=>{if(draft!==null&&draft.length<10000){draft.push([event.latlng.lng,event.latlng.lat]);renderDraft();}});
+    map.on('click',event=>{
+        if(draft===null||draft.length>=10000)return;
+        const point=[event.latlng.lng,event.latlng.lat].map(n=>Math.round(n*1e7)/1e7);
+        const previous=draft.at(-1);
+        if(previous&&previous[0]===point[0]&&previous[1]===point[1])return;
+        draft.push(point);renderDraft();
+        setStatus(draft.length+' points. '+(draft.length<2?'Tap another point along the road.':'Keep tapping along the road, then tap Finish section.'));
+    });
     $('[data-road-undo]').onclick=()=>{draft?.pop();renderDraft();};
     $('[data-road-cancel]').onclick=()=>{draft=null;renderDraft();render();setStatus('Drawing canceled.');};
-    $('[data-road-finish]').onclick=()=>{if(!draft||draft.length<2)return;const coords=draft;draft=null;renderDraft();append(coords);setStatus('Section added. Save when finished.');};
+    $('[data-road-finish]').onclick=()=>{
+        if(!draft||draft.length<2)return;
+        const coords=draft;draft=null;renderDraft();
+        if(append(coords))setStatus('Section added. Save road sections when finished.');
+        else {draft=coords;renderDraft();}
+    };
     $('[data-road-clear-candidates]').onclick=()=>{candidates.clearLayers();};
     root.querySelectorAll('[data-road-find]').forEach(button=>{button.onclick=async()=>{
         const isBlm=button.dataset.roadProvider==='blm';
@@ -205,5 +225,6 @@
         $('[name="sections"]').value=JSON.stringify(sections);dirty=false;
     };
     window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});
-    render();if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
+    render();setStatus('Tap Draw section to trace an unmapped road, or Find USFS roads / Find BLM roads to select existing road geometry.');
+    if(root.dataset.unsaved==='1'){dirty=true;sync();}if(sections.length)map.fitBounds(L.latLngBounds(sections.flatMap(s=>latlngs(s.geometry.coordinates))),{padding:[25,25],maxZoom:17});
 })();

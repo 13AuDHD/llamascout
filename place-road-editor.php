@@ -65,18 +65,19 @@ require __DIR__.'/partials/header.php';
         <button type="submit" name="action" value="import_road" data-auto-road-import>Import matching USFS road</button>
     </form>
     <?php endif; ?>
-    <div class="mapped-area-map-toolbar">
-        <button type="button" data-road-new>Draw section</button>
-        <button type="button" data-road-finish disabled>Finish section</button>
-        <button type="button" data-road-undo disabled>Undo point</button>
-        <button type="button" data-road-cancel disabled>Cancel drawing</button>
+    <div class="dispersed-road-toolbar" role="group" aria-label="Road editing controls">
+        <button type="button" class="is-primary" data-road-new disabled>Draw section</button>
+        <button type="button" data-road-finish hidden disabled>Finish section</button>
+        <button type="button" data-road-undo hidden disabled>Undo point</button>
+        <button type="button" data-road-cancel hidden disabled>Cancel drawing</button>
         <button type="button" data-road-split-cancel hidden>Cancel split</button>
-        <button type="button" data-road-find data-road-provider="usfs">Find USFS roads</button>
-        <button type="button" data-road-find data-road-provider="blm">Find BLM roads</button>
-        <button type="button" data-road-clear-candidates>Clear reference roads</button>
+        <button type="button" data-road-find data-road-provider="usfs" disabled>Find USFS roads</button>
+        <button type="button" data-road-find data-road-provider="blm" disabled>Find BLM roads</button>
+        <button type="button" data-road-clear-candidates disabled>Clear reference roads</button>
     </div>
-    <div id="road-editor-map" style="height: min(60vh, 600px);min-height: 320px" aria-label="Road section map"></div>
-    <p data-road-status role="status" aria-live="polite">Click Draw section, or select a nearby USFS reference road. The Place and Site pins are context only. Use the surface-management overlay to see land boundaries.</p>
+    <p class="mapped-area-editor-status" data-road-status role="status" aria-live="polite">Loading road editor…</p>
+    <div id="road-editor-map" class="dispersed-road-map" aria-label="Road section map"></div>
+    <noscript><p>Enable JavaScript to draw or import road sections.</p></noscript>
     <form method="post" action="<?= $e($action) ?>" data-road-form>
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <input type="hidden" name="revision" value="<?= $e($record['revision']) ?>">

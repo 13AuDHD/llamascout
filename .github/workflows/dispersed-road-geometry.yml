@@ -9,6 +9,7 @@ on:
       - 'app/osm-place-boundary.php'
       - 'app/ridb-import.php'
       - 'place-road-editor.php'
+      - 'css/site/pages/place-map-editor.css'
       - 'place-map-editor.php'
       - 'partials/place/map.php'
       - 'js/place-road-editor.js'
