@@ -125,6 +125,11 @@
         zoomControl: false
     }).setView(savedView ? [savedView.lat, savedView.lng] : [37.3, -107.4], savedView ? savedView.zoom : 7);
 
+    // OSM-derived Scout overlays remain visible independently of the basemap.
+    // Register the data credit on the map, not on a replaceable tile layer.
+    const osmDataCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+    map.attributionControl.addAttribution(osmDataCredit);
+
     function rememberView() {
         if (savedOnly) return; // Do not overwrite the normal exploration viewport.
         const center = map.getCenter();
@@ -291,7 +296,7 @@
                 maxNativeZoom: 19,
                 maxZoom: MAP_MAX_ZOOM,
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    osmDataCredit
             }
         },
 
@@ -301,7 +306,7 @@
                 maxNativeZoom: 20,
                 maxZoom: MAP_MAX_ZOOM,
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.geoapify.com/">Geoapify</a>'
+                    '&copy; <a href="https://www.geoapify.com/">Geoapify</a>'
             }
         },
 
@@ -311,7 +316,7 @@
                 maxNativeZoom: 19,
                 maxZoom: MAP_MAX_ZOOM,
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    osmDataCredit
             }
         },
 
@@ -331,7 +336,7 @@
                 maxNativeZoom: 17,
                 maxZoom: MAP_MAX_ZOOM,
                 attribution:
-                    'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Map style &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
+                    'Elevation data: SRTM | Map style &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
             }
         },
 
@@ -341,7 +346,7 @@
                 maxNativeZoom: 20,
                 maxZoom: MAP_MAX_ZOOM,
                 attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://www.geoapify.com/">Geoapify</a>'
+                    '&copy; <a href="https://www.geoapify.com/">Geoapify</a>'
             }
         },
 
