@@ -2794,8 +2794,11 @@
         try{
             const data=await request({action:'rename_site',site_id:Number(site.id),site_name:name,site_code:code});
             applyApiState(data);
-            // A response may arrive after the user has selected another Site.
-            if(editorMode==='site')syncSiteOptions();
+            // Refresh the renamed option without discarding another Site's draft.
+            const saved=campsites.find(row=>Number(row.id)===Number(site.id));
+            const option=Array.from(siteTarget?.options||[]).find(row=>Number(row.value)===Number(site.id));
+            if(option&&saved)option.textContent=String(saved.display_name||saved.site_code||saved.site_name||'Site '+saved.id);
+            if(editorMode==='site'&&Number(currentSite()?.id)===Number(site.id)&&!sitePreviewMarker&&String(siteName?.value||'').trim()===name&&String(renameCode?.value||'').trim()===code)syncSiteOptions(site.id);
             renderExistingLayers();
             setStatus('Site name saved.');
         }catch(error){setStatus(error.message||'Could not save Site name.',true);}
