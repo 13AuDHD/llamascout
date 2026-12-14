@@ -621,7 +621,7 @@ try {
             'unavailable'=>match($result['reason']??'') {
                 'internal_error'=>'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.',
                 'offline_config'=>'OSM boundary lookups are disabled by the server configuration.',
-                'providers_unavailable'=>'Both OpenStreetMap Overpass servers failed to return a complete response. No outline was imported.',
+                'providers_unavailable'=>'OSM boundary import failed. '.implode('; ',$result['diagnostics']??[]).'. No outline was imported.',
                 default=>'OpenStreetMap did not return a usable response. No outline was imported.',
             },
             'place_changed'=>'Place or Site coordinates changed during the lookup. Reload and try again.',
