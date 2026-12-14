@@ -135,3 +135,14 @@ function llama_osm_boundary_after_import(PDO $db,int $placeId,int $actor,bool $c
         return ['state'=>'unavailable'];
     }
 }
+
+/** Short status for the existing import results, not a new tool. */
+function llama_osm_boundary_message(array $result): string {
+    return match($result['state'] ?? '') {
+        'imported'=>'Campground boundary imported from OpenStreetMap.',
+        'existing_boundary'=>'Existing boundary preserved.',
+        'manual_required','ambiguous','place_changed'=>'No unambiguous supported OSM boundary; draw it manually if needed.',
+        'unavailable'=>'OSM boundary lookup unavailable; Place saved.',
+        default=>'',
+    };
+}
