@@ -53,8 +53,7 @@ def services(tags):
         result.add("water_fill")
     if bottle and tags.get("drinking_water") != "no":
         result.add("bottle_refill")
-    if (tank or bottle) and tags.get("drinking_water") != "no":
-        result.add("potable_water")
+    # Hardware alone does not establish potability.
     if amenity == "toilets":
         result.add("toilet")
     if amenity == "sanitary_dump_station":
