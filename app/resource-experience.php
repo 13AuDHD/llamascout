@@ -23,7 +23,7 @@ function llama_resource_experience_manifest(): array
     // flows into both the Resource and Facility Experience editors.
     $groupKeys = [
         'potable_water' => ['Water' => [
-            'facility_water_year_round', 'service_water_type',
+            'facility_water_year_round', 'service_water_type', 'service_water_source_type',
             'facility_water_test_posted', 'facility_water_flow',
             'facility_water_threaded', 'facility_accessible',
             'service_water_key_required', 'service_water_key_type',
@@ -31,7 +31,7 @@ function llama_resource_experience_manifest(): array
             'service_water_fill_points', 'service_access_notes',
         ]],
         'water_fill' => ['Water fill' => [
-            'facility_water_year_round', 'service_water_type',
+            'facility_water_year_round', 'service_water_type', 'service_water_source_type',
             'facility_water_test_posted', 'facility_water_flow',
             'facility_water_threaded', 'service_water_key_required',
             'service_water_key_type', 'facility_vehicle_fill_access',
@@ -109,7 +109,9 @@ function llama_resource_experience_manifest(): array
         'facility_hand_drying', 'facility_restroom_privacy',
         'facility_restroom_ventilation',
     ];
+    $groupKeys['bottle_refill'] = ['Bottle refill' => $groupKeys['potable_water']['Water']];
     $groupKeys['toilet'] = [
+        'Restroom' => $restroomQuestions,
         "Men's restroom" => $restroomQuestions,
         "Women's restroom" => $restroomQuestions,
         'All-gender restroom' => $restroomQuestions,

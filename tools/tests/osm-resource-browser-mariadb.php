@@ -53,7 +53,7 @@ $data=frame('OSMData',s(1,$strings).s(2,s(2,$dense)));
 $file=$header.$data;
 // An older 100-row cursor can be resumed with the larger batch size.
 $oldSlice=llama_osm_browser_slice($data,strlen($header),strlen($file),0,100);
-$assert($oldSlice['rows'][0]['address_tags']===['addr:street'=>'Main St','addr:postcode'=>'81301'],'Browser PBF decoder retains address tags');
+$assert($oldSlice['rows'][0]['address_tags']===['addr:street'=>'Main St','addr:postcode'=>'81301','name'=>'Example Water','amenity'=>'drinking_water'],'Browser PBF decoder retains address tags');
 $assert(count($oldSlice['rows'])===100 && $oldSlice['row_offset']===100,'Old browser cursor remains compatible');
 $newSlice=llama_osm_browser_slice($data,strlen($header),strlen($file),100);
 $assert(count($newSlice['rows'])===401 && $newSlice['offset']===strlen($file),'Larger batch resumes without duplicate records');
@@ -85,7 +85,7 @@ $r=llama_osm_browser_step($db,$fetch,50000,false);
 $assert($r['job']['rows']===501 && $r['job']['offset']===strlen($file),'Resume within block; private point excluded');
 $r=llama_osm_browser_step($db,$fetch,50000,false);
 $assert($r['job']['status']==='complete' && count($live())===502,'Atomic point refresh preserves mapped area');
-$assert(json_decode($db->query("SELECT address_tags FROM osm_nearest_services WHERE region='colorado' AND osm_id=1 AND osm_type='node'")->fetchColumn(),true)===['addr:street'=>'Main St','addr:postcode'=>'81301'],'Browser import saves retained address tags');
+$assert(json_decode($db->query("SELECT address_tags FROM osm_nearest_services WHERE region='colorado' AND osm_id=1 AND osm_type='node'")->fetchColumn(),true)===['addr:street'=>'Main St','addr:postcode'=>'81301','name'=>'Example Water','amenity'=>'drinking_water'],'Browser import saves retained address tags');
 $assert($db->query("SELECT name FROM osm_nearest_services WHERE osm_type='way'")->fetchColumn()==='Old mapped area','Old area retained');
 $assert((int)$db->query("SELECT COUNT(*) FROM osm_nearest_services WHERE osm_type='node' AND name='Example Water'")->fetchColumn()===501,'All point identities imported');
 $assert(llama_osm_browser_step($db,$fetch,50000,false)['done']===true,'Queue drained');

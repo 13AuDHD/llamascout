@@ -11,6 +11,7 @@ $root=dirname(__DIR__,2);
 foreach (['20261101_v3_003_resources.sql','20261101_v3_004_resource_pages.sql','20261101_v3_005_resource_marker_service.sql','20261101_v3_006_resource_hours.sql','20261109_resource_county.sql','20261127_osm_nearest_services.sql','20261127_osm_resource_publication.sql','20261127_osm_resource_import.sql','20261213_osm_address_tags.sql'] as $migration) {
     $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
 }
+$db->exec('ALTER TABLE resources ADD COLUMN IF NOT EXISTS experience_json JSON NULL, ADD COLUMN IF NOT EXISTS access_policy VARCHAR(32) NOT NULL DEFAULT \'unknown\'');
 $db->exec('CREATE TABLE IF NOT EXISTS places (id BIGINT PRIMARY KEY,latitude DECIMAL(10,7),longitude DECIMAL(11,7),KEY(latitude,longitude))');
 $db->exec('DELETE FROM osm_nearest_services; DELETE FROM osm_resource_publications; DELETE FROM resource_services; DELETE FROM resources; DELETE FROM places');
 $db->exec("INSERT INTO places VALUES (1,38,-108)");
@@ -154,4 +155,27 @@ try {llama_osm_publication_review_decide($db,'node/3104','publish',42);throw new
 catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'exact OSM identity'),'Explicit approval cannot duplicate exact identity');}
 $db->exec("UPDATE resources SET source_external_id='node/3101' WHERE source_external_id='node/3104'");
 $assert((int)$db->query("SELECT COUNT(*) FROM resources WHERE source_external_id IN ('node/3101','node/3102') AND is_active=1")->fetchColumn()===2,'No existing resource archived or overwritten by review decisions');
+// Source facts survive the actual publication and subsequent exact-source enrichment.
+$add->execute(['colorado','node',13148274376,'bottle_refill','Bubbler fixture',37.2620186,-107.8798121,$date]);
+$add->execute(['colorado','node',13148274376,'potable_water','Bubbler fixture',37.2620186,-107.8798121,$date]);
+$tags=['amenity'=>'drinking_water','fountain'=>'bubbler','bottle'=>'yes','fee'=>'no','access'=>'yes','indoor'=>'no','lit'=>'yes','operator'=>'City of Durango'];
+$db->prepare("UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=13148274376")->execute([json_encode($tags)]);
+$add->execute(['colorado','way',1199490926,'toilet','Pit toilet fixture',40.35,-105.85,$date]);
+$db->prepare("UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=1199490926")->execute([json_encode(['amenity'=>'toilets','toilets:disposal'=>'pitlatrine','building'=>'yes'])]);
+$assert(llama_osm_publication_publish($db,'colorado','',[],42,true)===['published'=>2,'review'=>0],'Publish source fact fixtures');
+$bubbler=$db->query("SELECT id,experience_json,access_policy FROM resources WHERE source_external_id='node/13148274376'")->fetch();
+$water=json_decode($bubbler['experience_json'],true);
+$assert($water['bottle_refill']['general']['service_water_source_type']==='bubbler' && $water['bottle_refill']['general']['service_water_type']==='potable','Bubbler hardware and water classification saved');
+$assert($bubbler['access_policy']==='public','Explicit public access saved');
+$assert($db->query("SELECT fee_status FROM resource_services WHERE resource_id=".$bubbler['id']." AND service_type='bottle_refill'")->fetchColumn()==='free','Free refill saved');
+$pit=$db->query("SELECT id,experience_json FROM resources WHERE source_external_id='way/1199490926'")->fetch();
+$assert(json_decode($pit['experience_json'],true)['toilet']['general']['facility_toilet_type']==='vault','Pit toilet stored in unspecified Restroom group');
+$assert(llama_osm_fact_answers(['amenity'=>'toilets','toilets:disposal'=>'flush','female'=>'yes'],['toilet'])===['toilet'=>['women'=>['facility_toilet_type'=>'flush']]],'Explicit women’s room maps to the correct group');
+$assert(llama_osm_fact_answers(['amenity'=>'toilets','toilets:disposal'=>'flush','male'=>'yes','female'=>'yes'],['toilet'])===['toilet'=>['general'=>['facility_toilet_type'=>'flush']]],'Both genders without unisex tag do not imply room layout');
+$assert(llama_osm_fact_answers(['amenity'=>'toilets','toilets:disposal'=>'flush','unisex'=>'yes'],['toilet'])===['toilet'=>['all_gender'=>['facility_toilet_type'=>'flush']]],'Explicit shared restroom retained');
+$assert(llama_osm_fact_answers(['man_made'=>'water_tap'],['water_fill'])===['water_fill'=>['general'=>['service_water_source_type'=>'spigot']]],'Unknown potability is not guessed');
+$db->beginTransaction();
+llama_osm_facts_apply($db,(int)$pit['id'],['amenity'=>'toilets','toilets:disposal'=>'flush','fee'=>'no']);
+$db->commit();
+$assert(json_decode($db->query("SELECT experience_json FROM resources WHERE id=".$pit['id'])->fetchColumn(),true)['toilet']['general']['facility_toilet_type']==='vault','Existing answers protected');
 echo "PASS: priority publication, native services, unknown facts, duplicate review, explicit add/archive, source identity and provenance.\n";

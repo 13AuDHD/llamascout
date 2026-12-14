@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/osm-resource-browser.php';
 require_once __DIR__ . '/location-engine.php';
+require_once __DIR__ . '/osm-resource-facts.php';
 
 function llama_enrichment_ready(PDO $db): bool {
     try {
@@ -14,13 +15,7 @@ function llama_enrichment_ready(PDO $db): bool {
 
 /** Only business/location attributes; no contributor information or arbitrary tags. */
 function llama_enrichment_tags(array $tags): array {
-    $allowed=['name','brand','operator','addr:housenumber','addr:street','addr:full','addr:city','addr:town','addr:village','addr:municipality','addr:hamlet','addr:postcode','addr:state','addr:country','addr:county','contact:phone','phone','contact:website','website','opening_hours','fee','access','wheelchair','description','drinking_water','toilets','shower','sanitary_dump_station','fuel:propane','propane','self_service','payment:cash','payment:credit_cards','payment:debit_cards','disused','abandoned','construction','demolished','tourism','amenity','highway','motor_vehicle'];
-    $result=[];
-    foreach ($allowed as $key) {
-        $value=$tags[$key] ?? '';
-        if (is_string($value) && trim($value)!=='') $result[$key]=mb_substr(trim($value),0,2000);
-    }
-    return $result;
+    return llama_osm_source_tags($tags);
 }
 
 function llama_enrichment_decode_tags(string $keys,string $vals,array $strings): array {
@@ -147,6 +142,7 @@ function llama_enrichment_apply(PDO $db,array $object,array $source,string $regi
             $params[]=$id;
             $db->prepare('UPDATE resources SET '.implode(',',$set).' WHERE id=?')->execute($params);
         }
+        $applied=array_merge($applied,llama_osm_facts_apply($db,$id,$tags));
         if (!$applied && !$reason) $reason='No additional blank fields could be filled';
     }
     $db->prepare('INSERT INTO osm_resource_enrichment_facts (osm_type,osm_id,region,snapshot_date,tags,applied_fields,review_reason)

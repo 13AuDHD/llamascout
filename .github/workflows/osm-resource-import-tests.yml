@@ -5,6 +5,9 @@ on:
     paths:
       - 'app/osm-resource-import.php'
       - 'app/osm-resource-enrichment.php'
+      - 'app/osm-resource-facts.php'
+      - 'app/resource-experience.php'
+      - 'app/resource-report-service-questions.php'
       - 'app/resource-address-enrichment.php'
       - 'app/resource-address-batch.php'
       - 'tools/migrations/20261213_resource_address_batch.sql'
@@ -112,6 +115,7 @@ jobs:
         run: |
           php -l app/osm-resource-import.php
           php -l app/osm-resource-enrichment.php
+          php -l app/osm-resource-facts.php
           php -l app/resource-address-enrichment.php
           php -l app/resource-address-batch.php
           php -l tools/tests/resource-address-batch-mariadb.php

@@ -53,8 +53,8 @@ def services(tags):
         result.add("water_fill")
     if bottle and tags.get("drinking_water") != "no":
         result.add("bottle_refill")
-    if (tank or bottle) and tags.get("drinking_water") != "no":
-        result.add("potable_water")
+    if tank and tags.get('drinking_water', '') in {'', 'yes'}:
+        result.add('potable_water')
     if amenity == "toilets":
         result.add("toilet")
     if amenity == "sanitary_dump_station":
@@ -79,9 +79,13 @@ ADDRESS_LIMITS = {"addr:housenumber":40,"addr:street":200,"addr:full":255,
     "addr:city":120,"addr:town":120,"addr:village":120,"addr:municipality":120,
     "addr:hamlet":120,"addr:county":120,"addr:postcode":32,"addr:state":120,"addr:country":32}
 
+SOURCE_KEYS = ["name","brand","operator","amenity","shop","man_made","tourism","leisure","building","indoor","level","lit","access","access:conditional","wheelchair","toilets:wheelchair","male","female","unisex","toilets:male","toilets:female","toilets:unisex","toilets:disposal","toilets","room","drinking_water","drinking_water:refill","fountain","bottle","water_point","waterway","pump","seasonal","opening_hours","fee","charge","contact:phone","phone","contact:website","website","hot_water","shower","sanitary_dump_station","sanitary_dump_station:rinse_water","sanitary_dump_station:fee","sanitary_dump_station:grey_water","sanitary_dump_station:chemical_toilet","sanitary_dump_station:drinking_water","self_service","internet_access","payment:coins","payment:notes","payment:cash","payment:credit_cards","payment:debit_cards","payment:tokens","fuel:propane","propane","fuel:octane_85","fuel:octane_87","fuel:octane_88","fuel:octane_89","fuel:octane_91","fuel:octane_93","fuel:diesel","fuel:biodiesel","fuel:e85","socket:type1","socket:ccs1","socket:chademo","socket:nacs","socket:tesla_supercharger","capacity","waste","waste:household","landfill:waste","not:waste","disused","abandoned","construction","demolished","highway","motor_vehicle","description"]
 def address_tags(tags):
-    return {k: tags[k].strip() for k, limit in ADDRESS_LIMITS.items()
-            if isinstance(tags.get(k), str) and 0 < len(tags[k].strip()) <= limit}
+    result = {k: tags[k].strip() for k, limit in ADDRESS_LIMITS.items()
+              if isinstance(tags.get(k), str) and 0 < len(tags[k].strip()) <= limit}
+    result.update({k: tags[k].strip()[:1000 if k == "description" else 255]
+                   for k in SOURCE_KEYS if isinstance(tags.get(k), str) and tags[k].strip()})
+    return result
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -117,7 +121,7 @@ def main():
                 # city's administrative polygon is not a reliable center.
                 if key == "town" and kind != "node":
                     continue
-                name = (tags.get("name") or tags.get("brand") or tags.get("operator") or LABELS[key]).strip()
+                name = (tags.get("name") or tags.get("brand") or LABELS[key]).strip()
                 if not name:
                     name = LABELS[key]
                 emit({"osm_type":kind,"osm_id":ident,"service_type":key,"name":name[:255],

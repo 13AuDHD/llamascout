@@ -27,6 +27,14 @@ function llama_resource_service_question_definitions(): array
             'potable' => 'Potable (safe to drink)', 'non_potable' => 'Non-potable',
             'do_not_drink' => 'Do not drink', 'unmarked' => 'Not marked / unknown',
         ]],
+        'service_water_source_type' => ['Water source type', 'select', [
+            'bubbler' => 'Bubbler / drinking fountain',
+            'bottle_refill' => 'Bottle refill station',
+            'spigot' => 'Spigot / tap',
+            'hand_pump' => 'Hand pump',
+            'water_point' => 'Bulk water fill point',
+            'other' => 'Other',
+        ]],
         'service_water_key_required' => ['Key needed for water access?', 'tri'],
         'service_water_key_type' => ['Type of key', 'select', [
             'standard' => 'Standard key', 'hose_bib' => 'Hose bib / sillcock key',

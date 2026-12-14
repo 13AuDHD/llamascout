@@ -47,10 +47,21 @@ function llama_osm_address_tags(array $tags): array {
     return $out;
 }
 
+/** Keep bounded facility evidence in the existing snapshot JSON payload.
+ * Address consumers still use llama_osm_address_tags() to read only address keys. */
+function llama_osm_source_tags(array $tags): array {
+    $out=llama_osm_address_tags($tags);
+    foreach (['name','brand','operator','amenity','shop','man_made','tourism','leisure','building','indoor','level','lit','access','access:conditional','wheelchair','toilets:wheelchair','male','female','unisex','toilets:male','toilets:female','toilets:unisex','toilets:disposal','toilets','room','drinking_water','drinking_water:refill','fountain','bottle','water_point','waterway','pump','seasonal','opening_hours','fee','charge','contact:phone','phone','contact:website','website','hot_water','shower','sanitary_dump_station','sanitary_dump_station:rinse_water','sanitary_dump_station:fee','sanitary_dump_station:grey_water','sanitary_dump_station:chemical_toilet','sanitary_dump_station:drinking_water','self_service','internet_access','payment:coins','payment:notes','payment:cash','payment:credit_cards','payment:debit_cards','payment:tokens','fuel:propane','propane','fuel:octane_85','fuel:octane_87','fuel:octane_88','fuel:octane_89','fuel:octane_91','fuel:octane_93','fuel:diesel','fuel:biodiesel','fuel:e85','socket:type1','socket:ccs1','socket:chademo','socket:nacs','socket:tesla_supercharger','capacity','waste','waste:household','landfill:waste','not:waste','disused','abandoned','construction','demolished','highway','motor_vehicle','description'] as $key) {
+        $value=$tags[$key] ?? null;
+        if (is_string($value) && trim($value)!=='') $out[$key]=mb_substr(trim($value),0,$key==='description'?1000:255);
+    }
+    return $out;
+}
+
 function llama_osm_address_json(array $row): ?string {
     $tags=$row['address_tags'] ?? [];
     if (!is_array($tags)) throw new InvalidArgumentException('Invalid OSM address tags.');
-    $tags=llama_osm_address_tags($tags);
+    $tags=llama_osm_source_tags($tags);
     return $tags?json_encode($tags,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE):null;
 }
 

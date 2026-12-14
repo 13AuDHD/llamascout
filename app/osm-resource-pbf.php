@@ -134,7 +134,8 @@ function llama_pbf_services(array $t): array
     $tap=($t['man_made'] ?? '')==='water_tap' && ($t['man_made'] ?? '')!=='drinking_fountain';
     if ($tank || ($tap && !$bottle)) $types[]='water_fill';
     if ($bottle && ($t['drinking_water'] ?? '')!=='no') $types[]='bottle_refill';
-    if (($tank || $bottle) && ($t['drinking_water'] ?? '')!=='no' && !in_array('potable_water',$types,true)) $types[]='potable_water';
+    // OSM water_point explicitly means drinking water for tank filling.
+    if ($tank && in_array($t['drinking_water'] ?? '',['','yes'],true) && !in_array('potable_water',$types,true)) $types[]='potable_water';
     if ($amenity==='toilets') $types[]='toilet';
     if ($amenity==='sanitary_dump_station') $types[]='dump_station';
     if ($amenity==='shower') $types[]='shower';
@@ -168,10 +169,9 @@ function llama_pbf_point_rows(int $id,int $lat,int $lon,array $tags,int $granula
     foreach (llama_pbf_services($tags) as $type) {
         $name=trim($tags['name'] ?? '');
         if ($name==='') $name=trim($tags['brand'] ?? '');
-        if ($name==='') $name=trim($tags['operator'] ?? '');
         if ($name==='') $name=$labels[$type];
         yield ['osm_type'=>'node','osm_id'=>$id,'service_type'=>$type,'name'=>mb_substr($name,0,255),
-            'latitude'=>$latitude,'longitude'=>$longitude,'address_tags'=>llama_osm_address_tags($tags)];
+            'latitude'=>$latitude,'longitude'=>$longitude,'address_tags'=>llama_osm_source_tags($tags)];
     }
 }
 
