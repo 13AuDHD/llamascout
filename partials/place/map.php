@@ -556,10 +556,11 @@ $placeMapEditorUrl =
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
-<script type="application/json" id="place-dispersed-road-data"><?= json_encode($dispersedRoadSections,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>llama_closure_local_today((string)($place['state']??'')),'place_closed'=>!empty($placeMarker['is_closed'])],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
 <?php endif; ?>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
+<script src="/js/dispersed-road-state.js?v=<?= (int)filemtime(dirname(__DIR__,2).'/js/dispersed-road-state.js') ?>"></script>
 <script src="/js/place-dispersed-roads.js?v=<?= (int)filemtime(dirname(__DIR__,2).'/js/place-dispersed-roads.js') ?>"></script>
 <?php endif; ?>
 

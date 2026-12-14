@@ -289,6 +289,18 @@ function llama_osm_boundary_lookup(array $place,?callable $fetch=null,?array &$d
  * A failed OSM lookup never rolls back the already imported Place. */
 function llama_osm_boundary_after_import(PDO $db,int $placeId,int $actor,bool $created,?callable $lookup=null): array {
     if (!$created) return ['state'=>'existing_place'];
+    if ($lookup===null) {
+        try {
+            $q=$db->prepare('SELECT type FROM places WHERE id=?');$q->execute([$placeId]);
+            if ($q->fetchColumn()==='dispersed-camping') {
+                require_once __DIR__.'/place-road-import.php';
+                return llama_road_import_missing($db,$placeId,$actor);
+            }
+        } catch (Throwable $e) {
+            if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'place.road.after_import',['place_id'=>$placeId]);
+            return ['state'=>'road_unavailable'];
+        }
+    }
     return llama_osm_boundary_import_missing($db,$placeId,$actor,$lookup);
 }
 
@@ -372,6 +384,10 @@ function llama_osm_boundary_message(array $result): string {
         'imported'=>'Campground boundary imported from OpenStreetMap.',
         'existing_boundary'=>'Existing boundary preserved.',
         'deferred_pair'=>'Boundary lookup deferred until both RIDB records finish importing.',
+        'road_imported'=>'Forest Service road imported and saved; camping restrictions not yet verified.',
+        'road_existing'=>'Existing road preserved.',
+        'road_schema_missing'=>'Place saved. Install dispersed roads SQL to import roads.',
+        'road_no_match','road_ambiguous','road_unavailable'=>'Place saved. No reliable road imported; use the road editor if needed.',
         'manual_required','ambiguous','place_changed'=>'No unambiguous supported OSM boundary; draw it manually if needed.',
         'unavailable'=>($result['reason']??'')==='baseline_schema_missing'?'Run the OSM boundary source baseline SQL migration; Place saved.':'OSM boundary lookup unavailable; Place saved.',
         default=>'',
