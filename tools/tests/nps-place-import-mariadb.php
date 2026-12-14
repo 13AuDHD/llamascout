@@ -629,6 +629,26 @@ verify($manualSaved['state']==='imported' && $manualCalls===1,'Explicit editor i
 verify(llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup)['state']==='existing_boundary' && $manualCalls===1,'Repeated editor action does not purchase or replace another polygon');
 verify((int)$db->query("SELECT COUNT(*) FROM place_map_features WHERE place_id=".$offsetPlace." AND feature_type='place_boundary'")->fetchColumn()===1,'Real green Place polygon saved');
 verify((float)$db->query("SELECT latitude FROM places WHERE id=".$offsetPlace)->fetchColumn()===37.12,'Agency Place coordinates unchanged');
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261213_osm_campground_boundaries.sql'));
+$catalogElement=['type'=>'way','id'=>12345,'tags'=>$element['tags'],'catalog_geometry'=>['type'=>'MultiPolygon','coordinates'=>[[$ring]]]];
+$catalogHeader=['format'=>'llama-osm-campground-boundaries-v1','region'=>'colorado','snapshot_date'=>'2026-12-12','license'=>'ODbL-1.0'];
+$catalogStream=static function(array $rows) {
+    $stream=fopen('php://temp','w+');
+    foreach ($rows as $row) fwrite($stream,json_encode($row,JSON_THROW_ON_ERROR|JSON_PRESERVE_ZERO_FRACTION)."\n");
+    rewind($stream);return $stream;
+};
+$stream=$catalogStream([$catalogHeader,$catalogElement,['end'=>true,'count'=>1]]);
+verify(llama_osm_campground_catalog_import($db,$stream)===1,'Full state campground catalog committed');fclose($stream);
+$local=llama_osm_campground_catalog_lookup($db,llama_osm_boundary_centers($far));
+verify(llama_osm_boundary_match($far,$local)['geometry']['coordinates'][0]===$ring,'Local catalog retains exact vertices and matches offset Site cluster');
+$incomplete=$catalogStream([$catalogHeader]);
+try {llama_osm_campground_catalog_import($db,$incomplete);$rolledBack=false;} catch (RuntimeException $e) {$rolledBack=true;} finally {fclose($incomplete);}
+verify($rolledBack && (int)$db->query('SELECT COUNT(*) FROM osm_campground_boundaries')->fetchColumn()===1,'Incomplete state refresh preserves previous catalog');
+verify(llama_osm_boundary_import_missing($db,$offsetPlace,1)['state']==='existing_boundary','Catalog cannot replace a saved polygon');
+$db->exec('DELETE FROM place_map_features WHERE place_id='.$offsetPlace);
+$offline=llama_osm_boundary_import_missing($db,$offsetPlace,1);
+verify($offline['state']==='imported' && $offline['source']['snapshot_date']==='2026-12-12','Catalog publishes a missing boundary with live API disabled');
+verify((float)$db->query("SELECT latitude FROM places WHERE id=".$offsetPlace)->fetchColumn()===37.12,'Local publication preserves agency coordinates');
 $db->exec('DELETE FROM place_map_features WHERE place_id='.$offsetPlace);
 $db->exec('DELETE FROM place_campsites WHERE place_id='.$offsetPlace);
 $db->exec('DELETE FROM places WHERE id='.$offsetPlace);
