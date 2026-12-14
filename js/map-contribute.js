@@ -16,7 +16,7 @@
         Number(root.dataset.lat), Number(root.dataset.lng)
     ], 16);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
     }).addTo(map);
     const refLayer = L.featureGroup().addTo(map);
     const placeRecord = {type:root.dataset.placeType};
