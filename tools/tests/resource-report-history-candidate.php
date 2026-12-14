@@ -19,8 +19,8 @@ $schema = llama_resource_history_candidate_schema();
 $assert(count($definitions) >= 20
     && array_keys($definitions) === array_keys($candidates),
     'Every original service-only definition must appear exactly once in the candidate registry.');
-$assert(count($occurrences) === 125,
-    'The audited Experience inventory must retain 118 original occurrences, four approved Laundry questions and three approved Pool questions.');
+$assert(count($occurrences) === 153,
+    'The audited Experience inventory includes the original 125 occurrences, water hardware, bottle refill and the approved neutral restroom group.');
 $assert(strlen($schema['schema_version']) === 64
     && hash('sha256', $schema['definition_json']) === $schema['schema_version']
     && $schema['write_approved'] === false,
@@ -30,8 +30,9 @@ $assert($schema === llama_resource_history_candidate_schema(),
 $assert($schema['definition']['approval_status'] === 'existing_resource_questions_approved_writer_not_enabled'
     && $schema['write_approved'] === false,
     'Approving existing Resource questions must NOT activate immutable writes.');
-$assert(count($candidates) === 30,
-    'The original 26 Resource-only questions and four approved Laundry additions must remain present and approved.');
+$assert(count($candidates) === 31,
+    'The original 30 approved Resource-only questions and the approved water source type must remain present.');
+$assert(isset($occurrences['toilet/general/facility_toilet_type'], $occurrences['bottle_refill/general/service_water_source_type'], $occurrences['potable_water/general/service_water_source_type'], $occurrences['water_fill/general/service_water_source_type']), 'New approved groups and hardware are included in the canonical history catalog.');
 foreach (['service_laundry_last_load', 'service_laundry_wifi', 'service_laundry_bill_changer', 'service_laundry_staff'] as $key) {
     $assert(isset($candidates[$key], $occurrences['laundry/general/' . $key]),
         'Approved Laundry question must have its own canonical history path: ' . $key);
