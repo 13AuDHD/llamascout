@@ -59,7 +59,7 @@ function llama_road_import_groups(?array $response): ?array {
         foreach($parts as $coords){
             if(!is_array($coords)||!array_is_list($coords)||count($coords)<2||count($coords)>10000)return null;
             if(($total+=count($coords))>200000)return null;
-            try{$section=llama_dispersed_road_validate([['status'=>'unknown','geometry'=>['type'=>'LineString','coordinates'=>$coords],'source'=>'usfs_reference','road_id'=>(string)($p['id']??''),'road_name'=>(string)($p['name']??'')]])[0];}
+            try{$section=llama_dispersed_road_validate([['status'=>'unknown','geometry'=>['type'=>'LineString','coordinates'=>$coords],'source'=>'usfs_reference','road_id'=>(string)($p['id']??''),'road_name'=>(string)($p['name']??''),'route_key'=>$key]])[0];}
             catch(InvalidArgumentException $e){$groups[$key]['invalid']=true;continue;}
             $groups[$key]['sections'][]=$section;
         }
@@ -81,7 +81,7 @@ function llama_road_import_plan(array $place,array $sites,callable $query): arra
     if($lon-$dx<-180||$lon+$dx>180)return ['state'=>'road_no_match'];
     $response=$query(['where'=>'1=1','geometry'=>implode(',',[$lon-$dx,$lat-$dy,$lon+$dx,$lat+$dy]),'geometryType'=>'esriGeometryEnvelope','inSR'=>'4326','spatialRel'=>'esriSpatialRelIntersects']);
     $groups=llama_road_import_groups($response);if($groups===null)return ['state'=>'road_unavailable'];
-    $matches=[];
+    $matches=[];$work=0;
     foreach($groups as $key=>$group){
         if(!empty($group['invalid']))continue;
         $named=false;$near=0;
@@ -89,6 +89,8 @@ function llama_road_import_plan(array $place,array $sites,callable $query): arra
             if($hint['id']!==''?strtoupper(trim($s['road_id']))===$hint['id']:llama_road_import_name($s['road_name'])===$hint['name'])$named=true;
         }
         if(!$named)continue;
+        foreach($group['sections']??[] as $s) $work+=count($s['geometry']['coordinates'])*max(1,count($points));
+        if($work>2000000)return ['state'=>'road_no_match'];
         foreach($points?:[$center] as $point){
             foreach($group['sections']??[] as $s){if(llama_road_import_distance($point,$s['geometry']['coordinates'])<=($points?500:1000)){++$near;break;}}
         }
@@ -101,7 +103,7 @@ function llama_road_import_plan(array $place,array $sites,callable $query): arra
     if($whole===null||count($whole)!==1||!isset($whole[$key])||!empty($whole[$key]['invalid']))return ['state'=>'road_unavailable'];
     $sections=$whole[$key]['sections']??[];
     try{$sections=llama_dispersed_road_validate($sections);}catch(InvalidArgumentException $e){return ['state'=>'road_no_match'];}
-    if(!$sections)return ['state'=>'road_no_match'];
+    if(!$sections||array_sum(array_map(static fn($s)=>count($s['geometry']['coordinates']),$sections))*max(1,count($points))>2000000)return ['state'=>'road_no_match'];
     // Avoid auto-importing a huge route that extends far beyond the known
     // campground. This is a geometry limit, not a camping-permission radius.
     foreach($sections as $s)foreach($s['geometry']['coordinates'] as $p){
@@ -127,10 +129,12 @@ function llama_road_import_missing(PDO $db,int $placeId,int $actor,?callable $qu
         if($query===null&&defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE')&&LLAMA_OSM_PLACE_LOOKUP_OFFLINE)return ['state'=>'road_unavailable'];
         $plan=llama_road_import_plan($place,$sites,$query??'llama_road_import_query');
         if($plan['state']!=='road_matched')return $plan;
-        $read->execute([$placeId]);$current=$read->fetch(PDO::FETCH_ASSOC);
-        $existing->execute([$placeId]);
-        if($place!==$current||$existing->fetchColumn()!==false||$sites!==llama_osm_boundary_site_points($db,$placeId))return ['state'=>'place_changed'];
-        llama_dispersed_road_save($db,$placeId,$actor,$plan['sections'],$record['revision']);
+        $guard=static function()use($db,$read,$existing,$placeId,$place,$sites):void{
+            $read->execute([$placeId]);$current=$read->fetch(PDO::FETCH_ASSOC);
+            $existing->execute([$placeId]);$hasBoundary=$existing->fetchColumn()!==false;$existing->closeCursor();
+            if($place!==$current||$hasBoundary||$sites!==llama_osm_boundary_site_points($db,$placeId))throw new RuntimeException('Place or Site coordinates changed during road lookup.');
+        };
+        llama_dispersed_road_save($db,$placeId,$actor,$plan['sections'],$record['revision'],$guard);
         return ['state'=>'road_imported','section_count'=>count($plan['sections']),'route_key'=>$plan['route_key']];
     }catch(Throwable $e){if(function_exists('llama_log_caught_exception'))llama_log_caught_exception($e,'place.road.auto_import',['place_id'=>$placeId]);return ['state'=>'road_unavailable'];}
 }
