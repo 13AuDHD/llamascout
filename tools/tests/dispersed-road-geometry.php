@@ -36,3 +36,25 @@ if (($dsn=getenv('LLAMA_DISPERSED_TEST_DSN'))!==false && $dsn!=='') {
     check(llama_dispersed_road_read($db,1)['sections']===[],'Place deletion cascades to its road record');
     echo "Dispersed road persistence passed\n";
 }
+
+require_once __DIR__.'/../../app/place-road-import.php';
+$roadPlace=['name'=>'Lincoln Creek Dispersed Campground','latitude'=>37.005,'longitude'=>-107];
+$feature=static fn($key,$name,$id,$coords)=>['type'=>'Feature','properties'=>['rte_cn'=>$key,'name'=>$name,'id'=>$id],'geometry'=>['type'=>'LineString','coordinates'=>$coords]];
+$collection=static fn($features)=>['type'=>'FeatureCollection','features'=>$features];
+$first=$feature('route-1','Lincoln Creek Rd','105',[[-107,37],[-107,37.01]]);
+$second=$feature('route-1','Lincoln Creek','105',[[-107,37.01],[-107.01,37.02]]);
+$other=$feature('route-2','Other Road','106',[[-107,37],[-107.002,37.01]]);
+$calls=[];
+$query=static function($params)use(&$calls,$collection,$first,$second,$other){$calls[]=$params;return isset($params['geometry'])?$collection([$first,$other]):$collection([$first,$second]);};
+$plan=llama_road_import_plan($roadPlace,[],$query);
+check($plan['state']==='road_matched'&&count($plan['sections'])===2&&$calls[1]['where']==="rte_cn = 'route-1'",'Unique road name and nearby pin select complete route identity');
+check($plan['sections'][0]['status']==='unknown','Road import never declares camping permitted');
+$ambiguous=$feature('route-3','Lincoln Creek','107',[[-107,37],[-107,37.01]]);
+check(llama_road_import_plan($roadPlace,[],static fn($q)=>$collection([$first,$ambiguous]))['state']==='road_ambiguous','Same-name competing route rejected');
+check(llama_road_import_plan($roadPlace,[],static fn($q)=>$collection([$other]))['state']==='road_no_match','Unrelated nearby road rejected');
+check(llama_road_import_plan($roadPlace,[],static fn($q)=>['type'=>'FeatureCollection','exceededTransferLimit'=>true,'features'=>[$first]])['state']==='road_unavailable','Truncated response rejected');
+$numbered=array_replace($roadPlace,['name'=>'FR-105 Dispersed Camping']);
+check(llama_road_import_plan($numbered,[],$query)['state']==='road_matched','Explicit forest road number matches exact route ID');
+$far=array_replace($roadPlace,['latitude'=>39.0,'longitude'=>-106.0]);
+check(llama_road_import_plan($far,[['latitude'=>37.005,'longitude'=>-107]],$query)['state']==='road_matched','Site coordinates take priority over misplaced Place pin');
+echo "Automatic dispersed road matching passed\n";

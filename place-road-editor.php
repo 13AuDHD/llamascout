@@ -15,6 +15,13 @@ $action='/place-road-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')=
 if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
     try {
         if (!community_verify_csrf((string)($_POST['csrf_token']??''))) throw new RuntimeException('Session expired. Reload before saving.');
+        if (($_POST['action']??'')==='import_road') {
+            require_once __DIR__.'/app/osm-place-boundary.php';
+            require_once __DIR__.'/app/place-road-import.php';
+            $result=llama_road_import_missing($db,$placeId,$userId);
+            if ($result['state']==='road_imported') {header('Location: '.$action.'&saved=1',true,303);exit;}
+            throw new RuntimeException(llama_osm_boundary_message($result)?:'No reliable road match found.');
+        }
         $raw=(string)($_POST['sections']??'');
         if (strlen($raw)>2000000) throw new InvalidArgumentException('Road data exceeds size limit.');
         $sections=json_decode($raw,true,64,JSON_THROW_ON_ERROR);
@@ -26,7 +33,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
         $error=$e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'Unable to save road. Reload and try again.';
         if (isset($sections)&&is_array($sections)) {try {$record['sections']=llama_dispersed_road_validate($sections);}catch(Throwable $ignored) {}}
         // Preserve submitted revision so a stale draft cannot silently overwrite.
-        $record['revision']=(string)($_POST['revision']??'');
+        if (($_POST['action']??'')!=='import_road') $record['revision']=(string)($_POST['revision']??'');
     }
 }
 $sites=[];
@@ -40,10 +47,16 @@ $pageStyles=['site/pages/place-map-editor.css'];
 require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''?'1':'0' ?>">
+<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&($_POST['action']??'')!=='import_road'?'1':'0' ?>">
     <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green means reported camping, not verified legal permission.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
+    <?php if (!$record['sections'] && $record['revision']===hash('sha256','[]')): ?>
+    <form method="post" action="<?= $e($action) ?>">
+        <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
+        <button type="submit" name="action" value="import_road" data-auto-road-import>Import matching USFS road</button>
+    </form>
+    <?php endif; ?>
     <div class="mapped-area-map-toolbar">
         <button type="button" data-road-new>Draw section</button>
         <button type="button" data-road-finish disabled>Finish section</button>

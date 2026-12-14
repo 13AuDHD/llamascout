@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'app/place-dispersed-roads.php'
+      - 'app/place-road-import.php'
+      - 'app/osm-place-boundary.php'
       - 'app/ridb-import.php'
       - 'place-road-editor.php'
       - 'place-map-editor.php'
@@ -38,18 +40,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          if ! php -m | grep -qi '^pdo_mysql app/place-dispersed-roads.php
-          php -l place-road-editor.php
-          php -l place-map-editor.php
-          php -l partials/place/map.php
-          php tools/tests/dispersed-road-geometry.php
-          node --check js/place-road-editor.js
-          node --check js/place-dispersed-roads.js
-; then
+          if ! php -m | grep -qi '^pdo_mysql$'; then
             sudo apt-get update -qq
             sudo apt-get install -y php-mysql
           fi
           php -l app/place-dispersed-roads.php
+          php -l app/place-road-import.php
+          php -l app/osm-place-boundary.php
           php -l place-road-editor.php
           php -l place-map-editor.php
           php -l partials/place/map.php
