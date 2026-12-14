@@ -466,6 +466,21 @@ verify($before===$db->query('SELECT ST_AsText(geometry) FROM place_map_features 
 $handDrawn=llama_osm_boundary_after_import($db,(int)$blmResult['place_id'],1,true,$lookup);
 verify($handDrawn['state']==='existing_boundary' && $lookupCalls===1,'Previously saved non-OSM boundary never replaced');
 $db->exec('DELETE FROM place_map_features WHERE place_id='.$boundaryPlace);
+$cached=llama_osm_boundary_baseline_lookup($db,[[37.01,-107]]);
+verify(count($cached['elements'])===1,'Previously imported source is available without a state snapshot');
+verify(llama_osm_boundary_baseline_lookup($db,[[40,-105]])['elements']===[],'Distant cached source is not a candidate');
+$emptyLive=llama_osm_boundary_import_missing($db,$boundaryPlace,1,static fn()=>['elements'=>[]]);
+verify($emptyLive['state']==='manual_required','Valid empty live response is not replaced by stale cache');
+$cachedSaved=llama_osm_boundary_import_missing($db,$boundaryPlace,1);
+verify($cachedSaved['state']==='imported'&&$cachedSaved['lookup_origin']==='stored_source','Offline import reuses stored source without regional snapshot');
+verify($cachedSaved['source']['baseline_hash']===$saved['source']['baseline_hash'],'Cached import preserves original source record');
+$db->exec('DELETE FROM place_map_features WHERE place_id='.$boundaryPlace);
+$alternate=$cached['elements'][0];$alternate['catalog_geometry']['coordinates'][0][1][0]=-106.989;
+$db->beginTransaction();$alternateHash=llama_osm_boundary_baseline_store($db,$alternate);$db->commit();
+verify(llama_osm_boundary_baseline_lookup($db,[[37.01,-107]])===null,'Conflicting source versions cannot silently win');
+$conflict=llama_osm_boundary_import_missing($db,$boundaryPlace,1);
+verify($conflict['state']==='unavailable','Conflicting cached source does not create a polygon');
+$db->prepare('DELETE FROM osm_boundary_source_baselines WHERE source_hash=?')->execute([$alternateHash]);
 $db->exec('DELETE FROM places WHERE id='.$boundaryPlace);
 echo "PASS: automatic OSM campground polygon, source metadata, unsupported geometry and existing-boundary protection\n";
 
