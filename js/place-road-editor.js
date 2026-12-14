@@ -90,19 +90,47 @@
                 const settings=document.createElement('div');settings.className='mapped-area-editor-object-fields';
                 const field=(name,input)=>{const label=document.createElement('label');const caption=document.createElement('span');caption.textContent=name;label.append(caption,input);settings.append(label);};
                 const closure=document.createElement('select');
-                Object.entries({none:'No closure',temporary:'Temporary closure',seasonal:'Seasonal closure (dated)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
-                closure.value=s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
-                closure.onchange=()=>{if(closure.value==='none')delete s.closure;else{s.closure={...s.closure,status:closure.value};if(closure.value==='permanent')s.closure.expected_reopening=null;}changed();render();};
+                Object.entries({none:'No closure',temporary:'Temporary closure',annual:'Seasonal closure (every year)',seasonal:'Seasonal closure (one-time)',permanent:'Permanent closure'}).forEach(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;closure.append(o);});
+                closure.value=s.closure?.repeat_annually?'annual':s.closure?.status||'none';closure.disabled=splitIndex!==-1||draft!==null;
+                closure.onchange=()=>{
+                    const old=s.closure||{},reason=old.reason||'';
+                    if(closure.value==='none')delete s.closure;
+                    else if(closure.value==='annual')s.closure={status:'seasonal',repeat_annually:true,start_mmdd:old.start_mmdd||old.closure_began?.slice(5)||'',reopen_mmdd:old.reopen_mmdd||old.expected_reopening?.slice(5)||'',reason};
+                    else s.closure={status:closure.value,closure_began:old.closure_began||null,expected_reopening:closure.value==='permanent'?null:old.expected_reopening||null,reason};
+                    changed();render();
+                };
                 field('Section closure',closure);
                 if(s.closure){
-                    for(const [key,name] of [['closure_began','Closure begins'],['expected_reopening','Expected reopening']]){
+                    if(s.closure.repeat_annually){
+                        const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+                        const days=[31,29,31,30,31,30,31,31,30,31,30,31];
+                        for(const [key,name] of [['start_mmdd','Closes every year'],['reopen_mmdd','Reopens every year']]){
+                            const wrap=document.createElement('div');
+                            const heading=document.createElement('span');heading.textContent=name;wrap.append(heading);
+                            const month=document.createElement('select'),day=document.createElement('select');
+                            month.setAttribute('aria-label',name+' month');day.setAttribute('aria-label',name+' day');
+                            const option=(target,value,text)=>{const o=document.createElement('option');o.value=value;o.textContent=text;target.append(o);};
+                            option(month,'','Month');months.forEach((m,i)=>option(month,String(i+1).padStart(2,'0'),m));
+                            const stored=s.closure[key]||'';
+                            month.value=stored.slice(0,2);
+                            option(day,'','Day');
+                            const count=days[Number(month.value)-1]||31;
+                            for(let n=1;n<=count;n++)option(day,String(n).padStart(2,'0'),String(n));
+                            day.value=stored.slice(3,5);
+                            month.disabled=day.disabled=splitIndex!==-1||draft!==null;
+                            const update=()=>{s.closure[key]=month.value+'-'+day.value;changed();render();};
+                            month.onchange=()=>{if(Number(day.value)>(days[Number(month.value)-1]||31))day.value='';update();};
+                            day.onchange=update;
+                            wrap.append(month,day);settings.append(wrap);
+                        }
+                    } else for(const [key,name] of [['closure_began','Closure begins'],['expected_reopening','Expected reopening']]){
                         if(key==='expected_reopening'&&s.closure.status==='permanent')continue;
                         const input=document.createElement('input');input.type='date';input.value=s.closure[key]||'';input.disabled=splitIndex!==-1||draft!==null;
                         input.onchange=()=>{s.closure[key]=input.value||null;changed();render();};field(name,input);
                     }
                     const reason=document.createElement('input');reason.type='text';reason.maxLength=500;reason.value=s.closure.reason||'';reason.disabled=splitIndex!==-1||draft!==null;
                     reason.oninput=()=>{s.closure.reason=reason.value;changed();};field('Closure reason',reason);
-                    const note=document.createElement('small');note.textContent='Blank start means closed now. Blank reopening means no scheduled end. A dated closure applies only to this section.';settings.append(note);
+                    const note=document.createElement('small');note.textContent=s.closure.repeat_annually?'Repeats each year. The reopening day is open; winter closures can span New Year. February 29 takes effect March 1 in non-leap years.':'Blank start means closed now. Blank reopening means no scheduled end. A dated closure applies only to this section.';settings.append(note);
                 }
                 list.append(settings);
             }
@@ -167,7 +195,13 @@
     };});
     $('[data-road-form]').onsubmit=event=>{
         if(draft!==null||splitIndex!==-1||!dirty){event.preventDefault();return;}
-        for(const s of sections){const c=s.closure;if(c?.closure_began&&c.expected_reopening&&c.expected_reopening<=c.closure_began){event.preventDefault();setStatus('Reopening must be after the closure begins.');return;}}
+        for(const s of sections){
+            const c=s.closure;
+            if(c?.repeat_annually){
+                const valid=value=>/^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(value||'')&&Number(value.slice(3))<=[31,29,31,30,31,30,31,31,30,31,30,31][Number(value.slice(0,2))-1];
+                if(!valid(c.start_mmdd)||!valid(c.reopen_mmdd)||c.start_mmdd===c.reopen_mmdd){event.preventDefault();setStatus('Choose different valid annual closure and reopening dates.');return;}
+            }else if(c?.closure_began&&c.expected_reopening&&c.expected_reopening<=c.closure_began){event.preventDefault();setStatus('Reopening must be after the closure begins.');return;}
+        }
         $('[name="sections"]').value=JSON.stringify(sections);dirty=false;
     };
     window.addEventListener('beforeunload',event=>{if(dirty||draft!==null){event.preventDefault();event.returnValue='';}});

@@ -6,9 +6,18 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
     'use strict';
     const colors={unknown:'#78818b',scouted:'#2f9a52',closed:'#b84b41'};
+    function closureActive(c,today){
+        if(!c||!['temporary','seasonal','permanent'].includes(c.status))return false;
+        if(c.status==='seasonal'&&c.repeat_annually===true){
+            const start=c.start_mmdd,end=c.reopen_mmdd,day=today.slice(5,10);
+            if(!start||!end||start===end)return false;
+            // Reopening day is exclusive. A winter closure spans New Year's.
+            return start<end?day>=start&&day<end:day>=start||day<end;
+        }
+        return (!c.closure_began||c.closure_began<=today)&&(!c.expected_reopening||today<c.expected_reopening);
+    }
     function status(s,today,placeClosed=false){
-        const c=s.closure;
-        if(placeClosed||c&&['temporary','seasonal','permanent'].includes(c.status)&&(!c.closure_began||c.closure_began<=today)&&(!c.expected_reopening||today<c.expected_reopening))return 'closed';
+        if(placeClosed||closureActive(s.closure,today))return 'closed';
         return s.status==='scouted'&&['usfs','blm'].includes(s.land)?'scouted':'unknown';
     }
     function label(s,today,placeClosed=false){
@@ -45,5 +54,5 @@
         if(before.length<2||after.length<2)return null;
         return [before,after];
     }
-    return {colors,status,label,split};
+    return {colors,status,label,split,closureActive};
 });
