@@ -77,7 +77,8 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
         $params=array_merge($params,$keys);
     } else {
         $sql.=" WHERE s.region=? AND s.service_type IN ($in)
-            AND NOT EXISTS (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id)";
+            AND NOT EXISTS (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id"
+            .($snapshot!==null?" AND NOT (p.region=s.region AND p.disposition='review' AND p.resource_id IS NULL AND p.reason IN ('Nearby Resource or Facility; review possible duplicate.','Nearby Place; review whether this belongs to a Facility.','Close matching service; review possible duplicate or archived Resource.'))":"").")";
         $params=[$region,...$keys];
     }
     // Drinking-water tags alone do not establish a usable fill station.
@@ -128,18 +129,17 @@ function llama_osm_publication_context_review(array $candidate): ?string {
 function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
 {
     $context=llama_osm_publication_context_review($candidate);
-    if ($context!==null) return $context;
+    if ($context!==null && !llama_osm_publication_campground_parent($db,$candidate)) return $context;
     $lat=(float)$candidate['latitude'];
     $lon=(float)$candidate['longitude'];
     $external=$candidate['osm_type'].'/'.$candidate['osm_id'];
     $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
     $existing->execute([$external]);
     if ($existing->fetchColumn()) return 'An existing Resource already has this OSM identity.';
-    // Distinct OSM point identities represent distinct physical fixtures.
-    // Native records and node/area representations may describe the same
-    // fixture, but only overlapping services within roughly 15 metres merit review.
-    $dy=0.000135;
-    $dx=min(180.0,$dy/max(0.001,cos(deg2rad($lat))));
+    // Only essentially coincident representations with an overlapping service
+    // need duplicate review. Nearby distinct facilities are valid.
+    $dy=0.000001;
+    $dx=$dy;
     $west=$lon-$dx;
     $east=$lon+$dx;
     $where='latitude BETWEEN ? AND ?';
@@ -159,14 +159,12 @@ function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
         (SELECT 1 FROM resource_services rs WHERE rs.resource_id=r.id AND rs.service_type IN ($in)))");
     $near->execute([...$params,...$types,...$nativeServices]);
     while ($row=$near->fetch(PDO::FETCH_ASSOC)) {
-        $sameKind=$row['source_provider']==='OpenStreetMap'
-            && str_starts_with((string)$row['source_external_id'],$candidate['osm_type'].'/');
         $coincident=abs((float)$row['latitude']-$lat)<0.000001
             && abs((float)$row['longitude']-$lon)<0.000001;
         // Distinct mapped locations are not duplicates merely because they
         // are within a few metres, even across node/area representations.
         if (!$coincident) continue;
-        return 'Close matching service; review possible duplicate or archived Resource.';
+        return 'Coincident matching service; review possible duplicate or archived Resource.';
     }
     return null;
 }
@@ -180,6 +178,33 @@ function llama_osm_publication_baseline(array $row): array
         'address_tags'=>llama_osm_address_tags($row['address_tags'] ?? []),
         'source_tags'=>llama_osm_source_tags($row['address_tags'] ?? []),
     ];
+}
+
+/** An unambiguous existing Place inside mapped campground context. Do not
+ * turn employee-only or otherwise private fixtures into guest facilities. */
+function llama_osm_publication_campground_parent(PDO $db,array $candidate): ?int {
+    $tags=$candidate['address_tags']??[];
+    if (($tags['llama:context:kind']??'')!=='campground' || !llama_osm_fixture_services($candidate['services']??[])
+        || !llama_resource_access_ready($db)) return null;
+    foreach (['access','toilets:access','drinking_water:access'] as $key)
+        if (array_diff(llama_osm_access_tokens($tags,$key),['yes','public','permissive','customers','guests','registered_guests'])) return null;
+    if (!empty($tags['access:conditional'])) return null;
+    try {
+        $point='POINT('.(float)$candidate['longitude'].' '.(float)$candidate['latitude'].')';
+        $q=$db->prepare("SELECT DISTINCT p.id FROM place_map_features f JOIN places p ON p.id=f.place_id
+            WHERE f.feature_type='place_boundary' AND f.geometry_type='polygon' AND f.is_active=1
+            AND p.status IN ('active','featured')
+            AND ST_Intersects(f.geometry,ST_GeomFromText(?,ST_SRID(f.geometry))) LIMIT 2");
+        $q->execute([$point]); $ids=$q->fetchAll(PDO::FETCH_COLUMN);
+        if (count($ids)!==1) return null;
+        $q=$db->prepare("SELECT 1 FROM place_map_features WHERE place_id=? AND feature_type='place_boundary'
+            AND geometry_type='polygon' AND is_active=1 AND ST_Contains(geometry,ST_GeomFromText(?,ST_SRID(geometry))) LIMIT 1");
+        $q->execute([$ids[0],$point]);
+        return $q->fetchColumn()?(int)$ids[0]:null;
+    } catch (PDOException $e) {
+        if (in_array($e->getCode(),['42S02','42S22'],true)) return null;
+        throw $e;
+    }
 }
 
 /** Real native Resource with existing page, service and Scout update flows. */
@@ -224,6 +249,12 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
         VALUES (?,?,'unknown','unknown',?,1)");
     foreach ($services as $order=>$service) $insertService->execute([$id,$service==='public_trash'?'trash':$service,$order]);
     llama_osm_facts_apply($db,$id,$candidate['address_tags'] ?? []);
+    if (($candidate['address_tags']['llama:context:kind']??'')==='campground') {
+        $parent=llama_osm_publication_campground_parent($db,$candidate);
+        if (!$parent) throw new RuntimeException('Campground facility has no confirmed parent Place.');
+        $db->prepare("UPDATE resources SET parent_place_id=?,access_policy=? WHERE id=?")
+            ->execute([$parent,llama_osm_access_public($candidate['address_tags'])?'public':'registered_guests',$id]);
+    }
     return $id;
 }
 
@@ -249,6 +280,7 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
             (osm_type,osm_id,region,source_snapshot,disposition,resource_id,reason) VALUES (?,?,?,?,?,?,?)');
         $retry=$db->prepare("UPDATE osm_resource_publications SET source_snapshot=?,disposition=?,resource_id=?,reason=?
             WHERE osm_type=? AND osm_id=? AND disposition='review' AND resource_id IS NULL");
+        $retryExisting=$db->prepare("SELECT 1 FROM osm_resource_publications WHERE osm_type=? AND osm_id=? AND disposition='review' AND resource_id IS NULL");
         foreach ($rows as $row) {
             $identity=$row['osm_type'].'/'.$row['osm_id'];
             if (!$all && !isset($selected[$identity])) continue;
@@ -259,7 +291,7 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
                 $result['published']++;
             } else $result['review']++;
             $baseline=json_encode(llama_osm_publication_baseline($row),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-            if ($region==='held') {
+            if ($region==='held' || ($snapshot!==null && $retryExisting->execute([$row['osm_type'],$row['osm_id']]) && $retryExisting->fetchColumn())) {
                 $retry->execute([$baseline,$id?'published':'review',$id,$reason,$row['osm_type'],$row['osm_id']]);
                 if ($retry->rowCount()!==1) throw new RuntimeException('Recovery decision changed unexpectedly.');
             } else {
@@ -301,8 +333,10 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
             $rows=llama_osm_publication_candidates($db,'held','',$identity);
             if (count($rows)!==1) throw new RuntimeException('This source is no longer present or eligible in the current imported state. It cannot be published.');
             $row=$rows[0];
-            if (llama_osm_access_restricted($row['address_tags'])) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
-            if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Associate this facility with its campground instead of publishing it standalone.');
+            if (!llama_osm_publication_campground_parent($db,$row)) {
+                if (llama_osm_access_restricted($row['address_tags'])) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
+                if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Associate this facility with its campground instead of publishing it standalone.');
+            }
             $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
             $existing->execute([$identity]);
             if ($existing->fetchColumn()) throw new RuntimeException('A Resource already has this exact OSM identity. Use the existing Resource instead.');
