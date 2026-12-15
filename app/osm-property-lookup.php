@@ -74,16 +74,16 @@ function llama_osm_property_lookup_parse(array $response,int $count): array {
     return $results;
 }
 
-function llama_osm_property_lookup_fetch(array $points): array {
+function llama_osm_property_lookup_fetch(array $points,int $attempt=0): array {
     $query=http_build_query(['data'=>llama_osm_property_lookup_query($points)],'','&',PHP_QUERY_RFC3986);
     // One bounded request per step, never sequential endpoint timeouts.
     $endpoints=llama_osm_boundary_endpoints($points[0]);
-    $endpoint=$endpoints[0];
+    $endpoint=$endpoints[$attempt%count($endpoints)];
     $result=llama_osm_boundary_http($endpoint,$query,9);
     try {
         return llama_osm_property_lookup_parse($result['response']??[],count($points));
     } catch (RuntimeException $e) {
-        $retry=new LlamaOsmBrowserRetry('Property lookup unavailable; saved data retained. '.($result['detail']??$e->getMessage()));
+        $retry=new LlamaOsmBrowserRetry('Property lookup unavailable; saved data retained. '.(($result['detail']??'')==='OK'?$e->getMessage():($result['detail']??$e->getMessage())));
         $retry->retryAfter=30;throw $retry;
     }
 }
@@ -91,7 +91,7 @@ function llama_osm_property_lookup_fetch(array $points): array {
 /** Work on saved reference data only. Store checked locations in the same
  * address_tags JSON used by both publication and reconciliation. An empty
  * result means no mapped property found, NOT confirmed public access. */
-function llama_osm_property_lookup_step(PDO $db,string $region,bool $existingOnly=false,?callable $fetch=null): array {
+function llama_osm_property_lookup_step(PDO $db,string $region,bool $existingOnly=false,?callable $fetch=null,int $attempt=0): array {
     if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a state.');
     $hash=substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
     $locks=[];
@@ -105,6 +105,8 @@ function llama_osm_property_lookup_step(PDO $db,string $region,bool $existingOnl
         $job->execute([$region]);$job=$job->fetch(PDO::FETCH_ASSOC);
         if (!$existingOnly && (!$job || $job['status']!=='complete')) throw new RuntimeException('Finish the state download first.');
         if (!$existingOnly && $job['import_mode']==='full') return ['done'=>true,'checked'=>0,'matched'=>0];
+        $attempt=max(0,min(8,$attempt));
+        $limit=max(3,intdiv(LLAMA_OSM_PROPERTY_LOOKUP_BATCH,2**min(2,intdiv($attempt+1,2))));
         $sql=<<<'SQL'
 SELECT s.latitude,s.longitude,s.snapshot_date
 FROM osm_nearest_services s
@@ -119,14 +121,14 @@ SQL;
                 WHERE p.region=s.region AND p.osm_type=s.osm_type AND p.osm_id=s.osm_id AND p.disposition='published'
                 AND r.is_active=1 AND r.parent_place_id IS NULL)";
         } else {
-            $sql.=" AND s.osm_type='node' AND s.snapshot_date=? AND (s.service_type<>'potable_water' OR EXISTS
+            $sql.=" AND s.osm_type='node' AND s.snapshot_date=? AND (s.service_type NOT IN ('potable_water','trash') OR EXISTS
                 (SELECT 1 FROM osm_resource_publications p WHERE p.osm_type=s.osm_type AND p.osm_id=s.osm_id AND p.disposition='published'))";
             $params[]=$job['snapshot_date'];
         }
-        $q=$db->prepare($sql.' GROUP BY s.latitude,s.longitude,s.snapshot_date ORDER BY s.latitude,s.longitude,s.snapshot_date LIMIT '.LLAMA_OSM_PROPERTY_LOOKUP_BATCH);
+        $q=$db->prepare($sql.' GROUP BY s.latitude,s.longitude,s.snapshot_date ORDER BY s.latitude,s.longitude,s.snapshot_date LIMIT '.$limit);
         $q->execute($params);$points=$q->fetchAll(PDO::FETCH_ASSOC);
         if (!$points) return ['done'=>true,'checked'=>0,'matched'=>0];
-        $results=($fetch??'llama_osm_property_lookup_fetch')($points);
+        $results=$fetch!==null?$fetch($points):llama_osm_property_lookup_fetch($points,$attempt);
         if (count($results)!==count($points)) throw new RuntimeException('Property lookup returned incomplete results.');
         $db->beginTransaction();
         $read=$db->prepare('SELECT osm_type,osm_id,service_type,address_tags FROM osm_nearest_services WHERE region=? AND latitude=? AND longitude=? AND snapshot_date=? FOR UPDATE');
