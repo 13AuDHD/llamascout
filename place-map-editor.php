@@ -126,6 +126,7 @@ require __DIR__ . '/partials/header.php';
     <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
         <div class="mapped-area-boundary-import" data-osm-boundary-controls>
             <button type="button" class="is-primary" data-import-osm-boundary disabled>Import OSM Boundary</button>
+            <button type="button" data-show-saved-boundary hidden>Show saved boundary</button>
             <p class="mapped-area-editor-status" data-osm-boundary-availability>Loading saved boundaries…</p>
             <p class="mapped-area-editor-status" data-osm-boundary-status role="status" aria-live="polite" hidden></p>
         </div>
