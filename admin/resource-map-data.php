@@ -3,7 +3,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
 require_once dirname(__DIR__) . '/app/osm-resource-publication.php';
-require_once dirname(__DIR__) . '/app/osm-resource-processing.php';
+require_once dirname(__DIR__) . '/app/osm-state-statistics.php';
 require_once dirname(__DIR__) . '/app/osm-published-property-cleanup.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
 require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
@@ -34,7 +34,11 @@ $publicationCategory = (string)($_POST['publication_category'] ?? $_GET['publica
 if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicationCategory = '';
 $notice = '';
 $error = '';
-$inventory = $ready ? llama_osm_resource_inventory($db) : [];
+$stateJob=null;
+if ($ready) {
+    $jobQuery=$db->prepare('SELECT * FROM osm_resource_import_jobs WHERE region=?');
+    $jobQuery->execute([$region]); $stateJob=$jobQuery->fetch(PDO::FETCH_ASSOC) ?: null;
+}
 require __DIR__.'/_state-reconciliation-controller.php';
 $publishedPropertyReady=$publicationReady && llama_osm_published_property_ready($db);
 $publishedPropertyPreview=null;
@@ -49,7 +53,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
             $notice=llama_osm_boundary_recover_baseline($db,(int)($_POST['feature_id']??0));
         } elseif ($action==='full_selected') {
             if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
-            $current=$inventory[$region]['job']??null;
+            $current=$stateJob;
             $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!=='full';
             $queued=llama_osm_resource_queue($db,[$region],false,true,(int)$adminUser['id'],false,$upgrade);
             $notice=$queued?'Full state import queued for the server worker.':'Existing active job retained.';
@@ -81,7 +85,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
         } else {
         if (!in_array($action,['selected','restart'],true)) throw new InvalidArgumentException('Choose an import action.');
         if (!$browserReady) throw new RuntimeException('Run the browser import SQL migration first.');
-        $current=$inventory[$region]['job']??null;
+        $current=$stateJob;
         $mode=llama_osm_resource_preferred_mode($fullQueueReady,$fullWorkerAvailable,$current);
         $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!==$mode;
         $queued=llama_osm_resource_queue($db,[$region],$action==='restart',$mode==='full',(int)$adminUser['id'],$mode==='browser',$upgrade);
@@ -98,15 +102,14 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
         llama_log_caught_exception($e,'admin.osm_resource_import');
         $error = 'The action could not be completed. Existing committed data is unchanged.';
     }
-    $inventory = llama_osm_resource_inventory($db);
+    $jobQuery->execute([$region]); $stateJob=$jobQuery->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 $priorities = llama_osm_resource_priorities();
 $category = (string)($_GET['category'] ?? $publicationCategory);
 if ($category !== '' && !isset($priorities[$category])) $category = '';
 $counts = [];
 $candidates = [];
-$imported = count(array_filter($inventory,static fn($state)=>$state['snapshot'] !== null));
-$working = count(array_filter($inventory,static fn($state)=>in_array($state['job']['status'] ?? '',['queued','importing'],true)));
+$working=$ready?(int)$db->query("SELECT COUNT(*) FROM osm_resource_import_jobs WHERE status IN ('queued','importing')")->fetchColumn():0;
 if ($ready) {
     $stmt = $db->prepare('SELECT service_type,COUNT(*) AS total FROM osm_nearest_services WHERE region=? GROUP BY service_type');
     $stmt->execute([$region]);
@@ -139,27 +142,16 @@ if ($ready) {
     $stmt->execute($params);
     $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
-$stateSnapshot=$inventory[$region]['snapshot'] ?? null;
-$stateJob=$inventory[$region]['job'] ?? null;
+$stateSnapshot=$ready?llama_osm_state_snapshot($db,$region):null;
+$hasSnapshot=!empty($stateSnapshot['snapshot_date']);
 $preferredMode=llama_osm_resource_preferred_mode($fullQueueReady,$fullWorkerAvailable,$stateJob);
 $serverJob=($stateJob['import_mode']??'')==='full' || (($stateJob['import_mode']??'')==='local' && ($stateJob['status']??'')==='importing');
 $stateBoundary=$catalogInventory[$region] ?? null;
 $processingReady=$browserReady && llama_osm_processing_ready($db);
 $processing=$processingReady?llama_osm_processing_status($db,$region):null;
-$sourceCount=null;
-$publicationCounts=['published'=>null,'review'=>null,'archived'=>null];
-if ($ready) {
-    $stmt=$db->prepare('SELECT COUNT(DISTINCT osm_type,osm_id) FROM osm_nearest_services WHERE region=?');
-    $stmt->execute([$region]); $sourceCount=(int)$stmt->fetchColumn();
-}
-if ($publicationReady) {
-    $stmt=$db->prepare("SELECT
-        COALESCE(SUM(p.disposition='published' AND r.is_active=1),0) AS published,
-        COALESCE(SUM(p.disposition='review'),0) AS review,
-        COALESCE(SUM(p.disposition='archived' OR (p.disposition='published' AND r.is_active=0)),0) AS archived
-        FROM osm_resource_publications p LEFT JOIN resources r ON r.id=p.resource_id WHERE p.region=?");
-    $stmt->execute([$region]); $publicationCounts=$stmt->fetch(PDO::FETCH_ASSOC);
-}
+$publicationCounts=$publicationReady?llama_osm_state_publication_totals($db,$region):['published'=>null,'review'=>null,'archived'=>null,'missing'=>null];
+$stateMetrics=$ready?llama_osm_state_metrics($db,$region,$stateSnapshot,$publicationCounts,$processing??[],$stateBoundary??[]):[];
+$stateProgress=llama_osm_state_progress($stateJob,$processing,$processingReady);
 
 $publicationRows = $publicationReady
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
@@ -199,31 +191,30 @@ require __DIR__ . '/_header.php';
         <form method="post" action="<?= $e($stateUrl) ?>">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.5rem">
-                <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady&&!$stateSnapshot?'':'disabled' ?>>Import</button>
-                <button class="admin-button" name="action" value="selected" <?= $browserReady&&$stateSnapshot?'':'disabled' ?>>Refresh</button>
+                <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady&&!$hasSnapshot?'':'disabled' ?>>Import</button>
+                <button class="admin-button" name="action" value="selected" <?= $browserReady&&$hasSnapshot?'':'disabled' ?>>Refresh</button>
                 <a class="admin-button" href="#state-reconciliation">Reconcile</a>
                 <a class="admin-button" href="#resource-cleanup">Clean up</a>
             </div>
         </form>
-        <?php $metrics=['Source records'=>$sourceCount,'Published Resources'=>$publicationCounts['published'],
-            'Reconciled'=>$processing['reconciled']??null,'Updated'=>$processing['updated_resources']??null,'Archived'=>$publicationCounts['archived'],'Deleted'=>null,
-            'Held for review'=>$publicationCounts['review'],'Campground boundaries'=>$stateBoundary['feature_count']??null]; ?>
+        <?php $metricLabels=['source'=>'Source records','published'=>'Published Resources','reconciled'=>'Reconciled','updated'=>'Updated','archived'=>'Archived','missing'=>'Missing published records','held'=>'Held for review','boundaries'=>'Campground boundaries']; ?>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:1rem 0;border-block:1px solid var(--admin-border, #8885)">
-            <?php foreach ($metrics as $label=>$value): ?>
-                <div><small><?= $e($label) ?></small><div style="font-size:1.65rem;font-weight:600"><?= $value===null?'—':number_format((int)$value) ?></div></div>
+            <?php foreach ($metricLabels as $key=>$label): $value=$stateMetrics[$key]??null; ?>
+                <div><small><?= $e($label) ?></small><div data-state-metric="<?= $e($key) ?>" style="font-size:1.65rem;font-weight:600"><?= $value===null?'—':number_format((int)$value) ?></div></div>
             <?php endforeach; ?>
         </div>
         <p><small><?php if ($preferredMode==='full'): ?>Import and Refresh use the full server worker, including property context and campground outlines.<?= !$fullWorkerAvailable?' Worker not recently seen; queued work waits for its next run.':'' ?><?php else: ?>Import and Refresh use browser point downloads because the full server worker is not available. Property context and campground outlines need a full import.<?php endif; ?></small></p>
-        <small>— means no recorded total. Source records count distinct mapped features; published and archived totals reflect current recorded dispositions.</small>
-        <p>Latest source snapshot: <strong><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong><br>
-            Campground boundary snapshot: <strong><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
+        <small>— means no recorded total. Source records count distinct mapped features. Reconciled and Updated count the current import batch only. Missing published records count publication identities whose linked Resource is absent, not a historical deletion total.</small>
+        <p>Latest source snapshot: <strong data-state-snapshot><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong><br>
+            Campground boundary snapshot: <strong data-state-boundary-snapshot><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
         <?php if (!$browserReady): ?><p role="alert">Run <code>20261127_osm_browser_import.sql</code> to enable browser imports.</p>
         <?php else: ?>
             <div data-osm-import-controls data-server-job="<?= $serverJob?'1':'0' ?>" data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
                 <?php if (!$processingReady): ?><p>Run <code>20261214_osm_state_processing.sql</code> and the existing enrichment migrations to enable automatic processing. Point downloads still work.</p><?php endif; ?>
                 <p>Import and Refresh download the state, then fill blank fields and publish eligible sources in saved batches. Resume also continues a completed download. Full server jobs keep running when this page is closed if the scheduled worker is configured.</p>
                 <p role="status" aria-live="polite" data-osm-status><?= $e($processing?'Processing: '.$processing['phase'].' · '.$processing['reconciled'].' matched · '.$processing['updated_resources'].' updated · '.$processing['published'].' published · '.$processing['held'].' held':($stateJob['message']??'Ready to import or refresh this state.')) ?></p>
-                <progress style="width:100%" data-osm-progress max="100" value="<?= ($stateJob['status']??'')==='complete'?100:0 ?>" aria-label="Current state scan progress"></progress>
+                <p data-osm-phase><?= $e($stateProgress['phase']) ?></p>
+                <progress style="width:100%" data-osm-progress max="100" <?= $stateProgress['percent']===null?'':'value="'.(int)$stateProgress['percent'].'"' ?> aria-label="Current import phase progress"></progress>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
                     <button type="button" class="admin-button is-primary" data-osm-resume>Resume</button>
                     <button type="button" class="admin-button" data-osm-pause disabled><?= $serverJob?'Pause monitoring':'Pause' ?></button>
@@ -389,7 +380,7 @@ require __DIR__ . '/_header.php';
         <div data-osm-cleanup data-csrf="<?= $e(moderation_csrf_token()) ?>">
             <select data-cleanup-region hidden style="display:none" aria-hidden="true" tabindex="-1"><option value="<?= $e($region) ?>"><?= $e($states[$region]) ?></option></select>
             <label><input type="checkbox" data-cleanup-missing> Also archive untouched Resources missing from the refreshed source</label>
-            <button type="button" class="admin-button" data-cleanup-refresh disabled>Refresh state</button>
+            <p>Use the main Import or Refresh controls above if a newer source snapshot is needed.</p>
             <button type="button" class="admin-button" data-cleanup-preview disabled>Preview cleanup</button>
             <button type="button" class="admin-button is-primary" data-cleanup-apply disabled>Apply cleanup</button>
             <button type="button" class="admin-button" data-cleanup-pause disabled>Pause</button>
@@ -489,8 +480,8 @@ require __DIR__ . '/_header.php';
 <?php require __DIR__.'/_state-address-repair.php'; ?>
 <?php require __DIR__.'/_state-source-recovery.php'; ?>
 <?php endif; ?>
-<script src="/js/admin-osm-resource-import.js?v=20261215-unified" defer></script>
+<script src="/js/admin-osm-resource-import.js?v=20261215-stats" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261214-published-property" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261215-cleanup" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
