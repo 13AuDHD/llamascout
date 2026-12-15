@@ -206,7 +206,7 @@ if (isset($_GET['ajax'])) {
                 $context = llama_pricing_site_context($contexts[$siteId] ?? $site);
                 $context['place_type'] = $place['type'] ?? '';
                 $unit = llama_pricing_site_unit($context);
-                [$rates,$conflict] = admin_cpr_resolve_season_rates($document,$context,$unit,$seasons?:[['id'=>0]]);
+                [$rates,$conflict] = admin_cpr_resolve_season_rates($document,$context,$unit,array_merge([['id'=>0]],$seasons));
                 if (!empty($document['invalid']) || $conflict || ($document['profile']['mode'] ?? 'detailed') !== 'detailed') $rates = [];
                 $number = trim((string) ($site['site_code'] ?? ''));
                 $name = trim((string) ($site['site_name'] ?? ''));
@@ -390,7 +390,7 @@ require __DIR__ . '/_header.php';
         <h2><?= llama_icon('calendar') ?> Select Sites</h2>
         <fieldset id="cpr-picker-fields" disabled>
             <div class="cpr-picker-filters">
-                <label>Operating season<select id="cpr-bulk-season"></select></label>
+                <label>Pricing schedule<select id="cpr-bulk-season"></select></label>
                 <label id="cpr-loop-filter-wrap" hidden>Loop<select id="cpr-loop-filter"><option value="">All loops</option></select></label>
             </div>
             <div class="cpr-bulk-actions">
