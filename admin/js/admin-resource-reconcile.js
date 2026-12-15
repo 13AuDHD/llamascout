@@ -28,7 +28,7 @@
             let response;
             try{
                 response=await fetch('/resource-reconcile-step.php',{method:'POST',credentials:'same-origin',cache:'no-store',
-                    headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region,start:requestStart?'1':'0',run,phase})});
+                    headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region,start:requestStart?'1':'0',run,phase,attempt:String(retries)})});
             }catch(_){if(retry('Connection interrupted.'))return;throw new Error('Connection interrupted.');}
             let data;
             try{data=await response.json();}catch(_){
