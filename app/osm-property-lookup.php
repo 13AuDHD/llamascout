@@ -5,6 +5,9 @@ require_once __DIR__.'/osm-place-boundary.php';
 
 const LLAMA_OSM_PROPERTY_LOOKUP_BATCH=12;
 
+/** Provider failure is distinct from database contention or invalid local data. */
+final class LlamaOsmPropertyUnavailable extends RuntimeException {}
+
 /** Only mapped properties, never operator-name or radius guesses. */
 function llama_osm_property_lookup_kind(array $t): ?string {
     foreach (['disused','abandoned','construction','demolished'] as $key) if (($t[$key]??'')==='yes') return null;
@@ -26,23 +29,15 @@ function llama_osm_property_lookup_kind(array $t): ?string {
  * The Overpass area index supplies containment, not proximity. */
 function llama_osm_property_lookup_query(array $points): string {
     if (!$points || count($points)>LLAMA_OSM_PROPERTY_LOOKUP_BATCH) throw new InvalidArgumentException('Invalid property lookup batch.');
+    // Convert enclosing areas directly to source objects and classify tags
+    // locally rather than running seven additional area searches per point.
     $query='[out:json][timeout:6];';
-    $filters=[
-        'tourism'=>'camp_site|caravan_site|theme_park|zoo|resort',
-        'amenity'=>'university|college|school|kindergarten|hospital',
-        'landuse'=>'university|school|military',
-        'building'=>'university|college|school|kindergarten|mall|hospital|stadium',
-        'shop'=>'mall','healthcare'=>'hospital','leisure'=>'stadium|water_park',
-    ];
     foreach (array_values($points) as $i=>$p) {
         if (!llama_resource_coordinates_valid($p['latitude']??null,$p['longitude']??null)) throw new InvalidArgumentException('Invalid source coordinates.');
         $query.='is_in('.number_format((float)$p['latitude'],7,'.','').','.number_format((float)$p['longitude'],7,'.','').')->.inside;';
-        $query.='(';
-        foreach ($filters as $key=>$values) $query.='area.inside["'.$key.'"~"^('.$values.')$"];';
-        $query.=')->.properties;';
-        $query.='make lookup_marker ::id='.($i+1).', phase="start";out tags;';
-        $query.='(way(pivot.properties);rel(pivot.properties););out tags;';
-        $query.='make lookup_marker ::id='.($i+1).', phase="end";out tags;';
+        if (count($points)>1) $query.='make lookup_marker ::id='.($i+1).', phase="start";out tags;';
+        $query.='(way(pivot.inside);rel(pivot.inside););out tags;';
+        if (count($points)>1) $query.='make lookup_marker ::id='.($i+1).', phase="end";out tags;';
     }
     return $query;
 }
@@ -51,6 +46,11 @@ function llama_osm_property_lookup_query(array $points): string {
  * results. A malformed/partial response must never become a negative cache. */
 function llama_osm_property_lookup_parse(array $response,int $count): array {
     if (!llama_osm_boundary_response_usable($response) || !empty($response['remark'])) throw new RuntimeException('Incomplete property lookup response.');
+    // Single-point fallback needs no synthetic markers. Wrap a complete
+    // ordinary Overpass response for the common parser.
+    if ($count===1 && !array_filter($response['elements'],static fn($e)=>($e['type']??'')==='lookup_marker')) {
+        $response['elements']=array_merge([['type'=>'lookup_marker','id'=>1,'tags'=>['phase'=>'start']]],$response['elements'],[['type'=>'lookup_marker','id'=>1,'tags'=>['phase'=>'end']]]);
+    }
     $results=[];$current=null;$matches=[];
     $priority=['campground'=>0,'military'=>1,'theme_park'=>2,'water_park'=>2,'zoo'=>2,'resort'=>3,'school'=>4,'campus'=>4,'mall'=>5,'hospital'=>5,'stadium'=>5];
     foreach ($response['elements'] as $e) {
@@ -83,8 +83,7 @@ function llama_osm_property_lookup_fetch(array $points,int $attempt=0): array {
     try {
         return llama_osm_property_lookup_parse($result['response']??[],count($points));
     } catch (RuntimeException $e) {
-        $retry=new LlamaOsmBrowserRetry('Property lookup unavailable; saved data retained. '.(($result['detail']??'')==='OK'?$e->getMessage():($result['detail']??$e->getMessage())));
-        $retry->retryAfter=30;throw $retry;
+        throw new LlamaOsmPropertyUnavailable('Property lookup unavailable: '.(($result['detail']??'')==='OK'?$e->getMessage():($result['detail']??$e->getMessage())));
     }
 }
 
@@ -106,7 +105,7 @@ function llama_osm_property_lookup_step(PDO $db,string $region,bool $existingOnl
         if (!$existingOnly && (!$job || $job['status']!=='complete')) throw new RuntimeException('Finish the state download first.');
         if (!$existingOnly && $job['import_mode']==='full') return ['done'=>true,'checked'=>0,'matched'=>0];
         $attempt=max(0,min(8,$attempt));
-        $limit=max(3,intdiv(LLAMA_OSM_PROPERTY_LOOKUP_BATCH,2**min(2,intdiv($attempt+1,2))));
+        $limit=$attempt>0?1:LLAMA_OSM_PROPERTY_LOOKUP_BATCH;
         $sql=<<<'SQL'
 SELECT s.latitude,s.longitude,s.snapshot_date
 FROM osm_nearest_services s
@@ -128,7 +127,16 @@ SQL;
         $q=$db->prepare($sql.' GROUP BY s.latitude,s.longitude,s.snapshot_date ORDER BY s.latitude,s.longitude,s.snapshot_date LIMIT '.$limit);
         $q->execute($params);$points=$q->fetchAll(PDO::FETCH_ASSOC);
         if (!$points) return ['done'=>true,'checked'=>0,'matched'=>0];
-        $results=$fetch!==null?$fetch($points):llama_osm_property_lookup_fetch($points,$attempt);
+        try {
+            $results=$fetch!==null?$fetch($points):llama_osm_property_lookup_fetch($points,$attempt);
+        } catch (LlamaOsmPropertyUnavailable $e) {
+            // Do not mark any location checked. A later run retries the same
+            // unresolved rows, while local reconciliation can proceed now.
+            if ($existingOnly && $attempt>=1) return ['done'=>true,'deferred'=>true,'checked'=>0,'matched'=>0,'message'=>$e->getMessage()];
+            $retry=new LlamaOsmBrowserRetry($e->getMessage());
+            $retry->retryAfter=30;
+            throw $retry;
+        }
         if (count($results)!==count($points)) throw new RuntimeException('Property lookup returned incomplete results.');
         $db->beginTransaction();
         $read=$db->prepare('SELECT osm_type,osm_id,service_type,address_tags FROM osm_nearest_services WHERE region=? AND latitude=? AND longitude=? AND snapshot_date=? FOR UPDATE');
