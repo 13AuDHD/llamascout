@@ -219,7 +219,7 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
             ];
             $period = null;
             foreach ((array) ($row['seasons'] ?? []) as $candidate) {
-                if ((int) ($candidate['season_id'] ?? 0) === $seasonId) {
+                if ($seasonId > 0 && (int) ($candidate['season_id'] ?? 0) === $seasonId) {
                     $period = $candidate;
                     break;
                 }
@@ -560,6 +560,10 @@ function admin_cpr_merge_vehicle(
     foreach ($changes as $change) {
         if (!array_key_exists('vehicle', $change)) continue;
         $sid = (int) $change['season_id'];
+        if ($sid === 0) {
+            $document['rows'][$index]['price'] = $change['vehicle'];
+            continue;
+        }
         $matchIndex = null;
         foreach ($periods as $n => $period) {
             if ((int) ($period['season_id'] ?? 0) === $sid) {
@@ -694,6 +698,12 @@ function admin_cpr_merge_rates(
             continue;
         }
         $seasonId = (int) $item['season_id'];
+        if ($seasonId === 0) {
+            $row['price'] = $item['rates']['weekday'];
+            $row['weekend_price'] = $item['rates']['weekend'];
+            $row['holiday_price'] = $item['rates']['holiday'];
+            continue;
+        }
         $price = [
             'season_id' => $seasonId,
             'price' => $item['rates']['weekday'],
@@ -1641,7 +1651,8 @@ function admin_cpr_save_rate_group(
 /** Exact Site selection, deliberately independent of all rate matching. */
 function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $seasonId): array
 {
-    llama_season_verified_place($db, $placeId, $seasonId);
+    if ($seasonId > 0) llama_season_verified_place($db, $placeId, $seasonId);
+    elseif ($seasonId !== 0 || llama_seasons_for_place($db,$placeId)) throw new InvalidArgumentException('Choose an operating season.');
     $ids = [];
     $overnight = [];
     foreach (llama_place_campsites($db, $placeId, null, true) as $site) {
@@ -1650,7 +1661,9 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
         if ((int)$site['is_active'] === 1 && llama_pricing_site_unit($site) !== 'day') $overnight[$id] = true;
     }
     // Display all Site statuses, but retain overnight-only batch write eligibility.
-    $pickerSnapshot = llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
+    $pickerSnapshot = $seasonId === 0
+        ? array_fill_keys($ids,['status'=>'unknown'])
+        : llama_season_site_reservation_snapshot($db, $placeId, $seasonId, $ids);
     $snapshot = array_intersect_key($pickerSnapshot, $overnight);
     $doc = llama_pricing_document($db, ['id' => $placeId]);
     return ['statuses' => (object) array_map(static fn ($row) => $row['status'], $snapshot),
@@ -1694,7 +1707,7 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
     mixed $rawIds, string $status, string $version, mixed $rawRates = [], string $rateVersion = ''): array
 {
     $patch = admin_cpr_bulk_rate_patch($rawRates);
-    if ($placeId < 1 || $seasonId < 1 || $actorId < 1 || strlen($version) !== 64
+    if ($placeId < 1 || $seasonId < 0 || ($seasonId === 0 && $status !== '') || $actorId < 1 || strlen($version) !== 64
         || $db->inTransaction() || !in_array($status, ['','available','reservable','reservation_required','reservation_optional','fcfs','unavailable'], true)
         || ($status === '' && !$patch)) {
         throw new InvalidArgumentException('Choose a valid Place, season and availability status.');
@@ -1705,7 +1718,7 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
         $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
         $lock->execute([$placeId]);
         if (!$lock->fetchColumn()) throw new InvalidArgumentException('Place not found.');
-        llama_season_verified_place($db, $placeId, $seasonId, true);
+        if ($seasonId > 0) llama_season_verified_place($db, $placeId, $seasonId, true);
         $before = admin_cpr_bulk_availability_snapshot($db, $placeId, $seasonId);
         if (!hash_equals($before['version'], $version)) {
             throw new RuntimeException('Season or Site availability changed. Reload before saving.', 409);
@@ -1734,7 +1747,7 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
             $parentType=(string)$parentStmt->fetchColumn();
             $sites=array_map(static fn($s)=>array_replace($s,['place_type'=>$parentType]),$sites);
             $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$previous);
-            $seasons=llama_seasons_for_place($db,$placeId);
+            $seasons=$seasonId===0?[['id'=>0]]:llama_seasons_for_place($db,$placeId);
             $byId=array_column($sites,null,'id');
             foreach ($ids as $id) {
                 $site=$byId[$id]??null;
@@ -1786,7 +1799,7 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
         }
         }
         admin_users_audit($db, $actorId, null, 'place.selected_sites_pricing_updated',
-            'Updated selected Sites seasonal pricing and/or availability.',
+            $seasonId===0?'Updated selected Sites base pricing without season dates.':'Updated selected Sites seasonal pricing and/or availability.',
             ['place_id'=>$placeId,'season_id'=>$seasonId,'site_ids'=>$ids,'status'=>$status,
                 'rate_fields'=>array_keys($patch),'rates_changed'=>$ratesChanged]);
         $after = admin_cpr_bulk_availability_snapshot($db, $placeId, $seasonId);
