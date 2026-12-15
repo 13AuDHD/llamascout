@@ -244,7 +244,7 @@ $parsed=llama_osm_property_lookup_parse($propertyResponse,4);
 $assert($parsed[0]['llama:context:kind']==='campground' && $parsed[0]['llama:context:id']==='way/987712','Nested campground overrides theme park');
 $assert($parsed[1]['llama:context:kind']==='campus' && $parsed[2]===[],'Adjacent property results remain separate; no match is not public access');
 $assert($parsed[3]['llama:context:fee']==='yes' && llama_osm_access_archive_evidence($parsed[3]),'Mapped admission fee retained as property-level access evidence');
-$assert(!llama_osm_access_archive_evidence($parsed[3]+['access'=>'yes']),'Explicit public exception protected');
+$assert(llama_osm_access_archive_evidence($parsed[3]+['access'=>'yes']),'Fixture access yes does not prove entry through a paid gate');
 try {llama_osm_property_lookup_parse(['elements'=>array_slice($propertyResponse['elements'],0,-1)],4);throw new LogicException('Incomplete response accepted');}
 catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'early'),'Incomplete property results rejected');}
 $assert(str_contains(llama_osm_property_lookup_query([['latitude'=>28.4,'longitude'=>-81.56]]),'is_in(28.4000000,-81.5600000)'),'Exact point containment query, not radius');
@@ -274,3 +274,24 @@ $single=llama_osm_property_lookup_parse(['elements'=>[['type'=>'way','id'=>98779
 $assert($single[0]['llama:context:id']==='way/987799','Ordinary single-point response is recognized');
 $assert(llama_osm_property_lookup_parse(['elements'=>[]],1)===[[]],'Complete empty single-point response is valid');
 echo "PASS: single-point property fallback parsing.\n";
+
+foreach ([
+    ['operator'=>'Example Hotel'],
+    ['llama:context:kind'=>'airport'],
+    ['llama:context:kind'=>'theme_park','access'=>'yes'],
+    ['operator'=>'Epcot'],
+    ['llama:context:kind'=>'campus'],
+] as $tags) {
+    $assert(llama_osm_access_archive_evidence($tags),'Unconfirmed venue fixture qualifies for reversible cleanup');
+    $assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$tags])!==null,'Same policy withholds new venue fixtures');
+}
+foreach ([
+    ['name'=>'Airport Road public restroom','access'=>'yes'],
+    ['llama:context:kind'=>'airport','location'=>'landside','access'=>'yes'],
+    ['llama:context:kind'=>'campus','access'=>'yes'],
+    ['llama:context:kind'=>'campground','operator'=>'Walt Disney World'],
+    ['name'=>'Disney Springs public restroom','access'=>'yes'],
+] as $tags) $assert(!llama_osm_access_archive_evidence($tags),'Public or campground exception remains available');
+$assert(llama_osm_property_lookup_kind(['tourism'=>'hotel'])==='hotel','Hotel property recognized');
+$assert(llama_osm_property_lookup_kind(['aeroway'=>'aerodrome'])==='airport','Airport property recognized');
+echo "PASS: hotel, airport, theme park and campus policy with public and campground exceptions.\n";
