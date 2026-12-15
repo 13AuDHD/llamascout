@@ -1,4 +1,5 @@
 <?php
+if (!isset($adminUser,$db,$region)) { http_response_code(404); exit; }
 require_once dirname(__DIR__).'/app/resource-address-batch.php';
 $addressReady=llama_address_batch_ready($db);
 $addressState=$states[$region];
