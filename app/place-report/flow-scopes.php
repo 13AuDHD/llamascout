@@ -250,6 +250,7 @@ function llama_place_report_scope_overrides(): array
             'tent_camping_suitable',
             'pull_through',
             'back_in',
+            'parallel',
             'turnaround_space',
             'leveling_required',
             'walking_distance_from_vehicle',

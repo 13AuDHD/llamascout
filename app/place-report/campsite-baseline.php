@@ -336,9 +336,10 @@ function llama_place_report_campsite_imported_form_values(array $site): array
 
     $parkingStyle = strtolower(trim((string) ($site['parking_style'] ?? '')));
 
-    if ($parkingStyle !== '') {
+    if (in_array($parkingStyle,['pull_through','back_in','pull_in','parallel'],true)) {
         $values['pull_through'] = $parkingStyle === 'pull_through' ? '1' : '0';
         $values['back_in'] = $parkingStyle === 'back_in' ? '1' : '0';
+        $values['parallel'] = $parkingStyle === 'parallel' ? '1' : '0';
     }
 
     /*
@@ -412,7 +413,8 @@ function llama_place_report_campsite_imported_form_values(array $site): array
     );
 
     if ($double !== null) {
-        $values['double_driveway'] = $double;
+        // The retired yes/no question supplies positive parking-size evidence only.
+        if ($double==='1') $values['parking_size']='double';
     }
 
     $hike = llama_place_report_campsite_feature_value($site, 'hike_in_distance');
@@ -427,6 +429,9 @@ function llama_place_report_campsite_imported_form_values(array $site): array
     // Existing and newly imported feature rows become target-local answers.
     // No additional report, research run, cache download or write is required.
     $extracted = llama_ridb_site_feature_answers($site);
+    foreach (['parking_size','capacity_size_rating','back_in','pull_through','parallel'] as $key) {
+        if (isset($extracted['blocked'][$key])) unset($values[$key]);
+    }
     foreach ($extracted['facts'] as $key=>$fact) {
         $values[$key] = $fact['value'];
     }

@@ -43,6 +43,7 @@ function llama_ridb_site_answer_map(): array
         'water_hookup'=>['hookup_water','bool'],
         'sewer_hookup'=>['hookup_sewer','bool'],
         'parking_surface'=>['parking_surface','surface'],
+        'capacity_size_rating'=>['capacity_size_rating','capacity_size'],
         'parking_length'=>['parking_length_feet','feet'],
         'site_length'=>['site_length_feet','feet'],
         'site_width'=>['site_width_feet','feet'],
@@ -93,6 +94,9 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
         if (!preg_match($pattern,$value,$matches) || (float)$matches[1] <= 0 || (float)$matches[1]>10000) return null;
         return (string)(0+$matches[1]);
     }
+    if ($kind === 'capacity_size') {
+        return in_array($value,['single','double','triple','group'],true)?ucfirst($value):null;
+    }
     if ($kind === 'surface') {
         // Do not collapse mixed or qualified surface descriptions to the first match.
         return in_array($value,['concrete','paved','asphalt','gravel','graded gravel','packed dirt','hard packed dirt',
@@ -123,6 +127,20 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
     $nameKey=llama_ridb_normalization_key($name);
     $canonical=llama_ridb_normalization_match($name)['canonical']??'';
     $bool=llama_ridb_site_answer_value('bool',$raw);
+    if ($canonical==='double_driveway') {
+        // No does not establish single parking: triple/group may be possible.
+        return ['parking_size'=>$bool==='1'?'double':null];
+    }
+    if ($canonical==='parking_type') {
+        $style=match(llama_ridb_normalization_key($raw)) {
+            'BACK IN'=>'back_in','PULL THROUGH','PULL THRU'=>'pull_through',
+            'PARALLEL','PARALLEL PARKING'=>'parallel','PULL IN','FRONT IN'=>'pull_in',
+            default=>null,
+        };
+        $answers=[];
+        foreach (['back_in','pull_through','parallel'] as $key) $answers[$key]=$style===null?null:($style===$key?'1':'0');
+        return $answers;
+    }
     // Only exact endpoints of the approved 0–5 shade scale are established
     // by these categorical source values. Partial/yes has no exact rating.
     if ($canonical==='shade') {
@@ -294,7 +312,8 @@ function llama_ridb_site_feature_answer_keys(): array
         'pets_allowed','campfire_allowed','food_storage_required','check_in_required','check_in_begins',
         'check_out_required','checkout_ends','site_reservation_method',
         'site_shade','wheelchair_friendly','mobility_device_friendly','flat_walking_surface',
-        'step_free_access','accessible_toilet','walking_distance_from_vehicle'];
+        'step_free_access','accessible_toilet','walking_distance_from_vehicle',
+        'parking_size','capacity_size_rating','back_in','pull_through','parallel'];
 }
 
 function llama_ridb_site_feature_answers(array $site): array
