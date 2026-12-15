@@ -172,8 +172,8 @@ require __DIR__ . '/_header.php';
         <form method="post" action="<?= $e($stateUrl) ?>">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.5rem">
-                <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady?'':'disabled' ?>>Import</button>
-                <button class="admin-button" name="action" value="selected" <?= $browserReady?'':'disabled' ?>>Refresh</button>
+                <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady&&!$stateSnapshot?'':'disabled' ?>>Import</button>
+                <button class="admin-button" name="action" value="selected" <?= $browserReady&&$stateSnapshot?'':'disabled' ?>>Refresh</button>
                 <a class="admin-button" href="/resource-reconciliation.php?region=<?= $e($region) ?>">Reconcile</a>
                 <a class="admin-button" href="#resource-cleanup">Clean up</a>
             </div>
@@ -384,11 +384,8 @@ require __DIR__ . '/_header.php';
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </details>
 <?php endif; ?>
-<?php if ($browserReady): ?>
 <script src="/js/admin-osm-resource-import.js?v=20261214-state" defer></script>
-<?php endif; ?>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-review" defer></script>
 <?php endif; ?>
-<script src="/js/admin-osm-resource-state.js?v=1" defer></script>
 <?php require __DIR__ . '/_footer.php'; ?>
