@@ -668,6 +668,7 @@ $loopMatch=llama_osm_boundary_match($loopTarget,['elements'=>$loopElements]);
 verify($loopMatch['state']==='matched' && $loopMatch['match_method']==='named_loop_group' && count($loopMatch['parts'])===3 && $loopMatch['site_matches']===9,'Three distinct loop polygons identify one RIDB Place');
 verify($loopMatch['parts'][0]['geometry']['coordinates'][0]===$ring,'Exact first loop shape retained');
 verify(llama_osm_boundary_match($loopTarget,['elements'=>[$loopElements[0]]])['state']==='manual_required','Partial single-loop result does not masquerade as entire campground');
+verify(llama_osm_boundary_match($loopTarget,['elements'=>array_slice($loopElements,0,2)])['state']==='manual_required','Two of three mapped loops cannot silently publish an incomplete campground');
 $overlap=$loopElements[0];$overlap['id']=889014;
 verify(llama_osm_boundary_match($loopTarget,['elements'=>array_merge($loopElements,[$overlap])])['state']==='ambiguous','Duplicate overlapping loop candidates are not guessed');
 $unrelated=$loopElements[1];$unrelated['tags']['name']='Different Campground Loop';
