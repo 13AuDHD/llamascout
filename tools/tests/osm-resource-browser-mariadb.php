@@ -17,7 +17,7 @@ foreach ([
     [['amenity'=>'waste_disposal'],['trash']],
     [['amenity'=>'waste_disposal','access'=>'yes','waste'=>'household'],['public_trash','trash']],
     [['amenity'=>'waste_disposal','access'=>'yes','waste'=>'trash','not:waste'=>'household'],['trash']],
-    [['amenity'=>'waste_disposal','access'=>'private','waste'=>'household'],[]],
+    [['amenity'=>'waste_disposal','access'=>'private','waste'=>'household'],['trash']],
 ] as [$tags,$expected]) $assert(llama_pbf_services($tags)===$expected,'Water and public trash classification: '.json_encode($tags));
 foreach (['20261127_osm_nearest_services.sql','20261127_osm_resource_import.sql','20261127_osm_browser_import.sql','20261213_osm_address_tags.sql'] as $migration) {
     $db->exec(file_get_contents($root.'/tools/migrations/'.$migration));
@@ -56,7 +56,7 @@ $oldSlice=llama_osm_browser_slice($data,strlen($header),strlen($file),0,100);
 $assert($oldSlice['rows'][0]['address_tags']===['addr:street'=>'Main St','addr:postcode'=>'81301','name'=>'Example Water','amenity'=>'drinking_water'],'Browser PBF decoder retains address tags');
 $assert(count($oldSlice['rows'])===100 && $oldSlice['row_offset']===100,'Old browser cursor remains compatible');
 $newSlice=llama_osm_browser_slice($data,strlen($header),strlen($file),100);
-$assert(count($newSlice['rows'])===401 && $newSlice['offset']===strlen($file),'Larger batch resumes without duplicate records');
+$assert(count($newSlice['rows'])===402 && $newSlice['offset']===strlen($file),'Larger batch resumes without duplicate records');
 $assert($newSlice['rows'][0]['osm_id']===101,'No skipped or duplicated record at old checkpoint');
 $assert(!llama_pbf_block_may_match(['','highway','residential','name','Main Street']),'Ignore irrelevant blocks');
 foreach ([
@@ -82,19 +82,19 @@ $r=llama_osm_browser_step($db,$fetch,50000,false);
 $assert($r['job']['rows']===500 && $r['job']['offset']===strlen($header),'Exactly 500 rows; same-block checkpoint saved');
 $assert($live()===['Old mapped area','Old point'],'Live snapshot untouched during staging');
 $r=llama_osm_browser_step($db,$fetch,50000,false);
-$assert($r['job']['rows']===501 && $r['job']['offset']===strlen($file),'Resume within block; private point excluded');
+$assert($r['job']['rows']===502 && $r['job']['offset']===strlen($file),'Resume within block; private point retained for access classification');
 $r=llama_osm_browser_step($db,$fetch,50000,false);
-$assert($r['job']['status']==='complete' && count($live())===502,'Atomic point refresh preserves mapped area');
+$assert($r['job']['status']==='complete' && count($live())===503,'Atomic point refresh preserves mapped area');
 $assert(json_decode($db->query("SELECT address_tags FROM osm_nearest_services WHERE region='colorado' AND osm_id=1 AND osm_type='node'")->fetchColumn(),true)===['addr:street'=>'Main St','addr:postcode'=>'81301','name'=>'Example Water','amenity'=>'drinking_water'],'Browser import saves retained address tags');
 $assert($db->query("SELECT name FROM osm_nearest_services WHERE osm_type='way'")->fetchColumn()==='Old mapped area','Old area retained');
-$assert((int)$db->query("SELECT COUNT(*) FROM osm_nearest_services WHERE osm_type='node' AND name='Example Water'")->fetchColumn()===501,'All point identities imported');
+$assert((int)$db->query("SELECT COUNT(*) FROM osm_nearest_services WHERE osm_type='node' AND name='Example Water'")->fetchColumn()===502,'All point identities imported');
 $assert(llama_osm_browser_step($db,$fetch,50000,false)['done']===true,'Queue drained');
 llama_osm_resource_queue($db,['colorado']);
 llama_osm_browser_step($db,$fetch,50000,false);
 $changed=static fn($region,$offset,$length,$validator)=>['data'=>substr($file,$offset,$length),'size'=>strlen($file),'validator'=>'etag:"changed"'];
 try { llama_osm_browser_step($db,$changed,50000,false); throw new LogicException('Changed source accepted'); }
 catch (RuntimeException $e) { $assert(str_contains($e->getMessage(),'changed'),'Changed source rejected'); }
-$assert(count($live())===502,'Changed file preserves previous snapshot');
+$assert(count($live())===503,'Changed file preserves previous snapshot');
 $assert(llama_osm_resource_inventory($db)['colorado']['job']['status']==='error','Changed snapshot can be restarted');
 $assert(llama_pbf_services(['amenity'=>'sanitary_dump_station'])===['dump_station'],'Dump station');
 $assert(llama_pbf_services(['shop'=>'laundry','self_service'=>'no'])===[],'Non-self-service laundry exclusion');
@@ -141,7 +141,7 @@ $assert(llama_osm_resource_job_route(['status'=>'queued','import_mode'=>'browser
 $assert(llama_osm_resource_job_route(['status'=>'complete','import_mode'=>'full'])==='complete','Completed server download advances to saved processing');
 $assert(llama_osm_resource_job_route(['status'=>'error','import_mode'=>'full'])==='failed','Failed full download is never reported as complete');
 $filters=llama_osm_resource_full_filters(true);
-foreach (['nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill','nwr/drinking_water:refill=yes','nwr/landuse=landfill','wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school','wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium','wr/tourism=camp_site,caravan_site'] as $filter)
+foreach (['nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill','nwr/drinking_water:refill=yes','nwr/landuse=landfill','wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school','wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium,water_park','wr/tourism=camp_site,caravan_site'] as $filter)
     $assert(in_array($filter,$filters,true),'Full worker keeps required source features: '.$filter);
 $db->exec(file_get_contents($root.'/tools/migrations/20261215_osm_import_requester.sql'));
 $assert(llama_osm_resource_queue($db,['arizona'],false,true,42,false,true)===['arizona'],'Still-queued legacy point job can become full');
