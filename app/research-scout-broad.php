@@ -138,6 +138,79 @@ function llama_research_broad_map_url(mixed $url): bool
         || str_ends_with($path,'.pdf');
 }
 
+
+/** The API can return several output_text parts. Parse a whole envelope first,
+ * then separate envelopes; recover only closed JSON objects from a truncated
+ * proposals array. All recovered answers still pass the normal validator. */
+function llama_research_broad_decode_reply(array $reply): array
+{
+    $status=$reply['status'] ?? '';
+    $truncated=$status==='incomplete' && ($reply['incomplete_details']['reason'] ?? '')==='max_output_tokens';
+    if ($status!=='completed' && !$truncated) throw new RuntimeException('Research response did not complete.');
+    $texts=[];
+    foreach ($reply['output'] ?? [] as $item) {
+        if (($item['type'] ?? '')!=='message') continue;
+        foreach ($item['content'] ?? [] as $part) {
+            if (($part['type'] ?? '')==='refusal') throw new RuntimeException('Research response was refused.');
+            if (($part['type'] ?? '')==='output_text' && is_string($part['text'] ?? null) && trim($part['text'])!=='') $texts[]=$part['text'];
+        }
+    }
+    if (!$texts) throw new RuntimeException('Research returned no answer text.');
+    $envelope=static function(string $text): ?array {
+        $data=json_decode($text,true,512,JSON_INVALID_UTF8_SUBSTITUTE);
+        return is_array($data) && is_array($data['proposals'] ?? null) && array_is_list($data['proposals']) ? $data['proposals'] : null;
+    };
+    $joined=implode('',$texts);
+    $whole=$envelope($joined);
+    if ($whole!==null) return ['proposals'=>$whole,'partial'=>$truncated];
+    $rows=[];$partial=$truncated;$foundEnvelope=false;
+    foreach ($texts as $text) {
+        $whole=$envelope($text);
+        if ($whole!==null) {
+            $rows=array_merge($rows,$whole);$foundEnvelope=true;
+        } else $partial=true;
+    }
+    if ($foundEnvelope && !$partial) return ['proposals'=>$rows,'partial'=>false];
+    // Recover completed elements only, never synthesize missing braces or
+    // accept fields from the unfinished final element.
+    $recover=static function(string $text): array {
+        if (!preg_match('/^\s*\{\s*"proposals"\s*:\s*\[/D',$text,$m)) return [];
+        $length=strlen($text);$pos=strlen($m[0]);$out=[];
+        while ($pos<$length && count($out)<100) {
+            while ($pos<$length && ctype_space($text[$pos])) $pos++;
+            if ($pos===$length || $text[$pos]!=='{') break;
+            $start=$pos;$depth=0;$quoted=false;$escaped=false;$closed=false;
+            for (;$pos<$length;$pos++) {
+                $ch=$text[$pos];
+                if ($quoted) {
+                    if ($escaped) $escaped=false;
+                    elseif ($ch==="\\") $escaped=true;
+                    elseif ($ch==='"') $quoted=false;
+                    continue;
+                }
+                if ($ch==='"') $quoted=true;
+                elseif ($ch==='{' || $ch==='[') $depth++;
+                elseif ($ch==='}' || $ch===']') {
+                    $depth--;
+                    if ($depth===0) {$pos++;$closed=true;break;}
+                }
+            }
+            if (!$closed) break;
+            $row=json_decode(substr($text,$start,$pos-$start),true);
+            if (!is_array($row)) break;
+            $out[]=$row;
+            while ($pos<$length && ctype_space($text[$pos])) $pos++;
+            if ($pos===$length || $text[$pos]!==',') break;
+            $pos++;
+        }
+        return $out;
+    };
+    if (!$foundEnvelope) $rows=$recover($joined);
+    else foreach ($texts as $text) if ($envelope($text)===null) $rows=array_merge($rows,$recover($text));
+    if (!$rows && !$foundEnvelope) throw new RuntimeException('Research returned no complete structured findings.');
+    return ['proposals'=>$rows,'partial'=>true];
+}
+
 function llama_research_broad_validate(array $ctx,array $decoded,array $urls): array
 {
     $items=$decoded['proposals'] ?? null;
