@@ -8,6 +8,7 @@ function llama_osm_published_property_ready(PDO $db): bool {
     try {
         foreach (['resource_images','resource_weekly_hours','resource_submissions','resource_scout_reports'] as $table)
             $db->query("SELECT resource_id FROM ".$table." LIMIT 0");
+        $db->query('SELECT target_resource_id FROM resource_submissions LIMIT 0');
         $db->query('SELECT parent_place_id FROM resources LIMIT 0');
         $db->query('SELECT import_mode FROM osm_resource_import_jobs LIMIT 0');
         return llama_osm_publication_ready($db);
@@ -46,7 +47,7 @@ SQL;
 }
 
 /** Fail closed for anything with uncertain ownership, an edit or useful
- * additional services. Exact source-derived addresses are not manual edits. */
+ * additional services. Even source-filled details are preserved when their origin is uncertain. */
 function llama_osm_published_property_protection(array $r,array $baseline,array $services,array $source,string $region,string $property): string {
     $fixture=['potable_water','water_fill','bottle_refill','toilet','shower'];
     $old=$baseline['services']??[];
