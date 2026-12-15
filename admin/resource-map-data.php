@@ -221,7 +221,7 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
         </div>
         <p>Last source update: <strong data-state-snapshot><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong></p>
-        <p><small><?= $preferredMode==='full'?($fullWorkerAvailable?'Full import available.':'Waiting for full import worker.'):'Point-only import; full worker unavailable.' ?> Campground outlines: <span data-state-boundary-snapshot><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></span>.</small></p>
+        <p><small><?= $preferredMode==='full'?($fullWorkerAvailable?'Full import available.':'Waiting for full import worker.'):'Browser import with property identification; full campground outline import unavailable.' ?> Campground outlines: <span data-state-boundary-snapshot><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></span>.</small></p>
         <?php if (!$browserReady): ?><p role="alert">Import setup is incomplete. <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup details</a></p>
         <?php else: ?>
             <div data-osm-import-controls data-server-job="<?= $serverJob?'1':'0' ?>" data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
@@ -364,7 +364,7 @@ require __DIR__ . '/_header.php';
         <?php if (!$publishedPropertyReady): ?>
             <p>Resource cleanup protection tables are unavailable.</p>
         <?php elseif (!$publishedPropertySnapshot): ?>
-            <p>Complete a full state import to obtain mapped property context. Point-only imports cannot provide it.</p>
+            <p>Complete a state import with property checks. Browser imports now identify mapped properties before publication.</p>
         <?php elseif (!$publishedPropertyGroups): ?>
             <p>No active published fixtures with institutional property context in this completed snapshot. A new full import may be needed for older snapshots.</p>
         <?php else: ?>
