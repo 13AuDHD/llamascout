@@ -1,5 +1,19 @@
 (() => {
     'use strict';
+    const state = document.querySelector('[data-resource-state]');
+    if (state) state.addEventListener('change', () => state.form.submit());
+    function openTarget() {
+        const id = location.hash.slice(1);
+        if (!id) return;
+        const target = document.getElementById(id);
+        if (!target) return;
+        for (let node=target; node; node=node.parentElement) {
+            if (node.tagName==='DETAILS') node.open=true;
+        }
+        target.scrollIntoView({block:'start'});
+    }
+    if (location.hash) openTarget();
+    window.addEventListener('hashchange',openTarget);
     const root = document.querySelector('[data-osm-import-controls]');
     if (!root) return;
     const resume = root.querySelector('[data-osm-resume]');
@@ -33,7 +47,7 @@
         try {
             const response = await fetch('/resource-map-data-step.php',{
                 method:'POST',credentials:'same-origin',cache:'no-store',
-                body:new URLSearchParams({csrf_token:root.dataset.csrf}),
+                body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || ''}),
                 headers:{Accept:'application/json'}
             });
             let payload;
@@ -51,7 +65,7 @@
             retries = 0;
             if (payload.done) {
                 progress.value = 100;
-                stop('No more queued browser imports. Refresh status to view the updated inventory.');
+                stop('No more queued browser imports for this state. Refresh status to view updated totals.');
                 return;
             }
             const job = payload.job;
@@ -81,7 +95,7 @@
         if (running || pending) return;
         running = true;
         retries = 0;
-        status.textContent = 'Starting the next queued state...';
+        status.textContent = 'Starting the selected state...';
         controls();
         step();
     }
