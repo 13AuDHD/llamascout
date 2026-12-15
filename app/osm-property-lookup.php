@@ -29,22 +29,14 @@ function llama_osm_property_lookup_kind(array $t): ?string {
  * The Overpass area index supplies containment, not proximity. */
 function llama_osm_property_lookup_query(array $points): string {
     if (!$points || count($points)>LLAMA_OSM_PROPERTY_LOOKUP_BATCH) throw new InvalidArgumentException('Invalid property lookup batch.');
+    // Convert enclosing areas directly to source objects and classify tags
+    // locally rather than running seven additional area searches per point.
     $query='[out:json][timeout:6];';
-    $filters=[
-        'tourism'=>'camp_site|caravan_site|theme_park|zoo|resort',
-        'amenity'=>'university|college|school|kindergarten|hospital',
-        'landuse'=>'university|school|military',
-        'building'=>'university|college|school|kindergarten|mall|hospital|stadium',
-        'shop'=>'mall','healthcare'=>'hospital','leisure'=>'stadium|water_park',
-    ];
     foreach (array_values($points) as $i=>$p) {
         if (!llama_resource_coordinates_valid($p['latitude']??null,$p['longitude']??null)) throw new InvalidArgumentException('Invalid source coordinates.');
         $query.='is_in('.number_format((float)$p['latitude'],7,'.','').','.number_format((float)$p['longitude'],7,'.','').')->.inside;';
-        $query.='(';
-        foreach ($filters as $key=>$values) $query.='area.inside["'.$key.'"~"^('.$values.')$"];';
-        $query.=')->.properties;';
         if (count($points)>1) $query.='make lookup_marker ::id='.($i+1).', phase="start";out tags;';
-        $query.='(way(pivot.properties);rel(pivot.properties););out tags;';
+        $query.='(way(pivot.inside);rel(pivot.inside););out tags;';
         if (count($points)>1) $query.='make lookup_marker ::id='.($i+1).', phase="end";out tags;';
     }
     return $query;
