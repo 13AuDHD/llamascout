@@ -267,3 +267,18 @@ foreach ($tags as $json) $assert(json_decode($json,true)['llama:context:id']==='
 $assert(llama_osm_publication_publish($db,'vermont','',[],42,true)===['published'=>1,'review'=>1],'Saved property evidence affects publication without downloading state again');
 $db->exec("DELETE FROM resource_services WHERE resource_id IN (SELECT id FROM resources WHERE source_external_id IN ('node/987721','node/987722')); DELETE FROM resources WHERE source_external_id IN ('node/987721','node/987722'); DELETE FROM osm_resource_publications WHERE region='vermont'; DELETE FROM osm_nearest_services WHERE region='vermont'; DELETE FROM osm_resource_import_jobs WHERE region='vermont'");
 echo "PASS: bounded browser property lookup, nested campground exception, explicit access evidence, durable cache and publication.\n";
+
+$singleQuery=llama_osm_property_lookup_query([['latitude'=>28.4,'longitude'=>-81.56]]);
+$assert(!str_contains($singleQuery,'make lookup_marker'),'Fallback uses ordinary single-point Overpass query');
+$single=llama_osm_property_lookup_parse(['elements'=>[['type'=>'way','id'=>987799,'tags'=>['tourism'=>'camp_site','name'=>'Campground']]]],1);
+$assert($single[0]['llama:context:id']==='way/987799','Ordinary single-point response is recognized');
+$assert(llama_osm_property_lookup_parse(['elements'=>[]],1)===[[]],'Complete empty single-point response is valid');
+$add->execute(['florida','node',987751,'toilet','Pending property',27.5,-81.5,$date]);
+llama_osm_publication_publish($db,'florida','',[],42,true);
+$unavailable=static function(array $points):array {throw new LlamaOsmPropertyUnavailable('Mock provider unavailable');};
+try {llama_osm_property_lookup_step($db,'florida',true,$unavailable,0);throw new LogicException('First failure did not request fallback');}
+catch (LlamaOsmBrowserRetry $e) {$assert($e->retryAfter===30,'First failure allows provider fallback');}
+$deferred=llama_osm_property_lookup_step($db,'florida',true,$unavailable,1);
+$assert($deferred['done'] && $deferred['deferred'],'Second provider failure does not block local reconciliation');
+$assert(!str_contains((string)$db->query("SELECT address_tags FROM osm_nearest_services WHERE osm_id=987751")->fetchColumn(),'llama:context:checked'),'Provider failure does not mark source checked');
+echo "PASS: nonblocking property failure and single-point fallback.\n";
