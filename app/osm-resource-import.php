@@ -100,9 +100,63 @@ function llama_osm_resource_full_queue_ready(PDO $db): bool
     return is_array($column) && str_contains((string)($column['Type']??''),"'full'");
 }
 
-function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false, bool $full = false): array
+function llama_osm_resource_requester_ready(PDO $db): bool
+{
+    try { $db->query('SELECT requested_by FROM osm_resource_import_jobs LIMIT 0'); return true; }
+    catch (PDOException $e) { if (in_array($e->getCode(),['42S02','42S22'],true)) return false; throw $e; }
+}
+
+/** A recent worker heartbeat is evidence of availability, not a guarantee
+ * that a scheduled worker will pick up a particular job. */
+function llama_osm_resource_worker_available(?array $status,?int $now=null): bool
+{
+    if (!$status || !in_array($status['state']??'',['ready','working'],true)) return false;
+    $at=strtotime((string)($status['at']??''));
+    $age=($now??time())-$at;
+    return $at!==false && $age>=-60 && $age<=600;
+}
+
+/** Never silently replace a previously full snapshot with a point-only job.
+ * Keep an active import in its existing mode. */
+function llama_osm_resource_preferred_mode(bool $fullReady,bool $workerAvailable,?array $job): string
+{
+    if (($job['status']??'')==='importing' && ($job['import_mode']??'')==='browser') return 'browser';
+    if ($fullReady && (($job['import_mode']??'')==='full' || $workerAvailable)) return 'full';
+    return 'browser';
+}
+
+/** Keep all resource classifiers and typed property outlines in the same
+ * downloaded extract; osmium includes referenced geometry by default. */
+function llama_osm_resource_full_filters(bool $boundaryReady): array
+{
+    return [
+            'nwr/amenity=fuel,charging_station,drinking_water,water_point,toilets,hospital,sanitary_dump_station,shower,waste_disposal,waste_transfer_station',
+            'nwr/shop=alcohol,wine,supermarket,grocery,convenience,laundry',
+            'nwr/place=city,town,village','nwr/healthcare=hospital','nwr/drinking_water=yes','nwr/fuel:propane=yes','nwr/propane=yes',
+            'nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill',
+            'nwr/drinking_water:refill=yes','nwr/landuse=landfill',
+            'wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school',
+            'wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium',
+            ...($boundaryReady?['wr/tourism=camp_site,caravan_site']:[])
+    ];
+}
+
+/** Determine the next selected-state action without advancing any other job. */
+function llama_osm_resource_job_route(?array $job): string
+{
+    if (!$job) return 'missing';
+    $status=$job['status']??'';
+    if ($status==='complete') return 'complete';
+    if (!in_array($status,['queued','importing'],true)) return 'failed';
+    $mode=$job['import_mode']??'local';
+    return $mode==='full' || ($mode==='local' && $status==='importing')?'server':'browser';
+}
+
+function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false, bool $full = false, ?int $actor=null, bool $browser=false, bool $switchQueued=false): array
 {
     if ($full && !llama_osm_resource_full_queue_ready($db)) throw new RuntimeException('Run the full state queue migration first.');
+    if ($full && $browser) throw new InvalidArgumentException('Choose one import mode.');
+    if ($actor!==null && $actor<1) throw new InvalidArgumentException('Invalid import requester.');
     $regions = llama_osm_resource_validate_regions($regions);
     $batch = bin2hex(random_bytes(16));
     $queued = [];
@@ -111,18 +165,29 @@ function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false
         $browserReady = llama_osm_resource_browser_ready($db);
         $read = $db->prepare('SELECT status'.($browserReady?',import_mode':'').' FROM osm_resource_import_jobs WHERE region=? FOR UPDATE');
         $reset = $browserReady ? ",import_mode=VALUES(import_mode),source_bytes=0,source_offset=0,source_row_offset=0,source_validator=NULL" : '';
-        $mode=$full?'full':'local';
+        if ($browser && !$browserReady) throw new RuntimeException('Browser import migration is required.');
+        $requesterReady=llama_osm_resource_requester_ready($db);
+        $mode=$full?'full':($browser?'browser':'local');
         $message=$full?'Queued for full worker (Resources and campground polygons)':($browserReady?'Queued; ready to process from Admin':'Waiting for local import worker');
-        $write = $db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status,message".($browserReady?',import_mode':'').")
-            VALUES (?,?,'queued',?".($browserReady?',?':'').")
+        $write = $db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status,message".($browserReady?',import_mode':'').($requesterReady?',requested_by':'').")
+            VALUES (?,?,'queued',?".($browserReady?',?':'').($requesterReady?',?':'').")
             ON DUPLICATE KEY UPDATE batch_id=VALUES(batch_id),status='queued',snapshot_date=NULL,
-            expected_rows=0,received_rows=0,next_chunk=0,message=VALUES(message),updated_at=UTC_TIMESTAMP()" . $reset);
+            expected_rows=0,received_rows=0,next_chunk=0,message=VALUES(message),updated_at=UTC_TIMESTAMP()" . $reset . ($requesterReady?',requested_by=VALUES(requested_by)':''));
         foreach ($regions as $region) {
             $read->execute([$region]);$current=$read->fetch(PDO::FETCH_ASSOC);
             if ($current && in_array($current['status'],['queued','importing'],true)) {
-                if (!$restart || (!$full && ($current['import_mode']??'')==='full')) continue;
+                $switch=$switchQueued && $current['status']==='queued' && ($current['import_mode']??'')!==$mode;
+                if ((!$restart && !$switch) || (!$full && ($current['import_mode']??'')==='full')) {
+                    if ($requesterReady && $actor!==null && ($current['import_mode']??'')==='full') {
+                        $db->prepare('UPDATE osm_resource_import_jobs SET requested_by=? WHERE region=? AND requested_by IS NULL')->execute([$actor,$region]);
+                    }
+                    continue;
+                }
             }
-            $write->execute($browserReady?[$region,$batch,$message,$mode]:[$region,$batch,$message]);
+            $params=[$region,$batch,$message];
+            if ($browserReady) $params[]=$mode;
+            if ($requesterReady) $params[]=$actor;
+            $write->execute($params);
             $queued[] = $region;
         }
         $db->commit();

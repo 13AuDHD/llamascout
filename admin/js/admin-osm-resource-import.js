@@ -20,7 +20,7 @@
     const pause = root.querySelector('[data-osm-pause]');
     const status = root.querySelector('[data-osm-status]');
     const progress = root.querySelector('[data-osm-progress]');
-    const rows = new Map([...document.querySelectorAll('[data-osm-region]')].map(row => [row.dataset.osmRegion,row]));
+    let serverJob = root.dataset.serverJob === '1';
     let running = false;
     let pending = false;
     let timer = null;
@@ -85,6 +85,8 @@
                 } else stop('Paused. '+totals);
                 return;
             }
+            if (payload.waiting) { stop(payload.message); return; }
+            if (payload.recheck) { if (running) schedule(1250); return; }
             if (payload.done) {
                 if (root.dataset.processingReady==='1') {
                     phase='process';
@@ -99,21 +101,21 @@
                 return;
             }
             const job = payload.job;
-            progress.value = job.percent;
-            const row = rows.get(job.region);
-            if (row) {
-                row.querySelector('[data-osm-job-status]').textContent =
-                    job.status === 'complete' ? 'Complete (points)' : job.status + ' (' + job.percent + '%)';
-                row.querySelector('[data-osm-received]').textContent = Number(job.rows).toLocaleString();
-            }
-            status.textContent = job.name + ': ' + (job.status === 'complete' ? 'complete' : job.percent + '% scanned')
+            if (!job) throw new Error('State progress unavailable. Resume to check again.');
+            serverJob = Boolean(payload.server);
+            pause.textContent = serverJob ? 'Pause monitoring' : 'Pause';
+            if (job.percent === null) progress.removeAttribute('value');
+            else progress.value = job.percent;
+            const stage = serverJob ? (job.status === 'queued' ? 'waiting for server worker' : 'server import in progress')
+                : (job.status === 'complete' ? 'complete' : job.percent + '% scanned');
+            status.textContent = job.name + ': ' + stage
                 + ' · ' + Number(job.rows).toLocaleString() + ' service records. '
                 + (job.message || '');
             if (!running) {
-                stop('Paused after saving the current step. Resume when ready.');
+                stop(serverJob ? 'Monitoring paused. Server job may continue.' : 'Paused after saving the current step. Resume when ready.');
                 return;
             }
-            schedule(1250);
+            schedule(serverJob ? 8000 : 1250);
         } catch (error) {
             stop(error.message + ' Previously imported data remains available.');
         } finally {
@@ -131,8 +133,9 @@
         step();
     }
     resume.addEventListener('click',start);
-    pause.addEventListener('click',() => stop(pending
-        ? 'Pausing after the current step finishes...' : 'Paused. Progress is saved.'));
+    pause.addEventListener('click',() => stop(serverJob
+        ? 'Monitoring paused. The scheduled server worker may continue.'
+        : (pending ? 'Pausing after the current step finishes...' : 'Paused. Progress is saved.')));
     if (root.dataset.autoRun === '1') start();
     else controls();
 })();

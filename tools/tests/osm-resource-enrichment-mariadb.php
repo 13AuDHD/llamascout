@@ -176,3 +176,21 @@ $db->exec("UPDATE osm_resource_import_jobs SET status='complete' WHERE region='a
 $reset=llama_osm_processing_step($db,'alaska',42);
 $assert((int)$reset['processing']['published']===0 && (int)$reset['processing']['reconciled']===2,'New import batch resets counters and matches existing publications');
 echo "PASS: automatic state processing, persisted counters, safe resume, current snapshot and manual-field protection.\n";
+
+foreach (['20261213_osm_full_state_queue.sql','20261215_osm_import_requester.sql'] as $migration)
+    $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/'.$migration));
+$fullBatch=str_repeat('c',32);
+$db->prepare("UPDATE osm_resource_import_jobs SET batch_id=?,import_mode='full',status='complete',requested_by=NULL WHERE region='alaska'")->execute([$fullBatch]);
+$assert(llama_osm_processing_pending_full($db)===null,'Legacy completed full job cannot trigger unauthorized automatic publication');
+$db->exec("UPDATE osm_resource_import_jobs SET requested_by=42 WHERE region='alaska'");
+$pendingFull=llama_osm_processing_pending_full($db);
+$assert($pendingFull && $pendingFull['region']==='alaska' && $pendingFull['batch_id']===$fullBatch,'Server finds authorized completed snapshot');
+$assert(llama_osm_processing_step($db,'alaska',42,str_repeat('d',32))['superseded']===true,'Superseded server request cannot touch a replacement batch');
+$firstFull=llama_osm_processing_run_full($db,$pendingFull,1);
+$assert(!$firstFull['done'] && $firstFull['processing']['phase']==='publish','Server processing stops at a saved bounded checkpoint');
+$assert(llama_osm_processing_pending_full($db)['batch_id']===$fullBatch,'Next worker run resumes same authorized batch');
+$finishedFull=llama_osm_processing_run_full($db,$pendingFull,4);
+$assert($finishedFull['done'] && (int)$finishedFull['processing']['published']===1,'Full worker publishes current area records without browser or another download');
+$assert(llama_osm_processing_pending_full($db)===null,'Completed processing no longer selected by worker');
+$assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications WHERE osm_id=987654354")->fetchColumn()===0,'Stale point excluded even during full processing');
+echo "PASS: authorized server-side state processing, bounded resume, superseded-batch protection and current area publication.\n";

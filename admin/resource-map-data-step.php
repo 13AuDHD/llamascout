@@ -22,7 +22,25 @@ try {
     if (($_POST['phase']??'')==='process') {
         admin_osm_step_reply(['ok'=>true]+llama_osm_processing_step($db,$region,(int)($admin['id']??0)));
     }
-    admin_osm_step_reply(['ok'=>true]+llama_osm_browser_step($db,null,null,true,$region));
+    $q=$db->prepare('SELECT * FROM osm_resource_import_jobs WHERE region=?');
+    $q->execute([$region]); $job=$q->fetch(PDO::FETCH_ASSOC) ?: null;
+    $route=llama_osm_resource_job_route($job);
+    if ($route==='missing') admin_osm_step_reply(['ok'=>true,'waiting'=>true,'message'=>'Select Import to queue this state first.']);
+    if ($route==='failed') throw new RuntimeException($job['message']?:'State import stopped. Use Import or Refresh to retry.');
+    if ($route==='complete') admin_osm_step_reply(['ok'=>true,'done'=>true]);
+    if ($route==='server') {
+        $expected=(int)$job['expected_rows']; $received=(int)$job['received_rows'];
+        admin_osm_step_reply(['ok'=>true,'done'=>false,'server'=>true,'job'=>[
+            'region'=>$region,'name'=>llama_osm_resource_states()[$region],
+            'status'=>$job['status'],'message'=>$job['message'],'rows'=>$received,
+            'percent'=>$expected>0?min(100,(int)floor(100*$received/$expected)):null,
+        ]]);
+    }
+    $result=llama_osm_browser_step($db,null,null,true,$region);
+    // A concurrent mode change may make the browser queue disappear. Poll
+    // the selected job again rather than treating it as a completed download.
+    if ($result['done']) admin_osm_step_reply(['ok'=>true,'recheck'=>true]);
+    admin_osm_step_reply(['ok'=>true]+$result);
 } catch (LlamaOsmBrowserRetry $e) {
     header('Retry-After: 5');
     admin_osm_step_reply(['ok'=>false,'retry'=>true,'error'=>$e->getMessage()],429);
