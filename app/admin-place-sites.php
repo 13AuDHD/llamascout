@@ -618,7 +618,7 @@ function admin_place_assert_answer_applicability(
     }
 }
 
-function admin_place_site_applicability_input(array $values): array
+function admin_place_site_applicability_input(array $values, ?string $placeType = null): array
 {
     $input = [];
     foreach ($values as $key => $value) {
@@ -627,13 +627,26 @@ function admin_place_site_applicability_input(array $values): array
             $input[$key] = llama_place_report_answer_form_value($field, $value);
         }
     }
+    // The Place type is context, not a writable Site answer. Inheritance
+    // deliberately excludes some Place-only fields, so obtain it from the
+    // verified parent record instead of relying on the inherited answers.
+    if ($placeType !== null) $input['type'] = $placeType;
     return $input;
+}
+
+function admin_place_site_parent_type(PDO $db,int $placeId): string
+{
+    $stmt=$db->prepare('SELECT type FROM places WHERE id=?');
+    $stmt->execute([$placeId]);
+    $type=$stmt->fetchColumn();
+    if (!is_string($type) || trim($type)==='') throw new InvalidArgumentException('The parent Place type is unavailable.');
+    return $type;
 }
 
 /** Determine actual bulk writes before validating the whole prospective Site. */
 function admin_place_plan_bulk_site_answers(
     array $effective, array $existing, array $imported, array $parsed,
-    bool $overwrite, string $targetLabel
+    bool $overwrite, string $targetLabel, ?string $placeType = null
 ): array {
     $writes = [];
     foreach ($parsed as $key => $value) {
@@ -651,7 +664,7 @@ function admin_place_plan_bulk_site_answers(
         $writes[$key] = $value;
     }
     admin_place_assert_answer_applicability(
-        admin_place_site_applicability_input(array_replace($effective, $writes)),
+        admin_place_site_applicability_input(array_replace($effective, $writes), $placeType),
         array_keys($writes), false, $targetLabel
     );
     return $writes;
@@ -707,7 +720,7 @@ function admin_place_save_selected_campsite_answers(PDO $db, int $actorUserId, i
     }
     $override = (string) ($input['admin_applicability_override'] ?? '') === '1';
     admin_place_assert_answer_applicability(
-        admin_place_site_applicability_input($effective), $newKeys, $override, 'the selected Site'
+        admin_place_site_applicability_input($effective, admin_place_site_parent_type($db,$placeId)), $newKeys, $override, 'the selected Site'
     );
     $saved = 0;
     foreach (admin_place_campsite_field_keys() as $key) {
@@ -838,6 +851,7 @@ function admin_place_bulk_save_site_answers(
     $placeValues = llama_place_report_current_answer_values(
         llama_place_report_current_place_answers($db, $placeId)
     );
+    $placeType = admin_place_site_parent_type($db,$placeId);
     $targets = [];
     foreach ($sites as $site) {
         $id = (int) ($site['id'] ?? 0);
@@ -862,7 +876,7 @@ function admin_place_bulk_save_site_answers(
         );
         $plans[$targetId] = admin_place_plan_bulk_site_answers(
             $model['values'], $model['overrides'], admin_place_campsite_imported_form_values($site),
-            $parsed, $overwrite, (string) ($target['label'] ?? ('Site #' . $targetId))
+            $parsed, $overwrite, (string) ($target['label'] ?? ('Site #' . $targetId)), $placeType
         );
     }
     // All intended writes have passed validation before any Site is changed.
