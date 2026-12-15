@@ -263,20 +263,30 @@ function llama_resource_cleanup_token(array $r): string
 
 /** Archive only clear access restrictions on an untouched imported identity.
  * Retain the source, history and services; never delete a Resource. */
-function llama_resource_reconcile_restricted_archive(PDO $db,array $r,array $baseline,array $tags): bool {
+function llama_resource_reconcile_restricted_archive(PDO $db,array $r,array $baseline,array $tags,array $appliedFields=[]): bool {
     if (!llama_osm_access_archive_evidence($tags) || empty($r['is_active']) || !empty($r['parent_place_id'])
-        || !empty($r['verified_at']) || !empty($r['created_by']) || ($r['access_policy']??'')==='public'
+        || !empty($r['verified_at']) || !empty($r['created_by'])
         || ($r['source_provider']??'')!=='OpenStreetMap' || !empty($r['notes'])
         || !isset($baseline['osm_type'],$baseline['osm_id'],$baseline['latitude'],$baseline['longitude'],$baseline['name'])
         || $r['source_external_id']!==$baseline['osm_type'].'/'.$baseline['osm_id']
         || abs((float)$r['latitude']-(float)$baseline['latitude'])>0.000001
         || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001
         || !llama_osm_fixture_services($baseline['services']??[])) return false;
+    // A source-derived "public" value is not verified access through the
+    // surrounding property's gate. Preserve manually entered public access.
+    if (($r['access_policy']??'')==='public'
+        && (!llama_osm_access_venue_hold($tags) || (!llama_osm_access_public($baseline['source_tags']??[]) && !in_array('access_policy',$appliedFields,true)))) return false;
     $name=trim((string)$r['name']);
     $original=trim((string)$baseline['name']);
     $suffix=' ('.($r['state_region']??'').' '.$baseline['osm_type'].' '.$baseline['osm_id'].')';
-    if (!in_array($name,[$original,mb_substr($original,0,160-mb_strlen($suffix)).$suffix],true)
-        && !in_array($name,llama_resource_reconcile_legacy_names($r,$baseline,$tags),true)) return false;
+    $generated=[$original,mb_substr($original,0,160-mb_strlen($suffix)).$suffix];
+    if (llama_resource_reconcile_generic_label($baseline,$r['source_external_id'])) {
+        $generated=array_merge($generated,llama_resource_reconcile_legacy_names($r,$baseline,$tags));
+        $road=llama_resource_reconcile_road($r,$tags);
+        if ($road!==null) $generated=array_merge($generated,llama_resource_reconcile_road_candidates($original.' - '.$road,$baseline,$r,$tags));
+    }
+    if (!empty($tags['name'])) $generated[]=(string)$tags['name'];
+    if (!in_array($name,$generated,true)) return false;
     try {
         $q=$db->prepare('SELECT 1 FROM resources r WHERE r.id=? AND (
             EXISTS(SELECT 1 FROM resource_images i WHERE i.resource_id=r.id)
@@ -299,7 +309,7 @@ function llama_resource_reconcile_restricted_archive(PDO $db,array $r,array $bas
 function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply,string $serviceFilter='',int $limit=25,?callable $checkpoint=null,?int $through=null,?float $budget=null): array
 {
     if ($actor<1 || $after<0 || !llama_resource_reconcile_ready($db)) throw new InvalidArgumentException('Resource reconciliation unavailable.');
-    $sql='SELECT r.*,p.region,p.osm_type,p.osm_id,p.source_snapshot,f.tags,f.snapshot_date AS facts_date,f.review_reason AS source_review_reason FROM osm_resource_publications p
+    $sql='SELECT r.*,p.region,p.osm_type,p.osm_id,p.source_snapshot,f.tags,f.applied_fields AS facts_applied,f.snapshot_date AS facts_date,f.review_reason AS source_review_reason FROM osm_resource_publications p
         JOIN resources r ON r.id=p.resource_id
         LEFT JOIN osm_resource_enrichment_facts f ON f.osm_type=p.osm_type AND f.osm_id=p.osm_id
         WHERE p.disposition="published" AND r.is_active=1 AND r.parent_place_id IS NULL AND r.id>?';
@@ -334,6 +344,7 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             $baseline=json_decode((string)$snapshot['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
             $tags=$snapshot['tags']!==null?json_decode((string)$snapshot['tags'],true,32,JSON_THROW_ON_ERROR):($baseline['source_tags']??[]);
             if (!is_array($tags)) $tags=[];
+            $tags=array_replace($baseline['source_tags']??[],$tags);
             $currentSource->execute([$snapshot['region'],$snapshot['osm_type'],$snapshot['osm_id']]);
             $current=$currentSource->fetch(PDO::FETCH_ASSOC);
             $sourceAt=max((string)($baseline['snapshot_date']??''),(string)($snapshot['facts_date']??''));
@@ -341,8 +352,14 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             if ($current && (string)$current['snapshot_date']>=$sourceAt) {
                 $currentTags=json_decode((string)$current['address_tags'],true);
                 $moved=abs((float)$current['latitude']-(float)$snapshot['latitude'])>0.000001 || abs((float)$current['longitude']-(float)$snapshot['longitude'])>0.000001;
-                if (is_array($currentTags)) $tags=array_replace($tags,$currentTags);
+                if (is_array($currentTags)) {
+                    // A completed newer property lookup supersedes old context.
+                    if (!empty($currentTags['llama:context:checked'])) foreach (array_keys($tags) as $key)
+                        if (str_starts_with($key,'llama:context:')) unset($tags[$key]);
+                    $tags=array_replace($tags,$currentTags);
+                }
             }
+            if (empty($tags['name']) && !empty($baseline['name'])) $tags['name']=$baseline['name'];
             // Lock the Resource, then recheck the exact source identity and state.
             $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
             $lock->execute([$id]); $r=$lock->fetch(PDO::FETCH_ASSOC);
@@ -372,10 +389,10 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                 $result['reason']='Mapped campground and existing Place boundary agree';
                 if ($apply) $db->prepare('UPDATE resources SET parent_place_id=?,access_policy=?,updated_by=? WHERE id=? AND parent_place_id IS NULL')
                     ->execute([$campParent,llama_osm_access_public($tags)?'public':'registered_guests',$actor,$id]);
-            } elseif ($r && !$moved && llama_resource_reconcile_restricted_archive($db,$r,$baseline,$tags)) {
+            } elseif ($r && !$moved && llama_resource_reconcile_restricted_archive($db,$r,$baseline,$tags,json_decode((string)($snapshot['facts_applied']??'[]'),true)?:[])) {
                 $result['category']='Supported cleanup';
                 $result['changes'][]='Archive explicitly restricted Resource';
-                $result['reason']='Source access is restricted; not a public facility';
+                $result['reason']='Restricted access or unconfirmed access within a mapped/named venue';
                 if ($apply) {
                     $db->prepare('UPDATE resources SET is_active=0,updated_by=? WHERE id=? AND is_active=1')->execute([$actor,$id]);
                     $db->prepare("UPDATE osm_resource_publications SET reason='Archived during reconciliation: explicit restricted access' WHERE resource_id=? AND disposition='published'")->execute([$id]);
