@@ -113,7 +113,6 @@ function llama_osm_publication_context_review(array $candidate): ?string {
     $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
     $accessReason=llama_osm_access_fixture_reason($tags,$services);
     if ($accessReason!==null) return $accessReason;
-    if (($tags['llama:context:kind']??'')==='campground') return null;
     $fixture=array_intersect($services,['potable_water','water_fill','bottle_refill','toilet','shower']);
     if (!$fixture || array_diff($services,['potable_water','water_fill','bottle_refill','toilet','shower'])) return null;
     if ($get('fountain')==='bubbler' && !in_array('bottle_refill',$services,true)
@@ -194,8 +193,8 @@ function llama_osm_publication_campground_parent(PDO $db,array $candidate): ?int
         $q=$db->prepare("SELECT DISTINCT p.id FROM place_map_features f JOIN places p ON p.id=f.place_id
             WHERE f.feature_type='place_boundary' AND f.geometry_type='polygon' AND f.is_active=1
             AND p.status IN ('active','featured')
-            AND ST_Intersects(f.geometry,ST_GeomFromText(?,ST_SRID(f.geometry))) LIMIT 2");
-        $q->execute([$point]); $ids=$q->fetchAll(PDO::FETCH_COLUMN);
+            AND MBRIntersects(f.geometry,ST_GeomFromText(?,ST_SRID(f.geometry))) AND ST_Intersects(f.geometry,ST_GeomFromText(?,ST_SRID(f.geometry))) LIMIT 2");
+        $q->execute([$point,$point]); $ids=$q->fetchAll(PDO::FETCH_COLUMN);
         if (count($ids)!==1) return null;
         $q=$db->prepare("SELECT 1 FROM place_map_features WHERE place_id=? AND feature_type='place_boundary'
             AND geometry_type='polygon' AND is_active=1 AND ST_Contains(geometry,ST_GeomFromText(?,ST_SRID(geometry))) LIMIT 1");
