@@ -243,7 +243,10 @@ assert.match(browser,/state\.bulkIds = new Set\(ids\)/);
 assert.match(browser,/state\.bulk\?\.picker_statuses/);
 assert.match(service,/\$snapshot = array_intersect_key\(\$pickerSnapshot, \$overnight\)/);
 assert.match(compactPricingCSS,/\.cpr-bulk-sites \{[^}]*grid-template-columns:minmax\(0,1fr\)/);
-console.log('PASS: persistent Site picker, single and explicit multiple selection, overnight-only bulk guard');
+has(browser, "$('season-editor').hidden = !isMatching()", 'Exact Site pricing never uses the separate matched-group form');
+has(browser, "$('bulk-rate-vehicle').closest('label').hidden=day", 'Day-use pricing hides overnight vehicle charges');
+has(service, "$singleDay=count($ids)===1", 'Day-use selection remains individually guarded');
+console.log('PASS: persistent Site picker and unified exact Site rate entry');
 
 
 // Listed is the existing inventory flag, not a seasonal status or deletion.
@@ -403,11 +406,11 @@ async function verifyBulkSaveRetention() {
             if(failReload)throw new Error('Network unavailable');
             if(params.ajax==='place')return {place:{id:7,name:'Test'},sites:fresh,seasons:state.seasons};
             return {availability:{version:'fresh-'+params.season_id,rate_version:'fresh-rate',rates_editable:true,
-                statuses:Object.fromEntries(fresh.filter(s=>s.listed&&s.id!==123).map(s=>[String(s.id),'fcfs']))}};
+                day_ids:[123],statuses:Object.fromEntries(fresh.filter(s=>s.listed&&s.id!==123).map(s=>[String(s.id),'fcfs']))}};
         },
     };
     vm.runInNewContext(
-        extract('    const baseSingle = ','    const bulkDirty = ')+
+        extract('    const singleSiteSelected = ','    const bulkDirty = ')+
         extract('    const loadBulk = ','    const choosePickerSite = ')+
         extract('    const choosePickerSite = ',"    $('bulk-season').addEventListener")+
         extract("    $('bulk-multiple').addEventListener","    $('loop-filter').addEventListener")+
@@ -450,7 +453,15 @@ async function verifyBulkSaveRetention() {
     assert.equal(JSON.stringify(ctx.targets()),'["2"]','Base Rate targets only the single selected Site');
     await ctx.chooseSite('123');
     assert.equal($('site').value,'123','Non-batch-eligible Site is still selectable');
-    assert.equal(ctx.targets().length,0,'Ineligible Site cannot receive a batch rate');
+    assert.equal(JSON.stringify(ctx.targets()),'["123"]','Day-use Site can receive an individual base rate');
+    $('bulk-rate-weekday').value='150';
+    $('bulk-rate-vehicle').value='8';
+    await $('bulk-save').click();
+    assert.deepEqual(sent.site_ids,[123],'Pavilion price saves only to its own Site');
+    assert.equal(sent.season_id,0);
+    assert.equal(sent.rates.weekday,'150');
+    assert.ok(!Object.hasOwn(sent.rates,'vehicle'),'No nightly vehicle fee for day-use Site');
+    assert.equal($('site').value,'123','Pavilion selection retained');
     await ctx.chooseSite('2');
     $('bulk-rate-weekday').value='50';
     await $('bulk-save').click();
@@ -458,6 +469,13 @@ async function verifyBulkSaveRetention() {
     assert.equal($('site').value,'2','Save retains single Site selection');
     assert.equal(state.bulkIds.size,0,'Save does not turn multiple selection back on');
     assert.equal($('bulk-season').value,'0','Save retains base schedule');
+    $('bulk-season').value='1';
+    await ctx.reloadSeason();
+    $('bulk-rate-weekday').value='55';
+    await $('bulk-save').click();
+    assert.deepEqual(sent.site_ids,[2],'Dated single Site uses the same save action');
+    assert.equal(sent.season_id,1);
+    assert.equal($('site').value,'2');
     await $('bulk-multiple').click();
     assert.equal($('site').value,'multiple','Multiple mode engages only when requested');
     assert.ok(state.bulkIds.has('2'),'Explicit toggle retains selected Site');

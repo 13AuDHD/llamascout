@@ -289,8 +289,9 @@
     const bulkRatePatch = () => Object.fromEntries(bulkRateKeys
         .map(key => [key,$('bulk-rate-' + key).value])
         .filter(([,value]) => value !== ''));
-    const baseSingle = (schedule = $('bulk-season').value) => String(schedule) === '0' && /^\d+$/.test($('site').value);
-    const rateTargetIds = (schedule = $('bulk-season').value) => isMultiple() ? [...state.bulkIds] : (baseSingle(schedule) && bulkEligible($('site').value) ? [$('site').value] : []);
+    const singleSiteSelected = () => /^\d+$/.test($('site').value);
+    const dayEligible = id => (state.bulk?.day_ids || []).some(value=>String(value)===String(id));
+    const rateTargetIds = () => isMultiple() ? [...state.bulkIds] : (singleSiteSelected() && (bulkEligible($('site').value) || dayEligible($('site').value)) ? [$('site').value] : []);
     const bulkDirty = (schedule = $('bulk-season').value) => Boolean(rateTargetIds(schedule).length &&
         ($('bulk-method').value || Object.keys(bulkRatePatch()).length));
     const clearBulkRates = () => { for (const key of bulkRateKeys) $('bulk-rate-' + key).value = ''; };
@@ -322,11 +323,18 @@
     };
     const pickerBusy = () => state.saving || state.profileSaving || state.reportSaving || state.ruleSaving || listingBusy;
     const syncBulk = () => {
-        const singleBase = baseSingle() && Boolean(state.site) && state.site.rate_unit !== 'day';
-        const visible = Boolean(state.place && (isMultiple() || singleBase));
+        const single = singleSiteSelected() && Boolean(state.site);
+        const day = single && state.site.rate_unit === 'day';
+        const visible = Boolean(state.place && (isMultiple() || single));
         $('site-picker').hidden = !state.place;
         $('bulk-panel').hidden = !visible;
-        $('season-editor').hidden = visible;
+        $('season-editor').hidden = !isMatching();
+        $('save').hidden = !isMatching();
+        $('cancel').hidden = !isMatching();
+        $('bulk-rate-title').textContent = single ? 'Rates for ' + state.site.label : 'Rates for selected Sites';
+        $('bulk-rate-description').textContent = day ? 'Blank fields keep existing prices. Enter 0 for free day use.' : 'Blank fields keep each Site’s existing price. Enter 0 for free camping (or no extra vehicle fee).';
+        for (const key of ['weekday','weekend','holiday']) $('bulk-rate-'+key+'-unit').textContent=day?'day':'night';
+        $('bulk-rate-vehicle').closest('label').hidden=day;
         const busy = pickerBusy();
         $('picker-fields').disabled = !state.place || busy;
         $('bulk-season').disabled = busy;
@@ -352,8 +360,13 @@
         const editable = Boolean(state.bulk?.rates_editable && detailed());
         $('bulk-rates').hidden = !editable;
         $('bulk-rate-help').hidden = editable || !state.bulk;
-        for (const key of bulkRateKeys) $('bulk-rate-' + key).disabled = !editable || busy;
-        $('bulk-save').textContent = singleBase ? 'Save Site rates' : 'Save selected Sites';
+        for (const key of bulkRateKeys) {
+            const field=$('bulk-rate-' + key);
+            field.disabled = !editable || busy || (day && key==='vehicle');
+            const current = single && key!=='vehicle' ? state.site.picker_rates?.[$('bulk-season').value]?.[key] : null;
+            field.placeholder = current == null || current === '' ? 'Leave unchanged' : 'Current: ' + money(Number(current));
+        }
+        $('bulk-save').textContent = single ? 'Save Site rates' : 'Save selected Sites';
         $('bulk-save').disabled = busy || !state.bulk?.version || !rateTargetIds().length
             || (!( $('bulk-season').value !== '0' && $('bulk-method').value) && !(editable && Object.keys(bulkRatePatch()).length));
         renderOccupancyPricing();
@@ -640,6 +653,7 @@
             || state.saving || state.profileSaving || state.reportSaving) return;
         const method = $('bulk-season').value === '0' ? '' : $('bulk-method').value;
         const rates = state.bulk.rates_editable && detailed() ? bulkRatePatch() : {};
+        if (!isMultiple() && dayEligible(ids[0])) delete rates.vehicle;
         if (!method && !Object.keys(rates).length) return;
         for (const key of Object.keys(rates)) {
             const field = $('bulk-rate-' + key);
@@ -1317,7 +1331,7 @@
         const enabled = Boolean((state.site || isMatching()) && season && draft);
         setEditorEnabled(enabled);
         $('season-title').textContent = enabled ? season.name
-            : (state.seasonId===0?(state.site?.rate_unit==='day'?'Choose a dated season to edit day-use rates':'Base Rates: select one or more Sites above'):((state.site || isMatching()) ? 'Choose a Season' : 'Select a Site'));
+            : (state.seasonId===0?'Base Rates: select one or more Sites above':((state.site || isMatching()) ? 'Choose a Season' : 'Select a Site'));
         const repeating = season?.recurring !== false;
         $('start').maxLength = repeating ? 5 : 10;
         $('end').maxLength = repeating ? 5 : 10;

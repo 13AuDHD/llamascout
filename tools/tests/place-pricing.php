@@ -561,3 +561,12 @@ $baseDoc=admin_cpr_merge_vehicle($baseDoc,'cpr-vehicle-site-95',$baseVehicleMatc
 check(llama_pricing_for_site($baseDoc,$baseSite,'2027-05-01','vehicle_night')['amount']===8.0,'Undated extra vehicle fee');
 check(llama_pricing_for_site(array_replace($baseDoc,['_season_id'=>7]),$baseSite,'2027-06-01','vehicle_night')['amount']===10.0,'Seasonal extra vehicle override');
 echo "PASS: undated base Site rates and vehicle fees with seasonal inheritance.\n";
+
+$undatedDay=llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['id'=>'camping-base','price'=>32],
+]]);
+$undatedDay=admin_cpr_merge_rates($undatedDay,79,$pavilion,[['season_id'=>0,'rates'=>['weekday'=>150,'weekend'=>null,'holiday'=>null]]]);
+check($undatedDay['rows'][1]['unit']==='day' && $undatedDay['rows'][1]['seasons']===[],'Pavilion base price has a daily unit and no artificial season');
+check(llama_pricing_for_site($undatedDay,$pavilion,null,'day')['label']==='$150 / day','Undated pavilion rate resolves to $150 per day');
+check(llama_pricing_for_site($undatedDay,$overnight)['label']==='$32 / night','Pavilion base price cannot alter campground nightly rates');
+echo "PASS: undated day-use Site pricing and overnight isolation.\n";
