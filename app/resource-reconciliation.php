@@ -368,6 +368,8 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             } elseif ($relevance!=='') {
                 $result['category']='Archive review';
                 $result['reason']=$relevance;
+            } elseif ($moved) {
+                $result['reason']='Current source coordinates changed; verify location';
             } elseif ($sourceReason!=='') {
                 $result['reason']=$sourceReason;
             } else {
