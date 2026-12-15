@@ -616,7 +616,11 @@ try {
         require_once __DIR__.'/osm-place-boundary.php';
         $result=llama_osm_boundary_import_missing($db,$placeId,$userId);
         $message=match($result['state']) {
-            'imported'=>($result['match_method']??'')==='unnamed_site_cluster'?'OSM boundary matched using saved Site locations and saved.':'OSM boundary imported and saved.',
+            'imported'=>match($result['match_method']??'') {
+                'named_loop_group'=>count($result['feature_ids']).' separate campground loop boundaries imported and saved.',
+                'unnamed_site_cluster'=>'OSM boundary matched using saved Site locations and saved.',
+                default=>'OSM boundary imported and saved.',
+            },
             'existing_boundary'=>'A saved Place boundary already exists. It was not changed.',
             'unavailable'=>match($result['reason']??'') {
                 'internal_error'=>'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.',
@@ -640,6 +644,7 @@ try {
         llama_place_map_api_json([
             'ok'=>true,'boundary_state'=>$result['state'],'message'=>$message,
             'feature_id'=>$result['feature_id']??null,
+            'feature_ids'=>$result['feature_ids']??[],
             'features'=>llama_place_map_api_features($db,$placeId),
             'campsites'=>llama_place_map_api_sites($db,$placeId),
         ]);
