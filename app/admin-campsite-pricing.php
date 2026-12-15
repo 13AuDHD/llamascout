@@ -1660,10 +1660,14 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
     elseif ($seasonId !== 0) throw new InvalidArgumentException('Choose a pricing schedule.');
     $ids = [];
     $overnight = [];
+    $day = [];
     foreach (llama_place_campsites($db, $placeId, null, true) as $site) {
         $id = (int) $site['id'];
         $ids[] = $id;
-        if ((int)$site['is_active'] === 1 && llama_pricing_site_unit($site) !== 'day') $overnight[$id] = true;
+        if ((int)$site['is_active'] === 1) {
+            if (llama_pricing_site_unit($site)==='day') $day[$id]=true;
+            else $overnight[$id]=true;
+        }
     }
     // Display all Site statuses, but retain overnight-only batch write eligibility.
     $pickerSnapshot = $seasonId === 0
@@ -1673,8 +1677,9 @@ function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $season
     $doc = llama_pricing_document($db, ['id' => $placeId]);
     return ['statuses' => (object) array_map(static fn ($row) => $row['status'], $snapshot),
         'picker_statuses' => (object) array_map(static fn ($row) => $row['status'], $pickerSnapshot),
+        'day_ids'=>array_keys($day),
         'version' => hash('sha256', json_encode([$placeId, $seasonId,
-            admin_cpr_season_version($db, $placeId), $snapshot], JSON_THROW_ON_ERROR)),
+            admin_cpr_season_version($db, $placeId), $snapshot,array_intersect_key($pickerSnapshot,$day)], JSON_THROW_ON_ERROR)),
         'rate_version' => hash('sha256', json_encode($doc, JSON_THROW_ON_ERROR)),
         'rates_editable' => empty($doc['invalid']) && ($doc['profile']['mode'] ?? 'detailed') === 'detailed'];
 }
@@ -1728,9 +1733,11 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
         if (!hash_equals($before['version'], $version)) {
             throw new RuntimeException('Season or Site availability changed. Reload before saving.', 409);
         }
-        if (array_diff($ids, array_keys((array) $before['statuses']))) {
-            throw new InvalidArgumentException('All selected Sites must be active overnight Sites of this Place.');
+        $singleDay=count($ids)===1 && in_array((int)$ids[0],$before['day_ids'],true);
+        if (!$singleDay && array_diff($ids, array_keys((array) $before['statuses']))) {
+            throw new InvalidArgumentException('Choose active overnight Sites, or one active day-use Site of this Place.');
         }
+        if ($singleDay && array_key_exists('vehicle',$patch)) throw new InvalidArgumentException('Extra vehicle nightly fees do not apply to day-use Sites.');
         $ratesChanged = false;
         if ($patch) {
             if (empty($before['rates_editable'])) {
@@ -1757,9 +1764,10 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
             $byId=array_column($sites,null,'id');
             foreach ($ids as $id) {
                 $site=$byId[$id]??null;
-                if (!$site || llama_pricing_site_unit($site)==='day') throw new InvalidArgumentException('Selected Site is no longer eligible.');
+                if (!$site || (llama_pricing_site_unit($site)==='day')!==$singleDay) throw new InvalidArgumentException('Selected Site is no longer eligible.');
+                $unit=llama_pricing_site_unit($site);
                 if ($nightly) {
-                    [$ratesBySeason,$conflict,$overrides]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),'night',$seasons);
+                    [$ratesBySeason,$conflict,$overrides]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),$unit,$seasons);
                     if ($conflict) throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
                     $rates = admin_cpr_bulk_nightly_rates(
                         $ratesBySeason[(string) $seasonId] ?? [], $nightly);
