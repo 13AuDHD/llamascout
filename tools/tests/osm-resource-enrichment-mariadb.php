@@ -134,3 +134,45 @@ $assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications WHERE os
 $db->exec("UPDATE resources SET is_active=1 WHERE id=".$id);
 $assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications p".LLAMA_ENRICHMENT_ACTIVE_JOIN." WHERE p.osm_id=987654321")->fetchColumn()===1,'Active exact identity eligible');
 echo "PASS: active enrichment scope preserves publication history.\n";
+
+ // Completed snapshot processing uses local rows and persistent batch counters.
+require_once dirname(__DIR__,2).'/app/osm-resource-processing.php';
+foreach (['20261127_osm_browser_import.sql','20261214_osm_state_processing.sql'] as $migration) {
+    $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/'.$migration));
+}
+$db->exec("DELETE FROM osm_resource_processing_jobs WHERE region='alaska'; DELETE FROM osm_resource_import_jobs WHERE region='alaska'; DELETE FROM osm_nearest_services WHERE region='alaska'");
+$db->exec("DELETE FROM osm_resource_publications WHERE osm_id BETWEEN 987654350 AND 987654354; DELETE FROM resources WHERE source_external_id IN ('node/987654350','node/987654351','node/987654352','way/987654353','node/987654354')");
+$db->exec("INSERT INTO resources (resource_type,name,slug,latitude,longitude,city,state_region,source_provider,source_external_id,hours_mode)
+    VALUES ('water','State processing fixture','state-processing-fixture',60,-150,'Keep city','Alaska','OpenStreetMap','node/987654350','unknown')");
+$existing=(int)$db->lastInsertId();
+$ledger=$db->prepare("INSERT INTO osm_resource_publications (osm_type,osm_id,region,source_snapshot,disposition,resource_id) VALUES ('node',987654350,'alaska',?,'published',?)");
+$ledger->execute([json_encode(['latitude'=>60,'longitude'=>-150]),$existing]);
+$date=gmdate('Y-m-d'); $batch=str_repeat('a',32);
+$job=$db->prepare("INSERT INTO osm_resource_import_jobs (region,batch_id,status,snapshot_date,import_mode) VALUES ('alaska',?,'complete',?,'local')");
+$job->execute([$batch,$date]);
+$source=$db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags) VALUES ('alaska',?,?,?,?,?,?,?,?)");
+foreach ([
+    ['node',987654350,'water_fill','State processing fixture',60,-150,$date,['contact:phone'=>'555-0130','addr:city'=>'Do not replace']],
+    ['node',987654351,'toilet','State processing public toilet',60.1,-150,$date,['amenity'=>'toilets','opening_hours'=>'24/7']],
+    ['node',987654352,'toilet','State processing indoor toilet',60.2,-150,$date,['amenity'=>'toilets','indoor'=>'yes']],
+    ['way',987654353,'toilet','Retained area fixture',60.3,-150,$date,['amenity'=>'toilets']],
+    ['node',987654354,'toilet','Stale point fixture',60.4,-150,'2000-01-01',['amenity'=>'toilets']],
+] as $row) {
+    $row[7]=json_encode($row[7]); $source->execute($row);
+}
+$first=llama_osm_processing_step($db,'alaska',42);
+$assert(!$first['done'] && $first['processing']['phase']==='publish' && (int)$first['processing']['reconciled']===1 && (int)$first['processing']['updated_resources']===1,'Existing exact identity matched and updated once');
+$second=llama_osm_processing_step($db,'alaska',42);
+$assert(!$second['done'] && (int)$second['processing']['published']===1 && (int)$second['processing']['held']===1,'Only current eligible points published, indoor fixture held');
+$last=llama_osm_processing_step($db,'alaska',42);
+$assert($last['done'] && $last['processing']['phase']==='complete','Persisted processing reaches completion');
+$assert(llama_osm_processing_step($db,'alaska',42)['processing']===$last['processing'],'Completed batch is idempotent');
+$saved=$db->query('SELECT city,phone FROM resources WHERE id='.$existing)->fetch();
+$assert($saved===['city'=>'Keep city','phone'=>'555-0130'],'Manual city preserved, source phone saved');
+$assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications WHERE osm_id IN (987654353,987654354)")->fetchColumn()===0,'Retained areas and stale points not published');
+$db->exec("UPDATE osm_resource_import_jobs SET batch_id='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',status='queued' WHERE region='alaska'");
+$assert(llama_osm_processing_step($db,'alaska',42)['waiting']===true,'Queued refresh cannot process an old snapshot');
+$db->exec("UPDATE osm_resource_import_jobs SET status='complete' WHERE region='alaska'");
+$reset=llama_osm_processing_step($db,'alaska',42);
+$assert((int)$reset['processing']['published']===0 && (int)$reset['processing']['reconciled']===2,'New import batch resets counters and matches existing publications');
+echo "PASS: automatic state processing, persisted counters, safe resume, current snapshot and manual-field protection.\n";

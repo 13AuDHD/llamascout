@@ -40,7 +40,7 @@ function llama_osm_publication_counts(PDO $db): array
 }
 
 /** One source feature, not one pin per service. Retry only the retired proximity holds. */
-function llama_osm_publication_candidates(PDO $db,string $region,string $category='',?string $reviewIdentity=null): array
+function llama_osm_publication_candidates(PDO $db,string $region,string $category='',?string $reviewIdentity=null,?array $snapshot=null): array
 {
     $recover=$region==='held';
     if ($reviewIdentity!==null && (!$recover || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$reviewIdentity,$identityParts))) throw new InvalidArgumentException('Invalid held source identity.');
@@ -82,6 +82,11 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
     // Drinking-water tags alone do not establish a usable fill station.
     // Keep those records in the reference layer, without making a publication
     // decision, so a later source refresh can supply better evidence.
+    if ($snapshot!==null) {
+        if ($recover || !preg_match('/^\d{4}-\d{2}-\d{2}$/D',(string)($snapshot['date']??''))) throw new InvalidArgumentException('Invalid publication snapshot.');
+        $sql.=" AND s.snapshot_date=?".(!empty($snapshot['points_only'])?" AND s.osm_type='node'":"");
+        $params[]=$snapshot['date'];
+    }
     $sql.=" GROUP BY s.osm_type,s.osm_id HAVING SUM(s.service_type<>'potable_water')>0";
     if ($category!=='') { $sql.=' AND SUM(s.service_type=?)>0'; $params[]=$category; }
     $sql.=" ORDER BY CASE ".implode(' ',$priorityChoices)." ELSE ".(count($keys)+1)." END,s.osm_type,s.osm_id LIMIT ".LLAMA_OSM_PUBLICATION_BATCH;
@@ -215,7 +220,7 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor): int
 }
 
 /** Explicit Admin approval, 25 candidates per transaction, no nationwide cap. */
-function llama_osm_publication_publish(PDO $db,string $region,string $category,array $identities,int $actor,bool $all=false): array
+function llama_osm_publication_publish(PDO $db,string $region,string $category,array $identities,int $actor,bool $all=false,?array $snapshot=null,?callable $onCommit=null): array
 {
     if ($actor<1 || (!$all && !$identities) || count($identities)>LLAMA_OSM_PUBLICATION_BATCH) throw new InvalidArgumentException('Select up to 25 candidates.');
     foreach ($identities as $identity) {
@@ -230,7 +235,7 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
     if ((int)$lock->fetchColumn()!==1) throw new RuntimeException('Another publication batch is running.');
     try {
         $db->beginTransaction();
-        $rows=llama_osm_publication_candidates($db,$region,$category);
+        $rows=llama_osm_publication_candidates($db,$region,$category,null,$snapshot);
         $result=['published'=>0,'review'=>0];
         $decision=$db->prepare('INSERT INTO osm_resource_publications
             (osm_type,osm_id,region,source_snapshot,disposition,resource_id,reason) VALUES (?,?,?,?,?,?,?)');
@@ -253,6 +258,7 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
                 $decision->execute([$row['osm_type'],$row['osm_id'],$row['region'],$baseline,$id?'published':'review',$id,$reason]);
             }
         }
+        if ($onCommit!==null) $onCommit($result);
         $db->commit();
         return $result;
     } catch (Throwable $e) {
