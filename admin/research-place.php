@@ -140,8 +140,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                     if ($web) {
                         try {
                             $applied=llama_research_enrichment_apply($db,$placeId,(int)$adminUser['id'],$runId);
+                            $pricingMessage='';
+                            if (!empty($result['base_rate_proposals'])) {
+                                try {
+                                    $prices=llama_research_apply_base_rates($db,$placeId,(int)$adminUser['id'],$runId,$context,$result['base_rate_proposals']);
+                                    $pricingMessage=' '.$prices['applied'].' Base Pricing groups saved; '.$prices['remaining'].' pricing findings need review in Saved research history.';
+                                } catch (Throwable $pricingException) {
+                                    llama_log_caught_exception($pricingException,'research.automatic_base_pricing');
+                                    $pricingMessage=' Pricing findings were preserved, but automatic pricing did not complete. Check research history before retrying.';
+                                }
+                            }
                             $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],
-                                'notice'=>$cachedApplied.' free cached findings and '.$applied.' research answers automatically saved. Other supported findings are available for review.'];
+                                'notice'=>$cachedApplied.' free cached findings and '.$applied.' research findings automatically saved. Other supported findings are available for review.'.$pricingMessage];
                         } catch (Throwable $e) {
                             llama_log_caught_exception($e,'research.automatic_application');
                             $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],
@@ -232,7 +242,7 @@ require __DIR__ . '/_header.php';
         <div class="research-action-grid">
             <div class="research-action research-action-primary">
                 <h3>Research Place &amp; Sites</h3>
-                <p>Fill missing questionnaire answers. Scan cached Site data for free first, then use existing official evidence and up to three web searches in one paid request. Verified source-bound facts are saved automatically; uncertain findings stay for review.</p>
+                <p>Fill missing questionnaire answers, Base Pricing and published carrier averages on Sites. Scan cached Site data for free first, then use existing official evidence and up to three web tool calls in one paid request. Verified source-bound facts are saved automatically; uncertain findings stay for review.</p>
                 <?php if ($canBroad && $nonce !== ''): ?>
                     <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">

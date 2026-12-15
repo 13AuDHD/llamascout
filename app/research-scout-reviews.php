@@ -129,7 +129,7 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
         $enrichmentContext=null;
         foreach ($hashes as $hash) {
             if ($automatic && !empty($proposals[$hash]['visitor_observation'])) throw new InvalidArgumentException('Public web observations require explicit human review.');
-            if ($automatic && !empty($proposals[$hash]['broad_research'])) {
+            if (!empty($proposals[$hash]['campground_coverage']) || ($automatic && !empty($proposals[$hash]['broad_research']))) {
                 require_once __DIR__ . '/research-scout-enrichment.php';
                 $enrichmentContext ??= llama_research_enrichment_context($db,$placeId,true);
                 if (!llama_research_enrichment_eligible($proposals[$hash],$enrichmentContext)) {
