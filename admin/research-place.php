@@ -112,10 +112,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
             $error = 'The Place, eligible questions or budget changed. Review the current preview.';
         } else {
             $runId = null;
+            $cachedApplied = 0;
             $stage = 'building research inventory';
             try {
                 if ($web) {
-                    require_once dirname(__DIR__).'/app/research-scout-broad.php';
+                    require_once dirname(__DIR__).'/app/research-scout-enrichment.php';
+                    $stage = 'saving free cached Site facts';
+                    $cachedApplied=llama_research_enrichment_cached_sites($db,$placeId,(int)$adminUser['id']);
+                    $stage = 'building remaining research inventory';
+                    $context=llama_research_pilot_context($db,$placeId,$refresh);
                     $context=llama_research_broad_context($db,$context);
                 }
                 $stage = 'creating saved research run';
@@ -125,6 +130,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                 try {
                     $status = !empty($result['web_error']) ? 'partial' : 'completed';
                     llama_research_run_save($db,$placeId,$runId,$result,$status);
+                    if ($web) {
+                        try {
+                            $applied=llama_research_enrichment_apply($db,$placeId,(int)$adminUser['id'],$runId);
+                            $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],
+                                'notice'=>$cachedApplied.' free cached Site answers and '.$applied.' research answers automatically saved. Other supported findings are available for review.'];
+                        } catch (Throwable $e) {
+                            llama_log_caught_exception($e,'research.automatic_application');
+                            $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],
+                                'error'=>'Research findings are saved. Automatic application did not fully complete. Review the saved findings; do not repeat the paid search.'];
+                        }
+                    }
                     header('Location: /research-place.php?id='.$placeId.'&run='.$runId,true,303);
                     exit;
                 } catch (Throwable $e) {
@@ -140,9 +156,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                     : 'Research stopped while '.$stage.'. '.($runId===null ? 'No paid request was started.' : 'Check saved history and the usage ledger before retrying.');
                 // Refresh after POST, rather than showing the pre-request count.
                 try { $history=llama_research_run_history($db,$placeId); } catch (Throwable $ignored) {}
+                if ($cachedApplied>0) $error.=' '.$cachedApplied.' free cached Site answers were already saved.';
                 if ($runId!==null) $error.=' Run: '.$runId.'.';
             }
-            // No automatic retries or questionnaire writes.
+            // No automatic paid retries. Successful cached writes are durable.
             try { $budget = llama_research_budget_snapshot($db); }
             catch (Throwable $e) { $budget = null; }
             $canRun = false;
@@ -208,12 +225,12 @@ require __DIR__ . '/_header.php';
         <div class="research-action-grid">
             <div class="research-action research-action-primary">
                 <h3>Research Place &amp; Sites</h3>
-                <p>Search the broader public web for useful missing details across this Place and its named Sites. One paid request, up to three web search calls. Findings require review.</p>
+                <p>Fill missing questionnaire answers. Scan cached Site data for free first, then use existing official evidence and up to three web searches in one paid request. Verified source-bound facts are saved automatically; uncertain findings stay for review.</p>
                 <?php if ($canBroad && $nonce !== ''): ?>
                     <form method="post" action="/research-place.php?id=<?= $placeId ?>">
                         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                         <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                        <button type="submit" name="research_mode" value="web" class="admin-button">Research Place &amp; Sites on the web</button>
+                        <button type="submit" name="research_mode" value="web" class="admin-button">Research &amp; fill missing answers</button>
                     </form>
                     <p class="research-secondary">Temporary budget hold: $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>. Actual estimated usage is recorded after the request. Search results are not exhaustive.</p>
                 <?php elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST'): ?><p class="research-secondary"><a href="/research-place.php?id=<?= $placeId ?>">Reload research page</a> to review the updated budget and run history.</p>
