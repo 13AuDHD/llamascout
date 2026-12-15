@@ -171,7 +171,7 @@ function llama_pbf_point_rows(int $id,int $lat,int $lon,array $tags,int $granula
         if ($name==='') $name=trim($tags['brand'] ?? '');
         if ($name==='') $name=$labels[$type];
         yield ['osm_type'=>'node','osm_id'=>$id,'service_type'=>$type,'name'=>mb_substr($name,0,255),
-            'latitude'=>$latitude,'longitude'=>$longitude,'address_tags'=>llama_osm_source_tags($tags)];
+            'latitude'=>$latitude,'longitude'=>$longitude,'address_tags'=>llama_osm_source_tags($tags,false)];
     }
 }
 

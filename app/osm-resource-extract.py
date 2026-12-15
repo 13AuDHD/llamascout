@@ -6,6 +6,8 @@ import json
 import math
 import re
 import sys
+import tempfile
+from numbers import Integral
 from pathlib import Path
 
 LABELS = {
@@ -87,6 +89,61 @@ def address_tags(tags):
                    for k in SOURCE_KEYS if isinstance(tags.get(k), str) and tags[k].strip()})
     return result
 
+# Only specifically mapped property types: never infer an institution from
+# a nearby POI, an address, or an unclassified building footprint.
+def property_kind(tags):
+    if any(tags.get(k) == "yes" for k in ("disused", "abandoned", "construction", "demolished")):
+        return None
+    if tags.get("tourism") in {"camp_site", "caravan_site"}:
+        return "campground"
+    amenity, building = tags.get("amenity"), tags.get("building")
+    if amenity in {"university", "college"} or tags.get("landuse") == "university":
+        return "campus"
+    if amenity in {"school", "kindergarten"} or tags.get("landuse") == "school":
+        return "school"
+    if tags.get("shop") == "mall":
+        return "mall"
+    if amenity == "hospital" or tags.get("healthcare") == "hospital":
+        return "hospital"
+    if tags.get("leisure") == "stadium":
+        return "stadium"
+    return {"university":"campus", "college":"campus", "school":"school",
+            "kindergarten":"school", "mall":"mall", "hospital":"hospital",
+            "stadium":"stadium"}.get(building)
+
+
+class PropertyContext:
+    def __init__(self, properties):
+        from shapely.strtree import STRtree
+        self.properties = properties
+        self.geometries = [p["geometry"] for p in properties]
+        self.tree = STRtree(self.geometries) if properties else None
+        # Shapely 1.x returns geometries; 2.x returns integer indices.
+        self.indices = {id(g): i for i, g in enumerate(self.geometries)}
+
+    def tags(self, row):
+        if self.tree is None:
+            return {}
+        from shapely.geometry import Point
+        point = Point(row["longitude"], row["latitude"])
+        matches = []
+        for hit in self.tree.query(point):
+            index = int(hit) if isinstance(hit, Integral) else self.indices[id(hit)]
+            prop = self.properties[index]
+            if prop["identity"] == f'{row["osm_type"]}/{row["osm_id"]}':
+                continue
+            if prop["geometry"].contains(point):
+                matches.append(prop)
+        if not matches:
+            return {}
+        # A campground is a useful exception. Otherwise prefer the actual
+        # institution grounds over a typed building inside those grounds.
+        prop = min(matches, key=lambda p: (p["kind"] != "campground",
+                   p["building_only"], p["geometry"].area, p["identity"]))
+        return {"llama:context:id": prop["identity"], "llama:context:kind": prop["kind"],
+                "llama:context:name": prop["name"][:255]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pbf", type=Path)
@@ -104,12 +161,12 @@ def main():
     count = 0
     skipped = 0
     temp = args.output.with_name(args.output.name + ".partial")
-    with temp.open("w", encoding="utf-8") as out:
+    properties = []
+    # Spool service rows to disk while reading the state once. Area callbacks
+    # can arrive after their fixture nodes, so assign context only after scan.
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", dir=args.output.parent) as spool:
         def emit(obj):
-            out.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
-        emit({"format":"llama-osm-nearest-v1","region":args.region,
-              "snapshot_date":args.snapshot.isoformat(),"attribution":"© OpenStreetMap contributors",
-              "license":"ODbL-1.0","license_url":"https://www.openstreetmap.org/copyright"})
+            spool.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
         def record(kind, ident, tags, lat, lon):
             nonlocal count
             if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
@@ -135,22 +192,55 @@ def main():
             def area(self, obj):
                 nonlocal skipped
                 tags = dict(obj.tags)
-                if not services(tags):
+                service_types = services(tags)
+                category = property_kind(tags)
+                if not service_types and not category:
                     return
                 try:
-                    point = shape(json.loads(factory.create_multipolygon(obj))).representative_point()
-                    if point.is_empty:
+                    geometry = shape(json.loads(factory.create_multipolygon(obj)))
+                    if geometry.is_empty:
                         skipped += 1
                         return
-                    record("way" if obj.from_way() else "relation", obj.orig_id(), tags, point.y, point.x)
+                    kind = "way" if obj.from_way() else "relation"
+                    ident = obj.orig_id()
+                    if category and geometry.is_valid:
+                        if len(properties) >= 200000:
+                            raise OverflowError("Property context exceeds state safety limit")
+                        grounds = dict(tags)
+                        grounds.pop("building", None)
+                        properties.append({"geometry": geometry, "kind": category,
+                            "identity": f"{kind}/{ident}",
+                            "name": tags.get("name") or tags.get("official_name") or "",
+                            "building_only": property_kind(grounds) is None})
+                    if service_types:
+                        point = geometry.representative_point()
+                        record(kind, ident, tags, point.y, point.x)
                 except (RuntimeError, ValueError):
                     skipped += 1
         Extract().apply_file(str(args.pbf), locations=True, idx="flex_mem")
         if count == 0:
             raise RuntimeError("No service records extracted; refusing empty snapshot")
-        emit({"end":True,"count":count})
+        context = PropertyContext(properties)
+        spool.seek(0)
+        with temp.open("w", encoding="utf-8") as out:
+            def write(obj):
+                out.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
+            write({"format":"llama-osm-nearest-v1","region":args.region,
+                  "snapshot_date":args.snapshot.isoformat(),"attribution":"© OpenStreetMap contributors",
+                  "license":"ODbL-1.0","license_url":"https://www.openstreetmap.org/copyright"})
+            last_identity = None
+            matched = {}
+            for line in spool:
+                row = json.loads(line)
+                identity = (row["osm_type"], row["osm_id"])
+                if identity != last_identity:
+                    matched = context.tags(row)
+                    last_identity = identity
+                row["address_tags"].update(matched)
+                write(row)
+            write({"end":True,"count":count})
     temp.replace(args.output)
-    print(f"Extracted {count:,} records; skipped {skipped:,} malformed areas.", file=sys.stderr)
+    print(f"Extracted {count:,} records; {len(properties):,} property outlines; skipped {skipped:,} malformed areas.", file=sys.stderr)
 
 if __name__ == "__main__":
     main()

@@ -184,3 +184,24 @@ llama_osm_facts_apply($db,(int)$pit['id'],['amenity'=>'toilets','toilets:disposa
 $db->commit();
 $assert(json_decode($db->query("SELECT experience_json FROM resources WHERE id=".$pit['id'])->fetchColumn(),true)['toilet']['general']['facility_toilet_type']==='vault','Existing answers protected');
 echo "PASS: priority publication, native services, unknown facts, duplicate review, explicit add/archive, source identity and provenance.\n";
+
+ // Institution groups archive only pending source decisions, never existing Resources.
+$context=['llama:context:id'=>'way/987600','llama:context:kind'=>'campus','llama:context:name'=>'Example University'];
+$assert(llama_osm_source_tags($context)===$context && llama_osm_source_tags($context,false)===[],'Derived property context preserved only when allowed');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$context])===LLAMA_OSM_PROPERTY_REVIEW_REASON,'Institution fixture held');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>array_replace($context,['llama:context:kind'=>'campground'])])===null,'Campground is not an institutional exclusion');
+foreach ([987601,987602] as $id) {
+    $add->execute(['arizona','node',$id,'toilet','Campus fixture '.$id,32+($id-987600)*0.01,-111,$date]);
+    $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($context),$id]);
+}
+$assert(llama_osm_publication_publish($db,'arizona','toilet',[],42,true)===['published'=>0,'review'=>2],'Two property fixtures held');
+$groups=llama_osm_property_review_groups($db,'arizona');
+$assert(count($groups)===1 && $groups[0]['property_id']==='way/987600' && (int)$groups[0]['total']===2,'Group counts by property identity');
+try {llama_osm_property_review_archive($db,'arizona','way/987600',1,42);throw new LogicException('Stale group accepted');}
+catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'changed'),'Changed count rejected');}
+$before=(int)$db->query('SELECT COUNT(*) FROM resources WHERE is_active=1')->fetchColumn();
+$assert(llama_osm_property_review_archive($db,'arizona','way/987600',2,42)===2,'Explicit group archived');
+$assert(llama_osm_property_review_groups($db,'arizona')===[],'Archived group leaves review');
+$assert((int)$db->query('SELECT COUNT(*) FROM resources WHERE is_active=1')->fetchColumn()===$before,'Published Resources untouched');
+$assert(llama_osm_publication_publish($db,'arizona','toilet',[],42,true)===['published'=>0,'review'=>0],'Archived group cannot republish');
+echo "PASS: institutional group review and durable non-destructive archive.\n";

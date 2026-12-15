@@ -112,3 +112,30 @@ with tempfile.TemporaryDirectory() as temp:
     assert ring[0] == ring[-1]
     assert set(map(tuple,ring)) == {(-107.13,37.26),(-107.13,37.27),(-107.12,37.27),(-107.12,37.26)}
 print("PASS: exact campground source geometry, name, identity and attribution.")
+
+# Actual source geometry, not a circular distance buffer. Nodes appear before
+# the property way, and a point on its boundary is not treated as inside.
+property_fixture = fixture.replace('  <way id="20"', '''  <node id="8" version="1" lat="37.265" lon="-107.125"><tag k="amenity" v="toilets"/></node>
+  <node id="9" version="1" lat="37.265" lon="-107.131"><tag k="amenity" v="toilets"/></node>
+  <node id="10" version="1" lat="37.260" lon="-107.125"><tag k="amenity" v="toilets"/></node>
+  <way id="20"''').replace('<tag k="amenity" v="hospital"/><tag k="name" v="Example Hospital"/>',
+                            '<tag k="amenity" v="university"/><tag k="name" v="Example University"/>')
+with tempfile.TemporaryDirectory() as temp:
+    source, output = Path(temp)/"property.osm", Path(temp)/"property.ndjson"
+    source.write_text(property_fixture)
+    subprocess.run([sys.executable,str(tool),str(source),str(output),
+                    "--region","colorado","--snapshot",datetime.date.today().isoformat()],check=True)
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    fixtures = {row["osm_id"]:row for row in rows[1:-1]}
+    assert fixtures[8]["address_tags"]["llama:context:id"] == "way/20"
+    assert fixtures[8]["address_tags"]["llama:context:kind"] == "campus"
+    assert fixtures[8]["address_tags"]["llama:context:name"] == "Example University"
+    assert "llama:context:id" not in fixtures[9]["address_tags"]
+    assert "llama:context:id" not in fixtures[10]["address_tags"]
+from shapely.geometry import Polygon
+polygon = Polygon([(0,0),(5,0),(5,5),(0,5)], holes=[[(1,1),(2,1),(2,2),(1,2)]])
+context = module.PropertyContext([{"geometry":polygon,"kind":"mall","identity":"way/100","name":"Mall","building_only":False}])
+assert context.tags({"osm_type":"node","osm_id":1,"latitude":1.5,"longitude":1.5}) == {}
+assert context.tags({"osm_type":"node","osm_id":2,"latitude":3,"longitude":3})["llama:context:kind"] == "mall"
+assert context.tags({"osm_type":"way","osm_id":100,"latitude":3,"longitude":3}) == {}
+print("PASS: mapped property containment, holes, boundaries and source identity.")

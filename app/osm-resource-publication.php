@@ -103,12 +103,16 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
 
 /** Explicit evidence only. Unwanted indoor fixtures stay out of automatic publication,
  * but an administrator can inspect and decide the retained source. */
+const LLAMA_OSM_PROPERTY_REVIEW_REASON = 'Mapped institutional property; review standalone usefulness.';
+
 function llama_osm_publication_context_review(array $candidate): ?string {
     $tags=$candidate['address_tags'] ?? [];
     $services=$candidate['services'] ?? [];
     $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
     $fixture=array_intersect($services,['potable_water','water_fill','bottle_refill','toilet','shower']);
     if (!$fixture || array_diff($services,['potable_water','water_fill','bottle_refill','toilet','shower'])) return null;
+    if (in_array($get('llama:context:kind'),['campus','school','mall','hospital','stadium'],true)
+        && preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',$get('llama:context:id'))) return LLAMA_OSM_PROPERTY_REVIEW_REASON;
     if ($get('fountain')==='bubbler' && !in_array('bottle_refill',$services,true)
         && !in_array('toilet',$services,true) && !in_array('shower',$services,true)) return 'Bubbler; not a supported fill or refill station.';
     if (in_array($get('indoor'),['yes','room','area','corridor'],true)
@@ -313,6 +317,49 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
 }
 
 /** Verify the review migration without disabling other publication functions. */
+/** Group only unpublished fixtures held explicitly because of property context. */
+function llama_osm_property_review_groups(PDO $db,string $region): array {
+    $sql=<<<'SQL'
+SELECT JSON_UNQUOTE(JSON_EXTRACT(source_snapshot,'$."source_tags"."llama:context:id"')) AS property_id,
+       MAX(JSON_UNQUOTE(JSON_EXTRACT(source_snapshot,'$."source_tags"."llama:context:name"'))) AS property_name,
+       MAX(JSON_UNQUOTE(JSON_EXTRACT(source_snapshot,'$."source_tags"."llama:context:kind"'))) AS property_kind,
+       COUNT(*) AS total
+FROM osm_resource_publications
+WHERE region=? AND disposition='review' AND resource_id IS NULL AND reason=?
+GROUP BY property_id ORDER BY total DESC,property_id LIMIT 100
+SQL;
+    $q=$db->prepare($sql); $q->execute([$region,LLAMA_OSM_PROPERTY_REVIEW_REASON]);
+    return $q->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** Explicit group archive; never touches live Resource records. */
+function llama_osm_property_review_archive(PDO $db,string $region,string $property,int $expected,int $actor): int {
+    if ($actor<1 || !isset(llama_osm_resource_states()[$region]) || $expected<1
+        || !preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',$property)) throw new InvalidArgumentException('Choose a property group.');
+    $lockName='llama-osm-publication-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
+    $lock=$db->prepare('SELECT GET_LOCK(?,0)'); $lock->execute([$lockName]);
+    if ((int)$lock->fetchColumn()!==1) throw new RuntimeException('Another publication batch is running.');
+    try {
+        $db->beginTransaction();
+        $where=<<<'SQL'
+region=? AND disposition='review' AND resource_id IS NULL AND reason=?
+AND JSON_UNQUOTE(JSON_EXTRACT(source_snapshot,'$."source_tags"."llama:context:id"'))=?
+SQL;
+        $params=[$region,LLAMA_OSM_PROPERTY_REVIEW_REASON,$property];
+        $q=$db->prepare('SELECT COUNT(*) FROM osm_resource_publications WHERE '.$where);
+        $q->execute($params);
+        if ((int)$q->fetchColumn()!==$expected) throw new RuntimeException('Property group changed. Review the current count first.');
+        $q=$db->prepare("UPDATE osm_resource_publications SET disposition='archived',reason='Archived by admin during property group review.' WHERE ".$where);
+        $q->execute($params);
+        if ($q->rowCount()!==$expected) throw new RuntimeException('Property group changed during archive.');
+        $db->commit();
+        return $expected;
+    } finally {
+        if ($db->inTransaction()) $db->rollBack();
+        $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
+    }
+}
+
 function llama_osm_publication_review_ready(PDO $db): bool
 {
     $row=$db->query("SHOW COLUMNS FROM osm_resource_publications LIKE 'disposition'")->fetch(PDO::FETCH_ASSOC);
