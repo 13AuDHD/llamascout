@@ -22,7 +22,7 @@ function llama_enrichment_ready(PDO $db): bool {
 
 /** Only business/location attributes; no contributor information or arbitrary tags. */
 function llama_enrichment_tags(array $tags): array {
-    return llama_osm_source_tags($tags);
+    return llama_osm_source_tags($tags,false);
 }
 
 function llama_enrichment_decode_tags(string $keys,string $vals,array $strings): array {
