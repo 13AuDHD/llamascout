@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/osm-resource-access.php';
 
 require_once __DIR__.'/research-scout-resources.php';
 require_once __DIR__.'/research-scout-pilot.php';
@@ -115,7 +116,7 @@ function llama_resource_reconcile_source_valid(array $r,array $baseline,array $t
         || abs((float)$r['latitude']-(float)$baseline['latitude'])>0.000001
         || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001) return false;
     foreach (['disused','abandoned','construction','demolished'] as $key) if (($tags[$key]??'')==='yes') return false;
-    return !in_array($tags['access']??'',['private','no','customers','permit','members','residents','employees'],true)
+    return !llama_osm_access_restricted($tags)
         && ($tags['opening_hours']??'')!=='closed';
 }
 
@@ -212,7 +213,7 @@ function llama_resource_reconcile_parent(PDO $db,array $r,array $services,array 
 /** Only retained evidence, never guesses based on a generic amenity or distance. */
 function llama_resource_cleanup_relevance(array $r,array $tags): string
 {
-    if (in_array(strtolower(trim((string)($tags['access']??''))),['private','no','employees','members','residents','customers','permit'],true)
+    if (llama_osm_access_restricted($tags)
         || in_array($r['access_policy']??'unknown',['restricted','customers','members','registered_guests'],true))
         return 'Restricted access';
     foreach (['disused','abandoned','construction','demolished'] as $key)
