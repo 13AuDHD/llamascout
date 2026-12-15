@@ -152,5 +152,5 @@ $assert(llama_osm_resource_queue($db,['hawaii'],false,false,42,true)===['hawaii'
 $db->exec("UPDATE osm_resource_import_jobs SET status='importing' WHERE region='hawaii'");
 $assert(llama_osm_resource_queue($db,['hawaii'],false,true,42,false,true)===[],'Concurrent queue upgrade cannot restart importing state');
 $assert(llama_osm_resource_inventory($db)['hawaii']['job']['import_mode']==='browser','Active browser cursor protected');
-$db->exec("UPDATE osm_resource_import_jobs SET requested_by=NULL WHERE region IN ('arizona','hawaii')");
+$db->exec("UPDATE osm_resource_import_jobs SET requested_by=NULL,import_mode='local' WHERE region='arizona'; DELETE FROM osm_resource_import_jobs WHERE region='hawaii'");
 echo "PASS: unified state routing, worker heartbeat, filter coverage, requester persistence and queue-mode protection.\n";
