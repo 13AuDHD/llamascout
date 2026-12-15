@@ -293,7 +293,8 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
         $db->beginTransaction();
         try {
             $baseline=json_decode((string)$snapshot['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
-            $tags=json_decode((string)($snapshot['tags']??'{}'),true,32,JSON_THROW_ON_ERROR);
+            $tags=$snapshot['tags']!==null?json_decode((string)$snapshot['tags'],true,32,JSON_THROW_ON_ERROR):($baseline['source_tags']??[]);
+            if (!is_array($tags)) $tags=[];
             // Lock the Resource, then recheck the exact source identity and state.
             $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
             $lock->execute([$id]); $r=$lock->fetch(PDO::FETCH_ASSOC);
