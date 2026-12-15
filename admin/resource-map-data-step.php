@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
-require_once dirname(__DIR__) . '/app/osm-resource-processing.php';
+require_once dirname(__DIR__) . '/app/osm-state-statistics.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: private, no-store');
@@ -19,6 +19,16 @@ try {
     $region=(string)($_POST['region'] ?? '');
     if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
     $db=db();
+    if (($_POST['phase']??'')==='statistics') {
+        $snapshot=llama_osm_state_snapshot($db,$region);
+        $boundary=null;
+        if (llama_osm_campground_catalog_ready($db)) {
+            $q=$db->prepare('SELECT snapshot_date,feature_count FROM osm_campground_boundary_snapshots WHERE region=? AND snapshot_date IS NOT NULL');
+            $q->execute([$region]);$boundary=$q->fetch(PDO::FETCH_ASSOC) ?: [];
+        }
+        admin_osm_step_reply(['ok'=>true,'metrics'=>llama_osm_state_metrics($db,$region,$snapshot,null,null,$boundary??[]),
+            'snapshot_date'=>$snapshot['snapshot_date'],'boundary_date'=>$boundary['snapshot_date']??null]);
+    }
     if (($_POST['phase']??'')==='process') {
         admin_osm_step_reply(['ok'=>true]+llama_osm_processing_step($db,$region,(int)($admin['id']??0)));
     }
