@@ -326,7 +326,7 @@
         $('season-editor').hidden = visible;
         const busy = pickerBusy();
         $('picker-fields').disabled = !state.place || busy;
-        $('bulk-season').disabled = !state.seasons.length || busy;
+        $('bulk-season').disabled = busy;
         $('bulk-fields').disabled = !visible || busy;
         $('bulk-method').disabled = busy || $('bulk-season').value === '0';
         $('bulk-method').closest('label').hidden = $('bulk-season').value === '0';
@@ -497,7 +497,11 @@
                 });
                 button.addEventListener('click', () => {
                     if (pickerBusy()) return;
-                    if (!isMultiple()) { choosePickerSite(id); return; }
+                    if (!isMultiple()) {
+                        if ($('bulk-season').value==='0') { if (bulkEligible(id)) choosePickerSite('multiple',[id]); }
+                        else choosePickerSite(id);
+                        return;
+                    }
                     if (!bulkEligible(id)) return;
                     if (state.bulkIds.has(id)) state.bulkIds.delete(id);
                     else if (state.bulkIds.size < 500) state.bulkIds.add(id);
@@ -529,7 +533,7 @@
         state.bulk = null;
         renderBulkSites();
         if (!state.place || !seasonId) { bulkMessage(''); return; }
-        bulkMessage('Loading seasonal Site availability...');
+        bulkMessage(seasonId==='0'?'Loading base rates...':'Loading seasonal Site availability...');
         try {
             const data = await api({ajax:'bulk-availability',place_id:state.place.id,season_id:seasonId});
             if (request !== state.bulkRequest) return;
@@ -543,20 +547,17 @@
     };
     const openBulk = () => {
         $('bulk-season').replaceChildren();
-        if (!state.seasons.length) {
-            const option = document.createElement('option');
-            option.value = '0';
-            option.textContent = 'Base rates (season dates unknown)';
-            $('bulk-season').append(option);
-            return loadBulk();
-        }
+        const base = document.createElement('option');
+        base.value = '0';
+        base.textContent = 'Base Rates (no dates required)';
+        $('bulk-season').append(base);
         for (const season of state.seasons) {
             const option = document.createElement('option');
             option.value = String(season.id);
             option.textContent = season.name + ' · ' + formatRange(season);
             $('bulk-season').append(option);
         }
-        if (state.seasonId && state.seasons.some(s => String(s.id) === String(state.seasonId)))
+        if (state.seasonId === 0 || state.seasons.some(s => String(s.id) === String(state.seasonId)))
             $('bulk-season').value = String(state.seasonId);
         state.seasonId = Number($('bulk-season').value);
         return loadBulk();
@@ -579,12 +580,12 @@
     $('bulk-season').addEventListener('change', () => {
         const before = state.seasonId;
         if (bulkDirty() && !window.confirm('Changing the season will discard unsaved batch changes. Continue?')) {
-            $('bulk-season').value = String(before || '');
+            $('bulk-season').value = String(before ?? '0');
             return;
         }
         $('bulk-method').value = '';
         clearBulkRates();
-        state.seasonId = Number($('bulk-season').value) || null;
+        state.seasonId = Number($('bulk-season').value);
         renderSeasons();
         renderEditor();
         loadBulk();
@@ -988,9 +989,9 @@
             }
             select.disabled = !state.sites.length;
             $('manage-seasons').disabled = !state.seasonVersion;
-            state.seasonId = state.seasons[0]?.id ?? null;
+            state.seasonId = state.seasons[0]?.id ?? 0;
             if (restoreBulk) {
-                state.seasonId = state.seasons.find(s=>String(s.id)===restoreBulk.season)?.id ?? state.seasonId;
+                state.seasonId = restoreBulk.season==='0' ? 0 : (state.seasons.find(s=>String(s.id)===restoreBulk.season)?.id ?? state.seasonId);
                 select.value = state.sites.length ? 'multiple' : '';
                 state.selectedChoice = select.value;
                 const visibleIds = new Set(pickerSites().filter(s=>s.listed).map(s=>String(s.id)));
@@ -1040,8 +1041,8 @@
     const loadSelectedSite = async () => {
         state.selectedChoice = $('site').value;
         const id = Number($('site').value);
-        const pickerSeason = state.seasons.find(s => String(s.id) === $('bulk-season').value)?.id
-            ?? state.seasons[0]?.id ?? null;
+        const pickerSeason = $('bulk-season').value === '0' ? 0 : (state.seasons.find(s => String(s.id) === $('bulk-season').value)?.id
+            ?? state.seasons[0]?.id ?? 0);
         ++state.siteRequest;
         if (isMultiple() && state.place) {
             state.site = null;
@@ -1309,7 +1310,7 @@
         const enabled = Boolean((state.site || isMatching()) && season && draft);
         setEditorEnabled(enabled);
         $('season-title').textContent = enabled ? season.name
-            : ((state.site || isMatching()) ? 'Choose a Season' : 'Select a Site');
+            : (state.seasonId===0?'Base Rates: select one or more Sites above':((state.site || isMatching()) ? 'Choose a Season' : 'Select a Site'));
         const repeating = season?.recurring !== false;
         $('start').maxLength = repeating ? 5 : 10;
         $('end').maxLength = repeating ? 5 : 10;
