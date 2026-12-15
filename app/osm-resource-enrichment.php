@@ -108,11 +108,11 @@ function llama_enrichment_values(array $tags): array {
 }
 
 /** Only exact source facts; do not set verification or infer missing address/fees. */
-function llama_enrichment_apply(PDO $db,array $object,array $source,string $region,string $date): void {
+function llama_enrichment_apply(PDO $db,array $object,array $source,string $region,string $date): int {
     $tags=$object['tags']; $id=(int)$source['resource_id'];
     $prior=$db->prepare('SELECT snapshot_date FROM osm_resource_enrichment_facts WHERE osm_type=? AND osm_id=?');
     $prior->execute([$object['type'],$object['id']]);
-    if ((string)$prior->fetchColumn()>$date) return;
+    if ((string)$prior->fetchColumn()>$date) return 0;
     $stmt=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
     $stmt->execute([$id]); $r=$stmt->fetch(PDO::FETCH_ASSOC);
     $baseline=json_decode($source['source_snapshot'],true,32,JSON_THROW_ON_ERROR);
@@ -157,6 +157,7 @@ function llama_enrichment_apply(PDO $db,array $object,array $source,string $regi
         applied_fields=IF(JSON_LENGTH(VALUES(applied_fields))=0,applied_fields,VALUES(applied_fields)),review_reason=VALUES(review_reason)')
         ->execute([$object['type'],$object['id'],$region,$date,json_encode($tags,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),
             json_encode($applied,JSON_THROW_ON_ERROR),$reason]);
+    return count(array_unique($applied));
 }
 
 function llama_enrichment_step(PDO $db,string $selection='',?callable $fetch=null): array {
