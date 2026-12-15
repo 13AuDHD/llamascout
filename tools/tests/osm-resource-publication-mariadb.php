@@ -224,3 +224,46 @@ echo "PASS: access tokens, public visitor exceptions and distinct adjacent facil
 $assert(llama_osm_access_archive_evidence($restricted),'Student and employee restriction is positive cleanup evidence');
 $assert(!llama_osm_access_archive_evidence(['access'=>'customers']),'Unknown guest-only location is not automatically archived');
 $assert(!llama_osm_access_archive_evidence(array_replace($restricted,['llama:context:kind'=>'campground'])),'Campground context protected during standalone cleanup');
+
+require_once $root.'/app/osm-property-lookup.php';
+$marker=static fn(int $id,string $phase):array=>['type'=>'lookup_marker','id'=>$id,'tags'=>['phase'=>$phase]];
+$propertyResponse=['elements'=>[
+    $marker(1,'start'),
+    ['type'=>'relation','id'=>987711,'tags'=>['tourism'=>'theme_park','name'=>'Admission park','fee'=>'yes']],
+    ['type'=>'way','id'=>987712,'tags'=>['tourism'=>'camp_site','name'=>'Campground']],
+    $marker(1,'end'),
+    $marker(2,'start'),
+    ['type'=>'way','id'=>987713,'tags'=>['amenity'=>'college','name'=>'College']],
+    $marker(2,'end'),
+    $marker(3,'start'),$marker(3,'end'),
+    $marker(4,'start'),
+    ['type'=>'relation','id'=>987711,'tags'=>['tourism'=>'theme_park','name'=>'Admission park','fee'=>'yes']],
+    $marker(4,'end'),
+]];
+$parsed=llama_osm_property_lookup_parse($propertyResponse,4);
+$assert($parsed[0]['llama:context:kind']==='campground' && $parsed[0]['llama:context:id']==='way/987712','Nested campground overrides theme park');
+$assert($parsed[1]['llama:context:kind']==='campus' && $parsed[2]===[],'Adjacent property results remain separate; no match is not public access');
+$assert($parsed[3]['llama:context:fee']==='yes' && llama_osm_access_archive_evidence($parsed[3]),'Mapped admission fee retained as property-level access evidence');
+$assert(!llama_osm_access_archive_evidence($parsed[3]+['access'=>'yes']),'Explicit public exception protected');
+try {llama_osm_property_lookup_parse(['elements'=>array_slice($propertyResponse['elements'],0,-1)],4);throw new LogicException('Incomplete response accepted');}
+catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'early'),'Incomplete property results rejected');}
+$assert(str_contains(llama_osm_property_lookup_query([['latitude'=>28.4,'longitude'=>-81.56]]),'is_in(28.4000000,-81.5600000)'),'Exact point containment query, not radius');
+$db->exec(file_get_contents($root.'/tools/migrations/20261127_osm_browser_import.sql'));
+$db->prepare("INSERT INTO osm_resource_import_jobs(region,batch_id,status,snapshot_date,import_mode) VALUES ('vermont',?,'complete',?,'browser') ON DUPLICATE KEY UPDATE batch_id=VALUES(batch_id),status='complete',snapshot_date=VALUES(snapshot_date),import_mode='browser'")->execute([str_repeat('f',32),$date]);
+$add->execute(['vermont','node',987721,'toilet','Inside college',44,-72,$date]);
+$add->execute(['vermont','node',987722,'toilet','Outside college',44.001,-72,$date]);
+$add->execute(['vermont','node',987721,'shower','Inside college',44,-72,$date]);
+$calls=0;
+$fake=static function(array $points) use (&$calls,$assert,$parsed):array {
+    $calls++;
+    $assert(count($points)===2,'Distinct service rows at same coordinates checked once');
+    return [$parsed[1],[]];
+};
+$batch=llama_osm_property_lookup_step($db,'vermont',false,$fake);
+$assert($batch===['done'=>false,'checked'=>2,'matched'=>1],'Property checks saved in one bounded step');
+$assert(llama_osm_property_lookup_step($db,'vermont',false,$fake)['done'] && $calls===1,'Resume does not repeat completed checks');
+$tags=$db->query("SELECT address_tags FROM osm_nearest_services WHERE osm_id=987721")->fetchAll(PDO::FETCH_COLUMN);
+foreach ($tags as $json) $assert(json_decode($json,true)['llama:context:id']==='way/987713','Every service retains the same source context');
+$assert(llama_osm_publication_publish($db,'vermont','',[],42,true)===['published'=>1,'review'=>1],'Saved property evidence affects publication without downloading state again');
+$db->exec("DELETE FROM resource_services WHERE resource_id IN (SELECT id FROM resources WHERE source_external_id IN ('node/987721','node/987722')); DELETE FROM resources WHERE source_external_id IN ('node/987721','node/987722'); DELETE FROM osm_resource_publications WHERE region='vermont'; DELETE FROM osm_nearest_services WHERE region='vermont'; DELETE FROM osm_resource_import_jobs WHERE region='vermont'");
+echo "PASS: bounded browser property lookup, nested campground exception, explicit access evidence, durable cache and publication.\n";
