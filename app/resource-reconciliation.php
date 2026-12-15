@@ -259,7 +259,7 @@ function llama_resource_cleanup_token(array $r): string
     return hash('sha256',json_encode($r,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
-function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply,string $serviceFilter=''): array
+function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $after,bool $apply,string $serviceFilter='',int $limit=25,?callable $checkpoint=null,?int $through=null,?float $budget=null): array
 {
     if ($actor<1 || $after<0 || !llama_resource_reconcile_ready($db)) throw new InvalidArgumentException('Resource reconciliation unavailable.');
     $sql='SELECT r.*,p.region,p.source_snapshot,f.tags,f.review_reason AS source_review_reason FROM osm_resource_publications p
@@ -273,7 +273,9 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
         $sql.=' AND EXISTS (SELECT 1 FROM resource_services rs WHERE rs.resource_id=r.id AND rs.is_active=1 AND rs.service_type=?)';
         $params[]=$serviceFilter;
     }
-    $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT 25');
+    $limit=max(1,min(25,$limit));
+    if ($through!==null) { $sql.=' AND r.id<=?'; $params[]=$through; }
+    $stmt=$db->prepare($sql.' ORDER BY r.id LIMIT '.$limit);
     $stmt->execute($params);
     $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
     $addressLookup=null;
@@ -283,8 +285,9 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
     } catch (PDOException $e) {
         if ($e->getCode()!=='42S02') throw $e;
     }
-    $results=[];$reservedSlugs=[];
+    $results=[];$reservedSlugs=[];$started=microtime(true);
     foreach ($rows as $snapshot) {
+        if ($results && $budget!==null && microtime(true)-$started>=$budget) break;
         $id=(int)$snapshot['id'];
         $after=$id;
         $db->beginTransaction();
@@ -368,6 +371,7 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
                     ['resource_id'=>$id,'source_external_id'=>$r['source_external_id'],'region'=>$snapshot['region'],
                         'changes'=>$result['changes']]);
             }
+            if ($checkpoint!==null) $checkpoint($result);
             $db->commit();
             $results[]=$result;
         } catch (Throwable $e) {
@@ -375,5 +379,5 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             throw $e;
         }
     }
-    return ['after'=>$after,'done'=>count($rows)<25,'results'=>$results];
+    return ['after'=>$after,'done'=>count($results)===count($rows) && count($rows)<$limit,'results'=>$results];
 }
