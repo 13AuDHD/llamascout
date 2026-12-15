@@ -20,12 +20,16 @@ function llama_osm_published_property_ready(PDO $db): bool {
 
 function llama_osm_published_property_snapshot(PDO $db,string $region,bool $lock=false): ?array {
     if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a state.');
-    $q=$db->prepare("SELECT batch_id,snapshot_date FROM osm_resource_import_jobs WHERE region=? AND status='complete' AND import_mode='full'".($lock?' FOR UPDATE':''));
+    $q=$db->prepare("SELECT batch_id,snapshot_date,import_mode FROM osm_resource_import_jobs WHERE region=? AND status='complete'".($lock?' FOR UPDATE':''));
     $q->execute([$region]);
-    return $q->fetch(PDO::FETCH_ASSOC) ?: null;
+    $job=$q->fetch(PDO::FETCH_ASSOC) ?: null;
+    if (!$job || $job['import_mode']==='full') return $job;
+    $q=$db->prepare("SELECT 1 FROM osm_nearest_services WHERE region=? AND snapshot_date=? AND osm_type='node' AND JSON_EXTRACT(address_tags,'$.\"llama:context:checked\"') IS NOT NULL LIMIT 1");
+    $q->execute([$region,$job['snapshot_date']]);
+    return $q->fetchColumn()?$job:null;
 }
 
-/** Current full source only. No proximity guesses or stale publication tags. */
+/** Current full source or positively checked browser points only. */
 function llama_osm_published_property_groups(PDO $db,string $region): array {
     $job=llama_osm_published_property_snapshot($db,$region);
     if (!$job) return [];
@@ -42,6 +46,7 @@ AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:kind"')) IN ('cam
 AND s.service_type IN ('potable_water','water_fill','bottle_refill','toilet','shower')
 GROUP BY property_id ORDER BY total DESC,property_id LIMIT 100
 SQL;
+    if ($job['import_mode']!=='full') $sql=str_replace('GROUP BY property_id',"AND s.osm_type='node' AND JSON_EXTRACT(s.address_tags,'$.\"llama:context:checked\"') IS NOT NULL GROUP BY property_id",$sql);
     $q=$db->prepare($sql); $q->execute([$region,$job['snapshot_date']]);
     return array_values(array_filter($q->fetchAll(PDO::FETCH_ASSOC),static fn($row)=>preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',(string)$row['property_id'])));
 }
@@ -96,7 +101,7 @@ function llama_osm_published_property_preview(PDO $db,string $region,string $pro
     if (!preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',$property)) throw new InvalidArgumentException('Choose a mapped property.');
     if (!llama_osm_published_property_ready($db)) throw new RuntimeException('Resource cleanup protection tables are unavailable.');
     $job=llama_osm_published_property_snapshot($db,$region,$lock);
-    if (!$job) throw new RuntimeException('Complete a full state import before property cleanup.');
+    if (!$job) throw new RuntimeException('Complete a state import and mapped property checks before property cleanup.');
     $sql=<<<'SQL'
 SELECT r.*,p.osm_type,p.osm_id,p.source_snapshot,
  (EXISTS(SELECT 1 FROM resource_images i WHERE i.resource_id=r.id)
@@ -111,6 +116,7 @@ AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:kind"')) IN ('cam
 AND s.service_type IN ('potable_water','water_fill','bottle_refill','toilet','shower'))
 ORDER BY r.id
 SQL;
+    if ($job['import_mode']!=='full') $sql=str_replace('ORDER BY r.id',"AND p.osm_type='node' AND EXISTS (SELECT 1 FROM osm_nearest_services c WHERE c.region=p.region AND c.osm_type=p.osm_type AND c.osm_id=p.osm_id AND JSON_EXTRACT(c.address_tags,'$.\"llama:context:checked\"') IS NOT NULL) ORDER BY r.id",$sql);
     $q=$db->prepare($sql.' LIMIT '.(LLAMA_OSM_PROPERTY_CLEANUP_LIMIT+1).($lock?' FOR UPDATE':''));
     $q->execute([$region,$job['snapshot_date'],$property]); $rows=$q->fetchAll(PDO::FETCH_ASSOC);
     if (count($rows)>LLAMA_OSM_PROPERTY_CLEANUP_LIMIT) throw new RuntimeException('Property exceeds the safe group limit of 500. No Resources changed.');

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/osm-resource-access.php';
+require_once __DIR__.'/osm-resource-publication.php';
 
 require_once __DIR__.'/research-scout-resources.php';
 require_once __DIR__.'/research-scout-pilot.php';
@@ -357,7 +358,21 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             $result['road']=$nameRow?llama_resource_reconcile_road($nameRow,$tags):null;
             if ($r && !empty($r['is_active']) && empty($r['parent_place_id']) && empty($r['verified_at'])
                 && ($r['source_provider']??'')==='OpenStreetMap') $result['archive_token']=llama_resource_cleanup_token($r);
-            if ($r && !$moved && llama_resource_reconcile_restricted_archive($db,$r,$baseline,$tags)) {
+            $campParent=null;
+            if ($r && !$moved && ($tags['llama:context:kind']??'')==='campground' && empty($r['created_by'])
+                && in_array($r['access_policy']??'unknown',['unknown','registered_guests'],true)
+                && llama_resource_reconcile_source_valid($r,$baseline,array_diff_key($tags,array_flip(['access','toilets:access','drinking_water:access'])))) {
+                $q=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=? AND is_active=1');
+                $q->execute([$id]);$activeTypes=$q->fetchAll(PDO::FETCH_COLUMN);
+                $campParent=llama_osm_publication_campground_parent($db,['address_tags'=>$tags,'services'=>$activeTypes,'latitude'=>$r['latitude'],'longitude'=>$r['longitude']]);
+            }
+            if ($campParent) {
+                $result['changes'][]='Link confirmed campground facility to Place '.$campParent;
+                $result['category']='Supported cleanup';
+                $result['reason']='Mapped campground and existing Place boundary agree';
+                if ($apply) $db->prepare('UPDATE resources SET parent_place_id=?,access_policy=?,updated_by=? WHERE id=? AND parent_place_id IS NULL')
+                    ->execute([$campParent,llama_osm_access_public($tags)?'public':'registered_guests',$actor,$id]);
+            } elseif ($r && !$moved && llama_resource_reconcile_restricted_archive($db,$r,$baseline,$tags)) {
                 $result['category']='Supported cleanup';
                 $result['changes'][]='Archive explicitly restricted Resource';
                 $result['reason']='Source access is restricted; not a public facility';

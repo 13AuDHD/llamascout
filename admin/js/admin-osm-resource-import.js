@@ -81,7 +81,7 @@
             try {
                 response = await fetch('/resource-map-data-step.php',{
                     method:'POST',credentials:'same-origin',cache:'no-store',
-                    body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase}),
+                    body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase,attempt:String(retries)}),
                     headers:{Accept:'application/json'}
                 });
             } catch (_) {
@@ -101,6 +101,17 @@
                 throw new Error(message);
             }
             retries = 0;
+            if (phase === 'property') {
+                if (payload.done) {
+                    phase='process';
+                    status.textContent='Property identification complete. Processing saved Resources…';
+                } else {
+                    status.textContent='Identifying properties · '+Number(payload.checked).toLocaleString()+' locations checked · '+Number(payload.matched).toLocaleString()+' matched in this batch';
+                }
+                progress.removeAttribute('value');
+                if(running)schedule(1500);else stop('Paused. Property checks saved.');
+                return;
+            }
             if (phase === 'process') {
                 if (payload.waiting) {
                     stop(payload.message);
@@ -131,10 +142,10 @@
             if (payload.recheck) { if (running) schedule(1250); return; }
             if (payload.done) {
                 if (root.dataset.processingReady==='1') {
-                    phase='process';
+                    phase='property';
                     progress.removeAttribute('value');
                     if(phaseLabel)phaseLabel.textContent='Processing saved state data';
-                    status.textContent='Download finished. Processing saved state data…';
+                    status.textContent='Download finished. Identifying mapped properties…';
                     if (running) schedule(1000);
                     else stop('Paused before processing. Resume when ready.');
                 } else {
