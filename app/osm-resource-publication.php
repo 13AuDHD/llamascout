@@ -5,6 +5,7 @@ require_once __DIR__ . '/osm-resource-import.php';
 require_once __DIR__ . '/resources.php';
 require_once __DIR__ . '/location-engine.php';
 require_once __DIR__ . '/osm-resource-facts.php';
+require_once __DIR__ . '/osm-resource-access.php';
 
 const LLAMA_OSM_PUBLICATION_BATCH = 25;
 
@@ -109,14 +110,15 @@ function llama_osm_publication_context_review(array $candidate): ?string {
     $tags=$candidate['address_tags'] ?? [];
     $services=$candidate['services'] ?? [];
     $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
+    $accessReason=llama_osm_access_fixture_reason($tags,$services);
+    if ($accessReason!==null) return $accessReason;
+    if (($tags['llama:context:kind']??'')==='campground') return null;
     $fixture=array_intersect($services,['potable_water','water_fill','bottle_refill','toilet','shower']);
     if (!$fixture || array_diff($services,['potable_water','water_fill','bottle_refill','toilet','shower'])) return null;
-    if (in_array($get('llama:context:kind'),['campus','school','mall','hospital','stadium'],true)
-        && preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',$get('llama:context:id'))) return LLAMA_OSM_PROPERTY_REVIEW_REASON;
     if ($get('fountain')==='bubbler' && !in_array('bottle_refill',$services,true)
         && !in_array('toilet',$services,true) && !in_array('shower',$services,true)) return 'Bubbler; not a supported fill or refill station.';
-    if (in_array($get('indoor'),['yes','room','area','corridor'],true)
-        || $get('location')==='indoor' || in_array($get('building'),['university','school','college','mall'],true)) {
+    if (!llama_osm_access_public($tags) && (in_array($get('indoor'),['yes','room','area','corridor'],true)
+        || $get('location')==='indoor' || in_array($get('building'),['university','school','college','mall'],true))) {
         return 'Indoor or institutional fixture; review standalone usefulness.';
     }
     return null;
@@ -161,7 +163,9 @@ function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
             && str_starts_with((string)$row['source_external_id'],$candidate['osm_type'].'/');
         $coincident=abs((float)$row['latitude']-$lat)<0.000001
             && abs((float)$row['longitude']-$lon)<0.000001;
-        if ($sameKind && !$coincident && (int)$row['is_active']===1) continue;
+        // Distinct mapped locations are not duplicates merely because they
+        // are within a few metres, even across node/area representations.
+        if (!$coincident) continue;
         return 'Close matching service; review possible duplicate or archived Resource.';
     }
     return null;
@@ -297,6 +301,8 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
             $rows=llama_osm_publication_candidates($db,'held','',$identity);
             if (count($rows)!==1) throw new RuntimeException('This source is no longer present or eligible in the current imported state. It cannot be published.');
             $row=$rows[0];
+            if (llama_osm_access_restricted($row['address_tags'])) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
+            if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Associate this facility with its campground instead of publishing it standalone.');
             $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
             $existing->execute([$identity]);
             if ($existing->fetchColumn()) throw new RuntimeException('A Resource already has this exact OSM identity. Use the existing Resource instead.');
