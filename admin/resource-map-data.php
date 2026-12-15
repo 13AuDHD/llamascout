@@ -51,6 +51,10 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             // No auto-run: a web request cannot start the full extractor.
         } elseif ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
+        } elseif ($action === 'archive_property_review') {
+            if (!$reviewReady) throw new RuntimeException('Run 20261213_osm_review_archive.sql first.');
+            $total=llama_osm_property_review_archive($db,$region,(string)($_POST['property_id']??''),(int)($_POST['expected_count']??0),(int)($adminUser['id']??0));
+            $notice=number_format($total).' unpublished source fixtures archived. No existing Resources changed.';
         } elseif ($action === 'decide_review') {
             if (!$reviewReady) throw new RuntimeException('Run 20261213_osm_review_archive.sql first.');
             $result=llama_osm_publication_review_decide($db,(string)($_POST['review_identity'] ?? ''),(string)($_POST['review_decision'] ?? ''),(int)($adminUser['id'] ?? 0));
@@ -143,6 +147,7 @@ if ($publicationReady) {
 $publicationRows = $publicationReady
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
 $reviewRows = [];
+$propertyGroups=$publicationReady?llama_osm_property_review_groups($db,$region):[];
 $reviewPage=max(1,min(100000,(int)($_POST['review_page'] ?? $_GET['review_page'] ?? 1)));
 $reviewTotal=0;
 if ($publicationReady) {
@@ -225,7 +230,7 @@ require __DIR__ . '/_header.php';
         <details id="campground-boundaries">
             <summary>Campground boundaries</summary>
             <p><?= $stateBoundary?number_format((int)$stateBoundary['feature_count']):'No imported' ?> source outlines for <?= $e($states[$region]) ?>.</p>
-            <p>Full imports populate this catalog. Existing hand-drawn Place boundaries remain unchanged.</p>
+            <p>Full imports populate this catalog and match mapped institutional properties to Resource points. Existing hand-drawn Place boundaries remain unchanged.</p>
             <?php if (!$catalogReady): ?><p>Run <code>20261213_osm_campground_boundaries.sql</code> first.</p><?php endif; ?>
             <?php if (!$fullQueueReady): ?><p>Full imports require <code>20261213_osm_full_state_queue.sql</code> and the server worker.</p><?php endif; ?>
         </details>
@@ -265,7 +270,7 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </details>
 <?php if ($ready): ?>
-<details class="admin-panel" id="resource-publication" <?= $notice!=='' && in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication'],true)?'open':'' ?>>
+<details class="admin-panel" id="resource-publication" <?= $notice!=='' && in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review'],true)?'open':'' ?>>
     <summary>Resource publication and review</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap</p><h2>Resource Publication</h2></div></header>
     <?php if (!$publicationReady): ?>
@@ -336,12 +341,37 @@ require __DIR__ . '/_header.php';
             <h3>Held for review (<?= number_format($reviewTotal) ?>)</h3>
             <p>Add distinct Resources even when another matching service is nearby, or archive an unwanted source so future imports skip it. Neither action changes an existing Resource. Exact source duplicates remain protected.</p>
             <?php if (!$reviewReady): ?><p>Run <code>20261213_osm_review_archive.sql</code> to enable review actions.</p><?php endif; ?>
+            <?php if ($propertyGroups): ?>
+                <h4>Grouped by mapped property</h4>
+                <p>These fixtures were held because their mapped point falls inside the named property's outline. Archiving a group skips its unpublished sources in future imports; existing Resources are not changed.</p>
+                <div class="admin-table-wrap"><table class="admin-table">
+                    <thead><tr><th>Property</th><th>Held fixtures</th><th>Action</th></tr></thead>
+                    <tbody><?php foreach ($propertyGroups as $group): ?>
+                        <tr>
+                            <td><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/<?= $e($group['property_id']) ?>"><?= $e($group['property_name']?:ucfirst((string)$group['property_kind']).' '.$group['property_id']) ?></a><br><small><?= $e(ucfirst((string)$group['property_kind'])) ?> · <?= $e($group['property_id']) ?></small></td>
+                            <td><?= number_format((int)$group['total']) ?></td>
+                            <td><?php if ($reviewReady): ?>
+                                <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-property-archive>
+                                    <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                                    <input type="hidden" name="property_id" value="<?= $e($group['property_id']) ?>">
+                                    <input type="hidden" name="expected_count" value="<?= (int)$group['total'] ?>">
+                                    <button class="admin-button is-muted" name="action" value="archive_property_review">Archive group</button>
+                                </form>
+                            <?php endif; ?></td>
+                        </tr>
+                    <?php endforeach; ?></tbody>
+                </table></div>
+            <?php endif; ?>
             <?php if ($reviewRows): ?>
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source</th><th>Reason</th><th>Action</th></tr></thead><tbody>
             <?php foreach ($reviewRows as $row): $baseline=json_decode($row['source_snapshot'],true); $identity=$row['osm_type'].'/'.$row['osm_id']; ?>
                 <tr>
                     <td><a href="https://www.openstreetmap.org/<?= $e($row['osm_type']) ?>/<?= $e($row['osm_id']) ?>" target="_blank" rel="noopener noreferrer"><?= $e($baseline['name'] ?? 'OSM feature') ?></a><br><small><?= $e(llama_osm_resource_states()[$row['region']] ?? $row['region']) ?><?php if (isset($baseline['latitude'],$baseline['longitude'])): ?> · <?= $e($baseline['latitude']) ?>, <?= $e($baseline['longitude']) ?><?php endif; ?></small></td>
-                    <td><?= $e($row['reason']) ?></td>
+                    <td><?= $e($row['reason']) ?>
+                        <?php if (!empty($baseline['source_tags']['llama:context:id'])): ?>
+                            <br><small>Mapped property: <?= $e($baseline['source_tags']['llama:context:name']?:$baseline['source_tags']['llama:context:id']) ?></small>
+                        <?php endif; ?>
+                    </td>
                     <td><?php if ($reviewReady): ?>
                         <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-held-review>
                             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
@@ -392,6 +422,6 @@ require __DIR__ . '/_header.php';
 <?php endif; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261214-process" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-review" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261214-property-review" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
