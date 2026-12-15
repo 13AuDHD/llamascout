@@ -421,10 +421,10 @@ require __DIR__ . '/_header.php';
                 </select>
             </label>
             <div id="cpr-bulk-rates" class="cpr-bulk-rates">
-                <h3>Rates for selected Sites</h3>
-                <p>Blank fields keep each Site's existing price. Enter 0 for free camping (or no extra vehicle fee).</p>
+                <h3 id="cpr-bulk-rate-title">Rates for selected Sites</h3>
+                <p id="cpr-bulk-rate-description">Blank fields keep each Site's existing price. Enter 0 for free camping (or no extra vehicle fee).</p>
                 <?php foreach (['weekday'=>'Weekday Rate','weekend'=>'Weekend Rate','holiday'=>'Holiday Rate','vehicle'=>'Extra Vehicle Fee'] as $key => $label): ?>
-                    <label><?= $label ?> ($ / night)
+                    <label><?= $label ?> ($ / <span id="cpr-bulk-rate-<?= $key ?>-unit">night</span>)
                         <input id="cpr-bulk-rate-<?= $key ?>" type="number" min="0" max="999999.99" step="0.01"
                             inputmode="decimal" placeholder="Leave unchanged">
                     </label>
@@ -500,7 +500,7 @@ require __DIR__ . '/_header.php';
             </div>
         </aside>
         <div class="cpr-main-column">
-            <section class="cpr-card cpr-season-editor" id="cpr-season-editor">
+            <section class="cpr-card cpr-season-editor" id="cpr-season-editor" hidden>
                 <div class="cpr-season-heading">
                     <h2 id="cpr-season-title">Select a Site</h2>
                     <button type="button" class="cpr-ghost" id="cpr-edit-season" disabled>
