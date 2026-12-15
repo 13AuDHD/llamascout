@@ -573,6 +573,8 @@
     let dirty = false;
     const osmBoundaryButton=editor.querySelector('[data-import-osm-boundary]');
     const osmBoundaryStatus=editor.querySelector('[data-osm-boundary-status]');
+    const showBoundaryButton=editor.querySelector('[data-show-saved-boundary]');
+    const savedPlaceBoundaries=()=>features.filter(f=>f.feature_type==='place_boundary' && f.geometry?.type==='Polygon' && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates[0]?.length>=4);
     const setOsmBoundaryStatus=(message,isError=false)=>{
         if (!osmBoundaryStatus) return;
         osmBoundaryStatus.hidden=!message;
@@ -582,10 +584,12 @@
     let osmBoundaryBusy=false, osmBoundaryLoaded=false;
     const syncOsmBoundaryButton=()=>{
         if (!osmBoundaryButton) return;
+        const saved=savedPlaceBoundaries();
         const existing=features.some(f=>f.feature_type==='place_boundary');
         const availability=editor.querySelector('[data-osm-boundary-availability]');
         const message=!osmBoundaryLoaded?'Waiting for saved boundaries to load.'
-            :existing?'A boundary is already saved. Import will not overwrite it.'
+            :saved.length?'A boundary is already saved. Import will not overwrite it. Use Show saved boundary to locate it.'
+            :existing?'A boundary record exists but its outline is unavailable. Import will not overwrite it.'
             :osmBoundaryBusy?'Searching for the mapped campground outline.'
             :dirty||placePinEditing?'Save or discard your current changes first.'
             :editorMode!=='place'?'Switch to the Place tab to import its boundary.'
@@ -594,6 +598,7 @@
         osmBoundaryButton.disabled=!osmBoundaryLoaded || existing || osmBoundaryBusy || dirty || placePinEditing || editorMode!=='place';
         osmBoundaryButton.textContent=osmBoundaryBusy?'Importing OSM boundary…':'Import OSM Boundary';
         if (availability) availability.textContent=message;
+        if (showBoundaryButton) showBoundaryButton.hidden=!osmBoundaryLoaded || !saved.length;
     };
     let existingLayers = [];
 
@@ -1943,6 +1948,7 @@
                     if (
                         Number(feature.id)
                         === selectedFeatureId
+                        && (feature.feature_type!=='place_boundary' || (editorMode==='place' && geometry?.getShapeLayer()))
                     ) {
                         return;
                     }
@@ -1974,10 +1980,10 @@
                                         style.color,
 
                                     weight:
-                                        2,
+                                        feature.feature_type==='place_boundary'?3:2,
 
                                     opacity:
-                                        .78,
+                                        feature.feature_type==='place_boundary'?1:.78,
 
                                     fillColor:
                                         style.fillColor,
@@ -3178,6 +3184,21 @@
             placePinPreview?.dragging.enable();
             syncPlacePin();
         }
+    });
+
+    showBoundaryButton?.addEventListener('click',()=>{
+        const saved=savedPlaceBoundaries();
+        if (!saved.length) return;
+        // Fit only the saved outline, not the Place pin, Sites or nearby Resources.
+        const bounds=L.latLngBounds([]);
+        for (const feature of saved) bounds.extend(L.geoJSON(feature.geometry).getBounds());
+        if (!bounds.isValid()) {
+            setOsmBoundaryStatus('The saved outline cannot be displayed. Existing geometry was not changed.',true);
+            return;
+        }
+        renderExistingLayers();
+        map.fitBounds(bounds,{padding:[35,35],maxZoom:20});
+        setOsmBoundaryStatus('Showing saved Place boundary ('+saved.map(f=>'#'+f.id).join(', ')+').');
     });
 
     osmBoundaryButton?.addEventListener('click',async ()=>{

@@ -5626,6 +5626,8 @@ $check('Unified Place map editor contract', static function () use ($assert): vo
     $assert(is_string($script), 'Unable to inspect unified map editor script');
     $assert(str_contains($page,'data-osm-boundary-controls') && str_contains($page,'data-import-osm-boundary disabled') && str_contains($page,'data-osm-boundary-availability'), 'Boundary import must be visible outside the floating map toolbar');
     $assert(str_contains($script,'osmBoundaryButton.hidden=false') && str_contains($script,'Import will not overwrite it.'), 'Boundary import must explain saved boundary protection instead of disappearing');
+    $assert(str_contains($page,'data-show-saved-boundary hidden') && str_contains($script,'const savedPlaceBoundaries=') && str_contains($script,'map.fitBounds(bounds,{padding:[35,35],maxZoom:20})'), 'Saved outline must have an independent zoom action');
+    $assert(str_contains($script,"feature.feature_type!=='place_boundary' || (editorMode==='place' && geometry?.getShapeLayer())"), 'Saved Place outline must not disappear due to Site selection');
 
     foreach (['place', 'site', 'resource'] as $mode) {
         $assert(
