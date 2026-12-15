@@ -1652,7 +1652,7 @@ function admin_cpr_save_rate_group(
 function admin_cpr_bulk_availability_snapshot(PDO $db, int $placeId, int $seasonId): array
 {
     if ($seasonId > 0) llama_season_verified_place($db, $placeId, $seasonId);
-    elseif ($seasonId !== 0 || llama_seasons_for_place($db,$placeId)) throw new InvalidArgumentException('Choose an operating season.');
+    elseif ($seasonId !== 0) throw new InvalidArgumentException('Choose a pricing schedule.');
     $ids = [];
     $overnight = [];
     foreach (llama_place_campsites($db, $placeId, null, true) as $site) {
