@@ -221,7 +221,7 @@ function llama_resource_cleanup_relevance(array $r,array $tags): string
         if (strtolower((string)($tags[$key]??''))==='yes') return 'Closed or inactive source';
     if (strtolower(trim((string)($tags['opening_hours']??'')))==='closed') return 'Closed or inactive source';
     // Same-object context only. A nearby zoo or school is not proof of ownership.
-    if (in_array(strtolower((string)($tags['tourism']??'')),['zoo','theme_park'],true)
+    if (llama_osm_access_venue_hold($tags) || in_array(strtolower((string)($tags['tourism']??'')),['zoo','theme_park'],true)
         || in_array(strtolower((string)($tags['amenity']??'')),['school','college','university','kindergarten'],true))
         return 'Potentially unsuitable venue';
     if (in_array(strtolower((string)($tags['highway']??'')),['path','footway','steps'],true)
@@ -341,7 +341,7 @@ function llama_resource_reconcile_batch(PDO $db,int $actor,string $region,int $a
             if ($current && (string)$current['snapshot_date']>=$sourceAt) {
                 $currentTags=json_decode((string)$current['address_tags'],true);
                 $moved=abs((float)$current['latitude']-(float)$snapshot['latitude'])>0.000001 || abs((float)$current['longitude']-(float)$snapshot['longitude'])>0.000001;
-                if (is_array($currentTags)) $tags=$currentTags;
+                if (is_array($currentTags)) $tags=array_replace($tags,$currentTags);
             }
             // Lock the Resource, then recheck the exact source identity and state.
             $lock=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
