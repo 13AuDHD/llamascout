@@ -115,6 +115,10 @@ function llama_research_pilot_question(array $field, string $scope): ?array
     $options = $type === 'tri' ? ['0'=>'No','1'=>'Yes'] : ($field['options'] ?? []);
     unset($options['unknown'], $options['__UNKNOWN__'], $options[llama_place_report_unknown_token()]);
     if ($type === 'text' && in_array($field['key'] ?? '', ['season_begins','season_ends'], true)) $type = 'month_day';
+    // Modern precise fields still retain legacy select options in the registry.
+    // Let the canonical parser validate exact entered quantities and times.
+    if (($field['precise_control'] ?? '') === 'number') $type = 'number';
+    if (($field['precise_control'] ?? '') === 'time') $type = 'time';
     if (!in_array($type, ['tri','select','number','date','month_day','multiselect','text','textarea','url','email','time','permission'], true)
         || (in_array($type,['tri','select','multiselect'],true) && !$options)) return null;
     if ($type === 'permission' && !$options) $options = ['0'=>'No','1'=>'Yes','2'=>'Permit required','3'=>'Conditional'];
