@@ -45,7 +45,7 @@ function llama_research_coverage_item(array $row,array $ctx,array $sources): ?ar
     $key=$row['key'];$carrier=llama_research_coverage_carriers()[$key]??null;
     $url=$row['source_url'];
     if (!$carrier || $row['reference']!==$carrier || count($ctx['ridb_ids']??[])!==1
-        || empty($ctx['research_coverage']) || !isset($sources[$url])
+        || empty($ctx['research_coverage']) || (is_array($ctx['research_coverage']) && !in_array($key,$ctx['research_coverage'],true)) || !isset($sources[$url])
         || !llama_research_exact_tab($url,$ctx['ridb_ids'],'ratings')) return null;
     $data=json_decode($row['value'],true);
     if (!is_array($data) || !is_string($data['average']??null) || !is_int($data['reports']??null)
@@ -58,6 +58,30 @@ function llama_research_coverage_item(array $row,array $ctx,array $sources): ?ar
         || !preg_match('/(?<![0-9])'.preg_quote((string)$data['reports'],'/').'\s+(?:reviews?|reports?|ratings?)(?![a-z])/i',$evidence)) return null;
     return ['key'=>$key,'carrier'=>$carrier,'average'=>$data['average'],'reports'=>$data['reports'],
         'score'=>$score,'source_url'=>$url,'evidence'=>$evidence];
+}
+
+/** Use the normal Site questionnaire writer. Four source-backed all-Sites
+ * proposals are enough regardless of the number of campsites. */
+function llama_research_coverage_proposal(array $item): array
+{
+    $field=llama_report_question($item['key']);
+    return ['key'=>$item['key'],'scope'=>'all_sites','label'=>$field['label'],
+        'value'=>(string)$item['score'],'answer_label'=>$item['score'].'/5',
+        'evidence'=>$item['evidence'],'source_label'=>'Recreation.gov campground average ('.$item['average'].'; '.$item['reports'].' reports)',
+        'source_url'=>$item['source_url'],'external'=>true,'campground_coverage'=>true,
+        'published_average'=>$item['average'],'published_reports'=>$item['reports'],'published_carrier'=>$item['carrier']];
+}
+
+function llama_research_coverage_proposal_valid(array $item,array $linkedIds): bool
+{
+    if (($item['scope']??'')!=='all_sites' || ($item['campground_coverage']??false)!==true
+        || ($item['external']??false)!==true || count($linkedIds)!==1
+        || !is_string($item['published_average']??null) || !is_int($item['published_reports']??null)) return false;
+    $row=['key'=>$item['key']??'','reference'=>$item['published_carrier']??'',
+        'value'=>json_encode(['average'=>$item['published_average'],'reports'=>$item['published_reports']]),
+        'source_url'=>$item['source_url']??'','evidence'=>$item['evidence']??''];
+    $validated=llama_research_coverage_item($row,['ridb_ids'=>$linkedIds,'research_coverage'=>true],[$row['source_url']=>true]);
+    return $validated!==null && (string)$validated['score']===($item['value']??null);
 }
 
 /** Convert a simple published base rate into the existing rate review schema.
