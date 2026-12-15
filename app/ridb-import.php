@@ -566,7 +566,7 @@ function llama_ridb_import_facility_facts(
             official_postal_code = COALESCE(official_postal_code, VALUES(official_postal_code)),
             official_phone = COALESCE(official_phone, VALUES(official_phone)),
             official_email = COALESCE(official_email, VALUES(official_email)),
-            reservation_url = COALESCE(NULLIF(TRIM(reservation_url), ''), VALUES(reservation_url)),
+            reservation_url = COALESCE(NULLIF(TRIM(reservation_url), \'\'), VALUES(reservation_url)),
             fee_description = COALESCE(fee_description, VALUES(fee_description)),
             source_provider = VALUES(source_provider),
             source_external_id = VALUES(source_external_id),
