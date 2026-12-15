@@ -7218,6 +7218,28 @@ $check('Admin Site saves respect actual prospective dependencies and bulk protec
     }
     admin_place_assert_answer_applicability($no, ['site_wifi_rating'], true, 'Site B');
     $assert($no['amenity_wifi'] === '0', 'Applicability must not change recorded history');
+    // G01-style day-use pavilion with real electric service. Place type
+    // is not a Site answer and may be absent from the inherited values.
+    $pavilion=['site_type_of_use'=>'DAY-USE','site_hookups_available'=>'1'];
+    $electric=['hookup_electric_service'=>'20a'];
+    foreach (['developed-campground','day-use'] as $placeType) {
+        $assert(admin_place_plan_bulk_site_answers($pavilion,[],[],$electric,true,'G01',$placeType)===$electric,
+            'Day-use Site with hookups accepts electrical service using parent Place type');
+        $effective=admin_place_site_applicability_input(array_replace($pavilion,$electric),$placeType);
+        admin_place_assert_answer_applicability($effective,array_keys($electric),false,'G01');
+        $assert(llama_place_report_question_applicable($effective,'hookup_electric_service'),
+            'Individual validation also accepts confirmed day-use electrical service');
+    }
+    $assert(admin_place_plan_bulk_site_answers(['site_type_of_use'=>'DAY-USE'],[],[],
+        $electric+['site_hookups_available'=>'1'],true,'G01','developed-campground')===$electric+['site_hookups_available'=>'1'],
+        'Same save may establish hookups and electrical service in any field order');
+    $rejected=false;
+    try {admin_place_plan_bulk_site_answers(array_replace($pavilion,['site_hookups_available'=>'0']),[],[],$electric,true,'G01','developed-campground');}
+    catch (InvalidArgumentException $e) {$rejected=str_contains($e->getMessage(),'G01');}
+    $assert($rejected,'Explicit No hookups remains a valid dependency guard');
+    $assert(admin_place_site_applicability_input(['type'=>'other'],'developed-campground')['type']==='developed-campground',
+        'Verified parent Place type takes precedence over stale inherited type');
+
 });
 
 $check('Public child projections filter stored inapplicable answers without altering history', static function () use ($assert): void {
