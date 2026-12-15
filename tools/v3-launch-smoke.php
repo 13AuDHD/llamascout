@@ -5624,6 +5624,8 @@ $check('Unified Place map editor contract', static function () use ($assert): vo
     $assert(is_string($page), 'Unable to inspect unified map editor page');
     $assert(is_string($endpoint), 'Unable to inspect map feature endpoint');
     $assert(is_string($script), 'Unable to inspect unified map editor script');
+    $assert(str_contains($page,'data-osm-boundary-controls') && str_contains($page,'data-import-osm-boundary disabled') && str_contains($page,'data-osm-boundary-availability'), 'Boundary import must be visible outside the floating map toolbar');
+    $assert(str_contains($script,'osmBoundaryButton.hidden=false') && str_contains($script,'Import will not overwrite it.'), 'Boundary import must explain saved boundary protection instead of disappearing');
 
     foreach (['place', 'site', 'resource'] as $mode) {
         $assert(

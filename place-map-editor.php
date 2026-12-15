@@ -124,7 +124,11 @@ require __DIR__ . '/partials/header.php';
     </header>
 
     <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
-        <p class="mapped-area-editor-status" data-osm-boundary-status role="status" aria-live="polite" hidden></p>
+        <div class="mapped-area-boundary-import" data-osm-boundary-controls>
+            <button type="button" class="is-primary" data-import-osm-boundary disabled>Import OSM Boundary</button>
+            <p class="mapped-area-editor-status" data-osm-boundary-availability>Loading saved boundaries…</p>
+            <p class="mapped-area-editor-status" data-osm-boundary-status role="status" aria-live="polite" hidden></p>
+        </div>
     <?php endif; ?>
     <div class="mapped-area-editor-map-card">
         <div
@@ -135,9 +139,6 @@ require __DIR__ . '/partials/header.php';
                 <button type="button" data-place-pin-edit disabled>Move Place pin</button>
                 <button type="button" data-place-pin-save hidden disabled>Save Place pin</button>
                 <button type="button" data-place-pin-cancel hidden>Cancel</button>
-            <?php endif; ?>
-            <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
-                <button type="button" data-import-osm-boundary hidden disabled>Import OSM Boundary</button>
             <?php endif; ?>
             <?php if (($place['type'] ?? '')==='dispersed-camping' && (user_is_admin($userId) || user_is_owner($userId))): ?>
                 <a class="mapped-area-editor-back" href="/place-road-editor.php?slug=<?= rawurlencode((string)$place['slug']) ?><?= $returnToAdmin?'&amp;from=admin':'' ?>">Edit dispersed camping road</a>

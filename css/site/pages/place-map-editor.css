@@ -1406,3 +1406,8 @@
 .dispersed-road-section-fields fieldset {border:1px solid var(--border);border-radius:8px;min-width:0;margin:0;padding:10px;display:grid;gap:8px;}
 .dispersed-road-section-fields fieldset label,.dispersed-road-section-fields .dispersed-road-season-choice {display:flex;align-items:center;gap:9px;}
 .dispersed-road-section-fields input[type=checkbox] {width:20px;height:20px;flex:none;padding:0;}
+
+/* Keep boundary import visible outside the floating map toolbar, including on tablets. */
+.mapped-area-boundary-import { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-block:.75rem; }
+.mapped-area-boundary-import > [data-osm-boundary-availability] { flex:1 1 15rem; margin:0; }
+.mapped-area-boundary-import > [data-osm-boundary-status]:not([hidden]) { flex:1 0 100%; margin:0; }
