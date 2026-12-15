@@ -4,7 +4,26 @@ declare(strict_types=1);
 require_once __DIR__ . '/osm-resource-import.php';
 require_once __DIR__ . '/osm-resource-pbf.php';
 
-final class LlamaOsmBrowserRetry extends RuntimeException {}
+final class LlamaOsmBrowserRetry extends RuntimeException {
+    public int $retryAfter=5;
+}
+
+/** Safe diagnostics from the state provider, without returning response
+ * bodies, network internals or an arbitrary URL to the browser. */
+function llama_osm_browser_transient_error(int $code,int $errno,string $retryAfter=''): ?LlamaOsmBrowserRetry {
+    if ($code===429) $message='State source rate limited (HTTP 429).';
+    elseif ($code>=500 && $code<=599) $message='State source server unavailable (HTTP '.$code.').';
+    elseif ($errno===28) $message='State source download timed out.';
+    elseif ($errno===6) $message='State source DNS lookup failed.';
+    elseif ($errno===7) $message='Could not connect to state source.';
+    elseif (in_array($errno,[18,52,55,56,92],true)) $message='State source connection was interrupted.';
+    elseif ($code===0 || $errno!==0) $message='State source connection failed (cURL '.$errno.').';
+    else return null;
+    $error=new LlamaOsmBrowserRetry($message);
+    $delay=ctype_digit($retryAfter)?(int)$retryAfter:($retryAfter!==''?max(0,(int)strtotime($retryAfter)-time()):0);
+    $error->retryAfter=max($code===429?30:5,min(900,$delay));
+    return $error;
+}
 
 // Browser-only limits. Keep the CLI worker's conservative 100-row batches.
 const LLAMA_OSM_BROWSER_RANGE_BYTES = 8388608;
@@ -28,7 +47,7 @@ function llama_osm_browser_range(string $region,int $offset,int $length,string $
     curl_setopt_array($curl,[
         CURLOPT_FOLLOWLOCATION=>true,CURLOPT_MAXREDIRS=>4,
         CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_REDIR_PROTOCOLS=>CURLPROTO_HTTPS,
-        CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>15,CURLOPT_RANGE=>$offset . '-' . ($offset+$length-1),
+        CURLOPT_CONNECTTIMEOUT=>8,CURLOPT_TIMEOUT=>20,CURLOPT_RANGE=>$offset . '-' . ($offset+$length-1),
         CURLOPT_HTTPHEADER=>$requestHeaders,CURLOPT_USERAGENT=>'LlamaScout-State-Importer/1.0 (+https://llamascout.com)',
         CURLOPT_HEADERFUNCTION=>static function($handle,string $line) use (&$headers): int {
             if (str_starts_with($line,'HTTP/')) $headers=[];
@@ -46,11 +65,16 @@ function llama_osm_browser_range(string $region,int $offset,int $length,string $
     ]);
     $ok=curl_exec($curl);
     $code=(int)curl_getinfo($curl,CURLINFO_RESPONSE_CODE);
+    $errno=curl_errno($curl);
     curl_close($curl);
     if ($code===200 && $validator!=='') throw new RuntimeException('The state source changed during import. Restart this state to use the new snapshot.');
     if ($code===200) throw new RuntimeException('The source did not honor a bounded download. No full-state download was attempted.');
     if ($code===404) throw new RuntimeException('State extract is unavailable at the configured source.');
-    if ($ok===false || $code===429 || $code>=500 || $code===0) throw new LlamaOsmBrowserRetry('State source temporarily unavailable; resume to retry.');
+    if ($code===416 && $validator!=='') throw new RuntimeException('The state source changed during import. Restart this state to use the new snapshot.');
+    if ($code===403) throw new RuntimeException('State source denied the download (HTTP 403). Resume later or check the server connection.');
+    $temporary=llama_osm_browser_transient_error($code,$errno,$headers['retry-after']??'');
+    if ($temporary!==null) throw $temporary;
+    if ($ok===false) throw new LlamaOsmBrowserRetry('State source download failed.');
     if ($code!==206 || !preg_match('/^bytes (\d+)-(\d+)\/(\d+)$/D',$headers['content-range'] ?? '',$m)) {
         throw new RuntimeException('The source did not return a valid partial response.');
     }

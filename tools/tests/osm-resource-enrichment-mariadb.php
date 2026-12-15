@@ -124,3 +124,13 @@ $db->exec('DELETE FROM resource_address_enrichment WHERE resource_id='.$fixtureI
 $db->exec('DELETE FROM resources WHERE id='.$fixtureId);
 $db->exec('DELETE FROM osm_nearest_services WHERE osm_id BETWEEN 987654331 AND 987654334');
 echo "PASS: Bastrop coordinate fixture, shared editor and bulk resolver, state and ZIP guards, offline storage.\n";
+
+// Historic archived publications stay in the ledger but are not enrichment work.
+$db->exec("UPDATE resources SET is_active=0 WHERE id=".$id);
+$db->exec("DELETE FROM osm_resource_enrichment_jobs WHERE region='colorado'");
+$eligible=$db->query("SELECT COUNT(*) FROM osm_resource_publications p".LLAMA_ENRICHMENT_ACTIVE_JOIN." WHERE p.osm_id=987654321 AND p.disposition='published'")->fetchColumn();
+$assert((int)$eligible===0,'Archived Resource excluded from active enrichment totals');
+$assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications WHERE osm_id=987654321 AND disposition='published'")->fetchColumn()===1,'Historical publication preserved');
+$db->exec("UPDATE resources SET is_active=1 WHERE id=".$id);
+$assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications p".LLAMA_ENRICHMENT_ACTIVE_JOIN." WHERE p.osm_id=987654321")->fetchColumn()===1,'Active exact identity eligible');
+echo "PASS: active enrichment scope preserves publication history.\n";

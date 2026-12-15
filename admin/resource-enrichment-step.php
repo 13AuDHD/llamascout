@@ -26,8 +26,8 @@ try {
     }
     enrichment_reply(['ok'=>true]+llama_enrichment_step($db,$region));
 } catch (LlamaOsmBrowserRetry $e) {
-    header('Retry-After: 5');
-    enrichment_reply(['ok'=>false,'retry'=>true,'error'=>$e->getMessage()],429);
+    header('Retry-After: '.$e->retryAfter);
+    enrichment_reply(['ok'=>false,'retry'=>true,'retry_after'=>$e->retryAfter,'error'=>$e->getMessage()],429);
 } catch (PDOException $e) {
     llama_log_caught_exception($e,'admin.resource_enrichment');
     enrichment_reply(['ok'=>false,'error'=>'Database step failed; previous batches are saved.'],500);

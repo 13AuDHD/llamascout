@@ -117,3 +117,11 @@ $db->exec("UPDATE osm_resource_import_jobs SET status='complete' WHERE region='c
 $assert(llama_osm_resource_queue($db,['colorado'])===['colorado'],'Ordinary refresh allowed after full job completes');
 $assert(llama_osm_browser_job($db,'colorado')!==null,'Ordinary refresh is browser eligible');
 echo "PASS: browser SQL queue, full-worker reservation, bounded row cursor, staged refresh, preservation of mapped areas, source-version protection.\n";
+
+$limited=llama_osm_browser_transient_error(429,0,'90');
+$assert($limited instanceof LlamaOsmBrowserRetry && $limited->retryAfter===90 && str_contains($limited->getMessage(),'429'),'Respect provider rate limit delay');
+$assert(llama_osm_browser_transient_error(503,0)->retryAfter===5,'Server errors retry');
+$assert(str_contains(llama_osm_browser_transient_error(0,28)->getMessage(),'timed out'),'Timeout diagnosed');
+$assert(str_contains(llama_osm_browser_transient_error(0,6)->getMessage(),'DNS'),'DNS failure diagnosed');
+$assert(llama_osm_browser_transient_error(206,0)===null,'Valid partial response not retried');
+echo "PASS: state source retry diagnostics.\n";

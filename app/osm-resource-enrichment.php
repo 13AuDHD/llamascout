@@ -4,6 +4,13 @@ require_once __DIR__ . '/osm-resource-browser.php';
 require_once __DIR__ . '/location-engine.php';
 require_once __DIR__ . '/osm-resource-facts.php';
 
+// Publication history remains intact; the enrichment queue only concerns
+// active standalone Resources whose exact OSM identity is still intact.
+const LLAMA_ENRICHMENT_ACTIVE_JOIN = " INNER JOIN resources r ON r.id=p.resource_id
+    AND r.is_active=1 AND r.parent_place_id IS NULL
+    AND r.source_provider='OpenStreetMap'
+    AND r.source_external_id=CONCAT(p.osm_type,'/',p.osm_id) ";
+
 function llama_enrichment_ready(PDO $db): bool {
     try {
         $db->query('SELECT source_offset FROM osm_resource_enrichment_jobs LIMIT 0');
@@ -161,7 +168,7 @@ function llama_enrichment_step(PDO $db,string $selection='',?callable $fetch=nul
     $lock=$db->prepare('SELECT GET_LOCK(?,0)'); $lock->execute([$lockName]);
     if ((int)$lock->fetchColumn()!==1) throw new LlamaOsmBrowserRetry('Another state operation is active.');
     try {
-        $query="SELECT p.region FROM osm_resource_publications p
+        $query="SELECT p.region FROM osm_resource_publications p".LLAMA_ENRICHMENT_ACTIVE_JOIN."
             LEFT JOIN osm_resource_enrichment_jobs j ON j.region=p.region
             WHERE p.disposition='published' AND (j.status IS NULL OR j.status='scanning')";
         $params=[];
@@ -173,7 +180,7 @@ function llama_enrichment_step(PDO $db,string $selection='',?callable $fetch=nul
         $stmt=$db->prepare('SELECT * FROM osm_resource_enrichment_jobs WHERE region=?'); $stmt->execute([$region]); $job=$stmt->fetch(PDO::FETCH_ASSOC);
         $offset=(int)$job['source_offset']; $total=(int)$job['source_bytes']; $validator=(string)$job['source_validator'];
         $date=$job['snapshot_date'];
-        $stmt=$db->prepare("SELECT osm_type,osm_id,resource_id,source_snapshot FROM osm_resource_publications WHERE region=? AND disposition='published'");
+        $stmt=$db->prepare("SELECT p.osm_type,p.osm_id,p.resource_id,p.source_snapshot FROM osm_resource_publications p".LLAMA_ENRICHMENT_ACTIVE_JOIN." WHERE p.region=? AND p.disposition='published'");
         $stmt->execute([$region]); $wanted=[];
         while ($row=$stmt->fetch(PDO::FETCH_ASSOC)) $wanted[$row['osm_type']][(int)$row['osm_id']]=$row;
         $range=$fetch($region,$offset,$offset===0?65536:8454148,$validator);
