@@ -120,8 +120,25 @@ function llama_osm_resource_worker_available(?array $status,?int $now=null): boo
  * Keep an active import in its existing mode. */
 function llama_osm_resource_preferred_mode(bool $fullReady,bool $workerAvailable,?array $job): string
 {
+    if (($job['status']??'')==='importing' && ($job['import_mode']??'')==='browser') return 'browser';
     if ($fullReady && (($job['import_mode']??'')==='full' || $workerAvailable)) return 'full';
     return 'browser';
+}
+
+/** Keep all resource classifiers and typed property outlines in the same
+ * downloaded extract; osmium includes referenced geometry by default. */
+function llama_osm_resource_full_filters(bool $boundaryReady): array
+{
+    return [
+            'nwr/amenity=fuel,charging_station,drinking_water,water_point,toilets,hospital,sanitary_dump_station,shower,waste_disposal,waste_transfer_station',
+            'nwr/shop=alcohol,wine,supermarket,grocery,convenience,laundry',
+            'nwr/place=city,town,village','nwr/healthcare=hospital','nwr/drinking_water=yes','nwr/fuel:propane=yes','nwr/propane=yes',
+            'nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill',
+            'nwr/drinking_water:refill=yes','nwr/landuse=landfill',
+            'wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school',
+            'wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium',
+            ...($boundaryReady?['wr/tourism=camp_site,caravan_site']:[])
+    ];
 }
 
 /** Determine the next selected-state action without advancing any other job. */
