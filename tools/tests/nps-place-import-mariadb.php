@@ -655,6 +655,39 @@ $db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES 
 $offsetPlace=(int)$db->lastInsertId();
 $putSite=$db->prepare('INSERT INTO place_campsites (place_id,is_active,site_code,site_name,latitude,longitude) VALUES (?,1,?,?,?,?)');
 foreach ($far['site_points'] as $index=>$coords) $putSite->execute([$offsetPlace,'fixture-'.$index,'Fixture Site '.$index,$coords['latitude'],$coords['longitude']]);
+
+ // Arapaho Bay is one RIDB facility, with three separately named OSM ways.
+$loopElements=[];$loopSites=[];
+foreach (['Big Rock','Moraine','Roaring Fork'] as $i=>$loopName) {
+    $loopRing=array_map(static fn($p)=>[$p[0]+$i*.025,$p[1]],$ring);
+    $loopElements[]=['type'=>'way','id'=>889010+$i,'tags'=>['tourism'=>'caravan_site','name'=>'Arapaho Bay-'.$loopName.' Loop'],'geometry'=>$geom($loopRing)];
+    foreach ($far['site_points'] as $site) $loopSites[]=['latitude'=>$site['latitude'],'longitude'=>$site['longitude']+$i*.025];
+}
+$loopTarget=array_replace($point,['name'=>'Arapaho Bay (CO)','site_points'=>$loopSites]);
+$loopMatch=llama_osm_boundary_match($loopTarget,['elements'=>$loopElements]);
+verify($loopMatch['state']==='matched' && $loopMatch['match_method']==='named_loop_group' && count($loopMatch['parts'])===3 && $loopMatch['site_matches']===9,'Three distinct loop polygons identify one RIDB Place');
+verify($loopMatch['parts'][0]['geometry']['coordinates'][0]===$ring,'Exact first loop shape retained');
+verify(llama_osm_boundary_match($loopTarget,['elements'=>[$loopElements[0]]])['state']==='manual_required','Partial single-loop result does not masquerade as entire campground');
+$overlap=$loopElements[0];$overlap['id']=889014;
+verify(llama_osm_boundary_match($loopTarget,['elements'=>array_merge($loopElements,[$overlap])])['state']==='ambiguous','Duplicate overlapping loop candidates are not guessed');
+$unrelated=$loopElements[1];$unrelated['tags']['name']='Different Campground Loop';
+$partial=llama_osm_boundary_match($loopTarget,['elements'=>[$loopElements[0],$unrelated]]);
+verify($partial['state']==='manual_required','Unrelated named polygon is not attached using proximity alone');
+$db->exec("INSERT INTO places (slug,name,type,status,latitude,longitude) VALUES ('osm-loop-fixture','Arapaho Bay (CO)','developed-campground','active',37.01,-107)");
+$loopPlace=(int)$db->lastInsertId();
+foreach ($loopSites as $index=>$coords) $putSite->execute([$loopPlace,'loop-'.$index,'Loop Site '.$index,$coords['latitude'],$coords['longitude']]);
+$loopSaved=llama_osm_boundary_import_missing($db,$loopPlace,1,static fn()=>['elements'=>$loopElements]);
+verify($loopSaved['state']==='imported' && count($loopSaved['feature_ids'])===3,'One Place receives three saved boundary records in one import');
+$loopRead=$db->prepare("SELECT label,metadata_json,ST_AsGeoJSON(geometry,7) AS geometry_json FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 ORDER BY id");
+$loopRead->execute([$loopPlace]);$loopRows=$loopRead->fetchAll(PDO::FETCH_ASSOC);
+verify(count($loopRows)===3,'All three boundaries persisted');
+foreach ($loopRows as $i=>$row) {
+    $source=json_decode($row['metadata_json'],true)['osm_source'];
+    verify($source['identity']==='way/'.(889010+$i) && !empty($source['baseline_hash']),'Every loop retains its own source identity and baseline');
+    verify(llama_osm_boundary_ring_key(json_decode($row['geometry_json'],true))===llama_osm_boundary_ring_key($loopMatch['parts'][$i]['geometry']),'Saved loop geometry remains exact');
+}
+verify(llama_osm_boundary_import_missing($db,$loopPlace,1,static fn()=>throw new LogicException('Existing boundaries must not trigger lookup'))['state']==='existing_boundary','All existing boundaries protected on repeat');
+echo "PASS: separated campground loop import and exact geometry provenance.\n";
 $offsetSaved=llama_osm_boundary_after_import($db,$offsetPlace,1,true,static function($place) use ($element,$far) {
     verify(count($place['site_points'])===3,'Actual stored Site coordinates passed to lookup');
     verify(str_contains(llama_osm_boundary_query($place),'around:3000,37.0100000,-107.0000000'),'Lookup centers on actual stored Site cluster');
