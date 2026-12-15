@@ -33,7 +33,7 @@ foreach ([
     ['utah','node',10,'potable_water','Water',37,-107],
 ] as $row) $add->execute([...$row,$date]);
 $add->execute(['colorado','node',987654335,'town','Durango',37.01,-107,$date]);
-$db->prepare("UPDATE osm_nearest_services SET address_tags=? WHERE region='colorado' AND osm_id=12")->execute([json_encode(['addr:housenumber'=>'42','addr:street'=>'Main St','addr:city'=>'Durango','addr:county'=>'La Plata County','addr:postcode'=>'81301','addr:state'=>'CO','addr:country'=>'US'])]);
+$db->prepare("UPDATE osm_nearest_services SET address_tags=? WHERE region='colorado' AND osm_id=12")->execute([json_encode(['addr:housenumber'=>'42','addr:street'=>'Main St','addr:city'=>'Durango','addr:county'=>'La Plata County','addr:postcode'=>'81301','addr:state'=>'CO','addr:country'=>'US','contact:phone'=>'555-0100','website'=>'https://example.com','opening_hours'=>'24/7'])]);
 $rows=llama_osm_publication_candidates($db,'colorado','');
 $assert(count($rows)===5,'Standalone drinking water remains reference-only, other services grouped');
 $assert(array_keys(llama_osm_publication_categories())===['dump_station','toilet','laundry','shower','propane','water_fill','bottle_refill','potable_water','public_trash'],'Approved primary service priority');
@@ -47,6 +47,11 @@ $combined=$db->query("SELECT resource_type,marker_service_type,name FROM resourc
 $assert($combined===['resource_type'=>'restroom_facility','marker_service_type'=>'toilet','name'=>'Public toilet'],'Restroom with documented water uses restroom identity');
 $full=$db->query("SELECT street_address,city,county,state_region,postal_code,country_code FROM resources WHERE source_external_id='node/12'")->fetch();
 $assert($full===['street_address'=>'42 Main St','city'=>'Durango','county'=>'La Plata County','state_region'=>'Colorado','postal_code'=>'81301','country_code'=>'US'],'Publication saves every explicit location field');
+$contact=$db->query("SELECT phone,website_url,hours_mode FROM resources WHERE source_external_id='node/12'")->fetch();
+$assert($contact===['phone'=>'555-0100','website_url'=>'https://example.com','hours_mode'=>'24_hours'],'First publication fills source contact and hours');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>['indoor'=>'yes']])!==null,'Indoor fixtures held for review');
+$assert(llama_osm_publication_context_review(['services'=>['water_fill','potable_water'],'address_tags'=>['fountain'=>'bubbler']])!==null,'Bubbler not published as fill');
+$assert(llama_osm_publication_context_review(['services'=>['bottle_refill','potable_water'],'address_tags'=>['fountain'=>'bottle_refill','indoor'=>'no']])===null,'Outdoor refill remains eligible');
 $assert(llama_osm_publication_candidates($db,'utah','')===[],'Cross-state OSM identity cannot duplicate');
 $assert(llama_osm_publication_candidates($db,'colorado','')===[],'Repeated publish cannot duplicate');
 $resource=$db->query("SELECT * FROM resources WHERE source_external_id='node/10'")->fetch(PDO::FETCH_ASSOC);
