@@ -100,6 +100,14 @@ function llama_osm_boundary_base_name(string $name): string {
     $name=preg_replace('/\s+(?:campground|camp ground|campsite|camp site|rv park|caravan park)$/u','',$name) ?? $name;
     return llama_osm_boundary_name($name);
 }
+/** RIDB appends postal state codes in parentheses to distinguish facilities
+ * nationally. Compare these as geographic qualifiers, not campground names.
+ * Never remove arbitrary parenthetical words or match conflicting states. */
+function llama_osm_boundary_state_qualifier(string $name): array {
+    if (preg_match('/\s+\((AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\)\s*$/iD',$name,$m,PREG_OFFSET_CAPTURE)===1)
+        return [trim(substr($name,0,$m[0][1])),strtoupper($m[1][0])];
+    return [$name,null];
+}
 function llama_osm_boundary_match(array $place,array $response): array {
     if (isset($response['remark']) || !is_array($response['elements'] ?? null)) return ['state'=>'unavailable'];
     $name=llama_osm_boundary_name((string)$place['name']);
@@ -110,11 +118,17 @@ function llama_osm_boundary_match(array $place,array $response): array {
     foreach ($response['elements'] as $element) {
         $tags=$element['tags'] ?? [];
         if (!in_array($tags['tourism'] ?? '',['camp_site','caravan_site'],true)) continue;
-        $named=false;
+        $named=false;$qualified=false;
+        [$placeStem,$placeState]=llama_osm_boundary_state_qualifier((string)$place['name']);
         foreach (['name','official_name','alt_name'] as $key) foreach (explode(';',(string)($tags[$key] ?? '')) as $alias) {
             if (llama_osm_boundary_name($alias)===$name || (mb_strlen($base)>=4 && llama_osm_boundary_base_name($alias)===$base)) $named=true;
+            [$aliasStem,$aliasState]=llama_osm_boundary_state_qualifier($alias);
+            if (($placeState!==null || $aliasState!==null) && !($placeState!==null && $aliasState!==null && $placeState!==$aliasState)) {
+                $stem=llama_osm_boundary_base_name($placeStem);
+                if (mb_strlen($stem)>=4 && $stem===llama_osm_boundary_base_name($aliasStem)) $qualified=true;
+            }
         }
-        if (!$named) continue;
+        if (!$named && !$qualified) continue;
         ++$namedCandidates;
         $id=(string)($element['id'] ?? '');$type=$element['type'] ?? '';
         if (!in_array($type,['way','relation'],true)||!preg_match('/^[1-9][0-9]{0,19}$/D',$id)) continue;
@@ -128,8 +142,11 @@ function llama_osm_boundary_match(array $place,array $response): array {
         // when present, takes precedence. Without sites, a unique named
         // polygon returned by the geographically bounded lookup is sufficient.
         if ($sites && $inside<=count($sites)/2) {++$siteConflicts;continue;}
+        // A relaxed state-suffix match still requires geographic evidence.
+        if (!$named && !$sites && (!llama_resource_coordinates_valid($place['latitude']??null,$place['longitude']??null)
+            || !llama_research_resource_strict_interior($ring,(float)$place['latitude'],(float)$place['longitude']))) {++$siteConflicts;continue;}
         $matching[$identity]=['state'=>'matched','identity'=>$identity,'geometry'=>llama_place_map_feature_validate_polygon(['type'=>'Polygon','coordinates'=>[$ring]]),
-            'site_matches'=>$inside,'site_count'=>count($sites),'catalog_snapshot_date'=>$element['catalog_snapshot_date']??null,
+            'match_method'=>$named?'name':'state_qualified_name','site_matches'=>$inside,'site_count'=>count($sites),'catalog_snapshot_date'=>$element['catalog_snapshot_date']??null,
             'source_record'=>llama_osm_boundary_source_record($element,['type'=>'Polygon','coordinates'=>[$ring]])];
     }
     if (count($matching)>1) return ['state'=>'ambiguous','reason'=>'multiple_matches'];
