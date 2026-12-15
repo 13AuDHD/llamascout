@@ -135,7 +135,9 @@ function llama_research_prefer_base_rates(array $candidates): array
             $items[$key][$amount]=$item;
         }
     }
-    return array_merge(...array_values($items));
+    $out=[];
+    foreach ($items as $group) foreach ($group as $item) $out[]=$item;
+    return $out;
 }
 
 /** Save a derived, zero-additional-cost rate review run before applying any
