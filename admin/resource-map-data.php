@@ -366,7 +366,7 @@ require __DIR__ . '/_header.php';
         <?php elseif (!$publishedPropertySnapshot): ?>
             <p>Complete a state import with property checks. Browser imports now identify mapped properties before publication.</p>
         <?php elseif (!$publishedPropertyGroups): ?>
-            <p>No active published fixtures with institutional property context in this completed snapshot. A new full import may be needed for older snapshots.</p>
+            <p>No active published fixtures with institutional property context in this completed snapshot. Run Reconcile to identify properties in older saved records.</p>
         <?php else: ?>
             <div class="admin-table-wrap"><table class="admin-table">
                 <thead><tr><th>Property</th><th>Published fixtures</th><th>Action</th></tr></thead>
