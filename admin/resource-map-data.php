@@ -51,7 +51,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
             if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
             $current=$inventory[$region]['job']??null;
             $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!=='full';
-            $queued=llama_osm_resource_queue($db,[$region],$upgrade,true,(int)$adminUser['id']);
+            $queued=llama_osm_resource_queue($db,[$region],false,true,(int)$adminUser['id'],false,$upgrade);
             $notice=$queued?'Full state import queued for the server worker.':'Existing active job retained.';
             $autoRun=true;
         } elseif ($action === 'preview_publication') {
@@ -84,7 +84,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
         $current=$inventory[$region]['job']??null;
         $mode=llama_osm_resource_preferred_mode($fullQueueReady,$fullWorkerAvailable,$current);
         $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!==$mode;
-        $queued=llama_osm_resource_queue($db,[$region],$action==='restart'||$upgrade,$mode==='full',(int)$adminUser['id'],$mode==='browser');
+        $queued=llama_osm_resource_queue($db,[$region],$action==='restart',$mode==='full',(int)$adminUser['id'],$mode==='browser',$upgrade);
         $autoRun=true;
         $notice=$queued?($mode==='full'?'Full state import queued. Existing snapshots remain available during refresh.':'Browser point import queued. Existing snapshots remain available during refresh.')
             :'Existing active job retained. Continuing the selected state.';
