@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/osm-resource-access.php';
 require_once __DIR__.'/resources.php';
 require_once __DIR__.'/resource-experience.php';
 
@@ -139,7 +140,7 @@ function llama_osm_facts_apply(PDO $db,int $id,array $tags): array {
         }
         if ($new!==$old) $db->prepare('UPDATE resources SET experience_json=? WHERE id=?')->execute([json_encode($new,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),$id]);
     }
-    if (array_key_exists('access_policy',$r) && in_array($r['access_policy'],['','unknown',null],true) && in_array($tags['access'] ?? '',['yes','permissive'],true) && empty($tags['access:conditional'])) {
+    if (array_key_exists('access_policy',$r) && in_array($r['access_policy'],['','unknown',null],true) && in_array($tags['access'] ?? '',['yes','permissive'],true) && empty($tags['access:conditional']) && !llama_osm_access_venue_hold($tags)) {
         $db->prepare("UPDATE resources SET access_policy='public' WHERE id=?")->execute([$id]);$applied[]='access_policy';
     }
     foreach ($services as $service) {
