@@ -285,7 +285,7 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </details>
 <?php if ($ready): ?>
-<details class="admin-panel" id="resource-publication" <?= $notice!=='' && in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review','archive_published_property','preview_published_property'],true)?'open':'' ?>>
+<details class="admin-panel" id="resource-publication" <?= in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review','archive_published_property','preview_published_property'],true)?'open':'' ?>>
     <summary>Resource publication and review</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap</p><h2>Resource Publication</h2></div></header>
     <?php if (!$publicationReady): ?>
