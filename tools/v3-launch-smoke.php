@@ -7683,6 +7683,45 @@ $check('Research Scout targets actual missing fields and preserves cached and bo
         'Save free data before paid research; save findings before applying them');
 });
 
+
+$check('Research Scout extracts explicit universal Site facts without buying individual Site searches', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-enrichment.php';
+    $all='Each site is equipped with a picnic table, campfire ring and tent pad.';
+    $none='No RV water connections or utility hookups are available.';
+    $stay='You may stay up to 7 nights during a visit at this campground.';
+    $assert(llama_research_universal_values($all)===['amenity_picnic_table'=>'1','amenity_fire_ring'=>'1','tent_pad'=>'1'],'All three explicit universal amenities must be extracted');
+    $assert(llama_research_universal_values($none)['hookup_water']==='0','No utility hookups is an explicit negative');
+    foreach (['Site 001 has a picnic table.','Most sites have picnic tables.','All sites except 001 have picnic tables.','Each site has no picnic table.','Each site has picnic tables except in Big Rock Loop.'] as $bad) {
+        $assert(!llama_research_universal_values($bad),'Individual or qualified evidence must never become universal');
+    }
+    $siteFields=[];
+    foreach (['amenity_picnic_table','amenity_fire_ring','tent_pad'] as $key) $siteFields[$key]=llama_research_pilot_question(llama_report_question($key),'site');
+    $placeFields=[];
+    foreach (['overnight_camping_allowed','stay_limit_days'] as $key) $placeFields[$key]=llama_research_pilot_question(llama_report_question($key),'place');
+    $ctx=['name'=>'Arapaho Bay','locality'=>'Colorado','place_fields'=>$placeFields,'site_fields'=>$siteFields,'targets'=>[],
+        'ridb_ids'=>['231860'],'cached_sources'=>[['label'=>'Cached RIDB facility description (facility #231860)','text'=>$all.' '.$stay]]];
+    $rows=llama_research_broad_cached_rows($ctx);
+    $assert(count($rows)===5,'One literal facility passage yields three shared Site and two Place facts');
+    $result=llama_research_broad_validate($ctx,['proposals'=>$rows],[]);
+    $assert(count($result['proposals'])===5,'All exact supported facts survive canonical validation');
+    $site=array_values(array_filter($result['proposals'],static fn(array $p):bool=>$p['scope']==='all_sites'));
+    $assert(count($site)===3 && count(llama_research_review_proposals($result))===5,'Shared findings are stored once, not once per Site');
+    $binding=['linked'=>['231860'],'pages'=>[],'fire_pages'=>[],'models'=>[]];
+    $assert(llama_research_enrichment_eligible($site[0],$binding),'Cached explicit universal fact can auto-save');
+    $url='https://www.recreation.gov/camping/campgrounds/231860';
+    $web=array_replace($rows[0],['source_url'=>$url]);
+    $webResult=llama_research_broad_validate($ctx,['proposals'=>[$web]],[$url]);
+    $assert(count($webResult['proposals'])===1 && llama_research_enrichment_eligible($webResult['proposals'][0],$binding),'Exact linked official campground evidence can auto-save');
+    $assert(!llama_research_enrichment_eligible(array_replace($webResult['proposals'][0],['source_url'=>'https://www.recreation.gov/camping/campgrounds/231861']),$binding),'Unrelated facility is not automatically applied');
+    $assert(!llama_research_broad_cached_rows(array_replace($ctx,['ridb_ids'=>['231860','231861']])),'Multi-facility Places cannot receive global Site defaults from one record');
+    $assert(!llama_research_broad_cached_rows(array_replace($ctx,['cached_sources'=>[['label'=>'Existing Place description','text'=>$all.' '.$stay]]])),'Manually edited description does not count as verified imported evidence');
+    $bad=array_replace($web,['evidence'=>'Site 001 has a picnic table.']);
+    $assert(!llama_research_broad_validate($ctx,['proposals'=>[$bad]],[$url])['proposals'],'Single-Site evidence cannot be promoted to all Sites');
+    $payload=llama_research_broad_payload($ctx);
+    $input=json_decode($payload['input'],true);
+    $assert(count($input['universal_site_questions'])===3 && str_contains($payload['instructions'],'Maximum Consecutive Stay'),'Prompt includes exact universal inventory and reservation rules tab');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');

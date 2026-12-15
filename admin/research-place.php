@@ -122,6 +122,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                     $stage = 'building remaining research inventory';
                     $context=llama_research_pilot_context($db,$placeId,$refresh);
                     $context=llama_research_broad_context($db,$context);
+                    $stage = 'saving free cached facility facts';
+                    $facilityApplied=llama_research_enrichment_cached_facility($db,$placeId,(int)$adminUser['id'],$context);
+                    $cachedApplied+=$facilityApplied;
+                    if ($facilityApplied) {
+                        $context=llama_research_pilot_context($db,$placeId,$refresh);
+                        $context=llama_research_broad_context($db,$context);
+                    }
                 }
                 $stage = 'creating saved research run';
                 $runId = llama_research_run_start($db,$placeId,(int)$adminUser['id'],$web ? 'web':'local',$context);
@@ -134,7 +141,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
                         try {
                             $applied=llama_research_enrichment_apply($db,$placeId,(int)$adminUser['id'],$runId);
                             $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],
-                                'notice'=>$cachedApplied.' free cached Site answers and '.$applied.' research answers automatically saved. Other supported findings are available for review.'];
+                                'notice'=>$cachedApplied.' free cached findings and '.$applied.' research answers automatically saved. Other supported findings are available for review.'];
                         } catch (Throwable $e) {
                             llama_log_caught_exception($e,'research.automatic_application');
                             $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],
