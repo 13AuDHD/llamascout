@@ -197,10 +197,12 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
     // general rate during a Closed season.
     $rateConflict = false;
     $ratesBySeason = [];
+    $overridesBySeason = [];
     foreach ($seasons as $season) {
         $seasonId = (int) $season['id'];
         $topScore = -1;
         $bestRates = [];
+        $bestPeriods = [];
         foreach ($document['rows'] as $row) {
             if (($row['unit'] ?? 'night') !== $unit) continue;
             $score = llama_pricing_match($row['match'] ?? [], $context);
@@ -244,8 +246,10 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
             if ($rank > $topScore) {
                 $topScore = $rank;
                 $bestRates = [$base];
+                $bestPeriods = [$period];
             } elseif ($rank === $topScore) {
                 $bestRates[] = $base;
+                $bestPeriods[] = $period;
             }
             if (!empty($row['needs_review']) && $rank >= $topScore) {
                 $rateConflict = true;
@@ -256,8 +260,9 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
         }
         $ratesBySeason[(string) $seasonId] = count($bestRates) === 1
             ? $bestRates[0] : ['weekday' => null, 'weekend' => null, 'holiday' => null];
+        if (count($bestRates)===1 && $bestPeriods[0]!==null) $overridesBySeason[(string)$seasonId]=$bestPeriods[0];
     }
-    return [$ratesBySeason, $rateConflict];
+    return [$ratesBySeason, $rateConflict, $overridesBySeason];
 }
 
 /** Listing is a reversible inventory change, not a seasonal closure.
@@ -1747,26 +1752,41 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
             $parentType=(string)$parentStmt->fetchColumn();
             $sites=array_map(static fn($s)=>array_replace($s,['place_type'=>$parentType]),$sites);
             $contexts=llama_pricing_effective_site_contexts($db,$placeId,$sites,$previous);
-            $seasons=$seasonId===0?[['id'=>0]]:llama_seasons_for_place($db,$placeId);
+            $seasons=llama_seasons_for_place($db,$placeId);
+            if ($seasonId===0) array_unshift($seasons,['id'=>0]);
             $byId=array_column($sites,null,'id');
             foreach ($ids as $id) {
                 $site=$byId[$id]??null;
                 if (!$site || llama_pricing_site_unit($site)==='day') throw new InvalidArgumentException('Selected Site is no longer eligible.');
                 if ($nightly) {
-                    [$ratesBySeason,$conflict]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),'night',$seasons);
+                    [$ratesBySeason,$conflict,$overrides]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),'night',$seasons);
                     if ($conflict) throw new InvalidArgumentException('A selected Site has conflicting rates. Resolve those rates before bulk editing.');
                     $rates = admin_cpr_bulk_nightly_rates(
                         $ratesBySeason[(string) $seasonId] ?? [], $nightly);
-                    $doc = admin_cpr_merge_rates($doc, $id, $site,
-                        [['season_id'=>$seasonId,'rates'=>$rates]],true);
+                    $edits=[['season_id'=>$seasonId,'rates'=>$rates]];
+                    // A more specific base row must not mask existing category-level
+                    // seasonal overrides. Copy only explicit effective periods, not
+                    // inherited base values, so other seasons still inherit the new base.
+                    if ($seasonId===0) foreach ($overrides as $sid=>$period) $edits[]=['season_id'=>(int)$sid,'rates'=>[
+                        'weekday'=>$period['price']??null,'weekend'=>$period['weekend_price']??null,'holiday'=>$period['holiday_price']??null]];
+                    $doc = admin_cpr_merge_rates($doc, $id, $site,$edits,true);
                 }
                 if (array_key_exists('vehicle', $patch)) {
                     $match = ['category'=>'','layout'=>'','hookups'=>'','raw_type'=>'',
                         'legacy_category'=>'','legacy_site'=>'','loop'=>'','site_ids'=>[$id],
                         'feature_ids'=>[],'area_ids'=>[],'site_selection'=>true];
+                    $vehicleEdits=[['season_id'=>$seasonId,'vehicle'=>$patch['vehicle']]];
+                    if ($seasonId===0) {
+                        [, $vehicleConflict,$vehicleOverrides]=admin_cpr_resolve_season_rates($previous,llama_pricing_site_context($contexts[$id]??$site),'vehicle_night',$seasons);
+                        if ($vehicleConflict) throw new InvalidArgumentException('A selected Site has conflicting extra vehicle fees.');
+                        foreach ($vehicleOverrides as $sid=>$period) {
+                            if (($period['weekend_price']??null)!==null || ($period['holiday_price']??null)!==null) throw new InvalidArgumentException('A selected Site has detailed seasonal vehicle fees; edit its existing rate schedule instead.');
+                            $vehicleEdits[]=['season_id'=>(int)$sid,'vehicle'=>$period['price']??null];
+                        }
+                    }
                     $doc = admin_cpr_merge_vehicle($doc, 'cpr-vehicle-site-' . $id, $match,
                         trim((string) ($site['site_name'] ?? '')) ?: 'Site #' . $id,
-                        [['season_id'=>$seasonId,'vehicle'=>$patch['vehicle']]],true);
+                        $vehicleEdits,true);
                 }
             }
             $doc=admin_cpr_compact_site_rates($doc);
