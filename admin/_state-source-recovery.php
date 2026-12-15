@@ -1,17 +1,17 @@
 <?php
 require_once dirname(__DIR__).'/app/osm-resource-enrichment.php';
 $sourceEnrichmentReady=llama_enrichment_ready($db);
-$sourceEnrichmentRows=[]; $sourceEnrichmentAll=0;
+$sourceEnrichmentRows=[];
 if ($sourceEnrichmentReady) {
-    $sourceEnrichmentAll=0;
-    $sourceEnrichmentRows=$db->query("SELECT p.region,COUNT(*) AS total,COUNT(f.osm_id) AS found,
+    $sourceEnrichmentQuery=$db->prepare("SELECT p.region,COUNT(*) AS total,COUNT(f.osm_id) AS found,
         SUM(CASE WHEN JSON_LENGTH(f.applied_fields)>0 THEN 1 ELSE 0 END) AS enriched,
         SUM(CASE WHEN f.review_reason IS NOT NULL THEN 1 ELSE 0 END) AS review,
         MAX(j.status) AS status,MAX(j.source_offset) AS source_offset,MAX(j.source_bytes) AS source_bytes
         FROM osm_resource_publications p".LLAMA_ENRICHMENT_ACTIVE_JOIN." LEFT JOIN osm_resource_enrichment_facts f ON f.osm_type=p.osm_type AND f.osm_id=p.osm_id
         LEFT JOIN osm_resource_enrichment_jobs j ON j.region=p.region
-        WHERE p.disposition='published' GROUP BY p.region ORDER BY p.region")->fetchAll(PDO::FETCH_ASSOC);
-    $sourceEnrichmentRows=array_values(array_filter($sourceEnrichmentRows,static fn($row)=>$row['region']===$region));
+        WHERE p.disposition='published' AND p.region=? GROUP BY p.region");
+    $sourceEnrichmentQuery->execute([$region]);
+    $sourceEnrichmentRows=$sourceEnrichmentQuery->fetchAll(PDO::FETCH_ASSOC);
 }
 ?>
 <details class="admin-panel" id="state-source-recovery"><summary>Recover missing source tags (legacy imports)</summary>
