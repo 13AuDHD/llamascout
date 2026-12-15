@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
 require_once dirname(__DIR__) . '/app/osm-resource-publication.php';
+require_once dirname(__DIR__) . '/app/osm-resource-processing.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
 require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
 require_once dirname(__DIR__) . '/app/osm-place-boundary.php';
@@ -122,6 +123,8 @@ if ($ready) {
 $stateSnapshot=$inventory[$region]['snapshot'] ?? null;
 $stateJob=$inventory[$region]['job'] ?? null;
 $stateBoundary=$catalogInventory[$region] ?? null;
+$processingReady=$browserReady && llama_osm_processing_ready($db);
+$processing=$processingReady?llama_osm_processing_status($db,$region):null;
 $sourceCount=null;
 $publicationCounts=['published'=>null,'review'=>null,'archived'=>null];
 if ($ready) {
@@ -179,7 +182,7 @@ require __DIR__ . '/_header.php';
             </div>
         </form>
         <?php $metrics=['Source records'=>$sourceCount,'Published Resources'=>$publicationCounts['published'],
-            'Reconciled'=>null,'Updated'=>null,'Archived'=>$publicationCounts['archived'],'Deleted'=>null,
+            'Reconciled'=>$processing['reconciled']??null,'Updated'=>$processing['updated_resources']??null,'Archived'=>$publicationCounts['archived'],'Deleted'=>null,
             'Held for review'=>$publicationCounts['review'],'Campground boundaries'=>$stateBoundary['feature_count']??null]; ?>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:1rem 0;border-block:1px solid var(--admin-border, #8885)">
             <?php foreach ($metrics as $label=>$value): ?>
@@ -192,8 +195,10 @@ require __DIR__ . '/_header.php';
             Campground boundary snapshot: <strong><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
         <?php if (!$browserReady): ?><p role="alert">Run <code>20261127_osm_browser_import.sql</code> to enable browser imports.</p>
         <?php else: ?>
-            <div data-osm-import-controls data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
-                <p role="status" aria-live="polite" data-osm-status><?= $e($stateJob['message']??'Ready to import or refresh this state.') ?></p>
+            <div data-osm-import-controls data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
+                <?php if (!$processingReady): ?><p>Run <code>20261214_osm_state_processing.sql</code> and the existing enrichment migrations to enable automatic processing. Point downloads still work.</p><?php endif; ?>
+                <p>Import and Refresh download the state, then fill blank fields and publish eligible sources in saved batches. Resume also continues processing a completed download.</p>
+                <p role="status" aria-live="polite" data-osm-status><?= $e($processing?'Processing: '.$processing['phase'].' · '.$processing['reconciled'].' matched · '.$processing['updated_resources'].' updated · '.$processing['published'].' published · '.$processing['held'].' held':($stateJob['message']??'Ready to import or refresh this state.')) ?></p>
                 <progress style="width:100%" data-osm-progress max="100" value="<?= ($stateJob['status']??'')==='complete'?100:0 ?>" aria-label="Current state scan progress"></progress>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
                     <button type="button" class="admin-button is-primary" data-osm-resume>Resume</button>
@@ -385,7 +390,7 @@ require __DIR__ . '/_header.php';
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </details>
 <?php endif; ?>
-<script src="/js/admin-osm-resource-import.js?v=20261214-state" defer></script>
+<script src="/js/admin-osm-resource-import.js?v=20261214-process" defer></script>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-review" defer></script>
 <?php endif; ?>
