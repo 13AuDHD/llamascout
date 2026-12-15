@@ -4,6 +4,7 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
 require_once dirname(__DIR__) . '/app/osm-resource-publication.php';
 require_once dirname(__DIR__) . '/app/osm-resource-processing.php';
+require_once dirname(__DIR__) . '/app/osm-published-property-cleanup.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
 require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
 require_once dirname(__DIR__) . '/app/osm-place-boundary.php';
@@ -33,6 +34,9 @@ if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicati
 $notice = '';
 $error = '';
 $inventory = $ready ? llama_osm_resource_inventory($db) : [];
+$publishedPropertyReady=$publicationReady && llama_osm_published_property_ready($db);
+$publishedPropertyPreview=null;
+$previewProperty='';
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
@@ -51,6 +55,15 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             // No auto-run: a web request cannot start the full extractor.
         } elseif ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
+        } elseif ($action === 'preview_published_property' || $action === 'archive_published_property') {
+            if (!$publishedPropertyReady) throw new RuntimeException('Resource cleanup protection tables are unavailable.');
+            $previewProperty=(string)($_POST['property_id']??'');
+            if ($action==='archive_published_property') {
+                $count=llama_osm_published_property_archive($db,$region,$previewProperty,(string)($_POST['preview_token']??''),(int)($adminUser['id']??0));
+                $notice=number_format($count).' published Resources archived. Protected records were left active.';
+            } else {
+                $publishedPropertyPreview=llama_osm_published_property_preview($db,$region,$previewProperty);
+            }
         } elseif ($action === 'archive_property_review') {
             if (!$reviewReady) throw new RuntimeException('Run 20261213_osm_review_archive.sql first.');
             $total=llama_osm_property_review_archive($db,$region,(string)($_POST['property_id']??''),(int)($_POST['expected_count']??0),(int)($adminUser['id']??0));
@@ -148,6 +161,8 @@ $publicationRows = $publicationReady
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
 $reviewRows = [];
 $propertyGroups=$publicationReady?llama_osm_property_review_groups($db,$region):[];
+$publishedPropertySnapshot=$publishedPropertyReady?llama_osm_published_property_snapshot($db,$region):null;
+$publishedPropertyGroups=$publishedPropertySnapshot?llama_osm_published_property_groups($db,$region):[];
 $reviewPage=max(1,min(100000,(int)($_POST['review_page'] ?? $_GET['review_page'] ?? 1)));
 $reviewTotal=0;
 if ($publicationReady) {
@@ -270,7 +285,7 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </details>
 <?php if ($ready): ?>
-<details class="admin-panel" id="resource-publication" <?= $notice!=='' && in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review'],true)?'open':'' ?>>
+<details class="admin-panel" id="resource-publication" <?= in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review','archive_published_property','preview_published_property'],true)?'open':'' ?>>
     <summary>Resource publication and review</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap</p><h2>Resource Publication</h2></div></header>
     <?php if (!$publicationReady): ?>
@@ -321,7 +336,51 @@ require __DIR__ . '/_header.php';
                 <p role="status" aria-live="polite" data-publication-status></p>
             </div>
         <?php endif; ?>
-        <h3 id="resource-cleanup">Imported water and trash cleanup</h3>
+        <h3 id="resource-cleanup">Resource cleanup</h3>
+        <h4 id="published-property-cleanup">Published Resources by property</h4>
+        <p>Preview mapped campuses, malls and other institutional properties before archiving any existing Resources. Only untouched, unverified fixtures without recorded details or contributions qualify.</p>
+        <?php if (!$publishedPropertyReady): ?>
+            <p>Resource cleanup protection tables are unavailable.</p>
+        <?php elseif (!$publishedPropertySnapshot): ?>
+            <p>Complete a full state import to obtain mapped property context. Point-only imports cannot provide it.</p>
+        <?php elseif (!$publishedPropertyGroups): ?>
+            <p>No active published fixtures with institutional property context in this completed snapshot. A new full import may be needed for older snapshots.</p>
+        <?php else: ?>
+            <div class="admin-table-wrap"><table class="admin-table">
+                <thead><tr><th>Property</th><th>Published fixtures</th><th>Action</th></tr></thead>
+                <tbody><?php foreach ($publishedPropertyGroups as $group): ?>
+                    <tr>
+                        <td><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/<?= $e($group['property_id']) ?>"><?= $e($group['property_name']?:ucfirst((string)$group['property_kind']).' '.$group['property_id']) ?></a><br><small><?= $e(ucfirst((string)$group['property_kind'])) ?></small></td>
+                        <td><?= number_format((int)$group['total']) ?></td>
+                        <td><form method="post" action="<?= $e($stateUrl) ?>#published-property-preview">
+                            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="property_id" value="<?= $e($group['property_id']) ?>">
+                            <button class="admin-button" name="action" value="preview_published_property">Preview cleanup</button>
+                        </form></td>
+                    </tr>
+                <?php endforeach; ?></tbody>
+            </table></div>
+        <?php endif; ?>
+        <div id="published-property-preview">
+        <?php if ($publishedPropertyPreview!==null):
+            $eligibleCount=count($publishedPropertyPreview['eligible']); ?>
+            <h4>Cleanup preview: <?= $e($previewProperty) ?></h4>
+            <p><strong><?= number_format($eligibleCount) ?> eligible to archive</strong> · <?= number_format(count($publishedPropertyPreview['rows'])-$eligibleCount) ?> protected. Nothing has been changed.</p>
+            <div class="admin-table-wrap"><table class="admin-table">
+                <thead><tr><th>Resource</th><th>Proposed action</th></tr></thead>
+                <tbody><?php foreach ($publishedPropertyPreview['rows'] as $row): ?>
+                    <tr><td><a href="/resources.php?id=<?= (int)$row['id'] ?>"><?= $e($row['name']) ?></a></td><td><?= $row['reason']===''?'Archive':$e('Preserve: '.$row['reason']) ?></td></tr>
+                <?php endforeach; ?></tbody>
+            </table></div>
+            <?php if ($eligibleCount): ?><form method="post" action="<?= $e($stateUrl) ?>#published-property-cleanup" data-published-property-archive>
+                <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="property_id" value="<?= $e($previewProperty) ?>">
+                <input type="hidden" name="preview_token" value="<?= $e($publishedPropertyPreview['token']) ?>">
+                <button class="admin-button is-muted" name="action" value="archive_published_property">Archive <?= number_format($eligibleCount) ?> eligible Resources</button>
+            </form><?php endif; ?>
+        <?php endif; ?>
+        </div>
+        <h4>Imported water and trash cleanup</h4>
         <div data-osm-cleanup data-csrf="<?= $e(moderation_csrf_token()) ?>">
             <select data-cleanup-region hidden style="display:none" aria-hidden="true" tabindex="-1"><option value="<?= $e($region) ?>"><?= $e($states[$region]) ?></option></select>
             <label><input type="checkbox" data-cleanup-missing> Also archive untouched Resources missing from the refreshed source</label>
@@ -422,6 +481,6 @@ require __DIR__ . '/_header.php';
 <?php endif; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261214-process" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261214-property-review" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261214-published-property" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>

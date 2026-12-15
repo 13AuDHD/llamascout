@@ -238,3 +238,9 @@ for (const form of document.querySelectorAll('[data-property-archive]')) {
         if (!window.confirm('Archive '+count.toLocaleString()+' unpublished fixtures in this property group? Existing Resources will not change.')) event.preventDefault();
     });
 }
+
+for (const form of document.querySelectorAll('[data-published-property-archive]')) {
+    form.addEventListener('submit', event => {
+        if (!window.confirm('Archive the eligible published Resources in this preview? Protected Resources will remain active.')) event.preventDefault();
+    });
+}
