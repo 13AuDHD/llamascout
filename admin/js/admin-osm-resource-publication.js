@@ -93,19 +93,16 @@
         reviewSummary.textContent=total.toLocaleString()+' preserved Resources'+(total>shown?' (first '+shown+' shown)':'');
         reviewReasons.textContent=[...reasons].sort((a,b)=>b[1]-a[1]).map(([reason,count])=>count.toLocaleString()+' '+reason).join(' · ');
     }
-    const refresh=root.querySelector('[data-cleanup-refresh]');
     const preview=root.querySelector('[data-cleanup-preview]');
     const apply=root.querySelector('[data-cleanup-apply]');
     const pause=root.querySelector('[data-cleanup-pause]');
     const status=root.querySelector('[data-cleanup-status]');
-    let running=false,pending=false,timer=null,ready=false,mode='',cursor=0,batch='',scope='',state=null,retries=0;
+    let running=false,pending=false,timer=null,ready=false,mode='',cursor=0,batch='',scope='',state=null;
     let totals={archived:0,reclassified:0,kept:0,preserved:0};
     function controls() {
         const busy=running||pending;
         region.disabled=busy;
         missing.disabled=busy;
-        refresh.disabled=busy||!state||state.ready||state.local;
-        refresh.textContent=state&&['queued','importing'].includes(state.status)?'Resume '+region.options[region.selectedIndex].text:'Refresh '+region.options[region.selectedIndex].text;
         preview.disabled=busy||!state?.ready;
         apply.disabled=busy||!ready||!state?.ready||scope!==region.value;
         pause.disabled=!running;
@@ -156,18 +153,6 @@
         pending=true;
         controls();
         try {
-            if (mode==='refresh') {
-                state=await request('refresh_step');
-                retries=0;
-                if (state.ready||!['queued','importing'].includes(state.status)||state.local) {
-                    stop(stateMessage(state));
-                    return;
-                }
-                if (!running) { stop('Paused. '+stateMessage(state)); return; }
-                status.textContent=stateMessage(state);
-                timer=setTimeout(step,1250);
-                return;
-            }
             const data=await request(mode,{cursor:String(cursor),batch,archive_missing:missing.checked?'1':'0'});
             batch=data.batch;
             cursor=Number(data.cursor);
@@ -182,31 +167,9 @@
             status.textContent=(mode==='preview'?'Preview: ':'Cleanup: ')+summary();
             timer=setTimeout(step,1000);
         } catch (error) {
-            if (mode==='refresh'&&error.retry&&running&&retries<4) {
-                retries++;
-                status.textContent=error.message;
-                timer=setTimeout(step,5000*retries);
-                return;
-            }
             ready=false;
             try { state=await request('status'); } catch (_) { state=null; }
             stop(error.message+(mode==='apply'?' Earlier committed changes are saved.':''));
-        } finally { pending=false;controls(); }
-    }
-    async function startRefresh() {
-        if (running||pending||!state||state.ready||state.local) return;
-        mode='refresh';ready=false;scope=region.value;retries=0;running=true;pending=true;
-        controls();
-        try {
-            state=await request('refresh');
-            status.textContent=stateMessage(state);
-            if (!running||state.ready||!['queued','importing'].includes(state.status)||state.local) {
-                stop(stateMessage(state));
-                return;
-            }
-            timer=setTimeout(step,1250);
-        } catch (error) {
-            stop(error.message);
         } finally { pending=false;controls(); }
     }
     function start(nextMode) {
@@ -224,11 +187,13 @@
     }
     region.addEventListener('change',checkStatus);
     missing.addEventListener('change',()=>{ ready=false;batch='';resetReview();status.textContent='Preview cleanup with the selected option.';controls(); });
-    refresh.addEventListener('click',startRefresh);
     preview.addEventListener('click',()=>start('preview'));
     apply.addEventListener('click',()=>start('apply'));
-    pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+(mode==='refresh'?'Resume the state refresh.':summary()));});
-    checkStatus();
+    pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+summary());});
+    const panel=root.closest('details');
+    if (!panel || panel.open) checkStatus();
+    else panel.addEventListener('toggle',()=>{if(panel.open&&!running&&!pending)checkStatus();});
+    window.addEventListener('osm-state-complete',()=>{if((!panel||panel.open)&&!running&&!pending)checkStatus();});
 })();
 
 // An intentional group decision, not a side effect of opening the review page.
