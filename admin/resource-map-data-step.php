@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/osm-resource-browser.php';
 require_once dirname(__DIR__) . '/app/osm-state-statistics.php';
+require_once dirname(__DIR__) . '/app/osm-property-lookup.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: private, no-store');
@@ -28,6 +29,9 @@ try {
         }
         admin_osm_step_reply(['ok'=>true,'metrics'=>llama_osm_state_metrics($db,$region,$snapshot,null,null,$boundary??[]),
             'snapshot_date'=>$snapshot['snapshot_date'],'boundary_date'=>$boundary['snapshot_date']??null]);
+    }
+    if (($_POST['phase']??'')==='property') {
+        admin_osm_step_reply(['ok'=>true]+llama_osm_property_lookup_step($db,$region));
     }
     if (($_POST['phase']??'')==='process') {
         admin_osm_step_reply(['ok'=>true]+llama_osm_processing_step($db,$region,(int)($admin['id']??0)));
