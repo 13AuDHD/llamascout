@@ -27,7 +27,7 @@ function llama_osm_processing_import(PDO $db,string $region,bool $lock=false): a
 
 /** One bounded local processing step, without requesting a state extract again.
  * Source refreshes, enrichers and other state processors share the local lock. */
-function llama_osm_processing_step(PDO $db,string $region,int $actor): array {
+function llama_osm_processing_step(PDO $db,string $region,int $actor,?string $expectedBatch=null): array {
     if ($actor<1 || !isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
     if (!llama_osm_processing_ready($db)) throw new RuntimeException('Run 20261214_osm_state_processing.sql and the existing Resource enrichment migrations first.');
     $lockName='llama-osm-local-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
@@ -39,6 +39,10 @@ function llama_osm_processing_step(PDO $db,string $region,int $actor): array {
         if (($import['status']??'')!=='complete' || empty($import['snapshot_date'])) {
             $db->rollBack();
             return ['done'=>true,'waiting'=>true,'message'=>'No completed import for this state. Import or refresh it first.'];
+        }
+        if ($expectedBatch!==null && !hash_equals($expectedBatch,$import['batch_id'])) {
+            $db->rollBack();
+            return ['done'=>true,'superseded'=>true];
         }
         $batch=$import['batch_id']; $date=$import['snapshot_date'];
         $pointsOnly=$import['import_mode']!=='full';
@@ -112,7 +116,7 @@ function llama_osm_processing_run_full(PDO $db,array $job,int $limit=20): array 
     for ($i=0;$i<max(1,min(20,$limit));$i++) {
         $current=llama_osm_processing_import($db,$job['region']);
         if (($current['batch_id']??'')!==$job['batch_id'] || ($current['status']??'')!=='complete') return ['done'=>true,'superseded'=>true];
-        $result=llama_osm_processing_step($db,$job['region'],(int)$job['requested_by']);
+        $result=llama_osm_processing_step($db,$job['region'],(int)$job['requested_by'],$job['batch_id']);
         if ($result['done']) break;
         usleep(250000);
     }
