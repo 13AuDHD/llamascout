@@ -23,12 +23,21 @@
         controls();
     }
     async function request(action) {
-        const response = await fetch('/resource-enrichment-step.php', {
+        let response;
+        try { response = await fetch('/resource-enrichment-step.php', {
             method: 'POST', credentials: 'same-origin', cache: 'no-store',
             headers: { Accept: 'application/json' },
             body: new URLSearchParams({ csrf_token: root.dataset.csrf, region: selected, action }),
-        });
-        const data = await response.json();
+        }); } catch (_) {
+            if (action==='step') return {retry:true,error:'Connection to Admin interrupted.',retry_after:5};
+            throw new Error('Restart response unavailable. Refresh totals before trying again.');
+        }
+        if(action==='step' && [408,502,503,504].includes(response.status)){
+            return {retry:true,error:'Admin server temporarily unavailable (HTTP '+response.status+').',retry_after:Number(response.headers.get('Retry-After'))||5};
+        }
+        let data;
+        try { data=await response.json(); }
+        catch (_) { throw new Error('Admin returned an unexpected response. Reload Admin and resume.'); }
         if (!response.ok || !data.ok) {
             if (data.retry) return data;
             throw new Error(data.error || 'Enrichment request failed.');
@@ -43,15 +52,17 @@
         try {
             const data = await request('step');
             if (data.retry) {
-                if (++retries > 4) throw new Error(data.error);
-                status.textContent = data.error + ' Retrying…';
-                schedule(5000 * retries);
+                if (!running) {stop('Paused. Progress is saved.');return;}
+                if (++retries > 4) throw new Error(data.error+' Resume later.');
+                const delay=Math.max(5*2**(retries-1),Math.min(900,Math.max(0,Number(data.retry_after)||0)));
+                status.textContent = data.error + ' Retrying in ' + delay + ' seconds…';
+                schedule(delay*1000);
                 return;
             }
             retries = 0;
             if (data.done) {
                 progress.value = 100;
-                stop('Selected scans complete. Refresh totals to see matched and enriched Resources.');
+                stop('Selected scans complete. Refresh totals to see matches and unmatched Resources.');
                 return;
             }
             matches += Number(data.matches);
