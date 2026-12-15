@@ -232,3 +232,33 @@ $assert($replayed['job']===$reconciled['job'],'Lost start response cannot reset 
 foreach ($ids as $rid) $db->prepare('UPDATE resources SET verified_at=NULL WHERE id=?')->execute([$rid]);
 $db->exec("DELETE FROM resource_reconcile_jobs WHERE region='alaska'");
 echo "PASS: persistent state reconciliation and retry-safe checkpoint.\\n";
+
+ // Exercise existing public-map records, not merely the new-publication classifier.
+$venueIds=[];
+$venueSource=$db->prepare("INSERT INTO osm_nearest_services (region,osm_type,osm_id,service_type,name,latitude,longitude,snapshot_date,address_tags) VALUES ('delaware','node',?,'toilet',?,?,?,?,?)");
+$venueLedger=$db->prepare("INSERT INTO osm_resource_publications (osm_type,osm_id,region,source_snapshot,disposition,resource_id) VALUES ('node',?,'delaware',?,'published',?)");
+foreach ([
+    ['operator'=>'Example Hotel','addr:street'=>'Test Road'],
+    ['llama:context:kind'=>'airport','llama:context:id'=>'way/987654381'],
+    ['llama:context:kind'=>'theme_park','llama:context:id'=>'way/987654382','access'=>'yes'],
+    ['llama:context:kind'=>'theme_park','llama:context:id'=>'way/987654382'],
+] as $i=>$venueTags) {
+    $osm=987654380+$i;
+    $candidate=['region'=>'delaware','osm_type'=>'node','osm_id'=>$osm,'name'=>'Public restroom','latitude'=>39.1+$i/1000,'longitude'=>-75.5,'snapshot_date'=>$date,'services'=>['toilet'],'address_tags'=>$i===2?['access'=>'yes']:[]];
+    $rid=llama_osm_publication_create($db,$candidate,42);
+    $venueIds[]=$rid;
+    $venueLedger->execute([$osm,json_encode(llama_osm_publication_baseline($candidate),JSON_THROW_ON_ERROR),$rid]);
+    $venueSource->execute([$osm,$candidate['name'],$candidate['latitude'],$candidate['longitude'],$date,json_encode($venueTags)]);
+}
+$db->prepare("UPDATE resources SET name='Public restroom A - Test Road',slug='public-restroom-a-test-road' WHERE id=?")->execute([$venueIds[0]]);
+$db->prepare('UPDATE resources SET verified_at=UTC_TIMESTAMP() WHERE id=?')->execute([$venueIds[3]]);
+$venueRun=str_repeat('a',32);
+$venueResult=llama_reconcile_job_step($db,'delaware',42,true,$venueRun);
+for ($i=0;$i<10 && $venueResult['job']['status']!=='complete';$i++) $venueResult=llama_reconcile_job_step($db,'delaware',42,false,$venueRun);
+$assert($venueResult['job']['status']==='complete' && (int)$venueResult['job']['updated']===3,'Existing hotel, airport and admission fixtures archived by real reconciliation: '.json_encode($venueResult));
+$activeStmt=$db->prepare('SELECT is_active FROM resources WHERE id=?');
+foreach ($venueIds as $i=>$rid) {
+    $activeStmt->execute([$rid]);
+    $assert((int)$activeStmt->fetchColumn()===($i===3?1:0),'Venue cleanup actually removes public-map eligibility and preserves verified records');
+}
+echo "PASS: existing venue cleanup after automatic renaming, source-derived public access, and verification protection.\n";

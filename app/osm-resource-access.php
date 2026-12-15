@@ -19,14 +19,48 @@ function llama_osm_access_public(array $tags): bool {
 function llama_osm_fixture_services(array $services): bool {
     return (bool)$services && !array_diff($services,['potable_water','water_fill','bottle_refill','toilet','shower','laundry','dump_station','trash','public_trash']);
 }
+/** The traveller-facing policy is stricter than a site's own access tag:
+ * access=yes inside an admission area does not establish free entry.
+ * Exact property context takes precedence over owner/name hints. */
+function llama_osm_access_venue(array $tags): string {
+    $kind=(string)($tags['llama:context:kind']??'');
+    if ($kind!=='') return $kind;
+    $tourism=strtolower(trim((string)($tags['tourism']??'')));
+    if (in_array($tourism,['camp_site','caravan_site'],true)) return 'campground';
+    if (in_array($tourism,['hotel','motel','guest_house','hostel','resort','theme_park','zoo'],true)) return in_array($tourism,['hotel','motel','guest_house','hostel'],true)?'hotel':$tourism;
+    if (in_array($tags['aeroway']??'',['aerodrome','terminal','gate'],true)) return 'airport';
+    if (in_array($tags['building']??'',['hotel','motel','terminal'],true)) return ($tags['building']==='terminal'?'airport':'hotel');
+    // Explicit original property/owner labels, not generated Resource
+    // street names or nearby landmarks. Keep named campground exceptions.
+    $labels=implode(' ',array_map(static fn($k)=>(string)($tags[$k]??''),['name','operator','brand','official_name']));
+    // An address-like label does not identify the venue that owns a fixture.
+    $labels=preg_replace('~\\b(?:airport|hotel|motel)\\s+(?:road|rd\\.?|street|st\\.?|avenue|ave\\.?|drive|dr\\.?|boulevard|blvd\\.?|lane|ln\\.?|way)\\b~i','',$labels)??$labels;
+    if (preg_match('~\\b(?:campground|camp ground|rv park|fort wilderness|disney springs)\\b~i',$labels)) return '';
+    if (preg_match('~\\b(?:airport|aerodrome|air terminal)\\b~i',$labels)) return 'airport';
+    if (preg_match('~\\b(?:hotel|motel|guest house|hostel|inn & suites)\\b~i',$labels)) return 'hotel';
+    if (preg_match('~\\b(?:magic kingdom|epcot|disney.s hollywood studios|disney.s animal kingdom|typhoon lagoon|blizzard beach)\\b~i',$labels)) return 'theme_park';
+    return '';
+}
+
+function llama_osm_access_venue_hold(array $tags): bool {
+    $kind=llama_osm_access_venue($tags);
+    if (in_array($kind,['theme_park','water_park','zoo','resort','military','hotel','airport'],true)) {
+        // Do not infer access through the outer gate from access=yes on an
+        // individual fixture. A mapped landside airport facility can qualify.
+        return !($kind==='airport' && ($tags['location']??'')==='landside' && llama_osm_access_public($tags));
+    }
+    return in_array($kind,['campus','school','mall','hospital','stadium'],true) && !llama_osm_access_public($tags);
+}
+
 function llama_osm_access_fixture_reason(array $tags,array $services): ?string {
     if (llama_osm_access_restricted($tags)) return 'Restricted source access; not a public standalone Resource.';
     if (($tags['llama:context:kind']??'')==='campground') return 'Campground facility; associate with its Place.';
     if (!llama_osm_fixture_services($services)) return null;
     if (trim((string)($tags['access:conditional']??''))!=='') return 'Conditional access; verify public availability.';
-    $kind=$tags['llama:context:kind']??'';
-    if (in_array($kind,['theme_park','water_park','zoo','resort','military'],true)) return 'Restricted or admission-based property; verify public access outside gates.';
-    if (in_array($kind,['campus','school','mall','hospital','stadium'],true) && !llama_osm_access_public($tags)) return 'Mapped institutional property; review standalone usefulness.';
+    $kind=llama_osm_access_venue($tags);
+    if (llama_osm_access_venue_hold($tags)) return in_array($kind,['campus','school','mall','hospital','stadium'],true)
+        ? 'Mapped institutional property; review standalone usefulness.'
+        : 'Restricted or admission-based property; verify public access outside gates.';
     return null;
 }
 
@@ -34,14 +68,10 @@ function llama_osm_access_fixture_reason(array $tags,array $services): ?string {
  * unavailable. Guest/customer access alone could be a campground facility. */
 function llama_osm_access_archive_evidence(array $tags): bool {
     $kind=$tags['llama:context:kind']??'';
-    if ($kind==='campground') return false;
-    // A mapped admission-based property with an explicit entry fee or
-    // access restriction is positive evidence, even if the fixture has no
-    // own access tag. Explicit public visitor facilities still need review.
-    if (in_array($kind,['theme_park','water_park','zoo','resort','military'],true)
-        && !llama_osm_access_public($tags)
-        && (llama_osm_access_restricted(['access'=>$tags['llama:context:access']??''])
-            || ($tags['llama:context:fee']??'')==='yes')) return true;
+    if ($kind==='campground' || llama_osm_access_venue($tags)==='campground') return false;
+    // Venue membership is sufficient to withhold an unverified fixture.
+    // access=yes at a fixture is not proof of access through a paid gate.
+    if (llama_osm_access_venue_hold($tags)) return true;
     if (!llama_osm_access_restricted($tags)) return false;
     if (in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military'],true)) return true;
     foreach (['access','toilets:access','drinking_water:access'] as $key)

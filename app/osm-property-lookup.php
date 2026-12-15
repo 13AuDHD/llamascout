@@ -16,6 +16,8 @@ function llama_osm_property_lookup_kind(array $t): ?string {
     if (in_array($tourism,['theme_park','zoo','resort'],true)) return $tourism;
     if (($t['leisure']??'')==='water_park') return 'water_park';
     if ($landuse==='military') return 'military';
+    if (in_array($tourism,['hotel','motel','guest_house','hostel'],true) || in_array($building,['hotel','motel'],true)) return 'hotel';
+    if (in_array($t['aeroway']??'',['aerodrome','terminal'],true)) return 'airport';
     if (in_array($amenity,['university','college'],true)||$landuse==='university') return 'campus';
     if (in_array($amenity,['school','kindergarten'],true)||$landuse==='school') return 'school';
     if (($t['shop']??'')==='mall') return 'mall';
@@ -52,7 +54,7 @@ function llama_osm_property_lookup_parse(array $response,int $count): array {
         $response['elements']=array_merge([['type'=>'lookup_marker','id'=>1,'tags'=>['phase'=>'start']]],$response['elements'],[['type'=>'lookup_marker','id'=>1,'tags'=>['phase'=>'end']]]);
     }
     $results=[];$current=null;$matches=[];
-    $priority=['campground'=>0,'military'=>1,'theme_park'=>2,'water_park'=>2,'zoo'=>2,'resort'=>3,'school'=>4,'campus'=>4,'mall'=>5,'hospital'=>5,'stadium'=>5];
+    $priority=['campground'=>0,'military'=>1,'theme_park'=>2,'water_park'=>2,'zoo'=>2,'resort'=>3,'hotel'=>3,'airport'=>2,'school'=>4,'campus'=>4,'mall'=>5,'hospital'=>5,'stadium'=>5];
     foreach ($response['elements'] as $e) {
         if (($e['type']??'')==='lookup_marker') {
             $index=(int)($e['id']??0)-1;
@@ -112,7 +114,7 @@ FROM osm_nearest_services s
 WHERE s.region=?
 AND s.service_type IN ('potable_water','water_fill','bottle_refill','toilet','shower','laundry','dump_station','trash','public_trash')
 AND JSON_EXTRACT(COALESCE(s.address_tags,'{}'),'$."llama:context:id"') IS NULL
-AND JSON_EXTRACT(COALESCE(s.address_tags,'{}'),'$."llama:context:checked"') IS NULL
+AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:version"')),'') <> '2'
 SQL;
         $params=[$region];
         if ($existingOnly) {
@@ -149,8 +151,8 @@ SQL;
             $read->execute([$region,$point['latitude'],$point['longitude'],$point['snapshot_date']]);
             foreach ($read->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $tags=json_decode((string)($row['address_tags']??''),true)?:[];
-                if (!empty($tags['llama:context:id']) || !empty($tags['llama:context:checked'])) continue;
-                $tags=array_replace($tags,$context,['llama:context:checked'=>gmdate('Y-m-d')]);
+                if (!empty($tags['llama:context:id']) || ($tags['llama:context:version']??'')==='2') continue;
+                $tags=array_replace($tags,$context,['llama:context:checked'=>gmdate('Y-m-d'),'llama:context:version'=>'2']);
                 $write->execute([json_encode($tags,JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE),$region,$row['osm_type'],$row['osm_id'],$row['service_type'],$point['snapshot_date']]);
             }
         }

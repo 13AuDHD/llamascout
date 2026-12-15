@@ -136,7 +136,7 @@ function llama_osm_resource_full_filters(bool $boundaryReady): array
             'nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill',
             'nwr/drinking_water:refill=yes','nwr/landuse=landfill',
             'wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school',
-            'wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium,water_park','wr/tourism=theme_park,zoo,resort','wr/landuse=military',
+            'wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium,water_park','wr/tourism=theme_park,zoo,resort','wr/landuse=military','wr/tourism=hotel,motel,guest_house,hostel','wr/building=hotel,motel','wr/aeroway=aerodrome,terminal',
             ...($boundaryReady?['wr/tourism=camp_site,caravan_site']:[])
     ];
 }
