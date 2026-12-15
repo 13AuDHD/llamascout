@@ -216,3 +216,19 @@ $assert(llama_osm_state_progress(['status'=>'importing','import_mode'=>'full','e
 $assert(llama_osm_state_progress(['status'=>'complete'],['phase'=>'publish'],true)['percent']===null,'Finished download does not mean completed pipeline');
 $assert(llama_osm_state_progress(['status'=>'complete'],['phase'=>'complete'],true)['percent']===100,'Completed processing reports 100 percent');
 echo "PASS: selected-state totals, missing-record detection and honest pipeline progress.\n";
+
+require_once dirname(__DIR__,2).'/app/resource-reconcile-jobs.php';
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261215_resource_reconcile_jobs.sql'));
+$db->exec("DELETE FROM resource_reconcile_jobs WHERE region='alaska'");
+$ids=$db->query("SELECT r.id FROM resources r JOIN osm_resource_publications p ON p.resource_id=r.id WHERE p.region='alaska' AND r.is_active=1 AND r.parent_place_id IS NULL AND p.disposition='published'")->fetchAll(PDO::FETCH_COLUMN);
+$assert(count($ids)===3,'Reconciliation scope includes published active Resources only');
+foreach ($ids as $rid) $db->prepare('UPDATE resources SET verified_at=UTC_TIMESTAMP() WHERE id=?')->execute([$rid]);
+$run=str_repeat('e',32);
+$reconciled=llama_reconcile_job_step($db,'alaska',42,true,$run);
+for ($attempt=0;$attempt<5 && $reconciled['job']['status']!=='complete';$attempt++) $reconciled=llama_reconcile_job_step($db,'alaska',42,false,$run);
+$assert($reconciled['job']['status']==='complete' && (int)$reconciled['job']['checked']===3 && (int)$reconciled['job']['updated']===0,'Verified Resources checked but never changed');
+$replayed=llama_reconcile_job_step($db,'alaska',42,true,$run);
+$assert($replayed['job']===$reconciled['job'],'Lost start response cannot reset completed reconciliation');
+foreach ($ids as $rid) $db->prepare('UPDATE resources SET verified_at=NULL WHERE id=?')->execute([$rid]);
+$db->exec("DELETE FROM resource_reconcile_jobs WHERE region='alaska'");
+echo "PASS: persistent state reconciliation and retry-safe checkpoint.\\n";
