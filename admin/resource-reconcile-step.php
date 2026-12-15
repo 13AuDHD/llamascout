@@ -13,7 +13,7 @@ try {
     if (($_SERVER['REQUEST_METHOD']??'')!=='POST') reconcile_reply(['ok'=>false,'error'=>'POST required.'],405);
     if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) reconcile_reply(['ok'=>false,'error'=>'Session expired. Reload Admin.'],403);
     if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-    if (($_POST['phase']??'')==='property') reconcile_reply(['ok'=>true]+llama_osm_property_lookup_step(db(),(string)($_POST['region']??''),true));
+    if (($_POST['phase']??'')==='property') reconcile_reply(['ok'=>true]+llama_osm_property_lookup_step(db(),(string)($_POST['region']??''),true,null,(int)($_POST['attempt']??0)));
     $result=llama_reconcile_job_step(db(),(string)($_POST['region']??''),(int)$admin['id'],($_POST['start']??'')==='1',(string)($_POST['run']??''));
     reconcile_reply(['ok'=>true]+$result);
 } catch (LlamaOsmBrowserRetry $e) {
