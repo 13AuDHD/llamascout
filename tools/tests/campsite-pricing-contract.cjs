@@ -137,7 +137,8 @@ const reservationMethods = read('partials/place/reservation-methods.php');
 const seasonPublic = read('app/place-report/season-public.php');
 has(browser, "multiple.value = 'multiple'", 'Manual multi-Site selector');
 has(browser, "action: 'save-bulk-availability'", 'Dedicated selected-Sites save');
-has(browser, 'site_ids:Array.from(state.bulkIds,Number)', 'Send only manually selected Site IDs');
+has(browser, 'site_ids:ids.map(Number)', 'Send only the exact selected Site IDs');
+has(browser, 'const ids = rateTargetIds();', 'Save targets are resolved from explicit selection mode');
 has(controller, 'admin_cpr_save_bulk_availability(', 'Route batch through authenticated controller');
 has(service, 'llama_season_bulk_site_ids($rawIds)', 'Validate explicit Site IDs');
 has(service, "array_diff($ids, array_keys((array) $before['statuses']))", 'Reject foreign or ineligible Sites');
@@ -237,7 +238,7 @@ assert.match(controller,/<select id="cpr-site" hidden tabindex="-1" aria-hidden=
 assert.doesNotMatch(controller,/<label for="cpr-site">Select site/);
 assert.match(controller,/id="cpr-site-picker"[\s\S]*id="cpr-bulk-all"[\s\S]*id="cpr-bulk-multiple"[\s\S]*id="cpr-bulk-none"[\s\S]*id="cpr-bulk-sites"/);
 assert.match(browser,/\$\('site-picker'\)\.hidden = !state\.place/);
-assert.match(browser,/if \(!isMultiple\(\)\) \{\s*if \(\$\('bulk-season'\)\.value==='0'\) \{ if \(bulkEligible\(id\)\) choosePickerSite\('multiple',\[id\]\); \}\s*else choosePickerSite\(id\);\s*return;\s*\}/,'Base Rates opens the selected-Sites editor while dated seasons retain single-Site editing');
+assert.match(browser,/if \(!isMultiple\(\)\) \{ choosePickerSite\(id\); return; \}/,'Clicking a Site never implicitly enables multiple selection');
 assert.match(browser,/state\.bulkIds = new Set\(ids\)/);
 assert.match(browser,/state\.bulk\?\.picker_statuses/);
 assert.match(service,/\$snapshot = array_intersect_key\(\$pickerSnapshot, \$overnight\)/);
@@ -378,6 +379,9 @@ async function verifyBulkSaveRetention() {
     const ctx={$,state,URL,endpoint:'/campsite-pricing.php',
         pickerLoop:'pine',pickerPlaceId:'7',pickerSort:'price',pickerDirection:-1,
         isMultiple:()=>$('site').value==='multiple',detailed:()=>true,profileDirty:()=>false,reportDirty:()=>false,
+        pickerBusy:()=>false,changesForSave:()=>[],bulkDirty:()=>false,
+        clearBulkEdits:()=>{state.bulkIds.clear();$('bulk-method').value='';for(const k of ['weekday','weekend','holiday','vehicle'])$('bulk-rate-'+k).value='';},
+        loadSelectedSite:async()=>{state.site=state.sites.find(s=>String(s.id)===$('site').value)||null;},
         bulkLabels:{fcfs:'First come'},bulkRateKeys:['weekday','weekend','holiday','vehicle'],
         bulkRatePatch:()=>Object.fromEntries(['weekday','weekend','holiday','vehicle'].map(k=>[k,$('bulk-rate-'+k).value]).filter(([,v])=>v!=='')),
         clearBulkRates:()=>{for(const k of ['weekday','weekend','holiday','vehicle'])$('bulk-rate-'+k).value='';},
@@ -403,10 +407,13 @@ async function verifyBulkSaveRetention() {
         },
     };
     vm.runInNewContext(
+        extract('    const baseSingle = ','    const bulkDirty = ')+
         extract('    const loadBulk = ','    const choosePickerSite = ')+
+        extract('    const choosePickerSite = ',"    $('bulk-season').addEventListener")+
+        extract("    $('bulk-multiple').addEventListener","    $('loop-filter').addEventListener")+
         extract('    const loadPlace = ','    const loadSelectedSite = ')+
         extract("    $('bulk-save').addEventListener",'    const matchingId = ')+
-        "this.reloadSeason = loadBulk;",ctx);
+        "this.reloadSeason = loadBulk; this.chooseSite = choosePickerSite; this.targets = rateTargetIds;",ctx);
     await $('bulk-save').click();
     assert.equal(sent.site_ids.length,125,'Save exact original batch');
     assert.equal(sent.season_id,2);
@@ -435,6 +442,26 @@ async function verifyBulkSaveRetention() {
     assert.equal(sent.rates.weekday,'45');
     assert.equal($('bulk-season').value,'0','Retain Base Rates selection after save');
     assert.equal(state.bulkIds.size,122,'Retain selected Sites after base rate save');
+    await $('bulk-multiple').click();
+    assert.equal($('site').value,'1','Turning off multiple selection keeps one Site');
+    assert.equal(state.bulkIds.size,0,'Multiple selection is cleared');
+    await ctx.chooseSite('2');
+    assert.equal($('site').value,'2','Second Site can be selected independently in Base Rates');
+    assert.equal(JSON.stringify(ctx.targets()),'["2"]','Base Rate targets only the single selected Site');
+    await ctx.chooseSite('123');
+    assert.equal($('site').value,'123','Non-batch-eligible Site is still selectable');
+    assert.equal(ctx.targets().length,0,'Ineligible Site cannot receive a batch rate');
+    await ctx.chooseSite('2');
+    $('bulk-rate-weekday').value='50';
+    await $('bulk-save').click();
+    assert.equal(JSON.stringify(sent.site_ids),'[2]','Single Base Rates save affects exactly one Site');
+    assert.equal($('site').value,'2','Save retains single Site selection');
+    assert.equal(state.bulkIds.size,0,'Save does not turn multiple selection back on');
+    assert.equal($('bulk-season').value,'0','Save retains base schedule');
+    await $('bulk-multiple').click();
+    assert.equal($('site').value,'multiple','Multiple mode engages only when requested');
+    assert.ok(state.bulkIds.has('2'),'Explicit toggle retains selected Site');
+    state.bulkIds=new Set(fresh.filter(s=>s.listed&&s.id!==123&&s.loop==='Pine').map(s=>String(s.id)));
     $('bulk-season').value='1';
     await ctx.reloadSeason();
     assert.equal(state.bulkIds.size,122,'Changing seasons retains the selection');
