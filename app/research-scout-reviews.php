@@ -126,8 +126,16 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
             ON DUPLICATE KEY UPDATE decision=VALUES(decision),
                 reviewer_user_id=VALUES(reviewer_user_id),reviewed_at=UTC_TIMESTAMP()');
         $changed = [];
+        $enrichmentContext=null;
         foreach ($hashes as $hash) {
-            if ($automatic && (!empty($proposals[$hash]['visitor_observation']) || !empty($proposals[$hash]['broad_research']))) throw new InvalidArgumentException('Public web observations require explicit human review.');
+            if ($automatic && !empty($proposals[$hash]['visitor_observation'])) throw new InvalidArgumentException('Public web observations require explicit human review.');
+            if ($automatic && !empty($proposals[$hash]['broad_research'])) {
+                require_once __DIR__ . '/research-scout-enrichment.php';
+                $enrichmentContext ??= llama_research_enrichment_context($db,$placeId,true);
+                if (!llama_research_enrichment_eligible($proposals[$hash],$enrichmentContext)) {
+                    throw new InvalidArgumentException('Unbound public web findings require explicit human review.');
+                }
+            }
             if (($states[$hash]['decision'] ?? 'pending') === $decision) continue;
             if (!empty($states[$hash]['applied_at'])) {
                 throw new InvalidArgumentException('An applied proposal cannot be returned to pending or rejected. Edit the questionnaire directly to correct it.');
