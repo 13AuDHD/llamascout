@@ -331,6 +331,24 @@ function llama_place_facility_public_data(
             )
         );
 
+    // Older imports may have no explicit reservation URL. Resolve the one
+    // authoritative RIDB facility association, not the last-synced facts
+    // row (a combined Place can have several different booking pages).
+    $reservation=trim((string)($facts['reservation_url']??''));
+    if ($reservation==='') {
+        try {
+            $stmt=$db->prepare("SELECT DISTINCT s.source_external_id FROM place_external_sources s
+                JOIN places p ON p.id=s.place_id
+                WHERE s.place_id=? AND s.source_provider='ridb' AND s.source_type='facility'
+                AND p.type IN ('developed-campground','rv-park-resort','camping-area','dispersed-camping')
+                ORDER BY s.source_external_id LIMIT 2");
+            $stmt->execute([$placeId]);
+            $ids=$stmt->fetchAll(PDO::FETCH_COLUMN);
+            if (count($ids)===1) $reservation=llama_ridb_campground_url((string)$ids[0])??'';
+        } catch (PDOException $e) {
+            if (!in_array($e->getCode(),['42S02','42S22'],true)) throw $e;
+        }
+    }
     return [
         'address' =>
             implode(
@@ -351,13 +369,7 @@ function llama_place_facility_public_data(
                     ?? ''
                 )
             ),
-        'reservation_url' =>
-            trim(
-                (string) (
-                    $facts['reservation_url']
-                    ?? ''
-                )
-            ),
+        'reservation_url' => $reservation,
         'fee_description' =>
             trim(
                 (string) (

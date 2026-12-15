@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+/** Facility IDs, not campsite IDs, address Recreation.gov campground pages.
+ * A URL is not evidence that advance reservations are required or available. */
+function llama_ridb_campground_url(string $facilityId): ?string
+{
+    return preg_match('/^[1-9][0-9]{0,19}$/D',trim($facilityId))
+        ? 'https://www.recreation.gov/camping/campgrounds/'.trim($facilityId) : null;
+}
+
 function llama_ridb_config(): array
 {
     $config =

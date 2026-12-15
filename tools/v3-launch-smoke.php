@@ -2467,6 +2467,27 @@ $check('Research Scout uses exact imported agency campground pages, not entire a
         'Place-level agency links must not authorize individual Site facts');
 });
 
+$check('Research Scout fills only jurisdiction-bound current fire restrictions links automatically', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-batch.php';
+    $agency=[['url'=>'https://www.fs.usda.gov/r02/arp/recreation/arapaho-bay-campground']];
+    $url='https://www.fs.usda.gov/r02/arp/alerts';
+    $item=['key'=>'current_fire_restrictions_url','scope'=>'place','value'=>$url,'source_url'=>$url,'external'=>true,
+        'evidence'=>'Arapaho and Roosevelt National Forests official alerts include fire restrictions.'];
+    $assert(llama_research_fire_restrictions_url($url) && llama_research_auto_eligible($item,['231860'],$agency),'Actual matching forest restrictions index can be saved');
+    $assert(!llama_research_auto_eligible($item,['231860'],[]),'Unbound forest page stays for review');
+    $wrong='https://www.fs.usda.gov/r02/sanjuan/alerts';
+    $assert(!llama_research_auto_eligible(array_replace($item,['value'=>$wrong,'source_url'=>$wrong]),['231860'],$agency),'Different forest rejected for automatic application');
+    $assert(!llama_research_auto_eligible($item,['231860'],array_merge($agency,[['url'=>$wrong]])),'Conflicting jurisdiction evidence requires review');
+    $assert(!llama_research_auto_eligible(array_replace($item,['source_url'=>$wrong]),['231860'],$agency),'Value must be the consulted page');
+    $assert(!llama_research_fire_restrictions_url('https://www.fs.usda.gov/r02/arp')
+        && !llama_research_fire_restrictions_url('https://www.fs.usda.gov/r02/arp/alerts/order.pdf')
+        && !llama_research_fire_restrictions_url('https://www.fs.usda.gov.evil.example/r02/arp/alerts'),'Homepage, old order PDF and deceptive host are not accepted');
+    $field=llama_report_question('current_fire_restrictions_url');
+    $assert(is_array($field) && llama_research_inventory_question($field,'place')!==null,'Fire restrictions is an active Place research question');
+    $payload=llama_research_pilot_payload(['name'=>'Arapaho Bay','fields'=>['current_fire_restrictions_url'=>llama_research_inventory_question($field,'place')],'source'=>''],true);
+    $assert(str_contains($payload['instructions'],'Prioritize the missing current_fire_restrictions_url'),'Official web research explicitly prioritizes missing restrictions URL');
+});
+
 $check('Research Scout auto enrichment accepts scoped factual sources and preserves application checkpoints', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/research-scout-batch.php';
     $item = ['scope'=>'site','key'=>'step_free_access','value'=>'0','evidence'=>'Access is by steps.',

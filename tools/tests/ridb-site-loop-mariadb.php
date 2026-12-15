@@ -579,7 +579,7 @@ $facilityFacts=['FacilityPhone'=>$overflowPhone,'FacilityEmail'=>str_repeat('a',
 llama_ridb_import_facility_facts($db,1,'254080',$facilityFacts,['city'=>'Durango','state'=>'CO','postal_code'=>str_repeat('1',25)]);
 $facts=$db->query("SELECT * FROM place_facility_facts WHERE place_id=1")->fetch(PDO::FETCH_ASSOC);
 check($facts['official_phone']==='970-555-0101; (970) 555-0102 ext 7','Recover complete phone numbers from oversized RIDB field');
-check($facts['official_email']===null && $facts['reservation_url']===null && $facts['official_postal_code']===null,'Oversized optional values omitted without corrupting them');
+check($facts['official_email']===null && $facts['reservation_url']==='https://www.recreation.gov/camping/campgrounds/254080' && $facts['official_postal_code']===null,'Oversized optional values omitted and reservation URL recovered from facility ID');
 check($facts['official_city']==='Durango' && $facts['fee_description']==='Camping fee applies.','Other facility facts still imported');
 $db->exec("UPDATE place_facility_facts SET official_phone='970-555-0199' WHERE place_id=1");
 llama_ridb_import_facility_facts($db,1,'254080',$facilityFacts,[]);
@@ -621,3 +621,12 @@ check(isset($conflicting['blocked']['parking_size'],$conflicting['blocked']['bac
 check(llama_place_report_campsite_answers($parkingSite,['parking_size'=>'triple','parallel'=>'1'])['parking_size']==='triple','Manual parking answer overrides RIDB');
 echo "PASS: RIDB parking import, active questionnaire coverage, parallel and conflict protection.\n";
 
+
+check(llama_ridb_campground_url('231860')==='https://www.recreation.gov/camping/campgrounds/231860','Canonical campground URL from facility ID');
+check(llama_ridb_campground_url('231860/anything')===null,'Reject non-facility identifier');
+llama_ridb_import_facility_facts($db,3,'231860',[],[]);
+check($db->query("SELECT reservation_url FROM place_facility_facts WHERE place_id=3")->fetchColumn()==='https://www.recreation.gov/camping/campgrounds/231860','Missing reservation field populated during new import');
+$db->exec("UPDATE place_facility_facts SET reservation_url='https://example.org/reservations' WHERE place_id=3");
+llama_ridb_import_facility_facts($db,3,'231860',[],[]);
+check($db->query("SELECT reservation_url FROM place_facility_facts WHERE place_id=3")->fetchColumn()==='https://example.org/reservations','Existing official reservation link not replaced');
+echo "PASS: RIDB reservation URL fallback and correction protection.\n";
