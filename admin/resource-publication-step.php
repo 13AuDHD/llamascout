@@ -20,18 +20,6 @@ try {
     $region=(string)($_POST['region'] ?? '');
     $mode=(string)($_POST['cleanup_mode'] ?? '');
     if ($mode==='status') osm_publication_reply(['ok'=>true]+llama_osm_cleanup_status($db,$region));
-    if ($mode==='refresh' || $mode==='refresh_step') {
-        if (!llama_osm_resource_browser_ready($db)) throw new RuntimeException('Browser import is not enabled.');
-        $state=llama_osm_cleanup_status($db,$region);
-        if ($state['local']) throw new RuntimeException($state['message']);
-        if ($mode==='refresh' && !$state['ready'] && !in_array($state['status'],['queued','importing'],true)) {
-            llama_osm_resource_queue($db,[$region]);
-        }
-        if ($mode==='refresh_step' && in_array($state['status'],['queued','importing'],true)) {
-            llama_osm_browser_step($db,null,null,true,$region);
-        }
-        osm_publication_reply(['ok'=>true]+llama_osm_cleanup_status($db,$region));
-    }
     if ($mode!=='') {
         $cursor=filter_var($_POST['cursor'] ?? 0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
         if ($cursor===false) throw new InvalidArgumentException('Invalid cleanup cursor.');
