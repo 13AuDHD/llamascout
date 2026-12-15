@@ -92,3 +92,29 @@ function llama_osm_processing_step(PDO $db,string $region,int $actor): array {
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lockName]);
     }
 }
+
+/** Only full jobs explicitly authorized by an administrator are processed
+ * automatically by cron. Legacy snapshots remain available for manual Resume. */
+function llama_osm_processing_pending_full(PDO $db): ?array {
+    if (!llama_osm_resource_requester_ready($db) || !llama_osm_processing_ready($db)) return null;
+    $q=$db->query("SELECT j.region,j.batch_id,j.requested_by FROM osm_resource_import_jobs j
+        LEFT JOIN osm_resource_processing_jobs p ON p.region=j.region AND p.batch_id=j.batch_id
+        WHERE j.import_mode='full' AND j.status='complete' AND j.requested_by>0
+        AND (p.region IS NULL OR p.phase<>'complete')
+        ORDER BY j.updated_at,j.region LIMIT 1");
+    return $q->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/** Bounded CLI work; the next scheduled run resumes the committed cursor.
+ * A browser can safely resume the same state between scheduled runs. */
+function llama_osm_processing_run_full(PDO $db,array $job,int $limit=20): array {
+    $result=['done'=>false];
+    for ($i=0;$i<max(1,min(20,$limit));$i++) {
+        $current=llama_osm_processing_import($db,$job['region']);
+        if (($current['batch_id']??'')!==$job['batch_id'] || ($current['status']??'')!=='complete') return ['done'=>true,'superseded'=>true];
+        $result=llama_osm_processing_step($db,$job['region'],(int)$job['requested_by']);
+        if ($result['done']) break;
+        usleep(250000);
+    }
+    return $result;
+}
