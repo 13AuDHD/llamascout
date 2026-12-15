@@ -230,3 +230,11 @@
     pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+(mode==='refresh'?'Resume the state refresh.':summary()));});
     checkStatus();
 })();
+
+// An intentional group decision, not a side effect of opening the review page.
+for (const form of document.querySelectorAll('[data-property-archive]')) {
+    form.addEventListener('submit', event => {
+        const count = Number(form.elements.namedItem('expected_count').value);
+        if (!window.confirm('Archive '+count.toLocaleString()+' unpublished fixtures in this property group? Existing Resources will not change.')) event.preventDefault();
+    });
+}
