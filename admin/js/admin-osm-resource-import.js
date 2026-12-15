@@ -25,6 +25,7 @@
     let pending = false;
     let timer = null;
     let retries = 0;
+    let phase = 'download';
     function controls() {
         resume.disabled = running || pending;
         pause.disabled = !running;
@@ -47,7 +48,7 @@
         try {
             const response = await fetch('/resource-map-data-step.php',{
                 method:'POST',credentials:'same-origin',cache:'no-store',
-                body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || ''}),
+                body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase}),
                 headers:{Accept:'application/json'}
             });
             let payload;
@@ -63,9 +64,38 @@
                 throw new Error(payload.error || 'Import failed. Resume or restart the affected state.');
             }
             retries = 0;
+            if (phase === 'process') {
+                if (payload.waiting) {
+                    stop(payload.message);
+                    return;
+                }
+                const job=payload.processing;
+                if (!job) throw new Error('Processing response unavailable. Resume to continue.');
+                const totals=Number(job.reconciled).toLocaleString()+' matched · '+Number(job.updated_resources).toLocaleString()
+                    +' updated · '+Number(job.published).toLocaleString()+' published · '+Number(job.held).toLocaleString()+' held';
+                const stage=job.phase==='reconcile'?'Matching existing Resources':job.phase==='publish'?'Publishing eligible Resources':'Processing complete';
+                status.textContent=stage+' · '+totals;
+                if (payload.done) {
+                    progress.max=100;
+                    progress.value=100;
+                    stop('Complete · '+totals+'. Refresh status to view the updated inventory.');
+                } else if (running) {
+                    progress.removeAttribute('value');
+                    schedule(1000);
+                } else stop('Paused. '+totals);
+                return;
+            }
             if (payload.done) {
-                progress.value = 100;
-                stop('No more queued browser imports for this state. Refresh status to view updated totals.');
+                if (root.dataset.processingReady==='1') {
+                    phase='process';
+                    progress.removeAttribute('value');
+                    status.textContent='Download finished. Processing saved state data…';
+                    if (running) schedule(1000);
+                    else stop('Paused before processing. Resume when ready.');
+                } else {
+                    progress.value=100;
+                    stop('Download finished. Run the processing SQL migration to enable automatic publication.');
+                }
                 return;
             }
             const job = payload.job;
@@ -94,6 +124,7 @@
     function start() {
         if (running || pending) return;
         running = true;
+        phase = 'download';
         retries = 0;
         status.textContent = 'Starting the selected state...';
         controls();
