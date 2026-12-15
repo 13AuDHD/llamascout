@@ -103,12 +103,16 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
 
 /** Explicit evidence only. Unwanted indoor fixtures stay out of automatic publication,
  * but an administrator can inspect and decide the retained source. */
+const LLAMA_OSM_PROPERTY_REVIEW_REASON = 'Mapped institutional property; review standalone usefulness.';
+
 function llama_osm_publication_context_review(array $candidate): ?string {
     $tags=$candidate['address_tags'] ?? [];
     $services=$candidate['services'] ?? [];
     $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
     $fixture=array_intersect($services,['potable_water','water_fill','bottle_refill','toilet','shower']);
     if (!$fixture || array_diff($services,['potable_water','water_fill','bottle_refill','toilet','shower'])) return null;
+    if (in_array($get('llama:context:kind'),['campus','school','mall','hospital','stadium'],true)
+        && preg_match('~^(way|relation)/[1-9][0-9]{0,19}$~D',$get('llama:context:id'))) return LLAMA_OSM_PROPERTY_REVIEW_REASON;
     if ($get('fountain')==='bubbler' && !in_array('bottle_refill',$services,true)
         && !in_array('toilet',$services,true) && !in_array('shower',$services,true)) return 'Bubbler; not a supported fill or refill station.';
     if (in_array($get('indoor'),['yes','room','area','corridor'],true)
