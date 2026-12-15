@@ -137,6 +137,7 @@ function llama_address_batch_remaining(PDO $db,string $state): int {
     return (int)$q->fetchColumn();
 }
 function llama_address_batch_public(PDO $db,?array $job,int $limit,string $state=''): array {
+    if ($state!=='' && $job && $job['status']==='complete' && llama_address_batch_scope($db,$job)!==$state) $job=null;
     $summary=$job?json_decode((string)($job['summary'] ?? ''),true):null;
     $remaining=llama_address_batch_remaining($db,$state);
     $spent=llama_address_batch_spent($db);
