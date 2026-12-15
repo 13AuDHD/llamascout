@@ -1,14 +1,14 @@
 <?php
 if (!isset($adminUser,$db,$region)) { http_response_code(404); exit; }
 $next=$out['after']??$after;
-$url='/resource-map-data.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$next.'#state-reconciliation';
+$url='/resource-map-data.php?view=reconcile-review&region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$next.'#state-reconciliation';
 
 ?>
-<details class="admin-panel" id="state-reconciliation" <?= ($_POST['action']??'')==='reconcile'?'open':'' ?>><summary>Reconcile existing Resources</summary><div class="admin-panel-body">
+<details class="admin-panel" id="state-reconciliation" open><summary>Reconcile existing Resources</summary><div class="admin-panel-body">
 <p>Use the imported OSM record and saved source tags to improve generic names, add explicitly recorded Services, and link confirmed campground facilities. No paid API requests. Existing coordinates, service answers, photos and Scout Reports stay intact. Ambiguous records are left unchanged for review.</p>
 <?php if (!$reconcileReady): ?><p>The existing OSM publication and enrichment tables must be installed.</p>
 <?php else: ?>
-<form method="get" action="/resource-map-data.php#state-reconciliation"><input type="hidden" name="region" value="<?= $e($region) ?>"><label>Service <select name="service"><option value="">All Services</option>
+<form method="get" action="/resource-map-data.php#state-reconciliation"><input type="hidden" name="view" value="reconcile-review"><input type="hidden" name="region" value="<?= $e($region) ?>"><label>Service <select name="service"><option value="">All Services</option>
 <?php foreach (llama_resource_service_types() as $key=>$label): ?><option value="<?= $e($key) ?>" <?= $service===$key?'selected':'' ?>><?= $e($label) ?></option><?php endforeach; ?>
 </select></label><button class="admin-button is-muted">Select / start over</button></form>
 <?php if ($reconcileError!==''): ?><p role="alert"><?= $e($reconcileError) ?></p><?php endif; ?>
@@ -23,7 +23,7 @@ foreach ($out['results'] as $row) $groups[$row['category']][]=$row;
 <?php foreach ($groups as $category=>$items): ?><span><?= $e($category) ?>: <?= count($items) ?></span><?php endforeach; ?>
 </div>
 <?php if (!$apply): ?>
-<form method="post" action="<?= $e('/resource-map-data.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after.'#state-reconciliation') ?>" id="cleanup-archive-form">
+<form method="post" action="<?= $e('/resource-map-data.php?view=reconcile-review&region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after.'#state-reconciliation') ?>" id="cleanup-archive-form">
 <input type="hidden" name="action" value="reconcile">
 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
 <?php endif; ?>
@@ -58,7 +58,7 @@ document.getElementById('clear-archive-review')?.addEventListener('click',functi
 <input type="hidden" name="action" value="reconcile">
 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
 <label><input type="checkbox" name="confirm" value="1" <?= $automatic?'checked':'' ?>> Apply supported changes automatically</label>
-<label><input type="checkbox" name="continue" value="1" <?= $automatic?'checked':'' ?>> Continue across selected state inventory</label>
+
 <button class="admin-button" name="mode" value="apply" type="submit">Apply next batch</button>
 <button class="admin-button is-muted" name="mode" value="preview" type="submit">Preview next batch</button>
 <a class="admin-button is-muted" href="<?= $e($url) ?>">Pause / resume here</a>
@@ -75,11 +75,9 @@ document.getElementById('reconciliation-next')?.addEventListener('submit',functi
     }
 });
 </script>
-<?php if ($automatic && $reconcileError===''): ?>
-<script>window.setTimeout(function(){var f=document.getElementById('reconciliation-next');if(f&&f.elements.namedItem('continue').checked&&f.elements.namedItem('confirm').checked)f.requestSubmit(f.querySelector('[value="apply"]'));},1200);</script>
+
 <?php endif; ?>
-<?php endif; ?>
-<?php if ($out!==null && !$apply): ?><p><a href="<?= $e('/resource-map-data.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after.'#state-reconciliation') ?>">Return to the beginning of this preview batch to apply it.</a></p><?php endif; ?>
-<p>Keep this tab open for continuous processing. The pause/resume link includes the current record cursor; bookmark it if needed. To revisit unresolved records, start over or use the existing Resource editor. A missing exact source name is not guessed from a nearby business.</p>
+<?php if ($out!==null && !$apply): ?><p><a href="<?= $e('/resource-map-data.php?view=reconcile-review&region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after.'#state-reconciliation') ?>">Return to the beginning of this preview batch to apply it.</a></p><?php endif; ?>
+<p>For automatic state-wide reconciliation, use the Reconcile task instead. To revisit unresolved records, start over or use the existing Resource editor. A missing exact source name is not guessed from a nearby business.</p>
 <?php endif; ?>
 </div></details>
