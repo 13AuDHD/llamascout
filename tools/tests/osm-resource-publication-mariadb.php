@@ -189,7 +189,7 @@ echo "PASS: priority publication, native services, unknown facts, duplicate revi
 $context=['llama:context:id'=>'way/987600','llama:context:kind'=>'campus','llama:context:name'=>'Example University'];
 $assert(llama_osm_source_tags($context)===$context && llama_osm_source_tags($context,false)===[],'Derived property context preserved only when allowed');
 $assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$context])===LLAMA_OSM_PROPERTY_REVIEW_REASON,'Institution fixture held');
-$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>array_replace($context,['llama:context:kind'=>'campground'])])===null,'Campground is not an institutional exclusion');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>array_replace($context,['llama:context:kind'=>'campground'])])!==null,'Campground fixture requires a parent, not standalone publication');
 foreach ([987601,987602] as $id) {
     $add->execute(['arizona','node',$id,'toilet','Campus fixture '.$id,32+($id-987600)*0.01,-111,$date]);
     $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($context),$id]);
@@ -205,3 +205,22 @@ $assert(llama_osm_property_review_groups($db,'arizona')===[],'Archived group lea
 $assert((int)$db->query('SELECT COUNT(*) FROM resources WHERE is_active=1')->fetchColumn()===$before,'Published Resources untouched');
 $assert(llama_osm_publication_publish($db,'arizona','toilet',[],42,true)===['published'=>0,'review'=>0],'Archived group cannot republish');
 echo "PASS: institutional group review and durable non-destructive archive.\n";
+
+$restricted=['amenity'=>'drinking_water','access'=>'students;employees','fee'=>'no','fountain'=>'bubbler','bottle'=>'yes'];
+$assert(llama_osm_access_restricted($restricted),'Miami Dade College combined access restriction recognized');
+$assert(llama_osm_publication_context_review(['services'=>['bottle_refill','potable_water'],'address_tags'=>$restricted])!==null,'Free restricted bottle refill held');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$context+['access'=>'yes']])===null,'Explicit public campus restroom eligible');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>['llama:context:kind'=>'theme_park']])!==null,'Admission property held');
+$add->execute(['florida','node',987701,'toilet','Loop A comfort station',28.4,-81.56,$date]);
+$add->execute(['florida','way',987702,'toilet','Loop B comfort station',28.40005,-81.56,$date]);
+$add->execute(['florida','node',987703,'toilet','Loop C comfort station',28.4001,-81.56,$date]);
+$add->execute(['florida','node',987704,'bottle_refill','Restricted college refill',25.6752494,-80.3724533,$date]);
+$db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($restricted),987704]);
+$assert(llama_osm_publication_publish($db,'florida','',[],42,true)===['published'=>3,'review'=>1],'Distinct mixed OSM representations within 15m published, restricted refill held');
+try {llama_osm_publication_review_decide($db,'node/987704','publish',42);throw new LogicException('Restricted standalone fixture approved');}
+catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'restricted'),'Explicitly restricted public publication prevented');}
+echo "PASS: access tokens, public visitor exceptions and distinct adjacent facilities.\n";
+
+$assert(llama_osm_access_archive_evidence($restricted),'Student and employee restriction is positive cleanup evidence');
+$assert(!llama_osm_access_archive_evidence(['access'=>'customers']),'Unknown guest-only location is not automatically archived');
+$assert(!llama_osm_access_archive_evidence(array_replace($restricted,['llama:context:kind'=>'campground'])),'Campground context protected during standalone cleanup');

@@ -21,9 +21,7 @@ LABELS = {
 }
 
 def services(tags):
-    # No private/customer-only access, lifecycle-tagged or explicitly closed POIs.
-    if tags.get("access") in {"private", "no", "customers", "permit", "members", "residents", "employees"}:
-        return set()
+    # Retain access restrictions as evidence; omit explicitly closed or lifecycle-tagged POIs.
     if any(tags.get(k) == "yes" for k in ("disused", "abandoned", "construction", "demolished")):
         return set()
     if tags.get("opening_hours") == "closed":
@@ -81,7 +79,7 @@ ADDRESS_LIMITS = {"addr:housenumber":40,"addr:street":200,"addr:full":255,
     "addr:city":120,"addr:town":120,"addr:village":120,"addr:municipality":120,
     "addr:hamlet":120,"addr:county":120,"addr:postcode":32,"addr:state":120,"addr:country":32}
 
-SOURCE_KEYS = ["name","brand","operator","amenity","shop","man_made","tourism","leisure","building","indoor","level","lit","access","access:conditional","wheelchair","toilets:wheelchair","male","female","unisex","toilets:male","toilets:female","toilets:unisex","toilets:disposal","toilets","room","drinking_water","drinking_water:refill","fountain","bottle","water_point","waterway","pump","seasonal","opening_hours","fee","charge","contact:phone","phone","contact:website","website","hot_water","shower","sanitary_dump_station","sanitary_dump_station:rinse_water","sanitary_dump_station:fee","sanitary_dump_station:grey_water","sanitary_dump_station:chemical_toilet","sanitary_dump_station:drinking_water","self_service","internet_access","payment:coins","payment:notes","payment:cash","payment:credit_cards","payment:debit_cards","payment:tokens","fuel:propane","propane","fuel:octane_85","fuel:octane_87","fuel:octane_88","fuel:octane_89","fuel:octane_91","fuel:octane_93","fuel:diesel","fuel:biodiesel","fuel:e85","socket:type1","socket:ccs1","socket:chademo","socket:nacs","socket:tesla_supercharger","capacity","waste","waste:household","landfill:waste","not:waste","disused","abandoned","construction","demolished","highway","motor_vehicle","description","alt_name","official_name","short_name","loc_name","old_name","ref","operator:type","brand:wikidata","email","contact:email","contact:fax","fax","contact:mobile","mobile","addr:unit","addr:floor","addr:door","building:levels","level:ref","location","entrance","landuse","place","healthcare","access:lanes","water_source","water","drinking_water:legal","drinking_water:quality","man_made:water_tap","fountain:type","bottle_refill","opening_hours:covid19","wheelchair:description","toilets:access","toilets:fee","toilets:position","toilets:handwashing","changing_table","baby_changing","dog","covered","shelter","surface","parking","maxheight","maxlength","maxweight","maxwidth","motorhome","caravan","capacity:disabled","service","network","authentication","payment","collection_times","image","wikidata","wikipedia"]
+SOURCE_KEYS = ["name","brand","operator","amenity","shop","man_made","tourism","leisure","building","indoor","level","lit","access","access:conditional","drinking_water:access","operator:wikidata","check_date","wheelchair","toilets:wheelchair","male","female","unisex","toilets:male","toilets:female","toilets:unisex","toilets:disposal","toilets","room","drinking_water","drinking_water:refill","fountain","bottle","water_point","waterway","pump","seasonal","opening_hours","fee","charge","contact:phone","phone","contact:website","website","hot_water","shower","sanitary_dump_station","sanitary_dump_station:rinse_water","sanitary_dump_station:fee","sanitary_dump_station:grey_water","sanitary_dump_station:chemical_toilet","sanitary_dump_station:drinking_water","self_service","internet_access","payment:coins","payment:notes","payment:cash","payment:credit_cards","payment:debit_cards","payment:tokens","fuel:propane","propane","fuel:octane_85","fuel:octane_87","fuel:octane_88","fuel:octane_89","fuel:octane_91","fuel:octane_93","fuel:diesel","fuel:biodiesel","fuel:e85","socket:type1","socket:ccs1","socket:chademo","socket:nacs","socket:tesla_supercharger","capacity","waste","waste:household","landfill:waste","not:waste","disused","abandoned","construction","demolished","highway","motor_vehicle","description","alt_name","official_name","short_name","loc_name","old_name","ref","operator:type","brand:wikidata","email","contact:email","contact:fax","fax","contact:mobile","mobile","addr:unit","addr:floor","addr:door","building:levels","level:ref","location","entrance","landuse","place","healthcare","access:lanes","water_source","water","drinking_water:legal","drinking_water:quality","man_made:water_tap","fountain:type","bottle_refill","opening_hours:covid19","wheelchair:description","toilets:access","toilets:fee","toilets:position","toilets:handwashing","changing_table","baby_changing","dog","covered","shelter","surface","parking","maxheight","maxlength","maxweight","maxwidth","motorhome","caravan","capacity:disabled","service","network","authentication","payment","collection_times","image","wikidata","wikipedia"]
 def address_tags(tags):
     result = {k: tags[k].strip() for k, limit in ADDRESS_LIMITS.items()
               if isinstance(tags.get(k), str) and 0 < len(tags[k].strip()) <= limit}
@@ -96,6 +94,12 @@ def property_kind(tags):
         return None
     if tags.get("tourism") in {"camp_site", "caravan_site"}:
         return "campground"
+    if tags.get("tourism") in {"theme_park", "zoo", "resort"}:
+        return tags["tourism"]
+    if tags.get("leisure") == "water_park":
+        return "water_park"
+    if tags.get("landuse") == "military":
+        return "military"
     amenity, building = tags.get("amenity"), tags.get("building")
     if amenity in {"university", "college"} or tags.get("landuse") == "university":
         return "campus"

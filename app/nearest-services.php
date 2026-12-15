@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/resources.php';
 require_once __DIR__ . '/osm-nearest-data.php';
+require_once __DIR__ . '/osm-resource-access.php';
 
 /**
  * Calculated map distances are not Scout observations. Never write them
@@ -163,7 +164,7 @@ function llama_nearest_services(PDO $db, mixed $latitude, mixed $longitude, int 
         while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) yield $row;
         $stmt->closeCursor();
         if (!$osmEnabled) return;
-        $sql = 'SELECT osm_id AS id,osm_type,name,latitude,longitude,service_type,snapshot_date
+        $sql = 'SELECT osm_id AS id,osm_type,name,latitude,longitude,service_type,snapshot_date,address_tags
                 FROM osm_nearest_services WHERE latitude BETWEEN ? AND ?';
         $params = [max(-90, $lat - 1.5), min(90, $lat + 1.5)];
         // Conservative longitude bound, with wrap at the dateline and
@@ -187,6 +188,9 @@ function llama_nearest_services(PDO $db, mixed $latitude, mixed $longitude, int 
         $osm = $db->prepare($sql);
         $osm->execute($params);
         while ($row = $osm->fetch(PDO::FETCH_ASSOC)) {
+            $tags=json_decode((string)($row['address_tags']??''),true) ?: [];
+            if (llama_osm_access_fixture_reason($tags,[$row['service_type']])!==null) continue;
+            unset($row['address_tags']);
             yield $row + ['source'=>'OpenStreetMap','status'=>'unknown','parent_place_id'=>null];
         }
     })();

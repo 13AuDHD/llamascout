@@ -113,8 +113,8 @@ function llama_pbf_tag(array $strings,int $index): string
 /** Keep the point-only fallback in parity with the canonical Python tag rules. */
 function llama_pbf_services(array $t): array
 {
-    if (in_array($t['access'] ?? '',['private','no','customers','permit','members','residents','employees'],true)
-        || ($t['opening_hours'] ?? '')==='closed') return [];
+    // Preserve access-restricted source facts for classification and Place facilities.
+    if (($t['opening_hours'] ?? '')==='closed') return [];
     foreach (['disused','abandoned','construction','demolished'] as $key) {
         if (($t[$key] ?? '')==='yes') return [];
     }

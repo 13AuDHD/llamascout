@@ -495,6 +495,7 @@ $check(llama_nearest_services($db,null,null)['state'] === 'no_coordinates',
 
 // Separate OSM snapshot import and mixed-source nearest ranking.
 $db->exec((string) file_get_contents(dirname(__DIR__, 2) . '/tools/migrations/20261127_osm_nearest_services.sql'));
+$db->exec('ALTER TABLE osm_nearest_services ADD COLUMN IF NOT EXISTS address_tags JSON NULL');
 $check(!llama_osm_nearest_ready($db), 'Empty OSM layer must not claim coverage.');
 $snapshot = static function (array $rows, bool $complete = true, string $date = '2026-11-20', string $region = 'colorado') {
     $stream = fopen('php://temp', 'w+');

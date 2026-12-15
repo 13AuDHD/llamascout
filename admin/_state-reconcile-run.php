@@ -6,7 +6,7 @@ $reconcileJob=$reconcileInstalled?llama_reconcile_job_status($db,$region):null;
 ?>
 <section class="admin-panel" id="state-reconciliation">
     <header class="admin-panel-header"><h2>Reconcile <?= $e($states[$region]) ?></h2></header>
-    <p>Repair imported names, add supported Services and link confirmed campground facilities using saved data. No download or paid lookup. No automatic archiving.</p>
+    <p>Repair imported names, add supported Services, link confirmed campground facilities and remove explicitly restricted standalone fixtures using saved data. No download or paid lookup. Clearly restricted, unverified imported fixtures may be archived; manually verified, Place-linked or contributed Resources are protected.</p>
     <?php if (!$reconcileInstalled): ?>
         <p role="alert">Install <code>20261215_resource_reconcile_jobs.sql</code> to enable resumable reconciliation.</p>
     <?php else: ?>

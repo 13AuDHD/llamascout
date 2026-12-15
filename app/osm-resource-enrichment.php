@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/osm-resource-access.php';
 require_once __DIR__ . '/osm-resource-browser.php';
 require_once __DIR__ . '/location-engine.php';
 require_once __DIR__ . '/osm-resource-facts.php';
@@ -124,7 +125,7 @@ function llama_enrichment_apply(PDO $db,array $object,array $source,string $regi
         || abs((float)$r['longitude']-(float)$baseline['longitude'])>0.000001) $reason='Resource coordinates edited since import';
     elseif ($object['type']==='node' && (abs((float)$r['latitude']-$object['latitude'])>0.001
         || abs((float)$r['longitude']-$object['longitude'])>0.001)) $reason='OSM node moved; confirm location';
-    elseif (in_array($tags['access'] ?? '',['private','no','customers','permit','members','residents','employees'],true)
+    elseif (llama_osm_access_restricted($tags)
         || ($tags['opening_hours'] ?? '')==='closed' || array_intersect_key(array_filter($tags,static fn($v)=>$v==='yes'),array_flip(['disused','abandoned','construction','demolished']))) $reason='Source indicates changed access or closure';
     else {
         $values=llama_enrichment_values($tags);
