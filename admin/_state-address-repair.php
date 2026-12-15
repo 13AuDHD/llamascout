@@ -10,7 +10,7 @@ $addressLegacy=$addressPending && $addressScope==='';
 $addressOther=$addressPending && !$addressLegacy && $addressScope!==$addressState;
 $addressView=$addressReady?llama_address_batch_public($db,($addressScope===$addressState || $addressLegacy)?$addressJob:null,llama_address_batch_limit(),$addressState):[];
 ?>
-<details class="admin-panel" id="state-address-repair"><summary>Repair addresses (Geoapify)</summary>
+<details open class="admin-panel" id="state-address-repair"><summary>Repair addresses (Geoapify)</summary>
 <?php if (!$addressReady): ?>
 <p>Run the database migration <code>20261213_resource_address_batch.sql</code> to enable address repair.</p>
 <?php elseif ($addressOther): ?>
