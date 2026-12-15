@@ -32,15 +32,14 @@ $publicationRegions=$states;
 $stateUrl='/resource-map-data.php?region='.rawurlencode($region);
 $view=(string)($_GET['view']??'');
 $actionView=match((string)($_POST['action']??'')) {
-    'reconcile'=>'reconcile',
+    'reconcile'=>'reconcile-review',
     'preview_publication','publish_resources'=>'publication',
     'preview_published_property','archive_published_property','archive_property_review','decide_review'=>'cleanup',
     'recover_boundary_baseline'=>'diagnostics',
     default=>'',
 };
 if ($actionView!=='') $view=$actionView;
-if (!in_array($view,['','cleanup','reconcile','addresses','inventory','publication','source','diagnostics'],true)) $view='';
-$taskUrl=$stateUrl.'&view='.rawurlencode($view);
+if (!in_array($view,['','cleanup','reconcile','reconcile-review','addresses','inventory','publication','source','diagnostics'],true)) $view='';
 $publicationCategory = (string)($_POST['publication_category'] ?? $_GET['publication_category'] ?? $_GET['category'] ?? '');
 if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicationCategory = '';
 $notice = '';
@@ -50,8 +49,8 @@ if ($ready) {
     $jobQuery=$db->prepare('SELECT * FROM osm_resource_import_jobs WHERE region=?');
     $jobQuery->execute([$region]); $stateJob=$jobQuery->fetch(PDO::FETCH_ASSOC) ?: null;
 }
-require __DIR__.'/_state-reconciliation-controller.php';
-$publishedPropertyReady=$publicationReady && llama_osm_published_property_ready($db);
+if ($view==='reconcile-review') require __DIR__.'/_state-reconciliation-controller.php';
+$publishedPropertyReady=$publicationReady && $view==='cleanup' && llama_osm_published_property_ready($db);
 $publishedPropertyPreview=null;
 $previewProperty='';
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']??'')!=='reconcile') {
@@ -222,7 +221,7 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
         </div>
         <p>Last source update: <strong data-state-snapshot><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong></p>
-        <p><small><?= $preferredMode==='full'?($fullWorkerAvailable?'Full import available.':'Waiting for full import worker.'):'Point-only import; full worker unavailable.' ?> <?= $stateBoundary?'Campground outlines: '.$e($stateBoundary['snapshot_date']):'Campground outlines not imported.' ?></small></p>
+        <p><small><?= $preferredMode==='full'?($fullWorkerAvailable?'Full import available.':'Waiting for full import worker.'):'Point-only import; full worker unavailable.' ?> Campground outlines: <span data-state-boundary-snapshot><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></span>.</small></p>
         <?php if (!$browserReady): ?><p role="alert">Import setup is incomplete. <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup details</a></p>
         <?php else: ?>
             <div data-osm-import-controls data-server-job="<?= $serverJob?'1':'0' ?>" data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
@@ -234,7 +233,7 @@ require __DIR__ . '/_header.php';
         <?php endif; ?>
         <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.5rem;margin-top:1rem">
             <a class="admin-button" href="<?= $e($stateUrl.'&view=cleanup#resource-cleanup') ?>">Review &amp; clean up</a>
-            <a class="admin-button" href="<?= $e($stateUrl.'&view=reconcile#state-reconciliation') ?>">Repair names &amp; services</a>
+            <a class="admin-button" href="<?= $e($stateUrl.'&view=reconcile#state-reconciliation') ?>">Reconcile</a>
             <a class="admin-button" href="<?= $e($stateUrl.'&view=addresses#state-address-repair') ?>">Repair addresses</a>
         </div>
         <p><small><a href="<?= $e($stateUrl.'&view=inventory#resource-candidates') ?>">Source inventory</a> · <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup &amp; diagnostics</a></small></p>
@@ -507,7 +506,8 @@ require __DIR__ . '/_header.php';
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </details>
 <?php endif; ?>
-<?php if ($ready && $view==='reconcile') require __DIR__.'/_state-reconciliation.php'; ?>
+<?php if ($ready && $view==='reconcile') require __DIR__.'/_state-reconcile-run.php'; ?>
+<?php if ($ready && $view==='reconcile-review') require __DIR__.'/_state-reconciliation.php'; ?>
 <?php if ($ready && $view==='addresses') require __DIR__.'/_state-address-repair.php'; ?>
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261215-recovery" defer></script>
