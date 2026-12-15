@@ -30,6 +30,16 @@ if (!isset($states[$region])) $region='colorado';
 $publicationRegion=$region;
 $publicationRegions=$states;
 $stateUrl='/resource-map-data.php?region='.rawurlencode($region);
+$view=(string)($_GET['view']??'');
+$actionView=match((string)($_POST['action']??'')) {
+    'reconcile'=>'reconcile-review',
+    'preview_publication','publish_resources'=>'publication',
+    'preview_published_property','archive_published_property','archive_property_review','decide_review'=>'cleanup',
+    'recover_boundary_baseline'=>'diagnostics',
+    default=>'',
+};
+if ($actionView!=='') $view=$actionView;
+if (!in_array($view,['','cleanup','reconcile','reconcile-review','addresses','inventory','publication','source','diagnostics'],true)) $view='';
 $publicationCategory = (string)($_POST['publication_category'] ?? $_GET['publication_category'] ?? $_GET['category'] ?? '');
 if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicationCategory = '';
 $notice = '';
@@ -39,8 +49,8 @@ if ($ready) {
     $jobQuery=$db->prepare('SELECT * FROM osm_resource_import_jobs WHERE region=?');
     $jobQuery->execute([$region]); $stateJob=$jobQuery->fetch(PDO::FETCH_ASSOC) ?: null;
 }
-require __DIR__.'/_state-reconciliation-controller.php';
-$publishedPropertyReady=$publicationReady && llama_osm_published_property_ready($db);
+if ($view==='reconcile-review') require __DIR__.'/_state-reconciliation-controller.php';
+$publishedPropertyReady=$publicationReady && $view==='cleanup' && llama_osm_published_property_ready($db);
 $publishedPropertyPreview=null;
 $previewProperty='';
 if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']??'')!=='reconcile') {
@@ -88,10 +98,14 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
         $current=$stateJob;
         $mode=llama_osm_resource_preferred_mode($fullQueueReady,$fullWorkerAvailable,$current);
         $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!==$mode;
-        $queued=llama_osm_resource_queue($db,[$region],$action==='restart',$mode==='full',(int)$adminUser['id'],$mode==='browser',$upgrade);
+        $savedProcessing=($current['status']??'')==='complete' && llama_osm_processing_ready($db)
+            ?llama_osm_processing_status($db,$region):null;
+        $resumeProcessing=$action==='selected' && ($current['status']??'')==='complete'
+            && llama_osm_processing_ready($db) && ($savedProcessing['phase']??'')!=='complete';
+        $queued=$resumeProcessing?[]:llama_osm_resource_queue($db,[$region],$action==='restart',$mode==='full',(int)$adminUser['id'],$mode==='browser',$upgrade);
         $autoRun=true;
         $notice=$queued?($mode==='full'?'Full state import queued. Existing snapshots remain available during refresh.':'Browser point import queued. Existing snapshots remain available during refresh.')
-            :'Existing active job retained. Continuing the selected state.';
+            :($resumeProcessing?'Continuing saved processing. No download needed.':'Resuming the existing state import.');
         }
     } catch (PDOException $e) {
         llama_log_caught_exception($e,'admin.osm_resource_import');
@@ -110,7 +124,7 @@ if ($category !== '' && !isset($priorities[$category])) $category = '';
 $counts = [];
 $candidates = [];
 $working=$ready?(int)$db->query("SELECT COUNT(*) FROM osm_resource_import_jobs WHERE status IN ('queued','importing')")->fetchColumn():0;
-if ($ready) {
+if ($ready && $view==='inventory') {
     $stmt = $db->prepare('SELECT service_type,COUNT(*) AS total FROM osm_nearest_services WHERE region=? GROUP BY service_type');
     $stmt->execute([$region]);
     $counts = array_column($stmt->fetchAll(PDO::FETCH_ASSOC),'total','service_type');
@@ -153,15 +167,15 @@ $publicationCounts=$publicationReady?llama_osm_state_publication_totals($db,$reg
 $stateMetrics=$ready?llama_osm_state_metrics($db,$region,$stateSnapshot,$publicationCounts,$processing??[],$stateBoundary??[]):[];
 $stateProgress=llama_osm_state_progress($stateJob,$processing,$processingReady);
 
-$publicationRows = $publicationReady
+$publicationRows = $publicationReady && $view==='publication'
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
 $reviewRows = [];
-$propertyGroups=$publicationReady?llama_osm_property_review_groups($db,$region):[];
-$publishedPropertySnapshot=$publishedPropertyReady?llama_osm_published_property_snapshot($db,$region):null;
+$propertyGroups=$publicationReady && $view==='cleanup'?llama_osm_property_review_groups($db,$region):[];
+$publishedPropertySnapshot=$publishedPropertyReady && $view==='cleanup'?llama_osm_published_property_snapshot($db,$region):null;
 $publishedPropertyGroups=$publishedPropertySnapshot?llama_osm_published_property_groups($db,$region):[];
 $reviewPage=max(1,min(100000,(int)($_POST['review_page'] ?? $_GET['review_page'] ?? 1)));
 $reviewTotal=0;
-if ($publicationReady) {
+if ($publicationReady && $view==='cleanup') {
     $reviewWhere=" FROM osm_resource_publications WHERE disposition='review' AND resource_id IS NULL".($publicationRegion==='held'?'':' AND region=?');
     $reviewParams=$publicationRegion==='held'?[]:[$publicationRegion];
     $reviewCount=$db->prepare('SELECT COUNT(*)'.$reviewWhere);
@@ -179,6 +193,7 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>Resources</h2></div></header>
     <form method="get" action="/resource-map-data.php" data-resource-state-form>
+        <?php if ($view!==''): ?><input type="hidden" name="view" value="<?= $e($view) ?>"><?php endif; ?>
         <label for="resource-state">State</label>
         <select id="resource-state" name="region" data-resource-state style="width:100%">
             <?php foreach ($states as $slug=>$name): ?><option value="<?= $e($slug) ?>" <?= $slug===$region?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?>
@@ -188,40 +203,44 @@ require __DIR__ . '/_header.php';
     <?php if (!$ready): ?>
         <p>Run the primary database migrations 20261127_osm_resource_import.sql and 20261213_osm_address_tags.sql first.</p>
     <?php else: ?>
-        <form method="post" action="<?= $e($stateUrl) ?>">
+        <?php
+        $activeJob=in_array($stateJob['status']??'',['queued','importing'],true);
+        $unfinishedProcessing=($stateJob['status']??'')==='complete' && $processingReady && ($processing['phase']??'')!=='complete';
+        $primaryLabel=($activeJob||$unfinishedProcessing)?'Resume':(($stateJob['status']??'')==='error'?'Retry import':($hasSnapshot?'Refresh state':'Import state'));
+        ?>
+        <?php if ($view===''): ?>
+        <form method="post" action="<?= $e($stateUrl) ?>" data-state-sync-form>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-            <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.5rem">
-                <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady&&!$hasSnapshot?'':'disabled' ?>>Import</button>
-                <button class="admin-button" name="action" value="selected" <?= $browserReady&&$hasSnapshot?'':'disabled' ?>>Refresh</button>
-                <a class="admin-button" href="#state-reconciliation">Reconcile</a>
-                <a class="admin-button" href="#resource-cleanup">Clean up</a>
-            </div>
+            <button class="admin-button is-primary" style="width:100%;margin-block:.75rem" data-osm-resume name="action" value="selected" <?= $browserReady?'':'disabled' ?>><?= $e($primaryLabel) ?></button>
         </form>
-        <?php $metricLabels=['source'=>'Source records','published'=>'Published Resources','reconciled'=>'Reconciled','updated'=>'Updated','archived'=>'Archived','missing'=>'Missing published records','held'=>'Held for review','boundaries'=>'Campground boundaries']; ?>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:1rem 0;border-block:1px solid var(--admin-border, #8885)">
-            <?php foreach ($metricLabels as $key=>$label): $value=$stateMetrics[$key]??null; ?>
-                <div><small><?= $e($label) ?></small><div data-state-metric="<?= $e($key) ?>" style="font-size:1.65rem;font-weight:600"><?= $value===null?'—':number_format((int)$value) ?></div></div>
+        <?php $metricLabels=['source'=>'Imported sources','published'=>'Published Resources','reconciled'=>'Matched','updated'=>'Updated','archived'=>'Archived','held'=>'Awaiting review','boundaries'=>'Campground outlines','missing'=>'Missing published records']; ?>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.6rem;padding:.5rem 0">
+            <?php foreach ($metricLabels as $key=>$label): $value=$stateMetrics[$key]??null;
+                if ($key==='missing' && !$value) continue; ?>
+                <div><small><?= $e($label) ?></small><div data-state-metric="<?= $e($key) ?>" style="font-size:1.35rem;font-weight:600"><?= $value===null?'Not yet':number_format((int)$value) ?></div></div>
             <?php endforeach; ?>
         </div>
-        <p><small><?php if ($preferredMode==='full'): ?>Import and Refresh use the full server worker, including property context and campground outlines.<?= !$fullWorkerAvailable?' Worker not recently seen; queued work waits for its next run.':'' ?><?php else: ?>Import and Refresh use browser point downloads because the full server worker is not available. Property context and campground outlines need a full import.<?php endif; ?></small></p>
-        <small>— means no recorded total. Source records count distinct mapped features. Reconciled and Updated count the current import batch only. Missing published records count publication identities whose linked Resource is absent, not a historical deletion total.</small>
-        <p>Latest source snapshot: <strong data-state-snapshot><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong><br>
-            Campground boundary snapshot: <strong data-state-boundary-snapshot><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
-        <?php if (!$browserReady): ?><p role="alert">Run <code>20261127_osm_browser_import.sql</code> to enable browser imports.</p>
+        <p>Last source update: <strong data-state-snapshot><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong></p>
+        <p><small><?= $preferredMode==='full'?($fullWorkerAvailable?'Full import available.':'Waiting for full import worker.'):'Point-only import; full worker unavailable.' ?> Campground outlines: <span data-state-boundary-snapshot><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></span>.</small></p>
+        <?php if (!$browserReady): ?><p role="alert">Import setup is incomplete. <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup details</a></p>
         <?php else: ?>
             <div data-osm-import-controls data-server-job="<?= $serverJob?'1':'0' ?>" data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
-                <?php if (!$processingReady): ?><p>Run <code>20261214_osm_state_processing.sql</code> and the existing enrichment migrations to enable automatic processing. Point downloads still work.</p><?php endif; ?>
-                <p>Import and Refresh download the state, then fill blank fields and publish eligible sources in saved batches. Resume also continues a completed download. Full server jobs keep running when this page is closed if the scheduled worker is configured.</p>
-                <p role="status" aria-live="polite" data-osm-status><?= $e($processing?'Processing: '.$processing['phase'].' · '.$processing['reconciled'].' matched · '.$processing['updated_resources'].' updated · '.$processing['published'].' published · '.$processing['held'].' held':($stateJob['message']??'Ready to import or refresh this state.')) ?></p>
-                <p data-osm-phase><?= $e($stateProgress['phase']) ?></p>
-                <progress style="width:100%" data-osm-progress max="100" <?= $stateProgress['percent']===null?'':'value="'.(int)$stateProgress['percent'].'"' ?> aria-label="Current import phase progress"></progress>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
-                    <button type="button" class="admin-button is-primary" data-osm-resume>Resume</button>
-                    <button type="button" class="admin-button" data-osm-pause disabled><?= $serverJob?'Pause monitoring':'Pause' ?></button>
-                </div>
-                <noscript>JavaScript is required for browser imports.</noscript>
+                <p role="status" aria-live="polite" data-osm-status><?= $e($processing?'Matched '.$processing['reconciled'].' · Updated '.$processing['updated_resources'].' · Published '.$processing['published'].' · Held '.$processing['held']:($stateJob['message']??'Ready.')) ?></p>
+                <progress style="width:100%" data-osm-progress max="100" <?= $stateProgress['percent']===null?'':'value="'.(int)$stateProgress['percent'].'"' ?> aria-label="Import progress"></progress>
+                <button type="button" class="admin-button" data-osm-pause hidden disabled><?= $serverJob?'Pause monitoring':'Pause' ?></button>
+                <?php if (!$processingReady): ?><p>Automatic processing is not installed. <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup details</a></p><?php endif; ?>
             </div>
         <?php endif; ?>
+        <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.5rem;margin-top:1rem">
+            <a class="admin-button" href="<?= $e($stateUrl.'&view=cleanup#resource-cleanup') ?>">Review &amp; clean up</a>
+            <a class="admin-button" href="<?= $e($stateUrl.'&view=reconcile#state-reconciliation') ?>">Reconcile</a>
+            <a class="admin-button" href="<?= $e($stateUrl.'&view=addresses#state-address-repair') ?>">Repair addresses</a>
+        </div>
+        <p><small><a href="<?= $e($stateUrl.'&view=inventory#resource-candidates') ?>">Source inventory</a> · <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup &amp; diagnostics</a></small></p>
+        <?php else: ?>
+            <p><a class="admin-button is-muted" href="<?= $e($stateUrl) ?>">Back to state overview</a></p>
+        <?php endif; ?>
+        <?php if ($view==='diagnostics'): ?>
         <details id="state-job-history">
             <summary>Job status and import options</summary>
             <p>Browser imports refresh points only. Full imports require the server CLI worker and include mapped areas and campground outlines.</p>
@@ -245,9 +264,12 @@ require __DIR__ . '/_header.php';
             <?php if (!$catalogReady): ?><p>Run <code>20261213_osm_campground_boundaries.sql</code> first.</p><?php endif; ?>
             <?php if (!$fullQueueReady): ?><p>Full imports require <code>20261213_osm_full_state_queue.sql</code> and the server worker.</p><?php endif; ?>
         </details>
+        <p><a href="<?= $e($stateUrl.'&view=source#state-source-recovery') ?>">Legacy source recovery</a></p>
+        <?php endif; ?>
     <?php endif; ?>
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </section>
+<?php if ($view==='diagnostics'): ?>
 <details class="admin-panel" id="boundary-baselines">
     <summary>Boundary source provenance (nationwide)</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap source provenance</p></div>
@@ -280,13 +302,15 @@ require __DIR__ . '/_header.php';
         <?php else: ?><p>No explicitly tagged active boundaries require review.</p><?php endif; ?>
     <?php endif; ?>
 </details>
-<?php if ($ready): ?>
-<details class="admin-panel" id="resource-publication" <?= in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review','archive_published_property','preview_published_property'],true)?'open':'' ?>>
+<?php endif; ?>
+<?php if ($ready && in_array($view,['publication','cleanup'],true)): ?>
+<details open class="admin-panel" id="resource-publication">
     <summary>Resource publication and review</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap</p><h2>Resource Publication</h2></div></header>
     <?php if (!$publicationReady): ?>
         <p>Run <code>20261127_osm_resource_publication.sql</code> in the primary database to enable publication. Existing imports are preserved.</p>
     <?php else: ?>
+        <?php if ($view==='publication'): ?>
         <p><strong><?= number_format((int)$publicationCounts['published']) ?> active Resources published in <?= $e($states[$region]) ?></strong> · <?= number_format((int)$publicationCounts['review']) ?> held for review.</p>
         <p>Standalone OSM drinking-water points and unspecified-access waste stay in reference data. Refresh source snapshots to discover mapped Water Fill, Bottle Refill and explicitly public waste disposal. Existing published Resources are unchanged.</p>
         <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and Places are never overwritten. Previously published identities and archived Resources are not republished.</p>
@@ -332,6 +356,8 @@ require __DIR__ . '/_header.php';
                 <p role="status" aria-live="polite" data-publication-status></p>
             </div>
         <?php endif; ?>
+        <?php endif; ?>
+        <?php if ($view==='cleanup'): ?>
         <h3 id="resource-cleanup">Resource cleanup</h3>
         <h4 id="published-property-cleanup">Published Resources by property</h4>
         <p>Preview mapped campuses, malls and other institutional properties before archiving any existing Resources. Only untouched, unverified fixtures without recorded details or contributions qualify.</p>
@@ -443,23 +469,28 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
             </tbody></table></div>
             <p>Showing <?= number_format(($reviewPage-1)*50+1) ?> to <?= number_format(min($reviewPage*50,$reviewTotal)) ?> of <?= number_format($reviewTotal) ?>.</p>
-            <?php if ($reviewPage>1): ?><a class="admin-button" href="?publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage-1 ?>#held-review">Previous</a><?php endif; ?>
-            <?php if ($reviewPage*50<$reviewTotal): ?><a class="admin-button" href="?publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
+            <?php if ($reviewPage>1): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage-1 ?>#held-review">Previous</a><?php endif; ?>
+            <?php if ($reviewPage*50<$reviewTotal): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
             <?php else: ?><p>No held sources in this scope.</p><?php endif; ?>
         </section>
+        <?php endif; ?>
         <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
     <?php endif; ?>
 </details>
-<details class="admin-panel" id="resource-candidates">
+<?php endif; ?>
+<?php if ($ready && $view==='inventory'): ?>
+<details open class="admin-panel" id="resource-candidates">
     <summary>Resource inventory</summary>
     <header class="admin-panel-header"><div><p>Imported reference inventory</p><h2>Resource candidates</h2></div></header>
     <form method="get" action="/resource-map-data.php#resource-candidates" data-inventory-preview>
         <input type="hidden" name="region" value="<?= $e($region) ?>">
+        <input type="hidden" name="view" value="inventory">
         <label>Service <select name="category"><option value="" <?= $category===''?'selected':'' ?>>All priority services</option><?php foreach ($priorities as $key=>$name): ?>
             <option value="<?= $e($key) ?>" <?= $key===$category?'selected':'' ?>><?= $e($name) ?> (<?= number_format((int)($counts[$key] ?? 0)) ?>)</option>
         <?php endforeach; ?></select></label>
         <button class="admin-button">View</button>
     </form>
+    <p><a href="<?= $e($stateUrl.'&view=publication#resource-publication') ?>">Manually publish eligible sources</a></p>
     <p>First 100 source candidates, grouped by OpenStreetMap feature identity. Counts are mapped services, not verified Resources. Use Resource Publication above to publish eligible priority candidates.</p>
     <div class="admin-table-wrap">
         <table class="admin-table"><thead><tr><th>Name</th><th>Services</th><th>Coordinates</th><th>Source</th></tr></thead><tbody>
@@ -475,12 +506,11 @@ require __DIR__ . '/_header.php';
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </details>
 <?php endif; ?>
-<?php if ($ready): ?>
-<?php require __DIR__.'/_state-reconciliation.php'; ?>
-<?php require __DIR__.'/_state-address-repair.php'; ?>
-<?php require __DIR__.'/_state-source-recovery.php'; ?>
-<?php endif; ?>
-<script src="/js/admin-osm-resource-import.js?v=20261215-stats" defer></script>
+<?php if ($ready && $view==='reconcile') require __DIR__.'/_state-reconcile-run.php'; ?>
+<?php if ($ready && $view==='reconcile-review') require __DIR__.'/_state-reconciliation.php'; ?>
+<?php if ($ready && $view==='addresses') require __DIR__.'/_state-address-repair.php'; ?>
+<?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
+<script src="/js/admin-osm-resource-import.js?v=20261215-recovery" defer></script>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261215-cleanup" defer></script>
 <?php endif; ?>

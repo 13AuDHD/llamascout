@@ -1899,7 +1899,7 @@ $check('Resource-first reconciliation uses original source identity and explicit
         && !llama_resource_reconcile_source_valid(array_replace($r,['verified_at'=>'2026-12-02']),$base,[]),
         'Changed, verified and restricted records are not automatically edited');
     $source=file_get_contents(dirname(__DIR__).'/app/resource-reconciliation.php');
-    $assert(str_contains($source,'r.id>?') && str_contains($source,'ORDER BY r.id LIMIT 25')
+    $assert(str_contains($source,'r.id>?') && str_contains($source,'ORDER BY r.id LIMIT ') && str_contains($source,'min(25,$limit)')
         && str_contains($source,'llama_research_resource_link_mapped(')
         && str_contains($source,'INSERT INTO resource_services')
         && !str_contains($source,'DELETE FROM resource_services'),'Bounded batch reuses existing records and never replaces Services');

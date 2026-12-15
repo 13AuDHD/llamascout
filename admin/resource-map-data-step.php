@@ -52,11 +52,16 @@ try {
     if ($result['done']) admin_osm_step_reply(['ok'=>true,'recheck'=>true]);
     admin_osm_step_reply(['ok'=>true]+$result);
 } catch (LlamaOsmBrowserRetry $e) {
-    header('Retry-After: 5');
-    admin_osm_step_reply(['ok'=>false,'retry'=>true,'error'=>$e->getMessage()],429);
+    header('Retry-After: '.$e->retryAfter);
+    admin_osm_step_reply(['ok'=>false,'retry'=>true,'retry_after'=>$e->retryAfter,'error'=>$e->getMessage()],429);
 } catch (PDOException $e) {
     llama_log_caught_exception($e,'admin.osm_browser_step');
-    admin_osm_step_reply(['ok'=>false,'error'=>'Database import step failed; existing reference data is unchanged. Resume to retry.'],500);
+    $temporary=in_array((string)$e->getCode(),['40001','08S01'],true) || in_array((int)($e->errorInfo[1]??0),[1205,1213,2006,2013],true);
+    if ($temporary) {
+        header('Retry-After: 10');
+        admin_osm_step_reply(['ok'=>false,'retry'=>true,'retry_after'=>10,'error'=>'Database temporarily unavailable; saved progress retained.'],503);
+    }
+    admin_osm_step_reply(['ok'=>false,'error'=>'Database import step failed. Check the server error log; saved progress retained.'],500);
 } catch (InvalidArgumentException | RuntimeException $e) {
     admin_osm_step_reply(['ok'=>false,'error'=>$e->getMessage()],400);
 } catch (Throwable $e) {

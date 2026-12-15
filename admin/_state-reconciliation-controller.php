@@ -20,7 +20,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='recon
         } elseif ($archive && ($_POST['archive_confirm']??'')!=='1') {
             $reconcileError='Confirm the selected Resources.';
         } else {
-            $automatic=$apply && ($_POST['continue']??'')==='1';
+            $automatic=false;
             $out=llama_resource_reconcile_batch($db,(int)$adminUser['id'],$region,$after,$apply,$service);
             if ($archive) {
                 $count=llama_resource_cleanup_archive($db,(int)$adminUser['id'],(array)($_POST['selected']??[]),$out);

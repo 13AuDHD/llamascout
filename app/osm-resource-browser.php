@@ -26,9 +26,9 @@ function llama_osm_browser_transient_error(int $code,int $errno,string $retryAft
 }
 
 // Browser-only limits. Keep the CLI worker's conservative 100-row batches.
-const LLAMA_OSM_BROWSER_RANGE_BYTES = 8388608;
+const LLAMA_OSM_BROWSER_RANGE_BYTES = 2097152;
 const LLAMA_OSM_BROWSER_ROWS = 500;
-const LLAMA_OSM_BROWSER_DECODE_SECONDS = 5.0;
+const LLAMA_OSM_BROWSER_DECODE_SECONDS = 2.5;
 
 /** Fetch a bounded byte range from the fixed state source. No arbitrary URLs. */
 function llama_osm_browser_range(string $region,int $offset,int $length,string $validator=''): array
@@ -47,7 +47,7 @@ function llama_osm_browser_range(string $region,int $offset,int $length,string $
     curl_setopt_array($curl,[
         CURLOPT_FOLLOWLOCATION=>true,CURLOPT_MAXREDIRS=>4,
         CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_REDIR_PROTOCOLS=>CURLPROTO_HTTPS,
-        CURLOPT_CONNECTTIMEOUT=>8,CURLOPT_TIMEOUT=>20,CURLOPT_RANGE=>$offset . '-' . ($offset+$length-1),
+        CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_TIMEOUT=>12,CURLOPT_RANGE=>$offset . '-' . ($offset+$length-1),
         CURLOPT_HTTPHEADER=>$requestHeaders,CURLOPT_USERAGENT=>'LlamaScout-State-Importer/1.0 (+https://llamascout.com)',
         CURLOPT_HEADERFUNCTION=>static function($handle,string $line) use (&$headers): int {
             if (str_starts_with($line,'HTTP/')) $headers=[];
@@ -201,6 +201,8 @@ function llama_osm_browser_step(PDO $db,?callable $fetch=null,?int $maxRows=null
             } else {
                 $slice=llama_osm_browser_slice($range['data'],$offset,$total,$skip);
                 if ($slice['offset']===$offset && $slice['row_offset']===$skip && !$slice['rows']) {
+                    // Rare large frames need the original bounded range; do not
+                    // increase every request just to accommodate them.
                     $range=$fetch($region,$offset,8454148,$validator);
                     if ($range['size']!==$total || !hash_equals($validator,$range['validator'])) throw new RuntimeException('State source changed. Restart the state.');
                     $slice=llama_osm_browser_slice($range['data'],$offset,$total,$skip);

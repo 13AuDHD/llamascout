@@ -16,7 +16,7 @@
     window.addEventListener('hashchange',openTarget);
     const root = document.querySelector('[data-osm-import-controls]');
     if (!root) return;
-    const resume = root.querySelector('[data-osm-resume]');
+    const resume = document.querySelector('[data-osm-resume]');
     const pause = root.querySelector('[data-osm-pause]');
     const status = root.querySelector('[data-osm-status]');
     const progress = root.querySelector('[data-osm-progress]');
@@ -45,8 +45,12 @@
     let timer = null;
     let retries = 0;
     let phase = 'download';
+    const initialLabel=resume.textContent.trim();
+    let nextLabel=initialLabel;
     function controls() {
         resume.disabled = running || pending;
+        resume.textContent=running?'Updating…':nextLabel;
+        pause.hidden=!running;
         pause.disabled = !running;
     }
     function stop(message) {
@@ -59,28 +63,42 @@
     function schedule(ms) {
         if (running) timer = setTimeout(step,ms);
     }
+    function retry(message,after=0) {
+        if (!running) return false;
+        if (++retries>8) return false;
+        const delay=Math.max(Math.min(120,5*2**(retries-1)),Math.min(900,Math.max(0,Number(after)||0)));
+        status.textContent=message+' Retrying in '+delay+' seconds ('+retries+'/8). Saved progress retained.';
+        schedule(delay*1000);
+        return true;
+    }
     async function step() {
         timer = null;
         if (!running || pending) return;
         pending = true;
         controls();
         try {
-            const response = await fetch('/resource-map-data-step.php',{
-                method:'POST',credentials:'same-origin',cache:'no-store',
-                body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase}),
-                headers:{Accept:'application/json'}
-            });
+            let response;
+            try {
+                response = await fetch('/resource-map-data-step.php',{
+                    method:'POST',credentials:'same-origin',cache:'no-store',
+                    body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase}),
+                    headers:{Accept:'application/json'}
+                });
+            } catch (_) {
+                if(retry('Connection interrupted.'))return;
+                throw new Error('Connection interrupted. Resume from saved progress.');
+            }
             let payload;
-            try { payload = await response.json(); }
-            catch (_) { throw new Error('Import response unavailable. Reload Admin or resume.'); }
+            try { payload=await response.json(); }
+            catch (_) {
+                const message='Server returned HTTP '+response.status+' instead of an import response.';
+                if ([408,429,500,502,503,504,520,522,524].includes(response.status)&&retry(message,response.headers.get('Retry-After')))return;
+                throw new Error(message);
+            }
             if (!response.ok || !payload.ok) {
-                if (payload.retry && running && retries < 4) {
-                    retries++;
-                    status.textContent = payload.error + ' Retrying...';
-                    schedule(5000 * retries);
-                    return;
-                }
-                throw new Error(payload.error || 'Import failed. Resume or restart the affected state.');
+                const message=payload.error||'Import request failed (HTTP '+response.status+').';
+                if ((payload.retry||[408,429,502,503,504,520,522,524].includes(response.status))&&retry(message,payload.retry_after||response.headers.get('Retry-After')))return;
+                throw new Error(message);
             }
             retries = 0;
             if (phase === 'process') {
@@ -93,13 +111,14 @@
                 const totals=Number(job.reconciled).toLocaleString()+' matched · '+Number(job.updated_resources).toLocaleString()
                     +' updated · '+Number(job.published).toLocaleString()+' published · '+Number(job.held).toLocaleString()+' held';
                 const stage=job.phase==='reconcile'?'Matching existing Resources':job.phase==='publish'?'Publishing eligible Resources':'Processing complete';
-                phaseLabel.textContent=stage;
+                if(phaseLabel)phaseLabel.textContent=stage;
                 setMetric('reconciled',job.reconciled);
                 setMetric('updated',job.updated_resources);
                 status.textContent=stage+' · '+totals;
                 if (payload.done) {
                     progress.max=100;
                     progress.value=100;
+                    nextLabel='Refresh';
                     stop('Complete · '+totals+'.');
                     window.dispatchEvent(new Event('osm-state-complete'));
                 } else if (running) {
@@ -114,13 +133,13 @@
                 if (root.dataset.processingReady==='1') {
                     phase='process';
                     progress.removeAttribute('value');
-                    phaseLabel.textContent='Processing saved state data';
+                    if(phaseLabel)phaseLabel.textContent='Processing saved state data';
                     status.textContent='Download finished. Processing saved state data…';
                     if (running) schedule(1000);
                     else stop('Paused before processing. Resume when ready.');
                 } else {
                     progress.removeAttribute('value');
-                    phaseLabel.textContent='Download complete; processing unavailable';
+                    if(phaseLabel)phaseLabel.textContent='Download complete; processing unavailable';
                     window.dispatchEvent(new Event('osm-state-changed'));
                     stop('Download finished. Run the processing SQL migration to enable automatic publication.');
                 }
@@ -134,7 +153,7 @@
             else progress.value = job.percent;
             const stage = serverJob ? (job.status === 'queued' ? 'waiting for server worker' : 'server import in progress')
                 : (job.status === 'complete' ? 'complete' : job.percent + '% scanned');
-            phaseLabel.textContent=stage;
+            if(phaseLabel)phaseLabel.textContent=stage;
             status.textContent = job.name + ': ' + stage
                 + ' · ' + Number(job.rows).toLocaleString() + ' service records. '
                 + (job.message || '');
@@ -145,7 +164,8 @@
             }
             schedule(serverJob ? 8000 : 1250);
         } catch (error) {
-            phaseLabel.textContent='Stopped; resume to check';
+            nextLabel='Resume / retry';
+            if(phaseLabel)phaseLabel.textContent='Stopped';
             stop(error.message + ' Previously imported data remains available.');
         } finally {
             pending = false;
@@ -155,13 +175,13 @@
     function start() {
         if (running || pending) return;
         running = true;
+        nextLabel='Resume';
         phase = 'download';
         retries = 0;
         status.textContent = 'Starting the selected state...';
         controls();
         step();
     }
-    resume.addEventListener('click',start);
     pause.addEventListener('click',() => stop(serverJob
         ? 'Monitoring paused. The scheduled server worker may continue.'
         : (pending ? 'Pausing after the current step finishes...' : 'Paused. Progress is saved.')));
