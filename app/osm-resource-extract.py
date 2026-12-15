@@ -21,7 +21,7 @@ LABELS = {
 }
 
 def services(tags):
-    # No private/customer-only access, lifecycle-tagged or explicitly closed POIs.
+    # Retain access restrictions as evidence; omit explicitly closed or lifecycle-tagged POIs.
     if any(tags.get(k) == "yes" for k in ("disused", "abandoned", "construction", "demolished")):
         return set()
     if tags.get("opening_hours") == "closed":
