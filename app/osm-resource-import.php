@@ -124,7 +124,7 @@ function llama_osm_resource_preferred_mode(bool $fullReady,bool $workerAvailable
     return 'browser';
 }
 
-function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false, bool $full = false, ?int $actor=null, bool $browser=false): array
+function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false, bool $full = false, ?int $actor=null, bool $browser=false, bool $switchQueued=false): array
 {
     if ($full && !llama_osm_resource_full_queue_ready($db)) throw new RuntimeException('Run the full state queue migration first.');
     if ($full && $browser) throw new InvalidArgumentException('Choose one import mode.');
@@ -148,7 +148,13 @@ function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false
         foreach ($regions as $region) {
             $read->execute([$region]);$current=$read->fetch(PDO::FETCH_ASSOC);
             if ($current && in_array($current['status'],['queued','importing'],true)) {
-                if (!$restart || (!$full && ($current['import_mode']??'')==='full')) continue;
+                $switch=$switchQueued && $current['status']==='queued' && ($current['import_mode']??'')!==$mode;
+                if ((!$restart && !$switch) || (!$full && ($current['import_mode']??'')==='full')) {
+                    if ($requesterReady && $actor!==null && ($current['import_mode']??'')==='full') {
+                        $db->prepare('UPDATE osm_resource_import_jobs SET requested_by=? WHERE region=? AND requested_by IS NULL')->execute([$actor,$region]);
+                    }
+                    continue;
+                }
             }
             $params=[$region,$batch,$message];
             if ($browserReady) $params[]=$mode;
