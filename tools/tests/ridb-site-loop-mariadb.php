@@ -587,3 +587,36 @@ check($db->query("SELECT official_phone FROM place_facility_facts WHERE place_id
 llama_ridb_import_facility_facts($db,2,'254081',['FacilityPhone'=>str_repeat('No telephone information available. ',8)],[]);
 check($db->query("SELECT official_phone FROM place_facility_facts WHERE place_id=2")->fetchColumn()===null,'Unparseable oversized phone does not abort import');
 echo "PASS: strict-schema RIDB facility facts overflow, complete phone recovery and existing contact protection.\n";
+
+require_once __DIR__.'/../../app/ridb-answer-coverage.php';
+$parkingAttributes=[
+ ['AttributeName'=>'Double Driveway','AttributeValue'=>'Y'],
+ ['AttributeName'=>'Driveway Entry','AttributeValue'=>'Back-In'],
+ ['AttributeName'=>'Capacity/Size Rating','AttributeValue'=>'Double'],
+];
+$parkingPayload=llama_ridb_import_site_payload(['CampsiteName'=>'Parking fixture','CampsiteType'=>'STANDARD NONELECTRIC'],$parkingAttributes);
+$parkingId=llama_ridb_import_upsert_site($db,9,'1006026399',$parkingPayload);
+llama_ridb_import_upsert_site_facts($db,$parkingId,'1006026399',$parkingPayload['facts']);
+llama_ridb_import_replace_site_features($db,$parkingId,'1006026399',$parkingPayload['features']);
+$parkingSite=llama_place_campsite($db,9,$parkingId);
+$parkingValues=admin_place_campsite_imported_form_values($parkingSite);
+$parkingExtract=llama_ridb_site_answer_extract([['attrs'=>$parkingAttributes]]);
+$parkingOutcomes=[];
+foreach (['parking_size'=>'double','capacity_size_rating'=>'Double','back_in'=>'1','pull_through'=>'0','parallel'=>'0'] as $key=>$expected) {
+    check(($parkingValues[$key]??null)===$expected,'Parking answer from stored Site: '.$key);
+    $parkingOutcomes[$key]=llama_ridb_coverage_compare(llama_report_question($key),$parkingExtract['facts'],$parkingExtract['blocked'],$parkingValues,[],$key);
+    check($parkingOutcomes[$key]==='matched','Active parking question compared: '.$key);
+}
+foreach ($parkingAttributes as $attr) {
+    $coverage=llama_ridb_coverage_attribute($attr['AttributeName'],$attr['AttributeValue'],$parkingOutcomes);
+    check($coverage['status']==='matched' && count($coverage['destinations'])>0,'Raw parking attribute has verified destination');
+}
+check(llama_ridb_site_answer_entries('Driveway Entry','Pull-Through')===['back_in'=>'0','pull_through'=>'1','parallel'=>'0'],'Pull-through recognized');
+check(llama_ridb_site_answer_entries('Driveway Entry','Parallel')===['back_in'=>'0','pull_through'=>'0','parallel'=>'1'],'Parallel recognized');
+check(llama_ridb_site_answer_entries('Driveway Entry','Back-in')===llama_ridb_site_answer_entries('Driveway Entry','Back-In'),'Capitalization does not create conflict');
+check(llama_ridb_site_answer_entries('Double Driveway','N')===['parking_size'=>null],'Negative double driveway does not infer single');
+check(llama_ridb_site_answer_entries('Capacity/Size Rating','Single')===['capacity_size_rating'=>'Single'],'Campsite capacity is distinct from parking size');
+$conflicting=llama_ridb_site_answer_extract([['attrs'=>array_merge($parkingAttributes,[['AttributeName'=>'Double Driveway','AttributeValue'=>'N'],['AttributeName'=>'Driveway Entry','AttributeValue'=>'Parallel']])]]);
+check(isset($conflicting['blocked']['parking_size'],$conflicting['blocked']['back_in'],$conflicting['blocked']['parallel']),'Conflicting source parking facts are held');
+check(llama_place_report_campsite_answers($parkingSite,['parking_size'=>'triple','parallel'=>'1'])['parking_size']==='triple','Manual parking answer overrides RIDB');
+echo "PASS: RIDB parking import, active questionnaire coverage, parallel and conflict protection.\n";
