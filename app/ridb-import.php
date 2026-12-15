@@ -184,9 +184,9 @@ function llama_ridb_import_parking_style(mixed $value): ?string {
 
     return match (true) {
         str_contains($key, 'PULL THROUGH'), str_contains($key, 'PULL THRU') => 'pull_through',
-        str_contains($key, 'BACK IN') => 'back_in',
-        str_contains($key, 'PULL IN'), str_contains($key, 'FRONT IN') => 'pull_in',
-        str_contains($key, 'PARALLEL') => 'parallel',
+        $key === 'BACK IN' => 'back_in',
+        in_array($key,['PULL IN','FRONT IN'],true) => 'pull_in',
+        in_array($key,['PARALLEL','PARALLEL PARKING'],true) => 'parallel',
         default => null,
     };
 }
