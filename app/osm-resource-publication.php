@@ -184,7 +184,7 @@ function llama_osm_publication_baseline(array $row): array
 function llama_osm_publication_campground_parent(PDO $db,array $candidate): ?int {
     $tags=$candidate['address_tags']??[];
     if (($tags['llama:context:kind']??'')!=='campground' || !llama_osm_fixture_services($candidate['services']??[])
-        || !llama_resource_access_ready($db)) return null;
+        || !llama_resource_access_ready($db) || !llama_resource_parent_place_ready($db)) return null;
     foreach (['access','toilets:access','drinking_water:access'] as $key)
         if (array_diff(llama_osm_access_tokens($tags,$key),['yes','public','permissive','customers','guests','registered_guests'])) return null;
     if (!empty($tags['access:conditional'])) return null;
