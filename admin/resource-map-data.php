@@ -105,7 +105,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
         $queued=$resumeProcessing?[]:llama_osm_resource_queue($db,[$region],$action==='restart',$mode==='full',(int)$adminUser['id'],$mode==='browser',$upgrade);
         $autoRun=true;
         $notice=$queued?($mode==='full'?'Full state import queued. Existing snapshots remain available during refresh.':'Browser point import queued. Existing snapshots remain available during refresh.')
-            :'Existing active job retained. Continuing the selected state.';
+            :($resumeProcessing?'Continuing saved processing. No download needed.':'Resuming the existing state import.');
         }
     } catch (PDOException $e) {
         llama_log_caught_exception($e,'admin.osm_resource_import');
@@ -304,7 +304,7 @@ require __DIR__ . '/_header.php';
 </details>
 <?php endif; ?>
 <?php if ($ready && in_array($view,['publication','cleanup'],true)): ?>
-<details open class="admin-panel" id="resource-publication" <?= in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication','archive_property_review','archive_published_property','preview_published_property'],true)?'open':'' ?>>
+<details open class="admin-panel" id="resource-publication">
     <summary>Resource publication and review</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap</p><h2>Resource Publication</h2></div></header>
     <?php if (!$publicationReady): ?>
