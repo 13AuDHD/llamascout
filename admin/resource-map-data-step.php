@@ -15,7 +15,7 @@ try {
     if (($_SERVER['REQUEST_METHOD'] ?? '')!=='POST') admin_osm_step_reply(['ok'=>false,'error'=>'POST required.'],405);
     if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) admin_osm_step_reply(['ok'=>false,'error'=>'Session expired. Reload Admin.'],403);
     if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
-    admin_osm_step_reply(['ok'=>true]+llama_osm_browser_step(db()));
+    admin_osm_step_reply(['ok'=>true]+llama_osm_browser_step(db(),null,null,true,(string)($_POST['region'] ?? '')));
 } catch (LlamaOsmBrowserRetry $e) {
     header('Retry-After: 5');
     admin_osm_step_reply(['ok'=>false,'retry'=>true,'error'=>$e->getMessage()],429);

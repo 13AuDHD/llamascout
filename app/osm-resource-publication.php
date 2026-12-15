@@ -96,9 +96,28 @@ function llama_osm_publication_candidates(PDO $db,string $region,string $categor
     return $rows;
 }
 
+/** Explicit evidence only. Unwanted indoor fixtures stay out of automatic publication,
+ * but an administrator can inspect and decide the retained source. */
+function llama_osm_publication_context_review(array $candidate): ?string {
+    $tags=$candidate['address_tags'] ?? [];
+    $services=$candidate['services'] ?? [];
+    $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
+    $fixture=array_intersect($services,['potable_water','water_fill','bottle_refill','toilet','shower']);
+    if (!$fixture || array_diff($services,['potable_water','water_fill','bottle_refill','toilet','shower'])) return null;
+    if ($get('fountain')==='bubbler' && !in_array('bottle_refill',$services,true)
+        && !in_array('toilet',$services,true) && !in_array('shower',$services,true)) return 'Bubbler; not a supported fill or refill station.';
+    if (in_array($get('indoor'),['yes','room','area','corridor'],true)
+        || $get('location')==='indoor' || in_array($get('building'),['university','school','college','mall'],true)) {
+        return 'Indoor or institutional fixture; review standalone usefulness.';
+    }
+    return null;
+}
+
 /** Conservative review flag; never auto-merge or change an existing Resource. */
 function llama_osm_publication_conflict(PDO $db,array $candidate): ?string
 {
+    $context=llama_osm_publication_context_review($candidate);
+    if ($context!==null) return $context;
     $lat=(float)$candidate['latitude'];
     $lon=(float)$candidate['longitude'];
     $external=$candidate['osm_type'].'/'.$candidate['osm_id'];

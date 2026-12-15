@@ -21,11 +21,12 @@ $catalogInventory=$catalogReady?llama_osm_campground_catalog_inventory($db):[];
 $fullWorkerStatus=llama_osm_local_worker_status();
 $publicationReady = $ready && llama_osm_publication_ready($db);
 $reviewReady=$publicationReady && llama_osm_publication_review_ready($db);
-$selectedRegions=(array)($_POST['regions'] ?? []);
-$selectedRegion=count($selectedRegions)===1 ? (string)reset($selectedRegions) : 'colorado';
-$publicationRegion = (string)($_POST['publication_region'] ?? $_GET['publication_region'] ?? $_GET['region'] ?? $selectedRegion);
-$publicationRegions=['held'=>'Previously held · nationwide']+llama_osm_resource_states();
-if (!isset($publicationRegions[$publicationRegion])) $publicationRegion = 'colorado';
+$states=llama_osm_resource_states();
+$region=(string)($_GET['region'] ?? $_POST['publication_region'] ?? $_GET['publication_region'] ?? 'colorado');
+if (!isset($states[$region])) $region='colorado';
+$publicationRegion=$region;
+$publicationRegions=$states;
+$stateUrl='/resource-map-data.php?region='.rawurlencode($region);
 $publicationCategory = (string)($_POST['publication_category'] ?? $_GET['publication_category'] ?? $_GET['category'] ?? '');
 if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicationCategory = '';
 $notice = '';
@@ -41,9 +42,7 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $notice=llama_osm_boundary_recover_baseline($db,(int)($_POST['feature_id']??0));
         } elseif (in_array($action,['full_selected','full_missing'],true)) {
             if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
-            $regions=$action==='full_missing'
-                ? array_keys(array_diff_key(llama_osm_resource_states(),$catalogInventory))
-                : (array)($_POST['regions']??[]);
+            $regions=[$region];
             if (!$regions && $action==='full_selected') throw new InvalidArgumentException('Select at least one state.');
             $queued=$regions?llama_osm_resource_queue($db,$regions,false,true):[];
             $notice=$queued?count($queued).' state(s) queued for the full server worker. Browser point imports will not consume these jobs.'
@@ -61,14 +60,8 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 (array)($_POST['candidate_ids'] ?? []),(int)($adminUser['id'] ?? 0));
             $notice = $result['published'].' Resources published; '.$result['review'].' held for duplicate or Facility review.';
         } else {
-        $regions = (array)($_POST['regions'] ?? []);
-        if ($action === 'missing') {
-            $regions = array_keys(array_filter($inventory,static fn($state)=>$state['snapshot'] === null));
-        } elseif ($action === 'refresh') {
-            $regions = array_keys(array_filter($inventory,static fn($state)=>$state['snapshot'] !== null));
-        } elseif (!in_array($action,['selected','restart'],true)) {
-            throw new InvalidArgumentException('Choose an import action.');
-        }
+        $regions=[$region];
+        if (!in_array($action,['selected','restart'],true)) throw new InvalidArgumentException('Choose an import action.');
         if (!$browserReady) throw new RuntimeException('Run the browser import SQL migration first.');
         if (!$regions && in_array($action,['selected','restart'],true)) throw new InvalidArgumentException('Select at least one state.');
         $queued = $regions ? llama_osm_resource_queue($db,$regions,$action === 'restart') : [];
@@ -88,8 +81,6 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $inventory = llama_osm_resource_inventory($db);
 }
 $priorities = llama_osm_resource_priorities();
-$region = (string)($_GET['region'] ?? $publicationRegion);
-if (!isset(llama_osm_resource_states()[$region])) $region = 'colorado';
 $category = (string)($_GET['category'] ?? $publicationCategory);
 if ($category !== '' && !isset($priorities[$category])) $category = '';
 $counts = [];
@@ -128,7 +119,24 @@ if ($ready) {
     $stmt->execute($params);
     $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
-$publicationCounts = $publicationReady ? llama_osm_publication_counts($db) : ['published'=>0,'review'=>0];
+$stateSnapshot=$inventory[$region]['snapshot'] ?? null;
+$stateJob=$inventory[$region]['job'] ?? null;
+$stateBoundary=$catalogInventory[$region] ?? null;
+$sourceCount=null;
+$publicationCounts=['published'=>null,'review'=>null,'archived'=>null];
+if ($ready) {
+    $stmt=$db->prepare('SELECT COUNT(DISTINCT osm_type,osm_id) FROM osm_nearest_services WHERE region=?');
+    $stmt->execute([$region]); $sourceCount=(int)$stmt->fetchColumn();
+}
+if ($publicationReady) {
+    $stmt=$db->prepare("SELECT
+        COALESCE(SUM(p.disposition='published' AND r.is_active=1),0) AS published,
+        COALESCE(SUM(p.disposition='review'),0) AS review,
+        COALESCE(SUM(p.disposition='archived' OR (p.disposition='published' AND r.is_active=0)),0) AS archived
+        FROM osm_resource_publications p LEFT JOIN resources r ON r.id=p.resource_id WHERE p.region=?");
+    $stmt->execute([$region]); $publicationCounts=$stmt->fetch(PDO::FETCH_ASSOC);
+}
+
 $publicationRows = $publicationReady
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
 $reviewRows = [];
@@ -150,106 +158,78 @@ require __DIR__ . '/_header.php';
 <?php if ($notice !== ''): ?><p class="admin-panel" role="status"><?= $e($notice) ?></p><?php endif; ?>
 <?php if ($error !== ''): ?><p class="admin-panel" role="alert"><?= $e($error) ?></p><?php endif; ?>
 <section class="admin-panel">
-    <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>State imports and refreshes</h2></div>
-        <a class="admin-button" href="#campground-boundaries">Campground boundaries</a>
-        <a class="admin-button" href="/resource-enrichment.php">Resource Enrichment</a>
-        <a class="admin-button" href="/resource-map-data.php">Refresh status</a>
-    </header>
+    <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>Resources</h2></div></header>
+    <form method="get" action="/resource-map-data.php" data-resource-state-form>
+        <label for="resource-state">State</label>
+        <select id="resource-state" name="region" data-resource-state style="width:100%">
+            <?php foreach ($states as $slug=>$name): ?><option value="<?= $e($slug) ?>" <?= $slug===$region?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?>
+        </select>
+        <noscript><button class="admin-button">View state</button></noscript>
+    </form>
     <?php if (!$ready): ?>
-        <p>Run the primary database migrations 20261127_osm_resource_import.sql and 20261213_osm_address_tags.sql first. Existing imported regions will be retained.</p>
+        <p>Run the primary database migrations 20261127_osm_resource_import.sql and 20261213_osm_address_tags.sql first.</p>
     <?php else: ?>
-        <p><?= $imported ?> of <?= count($inventory) ?> regions imported. <?= $working ?> queued or importing. Existing Colorado and Oregon snapshots are recognized automatically.</p>
-        <p>Keep this page open while imports run. The browser scans up to 8 MiB per request and saves up to 500 matching records in one SQL batch. Only one state is processed at a time. You can pause, leave, or resume without starting over. No cron or API key required.</p>
-        <p>Shared-host mode imports mapped points. Previously imported mapped areas are retained; a future full server import will refresh both points and areas.</p>
-        <?php if (!$browserReady): ?>
-            <p role="alert"><strong>One SQL update required:</strong> run <code>20261127_osm_browser_import.sql</code> in the primary database and reload this page.</p>
-        <?php else: ?>
-            <div data-osm-import-controls data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
-                <button type="button" class="admin-button is-primary" data-osm-resume>Resume queued imports</button>
-                <button type="button" class="admin-button" data-osm-pause disabled>Pause</button>
-                <p role="status" aria-live="polite" data-osm-status>Ready. Select states or resume queued imports.</p>
-                <progress data-osm-progress max="100" value="0" aria-label="Current state scan progress"></progress>
-                <noscript>JavaScript is required to run the paced browser import.</noscript>
-            </div>
-        <?php endif; ?>
-        <form method="post">
+        <form method="post" action="<?= $e($stateUrl) ?>">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-            <div class="admin-panel-header">
-                <button class="admin-button is-primary" name="action" value="missing" <?= $browserReady?'':'disabled' ?>>Import all missing states</button>
-                <button class="admin-button" name="action" value="refresh" <?= $browserReady?'':'disabled' ?>>Refresh imported states</button>
-                <button class="admin-button" name="action" value="selected" <?= $browserReady?'':'disabled' ?>>Import / refresh selected</button>
-                <button class="admin-button" name="action" value="restart" <?= $browserReady?'':'disabled' ?>>Restart selected jobs</button>
-            </div>
-            <p>Restart selected supersedes previous jobs for those states; use only for stuck or failed jobs.</p>
-            <div class="admin-table-wrap">
-                <table class="admin-table">
-                    <thead><tr><th>Select</th><th>State</th><th>Imported snapshot</th><th>Reference rows</th><th>Job status</th><th>Received</th><th>Updated (UTC)</th><th></th></tr></thead>
-                    <tbody><?php foreach ($inventory as $slug=>$state): $job=$state['job']; $snapshot=$state['snapshot']; ?>
-                        <tr data-osm-region="<?= $e($slug) ?>">
-                            <td><input type="checkbox" name="regions[]" value="<?= $e($slug) ?>" aria-label="Select <?= $e($state['name']) ?>"></td>
-                            <td><?= $e($state['name']) ?></td>
-                            <td><?= $e($snapshot['snapshot_date'] ?? 'Not imported') ?></td>
-                            <td><?= number_format((int)($snapshot['service_rows'] ?? 0)) ?></td>
-                            <td data-osm-job-status><?= $e(ucfirst((string)($job['status'] ?? ($snapshot?'Imported':'Missing'))).(($job['import_mode']??'')==='full'?' (full worker)':'')) ?>
-                                <?php if (!empty($job['message'])): ?><small><?= $e($job['message']) ?></small><?php endif; ?></td>
-                            <td data-osm-received><?= $job ? number_format((int)$job['received_rows']) : '' ?></td>
-                            <td><?= $e($job['updated_at'] ?? '') ?></td>
-                            <td><a href="?region=<?= $e($slug) ?>&amp;category=<?= $e($category) ?>&amp;publication_region=<?= $e($slug) ?>&amp;publication_category=<?= $e($publicationCategory) ?>#resource-publication">View candidates</a></td>
-                        </tr>
-                    <?php endforeach; ?></tbody>
-                </table>
+            <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.5rem">
+                <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady&&!$stateSnapshot?'':'disabled' ?>>Import</button>
+                <button class="admin-button" name="action" value="selected" <?= $browserReady&&$stateSnapshot?'':'disabled' ?>>Refresh</button>
+                <a class="admin-button" href="/resource-reconciliation.php?region=<?= $e($region) ?>">Reconcile</a>
+                <a class="admin-button" href="#resource-cleanup">Clean up</a>
             </div>
         </form>
-    <?php endif; ?>
-</section>
-<section class="admin-panel" id="campground-boundaries">
-    <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>Campground boundaries</h2></div>
-        <a class="admin-button" href="/resource-map-data.php#campground-boundaries">Refresh status</a>
-    </header>
-    <?php if (!$catalogReady): ?>
-        <p>Run <code>20261213_osm_campground_boundaries.sql</code> to enable the campground reference catalog.</p>
-    <?php else: ?>
-        <?php $coverage=array_intersect_key($catalogInventory,llama_osm_resource_states()); ?>
-        <p><strong><?= number_format(count($coverage)) ?> of <?= count(llama_osm_resource_states()) ?> regions imported</strong> · <?= number_format(array_sum(array_column($coverage,'feature_count'))) ?> stored source outlines (state records; border features may occur twice).</p>
-        <p>These are source polygons available for local Place matching, not published Places. A completed point-only Resource import does not populate this catalog. Previously saved Place boundaries are never changed by a refresh.</p>
-        <?php if ($fullWorkerStatus): ?>
-            <p>Full worker last reported: <?= $e(ucfirst($fullWorkerStatus['state'])) ?> · <?= $e($fullWorkerStatus['message']) ?> (<?= $e($fullWorkerStatus['at']) ?>). This is a recorded status, not a live worker check.</p>
+        <?php $metrics=['Source records'=>$sourceCount,'Published Resources'=>$publicationCounts['published'],
+            'Reconciled'=>null,'Updated'=>null,'Archived'=>$publicationCounts['archived'],'Deleted'=>null,
+            'Held for review'=>$publicationCounts['review'],'Campground boundaries'=>$stateBoundary['feature_count']??null]; ?>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:1rem 0;border-block:1px solid var(--admin-border, #8885)">
+            <?php foreach ($metrics as $label=>$value): ?>
+                <div><small><?= $e($label) ?></small><div style="font-size:1.65rem;font-weight:600"><?= $value===null?'—':number_format((int)$value) ?></div></div>
+            <?php endforeach; ?>
+        </div>
+        <p><small>Import and Refresh currently scan points; full area imports are under Job status and import options.</small></p>
+        <small>— means no recorded total. Source records count distinct mapped features; published and archived totals reflect current recorded dispositions.</small>
+        <p>Latest source snapshot: <strong><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong><br>
+            Campground boundary snapshot: <strong><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
+        <?php if (!$browserReady): ?><p role="alert">Run <code>20261127_osm_browser_import.sql</code> to enable browser imports.</p>
         <?php else: ?>
-            <p>Full worker has not reported a status. Full imports require the server CLI worker; they cannot run in this browser. Queued jobs wait until that worker is configured.</p>
-        <?php endif; ?>
-        <?php if (!$fullQueueReady): ?><p>Run <code>20261213_osm_full_state_queue.sql</code> (and the existing Resource import migrations if missing) to enable full-state queue controls.</p><?php endif; ?>
-        <form method="post" action="/resource-map-data.php#campground-boundaries">
-            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-            <div class="admin-panel-header">
-                <button class="admin-button is-primary" name="action" value="full_selected" <?= $fullQueueReady?'':'disabled' ?>>Import / refresh selected states (full)</button>
-                <button class="admin-button" name="action" value="full_missing" <?= $fullQueueReady?'':'disabled' ?>>Queue all missing boundary states</button>
+            <div data-osm-import-controls data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
+                <p role="status" aria-live="polite" data-osm-status><?= $e($stateJob['message']??'Ready to import or refresh this state.') ?></p>
+                <progress style="width:100%" data-osm-progress max="100" value="<?= ($stateJob['status']??'')==='complete'?100:0 ?>" aria-label="Current state scan progress"></progress>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
+                    <button type="button" class="admin-button is-primary" data-osm-resume>Resume</button>
+                    <button type="button" class="admin-button" data-osm-pause disabled>Pause</button>
+                </div>
+                <noscript>JavaScript is required for browser imports.</noscript>
             </div>
-            <p>Full imports refresh Resources and campground outlines from the same state download. The server processes one state at a time. Existing queued/importing states are not restarted.</p>
-            <div class="admin-table-wrap"><table class="admin-table">
-                <thead><tr><th>Select</th><th>State</th><th>Boundary snapshot</th><th>Stored outlines</th><th>Full job status</th></tr></thead>
-                <tbody><?php foreach (llama_osm_resource_states() as $slug=>$name):
-                    $snapshot=$catalogInventory[$slug]??null;$job=$inventory[$slug]['job']??null;
-                    $isFull=($job['import_mode']??'')==='full';
-                ?>
-                    <tr>
-                        <td><input type="checkbox" name="regions[]" value="<?= $e($slug) ?>" aria-label="Select <?= $e($name) ?> for full import"></td>
-                        <td><?= $e($name) ?></td>
-                        <td><?= $e($snapshot['snapshot_date']??'Not imported') ?></td>
-                        <td><?= $snapshot?number_format((int)$snapshot['feature_count']):'—' ?></td>
-                        <td><?php if ($isFull): ?>
-                            <?= $e(ucfirst((string)$job['status'])) ?>
-                            <?php if (!empty($job['message'])): ?><small><?= $e($job['message']) ?></small><?php endif; ?>
-                        <?php elseif (in_array($job['status']??'',['queued','importing'],true)): ?>Other state import active
-                        <?php else: ?>Not queued<?php endif; ?></td>
-                    </tr>
-                <?php endforeach; ?></tbody>
-            </table></div>
-        </form>
-        <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
+        <?php endif; ?>
+        <details id="state-job-history">
+            <summary>Job status and import options</summary>
+            <p>Browser imports refresh points only. Full imports require the server CLI worker and include mapped areas and campground outlines.</p>
+            <p>Current job: <?= $e($stateJob['status']??'Not queued') ?> · <?= $e($stateJob['updated_at']??'') ?> (UTC)</p>
+            <p><?= $working ?> state jobs queued or importing nationally. Other states are not processed by the selected-state Resume button.</p>
+            <form method="post" action="<?= $e($stateUrl) ?>">
+                <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                <button class="admin-button" name="action" value="restart" <?= $browserReady?'':'disabled' ?>>Restart point job</button>
+                <button class="admin-button" name="action" value="full_selected" <?= $fullQueueReady?'':'disabled' ?>>Queue full state import</button>
+                <a class="admin-button" href="<?= $e($stateUrl) ?>">Refresh status</a>
+            </form>
+            <p>Restart supersedes the selected state's previous job. Full jobs wait for the configured server worker.</p>
+            <?php if ($fullWorkerStatus): ?><p>Server worker last reported: <?= $e($fullWorkerStatus['state']) ?> · <?= $e($fullWorkerStatus['message']) ?> (<?= $e($fullWorkerStatus['at']) ?>)</p>
+            <?php else: ?><p>Server worker has not reported a status.</p><?php endif; ?>
+        </details>
+        <details id="campground-boundaries">
+            <summary>Campground boundaries</summary>
+            <p><?= $stateBoundary?number_format((int)$stateBoundary['feature_count']):'No imported' ?> source outlines for <?= $e($states[$region]) ?>.</p>
+            <p>Full imports populate this catalog. Existing hand-drawn Place boundaries remain unchanged.</p>
+            <?php if (!$catalogReady): ?><p>Run <code>20261213_osm_campground_boundaries.sql</code> first.</p><?php endif; ?>
+            <?php if (!$fullQueueReady): ?><p>Full imports require <code>20261213_osm_full_state_queue.sql</code> and the server worker.</p><?php endif; ?>
+        </details>
     <?php endif; ?>
+    <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </section>
-<section class="admin-panel" id="boundary-baselines">
-    <header class="admin-panel-header"><div><p>OpenStreetMap source provenance</p><h2>Imported boundary sources</h2></div>
+<details class="admin-panel" id="boundary-baselines">
+    <summary>Boundary source provenance (nationwide)</summary>
+    <header class="admin-panel-header"><div><p>OpenStreetMap source provenance</p></div>
         <a class="admin-button" href="https://llamascout.com/api/osm-boundary-baselines.php">Source download (public site)</a>
     </header>
     <?php if (!llama_osm_boundary_baselines_ready($db)): ?>
@@ -266,7 +246,7 @@ require __DIR__ . '/_header.php';
                     <tr><td><?= $e($row['name']) ?></td><td><?= $e($row['identity']) ?></td>
                         <td><?= empty($row['baseline_hash'])?'Source copy missing':'Geometry edited; review derivative obligations' ?></td>
                         <td><?php if (empty($row['baseline_hash'])): ?>
-                            <form method="post" action="/resource-map-data.php#boundary-baselines">
+                            <form method="post" action="<?= $e($stateUrl) ?>#boundary-baselines">
                                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                                 <input type="hidden" name="feature_id" value="<?= (int)$row['id'] ?>">
                                 <button class="admin-button" name="action" value="recover_boundary_baseline">Recover matching source</button>
@@ -278,22 +258,21 @@ require __DIR__ . '/_header.php';
             <?php if (count($needsReview)>100): ?><p>Showing the first 100 review records.</p><?php endif; ?>
         <?php else: ?><p>No explicitly tagged active boundaries require review.</p><?php endif; ?>
     <?php endif; ?>
-</section>
+</details>
 <?php if ($ready): ?>
-<section class="admin-panel" id="resource-publication">
+<details class="admin-panel" id="resource-publication" <?= $notice!=='' && in_array($_POST['action']??'',['publish_resources','decide_review','preview_publication'],true)?'open':'' ?>>
+    <summary>Resource publication and review</summary>
     <header class="admin-panel-header"><div><p>OpenStreetMap</p><h2>Resource Publication</h2></div></header>
     <?php if (!$publicationReady): ?>
         <p>Run <code>20261127_osm_resource_publication.sql</code> in the primary database to enable publication. Existing imports are preserved.</p>
     <?php else: ?>
-        <p><strong><?= number_format($publicationCounts['published']) ?> Resources published</strong> · <?= number_format($publicationCounts['review']) ?> held for review.</p>
+        <p><strong><?= number_format((int)$publicationCounts['published']) ?> active Resources published in <?= $e($states[$region]) ?></strong> · <?= number_format((int)$publicationCounts['review']) ?> held for review.</p>
         <p>Standalone OSM drinking-water points and unspecified-access waste stay in reference data. Refresh source snapshots to discover mapped Water Fill, Bottle Refill and explicitly public waste disposal. Existing published Resources are unchanged.</p>
-        <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and Places are never overwritten. Choose Previously held · nationwide to recheck old proximity holds against the current imported snapshots. Previously published identities and archived Resources are not republished.</p>
-        <form method="post" action="/resource-map-data.php#resource-publication" data-publication-preview>
+        <p>Publish up to 25 selected candidates at a time. Each source feature becomes one editable Resource with its mapped priority services. Existing Resources and Places are never overwritten. Previously published identities and archived Resources are not republished.</p>
+        <form method="post" action="<?= $e($stateUrl) ?>#resource-publication" data-publication-preview>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <input type="hidden" name="action" value="preview_publication">
-            <label>Scope <select name="publication_region"><?php foreach ($publicationRegions as $slug=>$name): ?>
-                <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
-            <?php endforeach; ?></select></label>
+            <input type="hidden" name="publication_region" value="<?= $e($region) ?>">
             <label>Service <select name="publication_category"><option value="" <?= $publicationCategory===''?'selected':'' ?>>All publishable services</option>
                 <?php foreach (llama_osm_publication_categories() as $key=>$type): ?>
                     <option value="<?= $e($key) ?>" <?= $publicationCategory===$key?'selected':'' ?>><?= $e($key==='potable_water'?'Potable water (attached to another service)':$priorities[$key]) ?></option>
@@ -303,7 +282,7 @@ require __DIR__ . '/_header.php';
         </form>
         <p>Showing <?= $e($publicationRegions[$publicationRegion]) ?> / <?= $e($priorities[$publicationCategory] ?? 'all publishable services') ?>.</p>
         <?php if ($publicationRows): ?>
-        <form method="post" action="/resource-map-data.php#resource-publication">
+        <form method="post" action="<?= $e($stateUrl) ?>#resource-publication">
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
             <input type="hidden" name="publication_region" value="<?= $e($publicationRegion) ?>">
             <input type="hidden" name="publication_category" value="<?= $e($publicationCategory) ?>">
@@ -332,11 +311,9 @@ require __DIR__ . '/_header.php';
                 <p role="status" aria-live="polite" data-publication-status></p>
             </div>
         <?php endif; ?>
-        <h3>Imported water and trash cleanup</h3>
+        <h3 id="resource-cleanup">Imported water and trash cleanup</h3>
         <div data-osm-cleanup data-csrf="<?= $e(moderation_csrf_token()) ?>">
-            <label>State <select data-cleanup-region><?php foreach (llama_osm_resource_states() as $slug=>$name): ?>
-                <option value="<?= $e($slug) ?>" <?= $slug===$publicationRegion?'selected':'' ?>><?= $e($name) ?></option>
-            <?php endforeach; ?></select></label>
+            <select data-cleanup-region hidden style="display:none" aria-hidden="true" tabindex="-1"><option value="<?= $e($region) ?>"><?= $e($states[$region]) ?></option></select>
             <label><input type="checkbox" data-cleanup-missing> Also archive untouched Resources missing from the refreshed source</label>
             <button type="button" class="admin-button" data-cleanup-refresh disabled>Refresh state</button>
             <button type="button" class="admin-button" data-cleanup-preview disabled>Preview cleanup</button>
@@ -361,7 +338,7 @@ require __DIR__ . '/_header.php';
                     <td><a href="https://www.openstreetmap.org/<?= $e($row['osm_type']) ?>/<?= $e($row['osm_id']) ?>" target="_blank" rel="noopener noreferrer"><?= $e($baseline['name'] ?? 'OSM feature') ?></a><br><small><?= $e(llama_osm_resource_states()[$row['region']] ?? $row['region']) ?><?php if (isset($baseline['latitude'],$baseline['longitude'])): ?> · <?= $e($baseline['latitude']) ?>, <?= $e($baseline['longitude']) ?><?php endif; ?></small></td>
                     <td><?= $e($row['reason']) ?></td>
                     <td><?php if ($reviewReady): ?>
-                        <form method="post" action="/resource-map-data.php#held-review" data-held-review>
+                        <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-held-review>
                             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                             <input type="hidden" name="action" value="decide_review">
                             <input type="hidden" name="publication_region" value="<?= $e($publicationRegion) ?>">
@@ -382,13 +359,12 @@ require __DIR__ . '/_header.php';
         </section>
         <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
     <?php endif; ?>
-</section>
-<section class="admin-panel" id="resource-candidates">
+</details>
+<details class="admin-panel" id="resource-candidates">
+    <summary>Resource inventory</summary>
     <header class="admin-panel-header"><div><p>Imported reference inventory</p><h2>Resource candidates</h2></div></header>
     <form method="get" action="/resource-map-data.php#resource-candidates" data-inventory-preview>
-        <label>State <select name="region"><?php foreach (llama_osm_resource_states() as $slug=>$name): ?>
-            <option value="<?= $e($slug) ?>" <?= $slug===$region?'selected':'' ?>><?= $e($name) ?></option>
-        <?php endforeach; ?></select></label>
+        <input type="hidden" name="region" value="<?= $e($region) ?>">
         <label>Service <select name="category"><option value="" <?= $category===''?'selected':'' ?>>All priority services</option><?php foreach ($priorities as $key=>$name): ?>
             <option value="<?= $e($key) ?>" <?= $key===$category?'selected':'' ?>><?= $e($name) ?> (<?= number_format((int)($counts[$key] ?? 0)) ?>)</option>
         <?php endforeach; ?></select></label>
@@ -407,11 +383,9 @@ require __DIR__ . '/_header.php';
         </tbody></table>
     </div>
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
-</section>
+</details>
 <?php endif; ?>
-<?php if ($browserReady): ?>
-<script src="/js/admin-osm-resource-import.js?v=20261127-2" defer></script>
-<?php endif; ?>
+<script src="/js/admin-osm-resource-import.js?v=20261214-state" defer></script>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261208-cleanup-review" defer></script>
 <?php endif; ?>

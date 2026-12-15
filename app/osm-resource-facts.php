@@ -89,6 +89,35 @@ function llama_osm_facts_apply(PDO $db,int $id,array $tags): array {
     $q=$db->prepare('SELECT * FROM resources WHERE id=? FOR UPDATE');
     $q->execute([$id]);$r=$q->fetch(PDO::FETCH_ASSOC);
     if (!$r || !(int)$r['is_active']) return [];
+    // Apply explicit contact details and supported hours during the first
+    // publication as well as subsequent blank-field enrichment.
+    $set=[]; $params=[];
+    $phone=trim((string)($tags['contact:phone'] ?? $tags['phone'] ?? ''));
+    $website=trim((string)($tags['contact:website'] ?? $tags['website'] ?? ''));
+    $email=trim((string)($tags['contact:email'] ?? $tags['email'] ?? ''));
+    $values=[
+        'phone'=>mb_strlen($phone)<=64?$phone:'',
+        'website_url'=>mb_strlen($website)<=2000 && preg_match('~^https?://~i',$website) && filter_var($website,FILTER_VALIDATE_URL)?$website:'',
+        'email'=>mb_strlen($email)<=254 && filter_var($email,FILTER_VALIDATE_EMAIL)?$email:'',
+    ];
+    foreach ($values as $field=>$value) {
+        if ($value==='' || !array_key_exists($field,$r) || trim((string)$r[$field])!=='') continue;
+        $set[]=$field.'=?'; $params[]=$value; $applied[]=$field;
+    }
+    $hours=trim((string)($tags['opening_hours'] ?? ''));
+    if (array_key_exists('hours_mode',$r) && in_array($r['hours_mode'],['','unknown',null],true) && trim((string)($r['hours_text'] ?? ''))==='') {
+        if ($hours==='24/7') {
+            $set[]="hours_mode='24_hours'"; $applied[]='hours_mode';
+        } elseif (array_key_exists('fixed_open_hour',$r) && array_key_exists('fixed_close_hour',$r)
+            && preg_match('/^(?:Mo-Su )?([01][0-9]|2[0-3]):00-([01][0-9]|2[0-3]):00$/D',$hours,$m) && $m[1]!==$m[2]) {
+            $set[]="hours_mode='fixed_hours'"; $set[]='fixed_open_hour=?'; $set[]='fixed_close_hour=?';
+            array_push($params,(int)$m[1],(int)$m[2]); $applied[]='hours_mode';
+        }
+    }
+    if ($set) {
+        $params[]=$id;
+        $db->prepare('UPDATE resources SET '.implode(',',$set).' WHERE id=?')->execute($params);
+    }
     $q=$db->prepare('SELECT service_type,fee_status FROM resource_services WHERE resource_id=? AND is_active=1');
     $q->execute([$id]);$services=$q->fetchAll(PDO::FETCH_ASSOC);
     if (array_key_exists('experience_json',$r)) {
