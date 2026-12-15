@@ -535,6 +535,11 @@ function llama_ridb_import_facility_facts(
     foreach ($schema->fetchAll(PDO::FETCH_ASSOC) as $column) $limits[$column['COLUMN_NAME']]=$column;
     $fact=static fn(string $field,mixed $value):?string =>
         llama_ridb_import_facility_fact_value($value,$limits[$field]??[],$field==='official_phone');
+    $reservation=$fact('reservation_url',llama_ridb_record_value($facility, ['FacilityReservationURL', 'facilityReservationURL']));
+    if (!$reservation || !filter_var($reservation,FILTER_VALIDATE_URL)
+        || !in_array(strtolower((string)parse_url($reservation,PHP_URL_SCHEME)),['https','http'],true)) {
+        $reservation=$fact('reservation_url',llama_ridb_campground_url($facilityId));
+    }
     $stmt = $db->prepare(
         'INSERT INTO place_facility_facts
         (
@@ -561,7 +566,7 @@ function llama_ridb_import_facility_facts(
             official_postal_code = COALESCE(official_postal_code, VALUES(official_postal_code)),
             official_phone = COALESCE(official_phone, VALUES(official_phone)),
             official_email = COALESCE(official_email, VALUES(official_email)),
-            reservation_url = COALESCE(reservation_url, VALUES(reservation_url)),
+            reservation_url = COALESCE(NULLIF(TRIM(reservation_url), ''), VALUES(reservation_url)),
             fee_description = COALESCE(fee_description, VALUES(fee_description)),
             source_provider = VALUES(source_provider),
             source_external_id = VALUES(source_external_id),
@@ -577,7 +582,7 @@ function llama_ridb_import_facility_facts(
         $fact('official_postal_code',$address['postal_code'] ?? null),
         $fact('official_phone',llama_ridb_record_value($facility, ['FacilityPhone', 'facilityPhone'])),
         $fact('official_email',llama_ridb_record_value($facility, ['FacilityEmail', 'facilityEmail'])),
-        $fact('reservation_url',llama_ridb_record_value($facility, ['FacilityReservationURL', 'facilityReservationURL'])),
+        $reservation,
         $fact('fee_description',llama_ridb_record_value($facility, ['FacilityUseFeeDescription', 'facilityUseFeeDescription'])),
         'Recreation.gov / RIDB',
         $facilityId,
