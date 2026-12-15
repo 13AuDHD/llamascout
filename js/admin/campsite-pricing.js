@@ -289,9 +289,9 @@
     const bulkRatePatch = () => Object.fromEntries(bulkRateKeys
         .map(key => [key,$('bulk-rate-' + key).value])
         .filter(([,value]) => value !== ''));
-    const baseSingle = () => $('bulk-season').value === '0' && /^\d+$/.test($('site').value);
-    const rateTargetIds = () => isMultiple() ? [...state.bulkIds] : (baseSingle() && bulkEligible($('site').value) ? [$('site').value] : []);
-    const bulkDirty = () => Boolean(rateTargetIds().length &&
+    const baseSingle = (schedule = $('bulk-season').value) => String(schedule) === '0' && /^\d+$/.test($('site').value);
+    const rateTargetIds = (schedule = $('bulk-season').value) => isMultiple() ? [...state.bulkIds] : (baseSingle(schedule) && bulkEligible($('site').value) ? [$('site').value] : []);
+    const bulkDirty = (schedule = $('bulk-season').value) => Boolean(rateTargetIds(schedule).length &&
         ($('bulk-method').value || Object.keys(bulkRatePatch()).length));
     const clearBulkRates = () => { for (const key of bulkRateKeys) $('bulk-rate-' + key).value = ''; };
     const bulkMessage = (message, error = false) => {
@@ -579,7 +579,7 @@
     };
     $('bulk-season').addEventListener('change', () => {
         const before = state.seasonId;
-        if (bulkDirty() && !window.confirm('Changing the season will discard unsaved batch changes. Continue?')) {
+        if (bulkDirty(before) && !window.confirm('Changing the pricing schedule will discard unsaved rate changes. Continue?')) {
             $('bulk-season').value = String(before ?? '0');
             return;
         }
