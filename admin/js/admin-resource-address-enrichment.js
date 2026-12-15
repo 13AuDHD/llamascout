@@ -2,6 +2,7 @@
     'use strict';
     const root=document.querySelector('[data-address-enrichment]');
     if (!root) return;
+    const recovery=root.dataset.recovery==='1';
     const button=root.querySelector('[data-address-start]');
     const status=root.querySelector('[data-address-status]');
     const results=root.querySelector('[data-address-results]');
@@ -60,7 +61,7 @@
     function render() {
         const state=view.status;
         button.textContent=running?'Pause repair':state==='pending'||state==='received'?'Resume saved batch':state==='blocked'||state==='submitting'?'Submission needs review':'Repair addresses';
-        button.disabled=!running&&(pending||['blocked','submitting'].includes(state)||(['idle','complete'].includes(state)&&!view.can_start));
+        button.disabled=!running&&((recovery&&state==='complete')||pending||['blocked','submitting'].includes(state)||(['idle','complete'].includes(state)&&!view.can_start));
         spent.textContent=String(view.spent);
         remaining.textContent=String(view.remaining);
         status.textContent=(view.message||'Ready to repair addresses.')+(running?' Running.':'');
@@ -102,14 +103,14 @@
         pending=true;failure='';requestStarted=Date.now();requestAction=action;render();
         try {
             const response=await fetch('/resource-address-enrichment.php',{method:'POST',credentials:'same-origin',cache:'no-store',
-                headers:{Accept:'application/json'},body:new URLSearchParams({action,csrf_token:root.dataset.csrf,state:root.dataset.state})});
+                headers:{Accept:'application/json'},body:new URLSearchParams({action,csrf_token:root.dataset.csrf,state:root.dataset.state,recover_legacy:recovery?'1':'0'})});
             const data=await response.json();
             if (!response.ok||!data.ok) throw new Error(data.error||'Address repair failed.');
             if (data.job_id!==view.job_id) {lastCount=0;lastSaved=0;}
             const n=Number(data.summary?.checked||0), f=Number(data.summary?.fields_saved||0);
             checked+=Math.max(0,n-lastCount);saved+=Math.max(0,f-lastSaved);lastCount=n;lastSaved=f;
             view=data;receivedAt=Date.now();pending=false;
-            if (['blocked','submitting'].includes(view.status)||(['idle','complete'].includes(view.status)&&!view.can_start)) running=false;
+            if ((recovery&&view.status==='complete')||['blocked','submitting'].includes(view.status)||(['idle','complete'].includes(view.status)&&!view.can_start)) running=false;
             if (running) {
                 if (view.status==='pending') schedule('poll',Math.max(1000,(Number(view.poll_in_seconds)||0)*1000));
                 else if (view.status==='received') schedule('status',250);
@@ -124,7 +125,7 @@
     button.addEventListener('click',()=>{
         if (running) {running=false;if(timer!==null){clearTimeout(timer);timer=null;}render();return;}
         if (pending) return;
-        running=true;failure='';render();request(view.status==='pending'?'poll':view.status==='received'?'status':'start');
+        running=true;failure='';render();request(view.status==='pending'?'poll':view.status==='received'?'status':recovery?'status':'start');
     });
     lastCount=Number(view.summary?.checked||0);lastSaved=Number(view.summary?.fields_saved||0);
     render();
