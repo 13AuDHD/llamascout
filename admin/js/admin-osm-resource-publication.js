@@ -40,6 +40,7 @@
             const summary=published.toLocaleString()+' published; '+review.toLocaleString()+' held for review this session.';
             if (data.done) {
                 stop('Complete. '+summary+' Refresh the preview to update the list.');
+                window.dispatchEvent(new Event('osm-state-changed'));
                 return;
             }
             if (!running) { stop('Paused. '+summary); return; }
@@ -161,6 +162,7 @@
             if (data.done) {
                 ready=mode==='preview'&&running;
                 stop((mode==='preview'?'Preview complete. Would be: ':'Cleanup complete. ')+summary());
+                if(mode==='apply')window.dispatchEvent(new Event('osm-state-changed'));
                 return;
             }
             if (!running) { stop('Paused. '+summary()); return; }
@@ -192,7 +194,7 @@
     pause.addEventListener('click',()=>{ready=false;stop(pending?'Pausing after current batch…':'Paused. '+summary());});
     const panel=root.closest('details');
     if (!panel || panel.open) checkStatus();
-    else panel.addEventListener('toggle',()=>{if(panel.open&&!running&&!pending)checkStatus();});
+    if(panel)panel.addEventListener('toggle',()=>{if(panel.open&&!running&&!pending)checkStatus();});
     window.addEventListener('osm-state-complete',()=>{if((!panel||panel.open)&&!running&&!pending)checkStatus();});
 })();
 
