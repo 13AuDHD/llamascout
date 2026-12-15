@@ -326,6 +326,7 @@ function llama_place_report_layout_assignments(): array
             'parking_size',
             'pull_through',
             'back_in',
+            'parallel',
             'turnaround_space',
         ],
 
