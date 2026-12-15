@@ -125,3 +125,32 @@ $assert(str_contains(llama_osm_browser_transient_error(0,28)->getMessage(),'time
 $assert(str_contains(llama_osm_browser_transient_error(0,6)->getMessage(),'DNS'),'DNS failure diagnosed');
 $assert(llama_osm_browser_transient_error(206,0)===null,'Valid partial response not retried');
 echo "PASS: state source retry diagnostics.\n";
+
+$now=strtotime('2026-12-15T12:00:00Z');
+$assert(llama_osm_resource_worker_available(['state'=>'ready','at'=>'2026-12-15T11:59:00Z'],$now),'Recent worker heartbeat accepted');
+$assert(!llama_osm_resource_worker_available(['state'=>'ready','at'=>'2026-12-15T11:00:00Z'],$now),'Stale worker heartbeat not mistaken for availability');
+$assert(!llama_osm_resource_worker_available(['state'=>'blocked','at'=>'2026-12-15T11:59:00Z'],$now),'Blocked worker not treated as ready');
+$assert(llama_osm_resource_preferred_mode(true,true,null)==='full','Ready server makes full import the default');
+$assert(llama_osm_resource_preferred_mode(true,false,null)==='browser','No active worker falls back to browser');
+$assert(llama_osm_resource_preferred_mode(true,false,['import_mode'=>'full','status'=>'complete'])==='full','Existing full state never silently downgrades');
+$assert(llama_osm_resource_preferred_mode(true,true,['import_mode'=>'browser','status'=>'importing'])==='browser','Active browser job stays in its mode');
+$assert(llama_osm_resource_job_route(null)==='missing','No job is not a completed download');
+$assert(llama_osm_resource_job_route(['status'=>'queued','import_mode'=>'full'])==='server','Full queue waits for server');
+$assert(llama_osm_resource_job_route(['status'=>'importing','import_mode'=>'local'])==='server','Active local job waits for worker');
+$assert(llama_osm_resource_job_route(['status'=>'queued','import_mode'=>'browser'])==='browser','Explicit browser job uses bounded web step');
+$assert(llama_osm_resource_job_route(['status'=>'complete','import_mode'=>'full'])==='complete','Completed server download advances to saved processing');
+$assert(llama_osm_resource_job_route(['status'=>'error','import_mode'=>'full'])==='failed','Failed full download is never reported as complete');
+$filters=llama_osm_resource_full_filters(true);
+foreach (['nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill','nwr/drinking_water:refill=yes','nwr/landuse=landfill','wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school','wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium','wr/tourism=camp_site,caravan_site'] as $filter)
+    $assert(in_array($filter,$filters,true),'Full worker keeps required source features: '.$filter);
+$db->exec(file_get_contents($root.'/tools/migrations/20261215_osm_import_requester.sql'));
+$assert(llama_osm_resource_queue($db,['arizona'],false,true,42,false,true)===['arizona'],'Still-queued legacy point job can become full');
+$job=llama_osm_resource_inventory($db)['arizona']['job'];
+$assert($job['import_mode']==='full' && (int)$job['requested_by']===42,'Full job stores authorization');
+$assert(llama_osm_resource_queue($db,['arizona'],false,false,42,true,true)===[],'Queued full job cannot be downgraded');
+$assert(llama_osm_resource_queue($db,['hawaii'],false,false,42,true)===['hawaii'],'Explicit browser queue supported');
+$db->exec("UPDATE osm_resource_import_jobs SET status='importing' WHERE region='hawaii'");
+$assert(llama_osm_resource_queue($db,['hawaii'],false,true,42,false,true)===[],'Concurrent queue upgrade cannot restart importing state');
+$assert(llama_osm_resource_inventory($db)['hawaii']['job']['import_mode']==='browser','Active browser cursor protected');
+$db->exec("UPDATE osm_resource_import_jobs SET requested_by=NULL WHERE region IN ('arizona','hawaii')");
+echo "PASS: unified state routing, worker heartbeat, filter coverage, requester persistence and queue-mode protection.\n";
