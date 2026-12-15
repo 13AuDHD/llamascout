@@ -327,7 +327,9 @@
         const busy = pickerBusy();
         $('picker-fields').disabled = !state.place || busy;
         $('bulk-season').disabled = !state.seasons.length || busy;
-        $('bulk-fields').disabled = !visible || busy || !state.seasons.length;
+        $('bulk-fields').disabled = !visible || busy;
+        $('bulk-method').disabled = busy || $('bulk-season').value === '0';
+        $('bulk-method').closest('label').hidden = $('bulk-season').value === '0';
         const count = isMultiple() ? state.bulkIds.size : (state.site ? 1 : 0);
         $('bulk-count').textContent = count + (count === 1 ? ' Site selected' : ' Sites selected')
             + (isMultiple() ? ' (500 max per batch)' : '');
@@ -543,11 +545,10 @@
         $('bulk-season').replaceChildren();
         if (!state.seasons.length) {
             const option = document.createElement('option');
-            option.value = '';
-            option.textContent = 'No seasons defined';
+            option.value = '0';
+            option.textContent = 'Base rates (season dates unknown)';
             $('bulk-season').append(option);
-            renderBulkSites();
-            return;
+            return loadBulk();
         }
         for (const season of state.seasons) {
             const option = document.createElement('option');
@@ -635,7 +636,7 @@
     $('bulk-save').addEventListener('click',async () => {
         if (!state.place || !isMultiple() || !state.bulk?.version || !state.bulkIds.size
             || state.saving || state.profileSaving || state.reportSaving) return;
-        const method = $('bulk-method').value;
+        const method = $('bulk-season').value === '0' ? '' : $('bulk-method').value;
         const rates = state.bulk.rates_editable && detailed() ? bulkRatePatch() : {};
         if (!method && !Object.keys(rates).length) return;
         for (const key of Object.keys(rates)) {
@@ -652,7 +653,7 @@
         const edits = [method ? 'availability: ' + bulkLabels[method] : '',
             Object.keys(rates).length ? 'entered prices' : ''].filter(Boolean).join(' and ');
         if (!window.confirm('Update ' + edits + ' for ' + state.bulkIds.size
-            + ' selected Sites in this season? Blank fields and other seasons stay unchanged.')) return;
+            + ($('bulk-season').value === '0' ? ' selected Sites as undated base rates? Blank fields and availability stay unchanged.' : ' selected Sites in this season? Blank fields and other seasons stay unchanged.'))) return;
         const placeBefore = {...state.place};
         const pickerBefore = {
             season: $('bulk-season').value,
