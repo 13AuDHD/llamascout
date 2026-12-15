@@ -1,4 +1,5 @@
 <?php
+if (!isset($adminUser,$db,$region)) { http_response_code(404); exit; }
 require_once dirname(__DIR__).'/app/osm-resource-enrichment.php';
 $sourceEnrichmentReady=llama_enrichment_ready($db);
 $sourceEnrichmentRows=[];
