@@ -27,5 +27,5 @@ if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
     exit;
 }
 $region=array_search($state,llama_osm_resource_states(),true);
-header('Location: /resource-map-data.php'.($region!==false?'?region='.rawurlencode($region):'').'#state-address-repair',true,303);
+header('Location: /resource-map-data.php?view=addresses'.($region!==false?'&region='.rawurlencode($region):'').'#state-address-repair',true,303);
 exit;
