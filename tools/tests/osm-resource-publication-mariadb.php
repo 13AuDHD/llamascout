@@ -220,3 +220,7 @@ $assert(llama_osm_publication_publish($db,'florida','',[],42,true)===['published
 try {llama_osm_publication_review_decide($db,'node/987704','publish',42);throw new LogicException('Restricted standalone fixture approved');}
 catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'restricted'),'Explicitly restricted public publication prevented');}
 echo "PASS: access tokens, public visitor exceptions and distinct adjacent facilities.\n";
+
+$assert(llama_osm_access_archive_evidence($restricted),'Student and employee restriction is positive cleanup evidence');
+$assert(!llama_osm_access_archive_evidence(['access'=>'customers']),'Unknown guest-only location is not automatically archived');
+$assert(!llama_osm_access_archive_evidence(array_replace($restricted,['llama:context:kind'=>'campground'])),'Campground context protected during standalone cleanup');
