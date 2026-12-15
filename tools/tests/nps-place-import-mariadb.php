@@ -418,6 +418,18 @@ $far=array_replace($point,['latitude'=>37.12,'longitude'=>-107.15,'site_points'=
     ['latitude'=>37.010,'longitude'=>-107.000],
     ['latitude'=>37.015,'longitude'=>-106.995],
 ]]);
+$bearLake=$element;
+$bearLake['tags']['name']='Bear Lake Campground';
+$bearPlace=array_replace($far,['name'=>'Bear Lake Campground (Co)']);
+$bearMatch=llama_osm_boundary_match($bearPlace,['elements'=>[$bearLake]]);
+verify($bearMatch['state']==='matched' && $bearMatch['match_method']==='state_qualified_name' && $bearMatch['site_matches']===3 && $bearMatch['geometry']['coordinates'][0]===$ring,'RIDB 254080 style state suffix with offset pin and containing Sites retains exact outline');
+$bearWrongState=$bearLake;$bearWrongState['tags']['name']='Bear Lake Campground (NM)';
+verify(llama_osm_boundary_match($bearPlace,['elements'=>[$bearWrongState]])['reason']==='no_named_outline','Conflicting state suffixes are not matched');
+verify(llama_osm_boundary_match(array_replace($bearPlace,['name'=>'Bear Lake Campground (North)']),['elements'=>[$bearLake]])['reason']==='no_named_outline','Arbitrary qualifiers are not removed');
+verify(llama_osm_boundary_match(array_replace($bearPlace,['site_points'=>[]]),['elements'=>[$bearLake]])['reason']==='site_conflict','State-qualified match without Sites needs pin containment');
+verify(llama_osm_boundary_match(array_replace($point,['name'=>'Bear Lake Campground (CO)']),['elements'=>[$bearLake]])['state']==='matched','Containing Place pin corroborates state-qualified match');
+$bearSecond=$bearLake;$bearSecond['id']=54321;
+verify(llama_osm_boundary_match($bearPlace,['elements'=>[$bearLake,$bearSecond]])['state']==='ambiguous','Multiple state-qualified outlines remain ambiguous');
 $siteMatch=llama_osm_boundary_match($far,['elements'=>[$element]]);
 verify($siteMatch['state']==='matched' && $siteMatch['site_matches']===3,'Campsite locations identify exact outline when agency pin is miles away');
 $unnamed=$element;unset($unnamed['tags']['name']);
