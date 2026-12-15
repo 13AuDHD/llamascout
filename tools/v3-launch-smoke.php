@@ -7722,6 +7722,63 @@ $check('Research Scout extracts explicit universal Site facts without buying ind
     $assert(count($input['universal_site_questions'])===3 && str_contains($payload['instructions'],'Maximum Consecutive Stay'),'Prompt includes exact universal inventory and reservation rules tab');
 });
 
+
+$check('Published carrier averages fill unanswered Site fields without creating observation votes', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-enrichment.php';
+    foreach (['0.0'=>0,'0.5'=>0,'0.6'=>1,'1.5'=>1,'1.6'=>2,'2.5'=>2,'2.6'=>3,'3.5'=>3,'3.6'=>4,'4.0'=>4] as $raw=>$score)
+        $assert(llama_research_coverage_score((string)$raw)===$score,'Carrier threshold '.$raw);
+    foreach (['4.1','5','-1','1.55','NaN',''] as $bad)
+        $assert(llama_research_coverage_score($bad)===null,'Unsupported published value is not invented');
+    $url='https://www.recreation.gov/camping/campgrounds/231860?tab=ratings';
+    $ctx=['name'=>'Fixture','locality'=>'Colorado','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+        'ridb_ids'=>['231860'],'research_coverage'=>array_keys(llama_research_coverage_carriers())];
+    $row=['target_id'=>-3,'key'=>'connectivity_verizon','reference'=>'Verizon','value'=>'{"average":"2.5","reports":214}',
+        'source_url'=>$url,'evidence'=>'Verizon (214 reviews) 2.5 - Some Coverage'];
+    $out=llama_research_broad_validate($ctx,['proposals'=>[$row]],[$url]);
+    $assert(count($out['proposals'])===1,'Exact aggregate must be accepted');
+    $p=$out['proposals'][0];
+    $assert($p['scope']==='all_sites' && $p['value']==='2' && $p['published_reports']===214,'Raw published value and count retained, score mapped to canonical Site field');
+    $assert(llama_research_coverage_proposal_valid($p,['231860']) && !llama_research_coverage_proposal_valid($p,['231861']),'Current facility identity required');
+    $assert(!llama_research_broad_validate($ctx,['proposals'=>[$row]],[])['proposals'],'Source must be returned by provider');
+    $assert(!llama_research_broad_validate($ctx,['proposals'=>[array_replace($row,['source_url'=>str_replace('ratings','seasons',$url)])]],[str_replace('ratings','seasons',$url)])['proposals'],'Wrong tab cannot supply carrier data');
+    $proposals=llama_research_review_proposals($out);
+    $states=array_fill_keys(array_keys($proposals),['decision'=>'approved']);
+    $model=['label'=>'Site 1','values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],'place_type'=>'developed-campground','ridb_facility_ids'=>['231860']];
+    $recorded=array_replace($model,['label'=>'Site 2','values'=>['connectivity_verizon'=>'5']]);
+    $plan=llama_research_apply_site_plan([1=>$model,2=>$recorded],$proposals,$states);
+    $assert($plan['write_count']===1 && $plan['writes'][1]['connectivity_verizon']['value']==='2' && !isset($plan['writes'][2]),'Fill blank Site ratings only; recorded values protected');
+    $assert(!llama_research_apply_site_plan([1=>array_replace($model,['ridb_facility_ids'=>['999']])],$proposals,$states)['write_count'],'Relinked campground blocks application');
+    $encoded=json_decode(llama_research_run_encode($out),true);
+    $assert($encoded['proposals'][0]['published_average']==='2.5','Original aggregate survives audit snapshot');
+});
+
+$check('Base Pricing in broad research prefers exact Seasons tab and keeps categories and fees separate', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-broad.php';
+    $url='https://www.recreation.gov/camping/campgrounds/231860?tab=seasons';
+    $agency='https://www.fs.usda.gov/r02/arp/recreation/arapaho-bay-campground';
+    $ctx=['name'=>'Fixture','locality'=>'Colorado','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+        'ridb_ids'=>['231860'],'research_base_pricing'=>true,'official_web_pages'=>[['url'=>$agency]]];
+    $single=['target_id'=>-2,'key'=>'base_nightly_rate','reference'=>'Single Site','value'=>'29','evidence'=>'Single Site: $29 per night.','source_url'=>$url];
+    $double=array_replace($single,['reference'=>'Double Site','value'=>'58','evidence'=>'Double Site: $58 per night.']);
+    $fallback=array_replace($single,['value'=>'25','evidence'=>'Single Site: $25 per night.','source_url'=>$agency]);
+    $range=array_replace($single,['evidence'=>'Single Site: $29-$58 per night.']);
+    $extra=array_replace($single,['evidence'=>'Single Site: additional $29 per night.']);
+    $seasonal=array_replace($single,['evidence'=>'Single Site: $29 per night during summer.']);
+    $out=llama_research_broad_validate($ctx,['proposals'=>[$fallback,$single,$double,$range,$extra,$seasonal]],[$url,$agency]);
+    $assert(count($out['base_rate_proposals'])===2 && $out['diagnostics']['unrecognized']===3,'Exact base rates only; preferred official source per category');
+    $rates=array_column($out['base_rate_proposals'],null,'target');
+    $assert($rates['Single Site']['amount_min']==='29' && $rates['Double Site']['amount_min']==='58','Independent published rates, no multiplication');
+    $doc=llama_pricing_empty();
+    $doc=llama_research_rates_rate_row($rates['Single Site'],$doc,[]);
+    $doc=llama_research_rates_rate_row($rates['Double Site'],$doc,[]);
+    $assert($doc['rows'][0]['price']===29.0 && $doc['rows'][1]['price']===58.0,'Findings reach real canonical Base Pricing rows');
+    $encoded=json_decode(llama_research_run_encode($out),true);
+    $assert(count($encoded['base_rate_proposals'])===2,'Paid response retains rates before applying');
+    $payload=llama_research_broad_payload($ctx);
+    $input=json_decode($payload['input'],true);
+    $assert($input['seasons_pages']===[$url] && $payload['max_tool_calls']===3,'Pricing uses exact tab within original research call limit');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
