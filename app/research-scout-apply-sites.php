@@ -29,6 +29,14 @@ function llama_research_apply_site_plan(array $models,array $proposals,array $st
             $question = $targetId === null ? ($allowed['all_sites:'.$key] ?? null)
                 : (!empty($item['broad_research']) ? ($broadIndividual[$key] ?? null) : ($individual[$key] ?? null));
             $field = llama_report_question($key);
+            if ($targetId === null && !empty($item['campground_coverage'])) {
+                require_once __DIR__ . '/research-scout-external-baselines.php';
+                // The special aggregate path is narrow; general AI research must not fill ratings.
+                $linked=[];
+                foreach ($models as $model) foreach ($model['ridb_facility_ids']??[] as $id) $linked[(string)$id]=(string)$id;
+                if (llama_research_coverage_proposal_valid($item,array_values($linked)) && $field && ($field['type']??'')==='rating')
+                    $question=['type'=>'rating'];
+            }
             try {
                 if (!$question || !$field || !isset($editable[$key]) || !empty($field['derived'])
                     || !empty($field['location_field']) || !empty($field['pricing_managed'])
