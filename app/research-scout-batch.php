@@ -220,6 +220,22 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
  */
 function llama_research_auto_eligible(array $item,array $linkedIds,array $agencyPages=[]): bool
 {
+    // A missing fire restrictions link is a narrow exception to the usual
+    // review-only URL policy. The consulted index must be in the same
+    // independently linked land-management unit as the campground.
+    if (($item['key']??'')==='current_fire_restrictions_url') {
+        $url=$item['value']??null;
+        if (($item['scope']??'')!=='place' || empty($item['external']) || !empty($item['visitor_observation'])
+            || trim((string)($item['evidence']??''))==='' || $url!==($item['source_url']??null)
+            || !llama_research_fire_restrictions_url($url)) return false;
+        $unit=llama_research_fire_unit($url);
+        $units=[];
+        foreach ($agencyPages as $page) {
+            $linked=llama_research_fire_unit($page['url']??null);
+            if ($linked!==null) $units[$linked]=true;
+        }
+        return $unit!==null && count($units)===1 && isset($units[$unit]);
+    }
     if (!empty($item['visitor_observation']) || !empty($item['broad_research']) || !in_array($item['scope'] ?? '',['place','site'],true)
         || trim((string)($item['evidence'] ?? '')) === '') return false;
     // Notes and contact links are preserved as research candidates, but
