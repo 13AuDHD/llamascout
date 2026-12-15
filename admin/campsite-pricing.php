@@ -206,7 +206,7 @@ if (isset($_GET['ajax'])) {
                 $context = llama_pricing_site_context($contexts[$siteId] ?? $site);
                 $context['place_type'] = $place['type'] ?? '';
                 $unit = llama_pricing_site_unit($context);
-                [$rates,$conflict] = admin_cpr_resolve_season_rates($document,$context,$unit,$seasons);
+                [$rates,$conflict] = admin_cpr_resolve_season_rates($document,$context,$unit,array_merge([['id'=>0]],$seasons));
                 if (!empty($document['invalid']) || $conflict || ($document['profile']['mode'] ?? 'detailed') !== 'detailed') $rates = [];
                 $number = trim((string) ($site['site_code'] ?? ''));
                 $name = trim((string) ($site['site_name'] ?? ''));
@@ -366,7 +366,7 @@ require __DIR__ . '/_header.php';
 <div class="cpr" id="cpr" data-cpr-endpoint="/campsite-pricing.php">
     <input type="hidden" id="cpr-csrf"
            value="<?= htmlspecialchars(moderation_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
-    <p class="cpr-intro">Search for a Place to manage its pricing information. Select a Site or multiple Sites to edit rates and seasonal availability.</p>
+    <p class="cpr-intro">Search for a Place to manage its pricing information. Select Sites to edit rates. If no seasons are known, enter base rates without dates.</p>
 
     <div class="cpr-card cpr-search-panel">
         <div class="cpr-search-row">
@@ -390,7 +390,7 @@ require __DIR__ . '/_header.php';
         <h2><?= llama_icon('calendar') ?> Select Sites</h2>
         <fieldset id="cpr-picker-fields" disabled>
             <div class="cpr-picker-filters">
-                <label>Operating season<select id="cpr-bulk-season"></select></label>
+                <label>Pricing schedule<select id="cpr-bulk-season"></select></label>
                 <label id="cpr-loop-filter-wrap" hidden>Loop<select id="cpr-loop-filter"><option value="">All loops</option></select></label>
             </div>
             <div class="cpr-bulk-actions">
@@ -578,7 +578,7 @@ require __DIR__ . '/_header.php';
     </div>
     <footer class="cpr-footer">
         <p class="cpr-save-status" id="cpr-save-status" role="status">
-            Choose a Place, Site, and season to manage pricing. Changes save to existing Llama Scout records.
+            Choose a Place and Sites to manage pricing. Changes save to existing Llama Scout records.
         </p>
         <div>
             <button type="button" class="cpr-ghost" id="cpr-cancel">Cancel</button>

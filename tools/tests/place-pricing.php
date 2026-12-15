@@ -542,3 +542,22 @@ $horseRates = llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
 ]]);
 check(llama_pricing_for_site($horseRates,$horseSite)['label']==='$32 / night','Equestrian-specific rate supported');
 check(llama_pricing_for_site($horseRates,$tent)['state']==='unknown','Equestrian rate does not apply to ordinary tent Site');
+
+$baseDoc=llama_pricing_validate(['version'=>2,'holidays'=>[],'rows'=>[
+    ['id'=>'general-base','name'=>'General','price'=>32,'seasons'=>[['season_id'=>7,'price'=>40]]],
+]]);
+$baseSite=['id'=>95,'site_name'=>'Standard 95','site_type'=>'mixed_site'];
+[$baseRates,$conflict,$overrides]=admin_cpr_resolve_season_rates($baseDoc,llama_pricing_site_context($baseSite),'night',[['id'=>0],['id'=>7],['id'=>8]]);
+check(!$conflict && $baseRates[0]['weekday']===32.0 && $baseRates[7]['weekday']===40.0 && isset($overrides[7]) && !isset($overrides[8]),'Base rates distinct from explicit seasonal overrides');
+$baseEdits=[['season_id'=>0,'rates'=>['weekday'=>45,'weekend'=>null,'holiday'=>null]]];
+foreach ($overrides as $sid=>$period) $baseEdits[]=['season_id'=>(int)$sid,'rates'=>['weekday'=>$period['price'],'weekend'=>$period['weekend_price'],'holiday'=>$period['holiday_price']]];
+$baseDoc=admin_cpr_merge_rates($baseDoc,95,$baseSite,$baseEdits);
+check($baseDoc['rows'][1]['price']===45.0 && count($baseDoc['rows'][1]['seasons'])===1 && $baseDoc['rows'][1]['seasons'][0]['season_id']===7,'Base price stored without a synthetic season');
+check(llama_pricing_for_site($baseDoc,$baseSite,'2027-05-01')['amount']===45.0,'Base price resolves without an operating season');
+check(llama_pricing_for_site(array_replace($baseDoc,['_season_id'=>7]),$baseSite,'2027-06-01')['amount']===40.0,'Existing explicit season price remains in effect');
+check(llama_pricing_for_site(array_replace($baseDoc,['_season_id'=>8]),$baseSite,'2027-09-01')['amount']===45.0,'Other season inherits base price');
+$baseVehicleMatch=['category'=>'','layout'=>'','hookups'=>'','raw_type'=>'','legacy_category'=>'','legacy_site'=>'','loop'=>'','site_ids'=>[95],'feature_ids'=>[],'area_ids'=>[],'site_selection'=>true];
+$baseDoc=admin_cpr_merge_vehicle($baseDoc,'cpr-vehicle-site-95',$baseVehicleMatch,'Standard 95',[['season_id'=>0,'vehicle'=>8],['season_id'=>7,'vehicle'=>10]]);
+check(llama_pricing_for_site($baseDoc,$baseSite,'2027-05-01','vehicle_night')['amount']===8.0,'Undated extra vehicle fee');
+check(llama_pricing_for_site(array_replace($baseDoc,['_season_id'=>7]),$baseSite,'2027-06-01','vehicle_night')['amount']===10.0,'Seasonal extra vehicle override');
+echo "PASS: undated base Site rates and vehicle fees with seasonal inheritance.\n";

@@ -237,7 +237,7 @@ assert.match(controller,/<select id="cpr-site" hidden tabindex="-1" aria-hidden=
 assert.doesNotMatch(controller,/<label for="cpr-site">Select site/);
 assert.match(controller,/id="cpr-site-picker"[\s\S]*id="cpr-bulk-all"[\s\S]*id="cpr-bulk-multiple"[\s\S]*id="cpr-bulk-none"[\s\S]*id="cpr-bulk-sites"/);
 assert.match(browser,/\$\('site-picker'\)\.hidden = !state\.place/);
-assert.match(browser,/if \(!isMultiple\(\)\) \{ choosePickerSite\(id\); return; \}/);
+assert.match(browser,/if \(!isMultiple\(\)\) \{\s*if \(\$\('bulk-season'\)\.value==='0'\) \{ if \(bulkEligible\(id\)\) choosePickerSite\('multiple',\[id\]\); \}\s*else choosePickerSite\(id\);\s*return;\s*\}/,'Base Rates opens the selected-Sites editor while dated seasons retain single-Site editing');
 assert.match(browser,/state\.bulkIds = new Set\(ids\)/);
 assert.match(browser,/state\.bulk\?\.picker_statuses/);
 assert.match(service,/\$snapshot = array_intersect_key\(\$pickerSnapshot, \$overnight\)/);
@@ -425,6 +425,16 @@ async function verifyBulkSaveRetention() {
     assert.equal($('bulk-method').value,'');
     assert.equal($('bulk-rate-weekday').value,'');
     assert.match(messages.at(-1).s,/122 Sites remain selected/);
+    $('bulk-season').value='0';
+    await ctx.reloadSeason();
+    $('bulk-rate-weekday').value='45';
+    $('bulk-method').value='fcfs'; // A base-rate request must never change availability.
+    await $('bulk-save').click();
+    assert.equal(sent.season_id,0,'Base schedule sent without creating a season');
+    assert.equal(sent.availability,'','Base rate save ignores seasonal availability');
+    assert.equal(sent.rates.weekday,'45');
+    assert.equal($('bulk-season').value,'0','Retain Base Rates selection after save');
+    assert.equal(state.bulkIds.size,122,'Retain selected Sites after base rate save');
     $('bulk-season').value='1';
     await ctx.reloadSeason();
     assert.equal(state.bulkIds.size,122,'Changing seasons retains the selection');
