@@ -425,6 +425,16 @@ async function verifyBulkSaveRetention() {
     assert.equal($('bulk-method').value,'');
     assert.equal($('bulk-rate-weekday').value,'');
     assert.match(messages.at(-1).s,/122 Sites remain selected/);
+    $('bulk-season').value='0';
+    await ctx.reloadSeason();
+    $('bulk-rate-weekday').value='45';
+    $('bulk-method').value='fcfs'; // A base-rate request must never change availability.
+    await $('bulk-save').click();
+    assert.equal(sent.season_id,0,'Base schedule sent without creating a season');
+    assert.equal(sent.availability,'','Base rate save ignores seasonal availability');
+    assert.equal(sent.rates.weekday,'45');
+    assert.equal($('bulk-season').value,'0','Retain Base Rates selection after save');
+    assert.equal(state.bulkIds.size,122,'Retain selected Sites after base rate save');
     $('bulk-season').value='1';
     await ctx.reloadSeason();
     assert.equal(state.bulkIds.size,122,'Changing seasons retains the selection');
