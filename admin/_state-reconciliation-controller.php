@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+if (!isset($adminUser,$db,$region)) { http_response_code(404); exit; }
 require_once dirname(__DIR__).'/app/resource-reconciliation.php';
 $service=(string)($_GET['service']??'');
 if (!isset(llama_resource_service_types()[$service])) $service='';
@@ -10,6 +11,7 @@ $apply=false; $automatic=false;
 if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='reconcile') {
     try {
         if (!$reconcileReady || !moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Reload Admin and verify the request.');
+        if (!in_array($_POST['mode']??'',['preview','apply','archive'],true)) throw new InvalidArgumentException('Choose a reconciliation action.');
         $archive=($_POST['mode']??'')==='archive';
         $apply=($_POST['mode']??'')==='apply';
         // Missing confirmation is ordinary form validation, not a system fault.
