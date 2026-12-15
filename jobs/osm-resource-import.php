@@ -155,14 +155,7 @@ try {
         $phase = 'filtering';
         osm_local_update($db,$job,'Filtering camper-related map services');
         osm_local_command(['osmium','tags-filter',$raw,'-o',$filtered,'--overwrite',
-            'nwr/amenity=fuel,charging_station,drinking_water,water_point,toilets,hospital,sanitary_dump_station,shower,waste_disposal,waste_transfer_station',
-            'nwr/shop=alcohol,wine,supermarket,grocery,convenience,laundry',
-            'nwr/place=city,town,village','nwr/healthcare=hospital','nwr/drinking_water=yes','nwr/fuel:propane=yes','nwr/propane=yes',
-            'nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill',
-            'nwr/drinking_water:refill=yes','nwr/landuse=landfill',
-            'wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school',
-            'wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium',
-            ...($boundaryReady?['wr/tourism=camp_site,caravan_site']:[])],
+            ...llama_osm_resource_full_filters($boundaryReady)],
             $directory,3600,$heartbeat);
         unlink($raw);
         $phase = 'extracting';
