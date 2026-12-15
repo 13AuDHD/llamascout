@@ -495,6 +495,33 @@ function llama_ridb_import_link_source(
     }
 }
 
+/** Fit optional source facts to the installed schema without cutting a
+ * phone number, address, email or URL in half. The RIDB source remains
+ * unchanged; an unsuitable projection is not a reason to abort a Place. */
+function llama_ridb_import_facility_fact_value(mixed $value,array $limits,bool $phone=false): ?string {
+    if (!is_scalar($value)) return null;
+    $text=llama_ridb_import_text($value);
+    if ($text===null) return null;
+    $fits=static fn(string $v):bool =>
+        (!isset($limits['CHARACTER_MAXIMUM_LENGTH']) || mb_strlen($v,'UTF-8')<=(int)$limits['CHARACTER_MAXIMUM_LENGTH'])
+        && (!isset($limits['CHARACTER_OCTET_LENGTH']) || strlen($v)<=(int)$limits['CHARACTER_OCTET_LENGTH']);
+    if ($fits($text)) return $text;
+    if (!$phone) return null;
+    // RIDB sometimes places instructions and multiple contacts in its
+    // phone field. Recover complete North American numbers, not fragments.
+    $pattern='/(?<![\p{L}\d])(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?:\s*(?:ext\.?|x|extension)\s*\d{1,8})?(?!\d)/iu';
+    preg_match_all($pattern,$text,$matches);
+    $phones=[];
+    foreach ($matches[0]??[] as $number) {
+        $number=trim(preg_replace('/\s+/u',' ',$number)??$number);
+        $key=preg_replace('/\D/','',$number);
+        $phones[$key]=$number;
+    }
+    if (!$phones) return null;
+    $combined=implode('; ',array_values($phones));
+    return $fits($combined)?$combined:null;
+}
+
 function llama_ridb_import_facility_facts(
     PDO $db,
     int $placeId,
@@ -502,6 +529,12 @@ function llama_ridb_import_facility_facts(
     array $facility,
     array $address
 ): void {
+    $schema=$db->query("SELECT COLUMN_NAME,CHARACTER_MAXIMUM_LENGTH,CHARACTER_OCTET_LENGTH
+        FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='place_facility_facts'");
+    $limits=[];
+    foreach ($schema->fetchAll(PDO::FETCH_ASSOC) as $column) $limits[$column['COLUMN_NAME']]=$column;
+    $fact=static fn(string $field,mixed $value):?string =>
+        llama_ridb_import_facility_fact_value($value,$limits[$field]??[],$field==='official_phone');
     $stmt = $db->prepare(
         'INSERT INTO place_facility_facts
         (
@@ -537,29 +570,15 @@ function llama_ridb_import_facility_facts(
 
     $stmt->execute([
         $placeId,
-        $address['address_1'] ?? null,
-        $address['address_2'] ?? null,
-        $address['city'] ?? null,
-        $address['state'] ?? null,
-        $address['postal_code'] ?? null,
-        llama_ridb_import_text(
-            llama_ridb_record_value($facility, ['FacilityPhone', 'facilityPhone'])
-        ),
-        llama_ridb_import_text(
-            llama_ridb_record_value($facility, ['FacilityEmail', 'facilityEmail'])
-        ),
-        llama_ridb_import_text(
-            llama_ridb_record_value(
-                $facility,
-                ['FacilityReservationURL', 'facilityReservationURL']
-            )
-        ),
-        llama_ridb_import_text(
-            llama_ridb_record_value(
-                $facility,
-                ['FacilityUseFeeDescription', 'facilityUseFeeDescription']
-            )
-        ),
+        $fact('official_address_1',$address['address_1'] ?? null),
+        $fact('official_address_2',$address['address_2'] ?? null),
+        $fact('official_city',$address['city'] ?? null),
+        $fact('official_state',$address['state'] ?? null),
+        $fact('official_postal_code',$address['postal_code'] ?? null),
+        $fact('official_phone',llama_ridb_record_value($facility, ['FacilityPhone', 'facilityPhone'])),
+        $fact('official_email',llama_ridb_record_value($facility, ['FacilityEmail', 'facilityEmail'])),
+        $fact('reservation_url',llama_ridb_record_value($facility, ['FacilityReservationURL', 'facilityReservationURL'])),
+        $fact('fee_description',llama_ridb_record_value($facility, ['FacilityUseFeeDescription', 'facilityUseFeeDescription'])),
         'Recreation.gov / RIDB',
         $facilityId,
         llama_ridb_import_datetime(

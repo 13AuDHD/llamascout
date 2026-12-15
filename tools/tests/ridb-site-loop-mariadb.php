@@ -564,3 +564,26 @@ $boundaryStart=strpos($controllerSource,'$boundary=llama_osm_boundary_after_impo
 $pairCatch=strpos($controllerSource,'} catch (Throwable $linkError)', $pairStart);
 check($boundaryStart!==false&&$pairCatch!==false&&$pairStart<$boundaryStart&&$boundaryStart<$pairCatch,'Boundary is attempted only after successful paired linking');
 echo "Paired RIDB boundary timing contract passed\n";
+
+ // Reproduce the facility contact overflow under the installed column limits.
+$db->exec("CREATE TABLE place_facility_facts (
+ place_id BIGINT UNSIGNED PRIMARY KEY, official_address_1 VARCHAR(255), official_address_2 VARCHAR(255),
+ official_city VARCHAR(100), official_state VARCHAR(20), official_postal_code VARCHAR(20),
+ official_phone VARCHAR(100), official_email VARCHAR(255), reservation_url VARCHAR(1024),
+ fee_description TEXT, source_provider VARCHAR(100), source_external_id VARCHAR(128), source_updated_at DATETIME
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$db->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'");
+$overflowPhone=str_repeat('For information about camping and reservations, contact the office. ',4).'970-555-0101 or (970) 555-0102 ext 7';
+$facilityFacts=['FacilityPhone'=>$overflowPhone,'FacilityEmail'=>str_repeat('a',300).'@example.org',
+    'FacilityReservationURL'=>'https://example.org/'.str_repeat('a',1100),'FacilityUseFeeDescription'=>'Camping fee applies.'];
+llama_ridb_import_facility_facts($db,1,'254080',$facilityFacts,['city'=>'Durango','state'=>'CO','postal_code'=>str_repeat('1',25)]);
+$facts=$db->query("SELECT * FROM place_facility_facts WHERE place_id=1")->fetch(PDO::FETCH_ASSOC);
+check($facts['official_phone']==='970-555-0101; (970) 555-0102 ext 7','Recover complete phone numbers from oversized RIDB field');
+check($facts['official_email']===null && $facts['reservation_url']===null && $facts['official_postal_code']===null,'Oversized optional values omitted without corrupting them');
+check($facts['official_city']==='Durango' && $facts['fee_description']==='Camping fee applies.','Other facility facts still imported');
+$db->exec("UPDATE place_facility_facts SET official_phone='970-555-0199' WHERE place_id=1");
+llama_ridb_import_facility_facts($db,1,'254080',$facilityFacts,[]);
+check($db->query("SELECT official_phone FROM place_facility_facts WHERE place_id=1")->fetchColumn()==='970-555-0199','Existing phone preserved on sync');
+llama_ridb_import_facility_facts($db,2,'254081',['FacilityPhone'=>str_repeat('No telephone information available. ',8)],[]);
+check($db->query("SELECT official_phone FROM place_facility_facts WHERE place_id=2")->fetchColumn()===null,'Unparseable oversized phone does not abort import');
+echo "PASS: strict-schema RIDB facility facts overflow, complete phone recovery and existing contact protection.\n";
