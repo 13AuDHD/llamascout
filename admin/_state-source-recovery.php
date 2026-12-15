@@ -15,7 +15,7 @@ if ($sourceEnrichmentReady) {
     $sourceEnrichmentRows=$sourceEnrichmentQuery->fetchAll(PDO::FETCH_ASSOC);
 }
 ?>
-<details class="admin-panel" id="state-source-recovery"><summary>Recover missing source tags (legacy imports)</summary>
+<details open class="admin-panel" id="state-source-recovery"><summary>Recover missing source tags (legacy imports)</summary>
     <?php if (!$sourceEnrichmentReady): ?>
         <p>Run <code>tools/migrations/20261128_osm_resource_enrichment.sql</code> first.</p>
     <?php else: ?>
@@ -27,7 +27,7 @@ if ($sourceEnrichmentReady) {
                 <button type="button" class="admin-button" data-enrichment-start>Enrich / resume</button>
                 <button type="button" class="admin-button is-muted" data-enrichment-pause disabled>Pause</button>
                 <button type="button" class="admin-button is-muted" data-enrichment-restart>Restart selected state</button>
-                <a class="admin-button is-muted" href="<?= $e($stateUrl) ?>#state-source-recovery">Refresh totals</a>
+                <a class="admin-button is-muted" href="<?= $e($stateUrl.'&view=source') ?>#state-source-recovery">Refresh totals</a>
             </div>
             <progress max="100" value="0" data-enrichment-progress></progress>
             <p data-enrichment-status role="status" aria-live="polite">Only use this recovery scan for older imports missing source tags. New imports already collect tags. Keep this page open while processing.</p>
