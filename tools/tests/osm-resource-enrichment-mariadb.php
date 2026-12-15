@@ -194,3 +194,23 @@ $assert($finishedFull['done'] && (int)$finishedFull['processing']['published']==
 $assert(llama_osm_processing_pending_full($db)===null,'Completed processing no longer selected by worker');
 $assert((int)$db->query("SELECT COUNT(*) FROM osm_resource_publications WHERE osm_id=987654354")->fetchColumn()===0,'Stale point excluded even during full processing');
 echo "PASS: authorized server-side state processing, bounded resume, superseded-batch protection and current area publication.\n";
+
+require_once dirname(__DIR__,2).'/app/osm-state-statistics.php';
+$metrics=llama_osm_state_metrics($db,'alaska');
+$assert($metrics['source']===5 && $metrics['published']===3 && $metrics['held']===1,'State totals distinguish source identities, published and held');
+$assert($metrics['reconciled']===2 && $metrics['updated']>=0,'Metrics read current batch counters');
+$source->execute(['node',987654350,'potable_water','Same feature',60,-150,$date,json_encode([])]);
+$assert(llama_osm_state_snapshot($db,'alaska')['source_records']==5,'Multiple services count as one source record');
+$db->prepare("UPDATE resources SET is_active=0 WHERE id=?")->execute([$existing]);
+$metrics=llama_osm_state_metrics($db,'alaska');
+$assert($metrics['published']===2 && $metrics['archived']===1 && $metrics['missing']===0,'Inactive Resource counts as archived, not deleted');
+$db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$existing]);
+$db->prepare('DELETE FROM resources WHERE id=?')->execute([$existing]);
+$metrics=llama_osm_state_metrics($db,'alaska');
+$assert($metrics['archived']===0 && $metrics['missing']===1,'Missing linked publication distinguished from inactive record');
+$assert(llama_osm_state_progress(['status'=>'queued'],null,true)['percent']===null,'Queued job has no invented percentage');
+$assert(llama_osm_state_progress(['status'=>'importing','import_mode'=>'browser','source_bytes'=>1000,'source_offset'=>250],null,true)['percent']===25,'Browser progress uses source bytes');
+$assert(llama_osm_state_progress(['status'=>'importing','import_mode'=>'full','expected_rows'=>80,'received_rows'=>20],null,true)['percent']===25,'Server import progress uses received rows');
+$assert(llama_osm_state_progress(['status'=>'complete'],['phase'=>'publish'],true)['percent']===null,'Finished download does not mean completed pipeline');
+$assert(llama_osm_state_progress(['status'=>'complete'],['phase'=>'complete'],true)['percent']===100,'Completed processing reports 100 percent');
+echo "PASS: selected-state totals, missing-record detection and honest pipeline progress.\n";
