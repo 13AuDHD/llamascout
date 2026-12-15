@@ -33,6 +33,8 @@ function llama_osm_access_venue(array $tags): string {
     // Explicit original property/owner labels, not generated Resource
     // street names or nearby landmarks. Keep named campground exceptions.
     $labels=implode(' ',array_map(static fn($k)=>(string)($tags[$k]??''),['name','operator','brand','official_name']));
+    // An address-like label does not identify the venue that owns a fixture.
+    $labels=preg_replace('~\\b(?:airport|hotel|motel)\\s+(?:road|rd\\.?|street|st\\.?|avenue|ave\\.?|drive|dr\\.?|boulevard|blvd\\.?|lane|ln\\.?|way)\\b~i','',$labels)??$labels;
     if (preg_match('~\\b(?:campground|camp ground|rv park|fort wilderness|disney springs)\\b~i',$labels)) return '';
     if (preg_match('~\\b(?:airport|aerodrome|air terminal)\\b~i',$labels)) return 'airport';
     if (preg_match('~\\b(?:hotel|motel|guest house|hostel|inn & suites)\\b~i',$labels)) return 'hotel';
@@ -67,16 +69,9 @@ function llama_osm_access_fixture_reason(array $tags,array $services): ?string {
 function llama_osm_access_archive_evidence(array $tags): bool {
     $kind=$tags['llama:context:kind']??'';
     if ($kind==='campground' || llama_osm_access_venue($tags)==='campground') return false;
-    // Unverified venue fixtures are withheld from the public map even if
-    // no explicit admission fee was recorded. Archive is reversible.
-    if (llama_osm_access_venue_hold($tags) && !llama_osm_access_public($tags)) return true;
-    // A mapped admission-based property with an explicit entry fee or
-    // access restriction is positive evidence, even if the fixture has no
-    // own access tag. Explicit public visitor facilities still need review.
-    if (in_array($kind,['theme_park','water_park','zoo','resort','military'],true)
-        && !llama_osm_access_public($tags)
-        && (llama_osm_access_restricted(['access'=>$tags['llama:context:access']??''])
-            || ($tags['llama:context:fee']??'')==='yes')) return true;
+    // Venue membership is sufficient to withhold an unverified fixture.
+    // access=yes at a fixture is not proof of access through a paid gate.
+    if (llama_osm_access_venue_hold($tags)) return true;
     if (!llama_osm_access_restricted($tags)) return false;
     if (in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military'],true)) return true;
     foreach (['access','toilets:access','drinking_water:access'] as $key)
