@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require_once dirname(__DIR__) . '/app/database.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
 require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
+require_once dirname(__DIR__) . '/app/osm-resource-processing.php';
 umask(0077);
 set_time_limit(0);
 
@@ -101,11 +102,23 @@ try {
         exit(0);
     }
 
+    // Finish authorized full imports without requiring an open Admin tab.
+    // Release the extraction lock; each processing batch takes its own lock.
+    $pendingProcessing=llama_osm_processing_pending_full($db);
+    if ($pendingProcessing) {
+        $phase='processing saved state data';
+        $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$runnerLock]);
+        $runnerLock=null;
+        osm_local_status($root,'working','Processing saved data for '.llama_osm_resource_states()[$pendingProcessing['region']].'.');
+        $processed=llama_osm_processing_run_full($db,$pendingProcessing);
+        osm_local_status($root,'ready',!empty($processed['done'])?'State processing finished.':'State processing checkpoint saved; next worker run resumes.');
+        exit(0);
+    }
     // Resume interrupted imports first. A cron run processes only one state.
     $browserReady = llama_osm_resource_browser_ready($db);
-    $where = $browserReady ? "status='queued' OR (status='importing' AND import_mode IN ('local','full'))" : "status IN ('queued','importing')";
+    $where = $browserReady ? "status IN ('queued','importing') AND import_mode IN ('local','full')" : "status IN ('queued','importing')";
     $job = $db->query("SELECT * FROM osm_resource_import_jobs WHERE " . $where .
-        " ORDER BY CASE WHEN status='importing' THEN 0 ELSE 1 END,updated_at,region LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: null;
+        " ORDER BY CASE WHEN status='importing' THEN 0 ELSE 1 END,".($browserReady?"CASE WHEN import_mode='full' THEN 0 ELSE 1 END,":"")."updated_at,region LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: null;
     if (!$job) exit(0);
     $region = $job['region'];
     if (!isset(llama_osm_resource_states()[$region]) || !preg_match('/^[a-f0-9]{32}$/D',$job['batch_id'])) {
@@ -120,11 +133,12 @@ try {
     $boundaryResult=null;
     $raw = $directory . '/source.osm.pbf';
     $filtered = $directory . '/filtered.osm.pbf';
-    $heartbeat = static function() use ($db,$job): void {
+    $heartbeat = static function() use ($db,$job,$root): void {
         if (!llama_osm_local_job_current($db,$job)) throw new RuntimeException('Job was superseded.');
+        osm_local_status($root,'working','Processing '.llama_osm_resource_states()[$job['region']].'.');
     };
     osm_local_status($root,'working','Processing ' . llama_osm_resource_states()[$region] . '.');
-    if (!is_file($snapshot)) {
+    if (!is_file($snapshot) || (($job['import_mode']??'')==='full' && !is_file($boundarySnapshot))) {
         // Require room for the configured download cap, filter, and working
         // overhead. Never run a large download against an unknown disk limit.
         $maxBytes = max(104857600,min(8589934592,(int)(llama_osm_resource_config()['max_download_bytes'] ?? 4294967296)));
@@ -141,9 +155,13 @@ try {
         $phase = 'filtering';
         osm_local_update($db,$job,'Filtering camper-related map services');
         osm_local_command(['osmium','tags-filter',$raw,'-o',$filtered,'--overwrite',
-            'nwr/amenity=fuel,charging_station,drinking_water,toilets,hospital,sanitary_dump_station,shower,waste_disposal',
+            'nwr/amenity=fuel,charging_station,drinking_water,water_point,toilets,hospital,sanitary_dump_station,shower,waste_disposal,waste_transfer_station',
             'nwr/shop=alcohol,wine,supermarket,grocery,convenience,laundry',
             'nwr/place=city,town,village','nwr/healthcare=hospital','nwr/drinking_water=yes','nwr/fuel:propane=yes','nwr/propane=yes',
+            'nwr/man_made=water_tap','nwr/water_point=yes','nwr/waterway=water_point','nwr/fountain=bottle_refill',
+            'nwr/drinking_water:refill=yes','nwr/landuse=landfill',
+            'wr/amenity=university,college,school,kindergarten,hospital','wr/landuse=university,school',
+            'wr/building=university,college,school,kindergarten,mall,hospital,stadium','wr/shop=mall','wr/leisure=stadium',
             ...($boundaryReady?['wr/tourism=camp_site,caravan_site']:[])],
             $directory,3600,$heartbeat);
         unlink($raw);
@@ -159,6 +177,7 @@ try {
                 osm_local_command([osm_local_python(),dirname(__DIR__) . '/app/osm-campground-extract.py',$filtered,$boundarySnapshot,
                     '--region',$region,'--snapshot',$date],$directory,3600,$heartbeat);
             } catch (Throwable $e) {
+                if (($job['import_mode']??'')==='full') throw $e;
                 fwrite(STDERR,'Campground catalog extraction failed: '.$e->getMessage()."\n");
             }
         }
@@ -175,6 +194,7 @@ try {
                 fwrite(STDOUT,$region.': imported '.$boundaryCount." campground boundaries.\n");
             } finally { fclose($stream); }
         } catch (Throwable $e) {
+            if (($job['import_mode']??'')==='full') throw $e;
             fwrite(STDERR,'Campground catalog refresh failed: '.$e->getMessage()."\n");
         }
     }
@@ -187,7 +207,16 @@ try {
         $db->prepare("UPDATE osm_resource_import_jobs SET message=? WHERE region=? AND batch_id=? AND status='complete'")
             ->execute(['Resource snapshot complete. '.$boundaryResult,$region,$job['batch_id']]);
     }
-    osm_local_status($root,'ready','Finished ' . llama_osm_resource_states()[$region] . '.');
+    if (($job['import_mode']??'')==='full' && !empty($job['requested_by']) && llama_osm_processing_ready($db)) {
+        $phase='processing saved state data';
+        $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$runnerLock]);
+        $runnerLock=null;
+        $processed=llama_osm_processing_run_full($db,$job);
+        $boundaryResult= !empty($processed['done'])?'State processing complete.':'Processing checkpoint saved; next worker run resumes.';
+        osm_local_status($root,'ready',$boundaryResult);
+    } else {
+        osm_local_status($root,'ready','Finished ' . llama_osm_resource_states()[$region] . '.');
+    }
     fwrite(STDOUT,$region . ': imported ' . (int)$result['received_rows'] . " reference records.\n");
 } catch (Throwable $e) {
     $exit = 1;
