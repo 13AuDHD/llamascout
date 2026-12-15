@@ -33,7 +33,16 @@ function llama_osm_access_fixture_reason(array $tags,array $services): ?string {
 /** Strong evidence for reversible cleanup, even when property polygons are
  * unavailable. Guest/customer access alone could be a campground facility. */
 function llama_osm_access_archive_evidence(array $tags): bool {
-    if (($tags['llama:context:kind']??'')==='campground' || !llama_osm_access_restricted($tags)) return false;
+    $kind=$tags['llama:context:kind']??'';
+    if ($kind==='campground') return false;
+    // A mapped admission-based property with an explicit entry fee or
+    // access restriction is positive evidence, even if the fixture has no
+    // own access tag. Explicit public visitor facilities still need review.
+    if (in_array($kind,['theme_park','water_park','zoo','resort','military'],true)
+        && !llama_osm_access_public($tags)
+        && (llama_osm_access_restricted(['access'=>$tags['llama:context:access']??''])
+            || ($tags['llama:context:fee']??'')==='yes')) return true;
+    if (!llama_osm_access_restricted($tags)) return false;
     if (in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military'],true)) return true;
     foreach (['access','toilets:access','drinking_water:access'] as $key)
         if (array_intersect(llama_osm_access_tokens($tags,$key),['students','employees','staff','members','residents','ticket','ticket_holders','authorized'])) return true;
