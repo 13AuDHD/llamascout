@@ -7,7 +7,7 @@
     const status=root.querySelector('[data-reconcile-status]');
     const progress=root.querySelector('[data-reconcile-progress]');
     let running=false,pending=false,timer=null,retries=0;
-    let run=root.dataset.run||'',newRun=root.dataset.runningJob!=='1',requestStart=false,phase='property';
+    let run=root.dataset.run||'',newRun=root.dataset.runningJob!=='1',requestStart=false,phase='property',propertyDeferred=false;
     function controls(){
         start.disabled=running||pending;
         start.textContent=running?'Reconciling…':newRun?'Reconcile state':'Resume reconciliation';
@@ -44,7 +44,7 @@
             if(data.waiting){if(retry(data.message))return;throw new Error(data.message);}
             if(phase==='property'){
                 retries=0;
-                if(data.done){phase='reconcile';status.textContent='Property checks complete. Reconciling saved Resources…';}
+                if(data.done){phase='reconcile';propertyDeferred=Boolean(data.deferred);status.textContent=propertyDeferred?'Property provider unavailable. Continuing with saved data…':'Property checks complete. Reconciling saved Resources…';}
                 else status.textContent='Identifying properties · '+Number(data.checked).toLocaleString()+' checked · '+Number(data.matched).toLocaleString()+' matched in this batch';
                 progress.removeAttribute('value');
                 if(running)schedule(1500);else stop('Paused. Property checks saved.');
@@ -56,8 +56,8 @@
             const summary=Number(j.checked).toLocaleString()+' checked · '+Number(j.updated).toLocaleString()+' updated · '+Number(j.review_count).toLocaleString()+' unchanged';
             progress.max=Math.max(1,Number(j.total),Number(j.checked));
             progress.value=newRun?progress.max:Number(j.checked);
-            if(newRun){stop('Complete. '+summary);return;}
-            status.textContent=summary;
+            if(newRun){stop((propertyDeferred?'Saved-data reconciliation complete. Property checks still pending. ':'Complete. ')+summary);return;}
+            status.textContent=(propertyDeferred?'Property checks pending · ':'')+summary;
             if(running)schedule(750);else stop('Paused. '+summary);
         }catch(error){stop(error.message+' Saved progress retained.');}
         finally{pending=false;controls();}
@@ -65,6 +65,7 @@
     start.addEventListener('click',()=>{
         if(running||pending)return;
         if(newRun){
+            phase='property';propertyDeferred=false;
             run=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
             newRun=false;requestStart=true;
         }
