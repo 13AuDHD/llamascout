@@ -164,7 +164,7 @@ try {
             '--region',$region,'--snapshot',$date],$directory,3600,$heartbeat);
         if ($boundaryReady) {
             // Use the same filtered extract; no second state download.
-            // Keep a failed boundary extraction separate from Resource import.
+            // Full jobs require both outputs; legacy local jobs may still finish without outlines.
             try {
                 osm_local_update($db,$job,'Extracting campground boundaries');
                 osm_local_command([osm_local_python(),dirname(__DIR__) . '/app/osm-campground-extract.py',$filtered,$boundarySnapshot,
@@ -212,7 +212,7 @@ try {
     }
     fwrite(STDOUT,$region . ': imported ' . (int)$result['received_rows'] . " reference records.\n");
 } catch (Throwable $e) {
-    $exit = 1;
+    $exit = $e instanceof LlamaOsmBrowserRetry && $phase==='processing saved state data'?0:1;
     if ($db instanceof PDO && $job) {
         try {
             if (llama_osm_local_job_current($db,$job)) {
@@ -224,8 +224,14 @@ try {
     }
     if ($root) {
         try {
-            osm_local_status($root,'blocked',$job ? 'A state import failed. Check its job status and server log.'
-                : 'Local worker setup is incomplete. Check PHP CLI, curl, osmium, Python dependencies and the server log.');
+            if ($phase==='processing saved state data') {
+                osm_local_status($root,$exit===0?'ready':'blocked',$exit===0
+                    ?'Another operation is active; saved processing will resume on the next worker run.'
+                    :'State download is saved, but processing stopped. Check server log and resume processing.');
+            } else {
+                osm_local_status($root,'blocked',$job ? 'A state import failed. Check its job status and server log.'
+                    : 'Local worker setup is incomplete. Check PHP CLI, curl, osmium, Python dependencies and the server log.');
+            }
         } catch (Throwable $ignored) {}
     }
     fwrite(STDERR,$e->getMessage() . "\n");
