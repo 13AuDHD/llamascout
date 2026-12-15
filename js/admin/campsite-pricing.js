@@ -364,7 +364,9 @@
             const field=$('bulk-rate-' + key);
             field.disabled = !editable || busy || (day && key==='vehicle');
             const current = single && key!=='vehicle' ? state.site.picker_rates?.[$('bulk-season').value]?.[key] : null;
-            field.placeholder = current == null || current === '' ? 'Leave unchanged' : 'Current: 
+            field.placeholder = current == null || current === '' ? 'Leave unchanged' : 'Current: ' + money(Number(current));
+        }
+        $('bulk-save').textContent = single ? 'Save Site rates' : 'Save selected Sites';
         $('bulk-save').disabled = busy || !state.bulk?.version || !rateTargetIds().length
             || (!( $('bulk-season').value !== '0' && $('bulk-method').value) && !(editable && Object.keys(bulkRatePatch()).length));
         renderOccupancyPricing();
