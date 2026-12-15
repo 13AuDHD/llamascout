@@ -110,7 +110,7 @@ function llama_osm_boundary_state_qualifier(string $name): array {
 }
 /** RIDB can publish one facility whose independently mapped campground loops
  * have separate outlines. Require a shared campground name, explicit loop
- * suffixes, distinct Site evidence and majority coverage by their union. */
+ * suffixes, distinct Site evidence and high coverage by their union. */
 function llama_osm_boundary_loop_match(array $place,array $response): ?array {
     [$stem,$state]=llama_osm_boundary_state_qualifier((string)$place['name']);
     $base=llama_osm_boundary_base_name($stem);
@@ -154,7 +154,7 @@ function llama_osm_boundary_loop_match(array $place,array $response): ?array {
     }
     if (!$found) return null;
     if ($unsupported) return ['state'=>'manual_required','reason'=>'unsupported_geometry'];
-    if (count($candidates)<2 || count($covered)<=count($sites)/2) return ['state'=>'manual_required','reason'=>'site_conflict'];
+    if (count($candidates)<2 || count($covered)<ceil(count($sites)*0.9)) return ['state'=>'manual_required','reason'=>'site_conflict'];
     return ['state'=>'matched','match_method'=>'named_loop_group','parts'=>$candidates,'site_matches'=>count($covered),'site_count'=>count($sites)];
 }
 
