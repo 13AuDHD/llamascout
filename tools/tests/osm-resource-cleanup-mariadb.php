@@ -154,3 +154,24 @@ $assert(llama_osm_published_property_preview($db,$region,$property)['eligible']=
 $reason->execute([$untouched]);
 $assert(str_contains((string)$reason->fetchColumn(),$property),'Property archive provenance retained');
 echo "PASS: published property preview, stale-token rejection and protected group archiving.\n";
+
+require_once $root.'/app/osm-property-lookup.php';
+// Run the existing-Resource provider failure test after the parent Place
+// migration is installed by this integration suite.
+$pendingId=$fixture(6200,'potable_water',['potable_water']);
+$unavailable=static function(array $points):array {throw new LlamaOsmPropertyUnavailable('Mock provider unavailable');};
+try {
+    llama_osm_property_lookup_step($db,$region,true,$unavailable,0);
+    throw new LogicException('First failure did not request fallback');
+} catch (LlamaOsmBrowserRetry $e) {
+    $assert($e->retryAfter===30,'First failure allows provider fallback');
+}
+$deferred=llama_osm_property_lookup_step($db,$region,true,$unavailable,1);
+$assert($deferred['done'] && $deferred['deferred'],'Second provider failure does not block local reconciliation');
+$assert(!str_contains((string)$db->query("SELECT address_tags FROM osm_nearest_services WHERE region='new-mexico' AND osm_id=6200")->fetchColumn(),'llama:context:checked'),'Provider failure does not mark source checked');
+$assert($active($pendingId)===1,'Provider failure does not change the published Resource');
+$db->prepare('DELETE FROM osm_resource_publications WHERE resource_id=?')->execute([$pendingId]);
+$db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$pendingId]);
+$db->prepare('DELETE FROM resources WHERE id=?')->execute([$pendingId]);
+$db->exec("DELETE FROM osm_nearest_services WHERE region='new-mexico' AND osm_id=6200");
+echo "PASS: nonblocking property failure preserves existing Resources and unchecked data.\n";
