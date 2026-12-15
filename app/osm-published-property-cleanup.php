@@ -38,7 +38,7 @@ FROM osm_resource_publications p
 JOIN resources r ON r.id=p.resource_id AND r.is_active=1
 JOIN osm_nearest_services s ON s.region=p.region AND s.osm_type=p.osm_type AND s.osm_id=p.osm_id
 WHERE p.region=? AND p.disposition='published' AND s.snapshot_date=?
-AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:kind"')) IN ('campus','school','mall','hospital','stadium')
+AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:kind"')) IN ('campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military')
 AND s.service_type IN ('potable_water','water_fill','bottle_refill','toilet','shower')
 GROUP BY property_id ORDER BY total DESC,property_id LIMIT 100
 SQL;
@@ -81,8 +81,9 @@ function llama_osm_published_property_protection(array $r,array $baseline,array 
     if (!$source || array_diff(array_column($source,'service_type'),$fixture)) return 'Current source includes another service or is missing';
     foreach ($source as $row) {
         $tags=json_decode((string)$row['address_tags'],true) ?: [];
+        if (llama_osm_access_public($tags)) return 'Explicit public access; preserve visitor facility';
         if (($tags['llama:context:id']??'')!==$property ||
-            !in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium'],true) ||
+            !in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military'],true) ||
             abs((float)$row['latitude']-(float)$r['latitude'])>0.000001 ||
             abs((float)$row['longitude']-(float)$r['longitude'])>0.000001) return 'Current containment or source coordinates changed';
     }
@@ -106,7 +107,7 @@ FROM osm_resource_publications p JOIN resources r ON r.id=p.resource_id
 WHERE p.region=? AND p.disposition='published' AND r.is_active=1
 AND EXISTS(SELECT 1 FROM osm_nearest_services s WHERE s.region=p.region AND s.osm_type=p.osm_type AND s.osm_id=p.osm_id AND s.snapshot_date=?
 AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:id"'))=?
-AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:kind"')) IN ('campus','school','mall','hospital','stadium')
+AND JSON_UNQUOTE(JSON_EXTRACT(s.address_tags,'$."llama:context:kind"')) IN ('campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military')
 AND s.service_type IN ('potable_water','water_fill','bottle_refill','toilet','shower'))
 ORDER BY r.id
 SQL;
