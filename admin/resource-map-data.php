@@ -34,10 +34,11 @@ if (!isset(llama_osm_publication_categories()[$publicationCategory])) $publicati
 $notice = '';
 $error = '';
 $inventory = $ready ? llama_osm_resource_inventory($db) : [];
+require __DIR__.'/_state-reconciliation-controller.php';
 $publishedPropertyReady=$publicationReady && llama_osm_published_property_ready($db);
 $publishedPropertyPreview=null;
 $previewProperty='';
-if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']??'')!=='reconcile') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) {
             throw new InvalidArgumentException('Session expired. Reload this page.');
@@ -197,7 +198,7 @@ require __DIR__ . '/_header.php';
             <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.5rem">
                 <button class="admin-button is-primary" name="action" value="selected" <?= $browserReady&&!$stateSnapshot?'':'disabled' ?>>Import</button>
                 <button class="admin-button" name="action" value="selected" <?= $browserReady&&$stateSnapshot?'':'disabled' ?>>Refresh</button>
-                <a class="admin-button" href="/resource-reconciliation.php?region=<?= $e($region) ?>">Reconcile</a>
+                <a class="admin-button" href="#state-reconciliation">Reconcile</a>
                 <a class="admin-button" href="#resource-cleanup">Clean up</a>
             </div>
         </form>
@@ -478,6 +479,11 @@ require __DIR__ . '/_header.php';
     </div>
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </details>
+<?php endif; ?>
+<?php if ($ready): ?>
+<?php require __DIR__.'/_state-reconciliation.php'; ?>
+<?php require __DIR__.'/_state-address-repair.php'; ?>
+<?php require __DIR__.'/_state-source-recovery.php'; ?>
 <?php endif; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261214-process" defer></script>
 <?php if ($publicationReady): ?>

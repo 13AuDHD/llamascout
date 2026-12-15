@@ -38,6 +38,21 @@ $first=llama_address_batch_run($db,'start',$transport,2500,'Hawaii',5);
 $assert($first['status']==='pending' && $first['spent']===3.5 && $calls===1,'Submit one job at 3.5 credits');
 $assert($first['batch_size']===5 && $first['job_id']>0 && $first['poll_in_seconds']>0 && $first['poll_in_seconds']<=60,'Live status reports submitted coordinates, saved job and actual poll deadline');
 $assert($payload['inputs'][0]['id']===(string)$ids[0],'Reported Paia restroom prioritized');
+$assert(llama_address_batch_scope($db,llama_address_batch_current($db))==='Hawaii','Saved address batch retains its state scope');
+try {
+    llama_address_batch_run($db,'poll',$transport,2500,'Colorado',5);
+    throw new LogicException('Another state resumed a pending batch');
+} catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'another state'),'Cross-state pending job rejected');}
+$assert($calls===1 && llama_address_batch_spent($db)===7,'Wrong-state request makes no provider call or charge');
+$legacy=llama_address_batch_current($db);
+$legacy['inputs']=json_encode([['id'=>$ids[0]],['id'=>$ids[1]]]);
+$assert(llama_address_batch_scope($db,$legacy)==='Hawaii','Older homogeneous batch scope recovered from exact IDs');
+$legacy['inputs']=json_encode([['id'=>$ids[0],'state_region'=>'Hawaii'],['id'=>$ids[1],'state_region'=>'Colorado']]);
+$assert(llama_address_batch_scope($db,$legacy)==='','Mixed legacy job identified for recovery only');
+try {
+    llama_address_batch_run($db,'start',$transport,2500,'',5,true);
+    throw new LogicException('Legacy recovery started new work');
+} catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'legacy'),'Recovery cannot start a new job');}
 $again=llama_address_batch_run($db,'start',$transport,2500,'Hawaii',5);
 $assert($again['status']==='pending' && $calls===1,'Repeated clicks do not resubmit');
 $early=llama_address_batch_run($db,'poll',$transport,2500,'Hawaii',5);

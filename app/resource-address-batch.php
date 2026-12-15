@@ -100,6 +100,26 @@ function llama_address_batch_current(PDO $db): ?array {
     $row=$db->query('SELECT * FROM resource_address_batch_jobs ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
     return $row?:null;
 }
+/** Determine the saved batch's original scope. Old batches lacked state
+ * metadata; use current Resource IDs only to recover a homogeneous scope. */
+function llama_address_batch_scope(PDO $db,array $job): string {
+    $inputs=json_decode((string)$job['inputs'],true);
+    if (!is_array($inputs) || !$inputs) return '';
+    $states=[]; $legacy=[];
+    foreach ($inputs as $input) {
+        if (array_key_exists('state_region',$input)) $states[]=(string)$input['state_region'];
+        elseif (!empty($input['id'])) $legacy[]=(int)$input['id'];
+        else return '';
+    }
+    if ($legacy) {
+        $q=$db->prepare('SELECT id,state_region FROM resources WHERE id IN ('.implode(',',array_fill(0,count($legacy),'?')).')');
+        $q->execute($legacy); $rows=$q->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows)!==count($legacy)) return '';
+        foreach ($rows as $row) $states[]=(string)$row['state_region'];
+    }
+    $states=array_values(array_unique($states));
+    return count($states)===1?$states[0]:'';
+}
 /** Cache is keyed by Resource and coordinate. Even a partial or empty
  * successful provider response is retained rather than purchased repeatedly. */
 function llama_address_batch_eligible_sql(string $state): string {
@@ -117,6 +137,7 @@ function llama_address_batch_remaining(PDO $db,string $state): int {
     return (int)$q->fetchColumn();
 }
 function llama_address_batch_public(PDO $db,?array $job,int $limit,string $state=''): array {
+    if ($state!=='' && $job && $job['status']==='complete' && llama_address_batch_scope($db,$job)!==$state) $job=null;
     $summary=$job?json_decode((string)($job['summary'] ?? ''),true):null;
     $remaining=llama_address_batch_remaining($db,$state);
     $spent=llama_address_batch_spent($db);
@@ -215,7 +236,7 @@ function llama_address_batch_apply(PDO $db,array $job): void {
             $complete?'Batch complete. Results saved.':'Applying saved results: '.$summary['checked'].' of '.count($inputs),$job['id']]);$db->commit();
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
 }
-function llama_address_batch_run(PDO $db,string $action,?callable $transport=null,?int $limit=null,string $state='',int $batchSize=LLAMA_ADDRESS_BATCH_SIZE): array {
+function llama_address_batch_run(PDO $db,string $action,?callable $transport=null,?int $limit=null,string $state='',int $batchSize=LLAMA_ADDRESS_BATCH_SIZE,bool $recoverLegacy=false): array {
     if (!llama_address_batch_ready($db)) throw new RuntimeException('Apply the batch address SQL migration first.');
     $limit ??= llama_address_batch_limit();$transport ??= 'llama_address_batch_http';
     $lock='llama-address-batch-'.substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32);
@@ -223,10 +244,16 @@ function llama_address_batch_run(PDO $db,string $action,?callable $transport=nul
     if ((int)$q->fetchColumn()!==1) throw new RuntimeException('An address batch request is already running.');
     try {
         $job=llama_address_batch_current($db);
+        if ($recoverLegacy) {
+            if ($action==='start' || !$job || $job['status']==='complete' || llama_address_batch_scope($db,$job)!=='')
+                throw new RuntimeException('No unfinished mixed-state legacy batch to recover.');
+        } elseif ($state!=='' && $job && $job['status']!=='complete' && llama_address_batch_scope($db,$job)!==$state) {
+            throw new RuntimeException('An unfinished batch belongs to another state or a legacy mixed-state job. Open its recovery controls before starting another batch.');
+        }
         if ($action==='start' && (!$job || $job['status']==='complete')) {
             $capacity=min(LLAMA_ADDRESS_BATCH_SIZE,max(1,$batchSize),$limit*2-llama_address_batch_spent($db)-4);
             if ($capacity<1) throw new RuntimeException('Daily bulk credit limit reached. Resume after the UTC reset.');
-            $select=$db->prepare('SELECT r.id,r.name,r.latitude,r.longitude'.llama_address_batch_eligible_sql($state).' ORDER BY r.id LIMIT '.(int)$capacity);
+            $select=$db->prepare('SELECT r.id,r.name,r.latitude,r.longitude,r.state_region'.llama_address_batch_eligible_sql($state).' ORDER BY r.id LIMIT '.(int)$capacity);
             $select->execute($state!==''?[$state]:[]);
             $inputs=$select->fetchAll(PDO::FETCH_ASSOC);
             if (!$inputs) return llama_address_batch_public($db,$job,$limit,$state);

@@ -13,7 +13,7 @@ try {
     if (!moderation_verify_csrf((string)($_POST['csrf_token'] ?? ''))) enrichment_reply(['ok'=>false,'error'=>'Session expired. Reload Admin.'],403);
     if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
     $region=(string)($_POST['region'] ?? '');
-    if ($region!=='' && !isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Invalid state.');
+    if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Invalid state.');
     $db=db();
     if (($_POST['action'] ?? '')==='restart') {
         if ($region==='') throw new InvalidArgumentException('Select a specific state to restart.');
