@@ -31,7 +31,7 @@ try {
             'snapshot_date'=>$snapshot['snapshot_date'],'boundary_date'=>$boundary['snapshot_date']??null]);
     }
     if (($_POST['phase']??'')==='property') {
-        admin_osm_step_reply(['ok'=>true]+llama_osm_property_lookup_step($db,$region));
+        admin_osm_step_reply(['ok'=>true]+llama_osm_property_lookup_step($db,$region,false,null,(int)($_POST['attempt']??0)));
     }
     if (($_POST['phase']??'')==='process') {
         admin_osm_step_reply(['ok'=>true]+llama_osm_processing_step($db,$region,(int)($admin['id']??0)));
