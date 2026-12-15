@@ -31,6 +31,7 @@ function llama_reconcile_job_step(PDO $db,string $region,int $actor,bool $start=
             $job=llama_reconcile_job_status($db,$region);
         }
         if (!$job) return ['job'=>null];
+        if (!$start && $run!==$job['run_id']) throw new RuntimeException('Reconciliation changed in another tab. Reload this state.');
         if ($job['status']==='complete') return ['job'=>$job];
         $checkpoint=$db->prepare("UPDATE resource_reconcile_jobs SET after_id=?,checked=checked+1,updated=updated+?,review_count=review_count+?
             WHERE region=? AND run_id=? AND status='running'");
