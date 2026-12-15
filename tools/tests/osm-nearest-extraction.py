@@ -19,7 +19,7 @@ assert classify({"amenity":"fuel","fuel:lpg":"yes"}) == {"fuel"}
 assert classify({"amenity":"hospital"}) == {"hospital"}
 assert classify({"amenity":"clinic"}) == set()
 assert classify({"shop":"supermarket","alcohol":"yes"}) == {"groceries","alcohol_sales"}
-assert classify({"amenity":"toilets","access":"customers"}) == set()
+assert classify({"amenity":"toilets","access":"customers"}) == {"toilet"}
 assert classify({"amenity":"drinking_water","drinking_water":"no"}) == set()
 assert classify({"amenity":"fuel","disused":"yes"}) == set()
 assert classify({"amenity":"charging_station","opening_hours":"closed"}) == set()
@@ -31,14 +31,14 @@ assert classify({"shop":"laundry","self_service":"no"}) == set()
 assert classify({"amenity":"waste_disposal"}) == {"trash"}
 assert classify({"amenity":"waste_disposal","access":"yes","waste":"household"}) == {"trash","public_trash"}
 assert classify({"amenity":"waste_disposal","access":"yes","waste":"trash","not:waste":"household"}) == {"trash"}
-assert classify({"amenity":"waste_disposal","access":"private","waste":"household"}) == set()
+assert classify({"amenity":"waste_disposal","access":"private","waste":"household"}) == {"trash"}
 assert classify({"amenity":"water_point"}) == {"water_fill","potable_water"}
 assert classify({"man_made":"water_tap"}) == {"water_fill"}
 assert classify({"man_made":"water_tap","drinking_water":"no"}) == {"water_fill"}
 assert classify({"amenity":"drinking_water","fountain":"bottle_refill"}) == {"bottle_refill","potable_water"}
 assert classify({"amenity":"drinking_water","man_made":"drinking_fountain"}) == {"potable_water"}
 assert classify({"amenity":"waste_basket"}) == set()
-assert classify({"amenity":"sanitary_dump_station","access":"private"}) == set()
+assert classify({"amenity":"sanitary_dump_station","access":"private"}) == {"dump_station"}
 
 fixture = """<osm version="0.6" generator="test">
   <node id="1" version="1" lat="37.25" lon="-107.12">
@@ -66,8 +66,9 @@ with tempfile.TemporaryDirectory() as temp:
                     "--region","colorado","--snapshot",datetime.date.today().isoformat()],check=True)
     rows = [json.loads(line) for line in output.read_text().splitlines()]
     assert rows[0]["license"] == "ODbL-1.0"
-    assert rows[-1] == {"end":True,"count":3}
+    assert rows[-1] == {"end":True,"count":4}
     records = {row["service_type"]:row for row in rows[1:-1]}
+    assert records["toilet"]["address_tags"]["access"] == "private"
     assert records["town"]["osm_id"] == 1
     assert records["fuel"]["osm_type"] == "node"
     hospital = records["hospital"]
@@ -78,7 +79,7 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([sys.executable,str(tool.with_name("osm-nearest-to-sql.py")),str(output),str(sql)],check=True)
     text = gzip.open(sql,"rt",encoding="utf-8").read()
     assert "© OpenStreetMap contributors" in text
-    assert "SELECT COUNT(*) FROM osm_nearest_stage)=3" in text
+    assert "SELECT COUNT(*) FROM osm_nearest_stage)=4" in text
     assert "Example Hospital" not in text # imported strings are hex encoded
     assert "DELETE FROM osm_nearest_services WHERE region=@osm_region AND @osm_ok=1;" in text
     assert text.index("START TRANSACTION;") < text.index("DELETE FROM osm_nearest_services")
@@ -89,7 +90,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert failed.returncode != 0
     assert gzip.open(sql,"rt",encoding="utf-8").read() == text
 
-print("PASS: OSM classification, node and area extraction, access exclusion and licensed snapshot.")
+print("PASS: OSM classification, node and area extraction, restricted source retention and licensed snapshot.")
 
 # The campground catalog retains actual rings, not representative points.
 camp_tool = tool.parents[1] / "app" / "osm-campground-extract.py"
@@ -139,3 +140,7 @@ assert context.tags({"osm_type":"node","osm_id":1,"latitude":1.5,"longitude":1.5
 assert context.tags({"osm_type":"node","osm_id":2,"latitude":3,"longitude":3})["llama:context:kind"] == "mall"
 assert context.tags({"osm_type":"way","osm_id":100,"latitude":3,"longitude":3}) == {}
 print("PASS: mapped property containment, holes, boundaries and source identity.")
+
+assert module.property_kind({"tourism":"theme_park"}) == "theme_park"
+assert module.property_kind({"leisure":"water_park"}) == "water_park"
+assert classify({"amenity":"drinking_water","bottle":"yes","access":"students;employees"}) == {"potable_water","bottle_refill"}
