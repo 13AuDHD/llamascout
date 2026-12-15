@@ -62,6 +62,7 @@ function llama_osm_source_tags(array $tags,bool $allowContext=true): array {
         $out['llama:context:id']=$tags['llama:context:id'];
         $out['llama:context:kind']=$tags['llama:context:kind'];
         if (is_string($tags['llama:context:name']??null)) $out['llama:context:name']=mb_substr(trim($tags['llama:context:name']),0,255);
+        foreach (['access','fee'] as $key) if (is_string($tags['llama:context:'.$key]??null)) $out['llama:context:'.$key]=mb_substr(trim($tags['llama:context:'.$key]),0,255);
     }
     return $out;
 }
