@@ -7633,6 +7633,56 @@ $check('Precise input capacity and distance validation', static function () use 
     } catch (InvalidArgumentException) {}
 });
 
+
+$check('Research Scout keeps complete structured answers when the provider splits or truncates output', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-broad.php';
+    $a=['target_id'=>0,'reference'=>'','key'=>'amenity_potable_water','value'=>'2','evidence'=>'Drinking water is seasonal.','source_url'=>''];
+    $b=array_replace($a,['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets.']);
+    $reply=static fn(array $parts,string $status='completed',string $reason='')=>['status'=>$status,'incomplete_details'=>['reason'=>$reason],
+        'output'=>[['type'=>'message','content'=>array_map(static fn(string $t)=>['type'=>'output_text','text'=>$t],$parts)]]];
+    $json=json_encode(['proposals'=>[$a,$b]],JSON_THROW_ON_ERROR);
+    $decoded=llama_research_broad_decode_reply($reply([substr($json,0,40),substr($json,40)]));
+    $assert($decoded['proposals']===[$a,$b] && !$decoded['partial'],'Split text should decode as a single envelope');
+    $decoded=llama_research_broad_decode_reply($reply([json_encode(['proposals'=>[$a]]),json_encode(['proposals'=>[$b]])]));
+    $assert($decoded['proposals']===[$a,$b] && !$decoded['partial'],'Independent complete envelopes should both survive');
+    $decoded=llama_research_broad_decode_reply($reply(['{"proposals":['.json_encode($a).',{"key":"unfinished'], 'incomplete','max_output_tokens'));
+    $assert($decoded['proposals']===[$a] && $decoded['partial'],'Only closed rows may survive a token-limited response');
+    foreach ([$reply([$json],'incomplete','content_filter'),['status'=>'completed','output'=>[['type'=>'message','content'=>[['type'=>'refusal']]]]]] as $bad) {
+        $blocked=false;
+        try { llama_research_broad_decode_reply($bad); } catch (RuntimeException $e) { $blocked=true; }
+        $assert($blocked,'Filtered or refused output must not be recovered');
+    }
+});
+
+$check('Research Scout targets actual missing fields and preserves cached and bound web evidence', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-enrichment.php';
+    $water=llama_research_pilot_question(llama_report_question('amenity_potable_water'),'place');
+    $toilets=llama_research_pilot_question(llama_report_question('amenity_toilets'),'place');
+    $ctx=['name'=>'Arapaho Bay','locality'=>'Colorado','place_fields'=>['amenity_potable_water'=>$water,'amenity_toilets'=>$toilets],
+        'site_fields'=>[],'targets'=>[],'ridb_ids'=>['231860'],
+        'cached_sources'=>[['label'=>'Cached official facility','text'=>'Drinking water is seasonal.']]];
+    $url='https://www.recreation.gov/camping/campgrounds/231860';
+    $a=['target_id'=>0,'reference'=>'','key'=>'amenity_potable_water','value'=>'2','evidence'=>'Drinking water is seasonal.','source_url'=>''];
+    $b=array_replace($a,['key'=>'amenity_toilets','value'=>'flush','evidence'=>'Flush toilets are provided.','source_url'=>$url]);
+    $out=llama_research_broad_validate($ctx,['proposals'=>[$a,$b,array_replace($a,['key'=>'nonexistent_question']),array_replace($b,['source_url'=>'https://unlinked.example.com/'])]],[$url]);
+    $assert(count($out['proposals'])===2 && $out['diagnostics']['unrecognized']===2,'Invalid rows must not destroy good ones');
+    $assert(!$out['proposals'][0]['external'] && $out['proposals'][1]['broad_research'],'Cached and web attribution must remain distinct');
+    $payload=llama_research_broad_payload($ctx);
+    $input=json_decode($payload['input'],true);
+    $assert(count($input['place_questions'])===2 && $input['cached_official_excerpts']===$ctx['cached_sources']
+        && str_contains($payload['instructions'],'Place first') && $payload['max_tool_calls']===3,'Question-driven, cached-first, single bounded paid request');
+    $binding=['linked'=>['231860'],'pages'=>[],'fire_pages'=>[],'models'=>[]];
+    $assert(llama_research_enrichment_eligible($out['proposals'][0],$binding),'Literal cached answer can auto-save');
+    $assert(llama_research_enrichment_eligible($out['proposals'][1],$binding),'Exact linked official campground answer can auto-save');
+    $assert(!llama_research_enrichment_eligible(array_replace($out['proposals'][1],['source_url'=>'https://www.recreation.gov/camping/campgrounds/231861']),$binding),'Other campground cannot auto-save');
+    $assert(!llama_research_enrichment_eligible(array_replace($out['proposals'][1],['source_url'=>'https://campingguide.org/arapaho-bay']),$binding),'Unbound third-party finding stays for review');
+    $assert(!llama_research_enrichment_eligible(array_replace($out['proposals'][1],['visitor_observation'=>true]),$binding),'Visitor observations remain manual');
+    $source=file_get_contents(dirname(__DIR__).'/admin/research-place.php');
+    $assert(strpos($source,'llama_research_enrichment_cached_sites(')<strpos($source,'$result = llama_research_run_execute(')
+        && strpos($source,'llama_research_run_save($db,$placeId,$runId,$result,$status)')<strpos($source,'llama_research_enrichment_apply('),
+        'Save free data before paid research; save findings before applying them');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');

@@ -832,6 +832,27 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
         llama_research_budget_finish($db,$id,$cost,$input,$output);
         $settled = true;
         $failureStage = 'provider output validation';
+        if ($broad) {
+            // Broad research is a collection of independent, source-bound facts.
+            // Keep complete rows even when the provider splits text or runs out
+            // of output tokens. Never recover a refusal or content-filtered reply.
+            $failureStage = 'reading broad research output';
+            $decoded=llama_research_broad_decode_reply($reply);
+            $failureStage = 'validating individual research answers';
+            $urls=[];
+            foreach ($reply['output'] ?? [] as $item) {
+                if (($item['type'] ?? '')==='web_search_call') {
+                    foreach ($item['action']['sources'] ?? [] as $source) if (is_string($source['url'] ?? null)) $urls[]=$source['url'];
+                }
+                foreach ($item['content'] ?? [] as $part) {
+                    foreach ($part['annotations'] ?? [] as $a) if (($a['type'] ?? '')==='url_citation' && is_string($a['url'] ?? null)) $urls[]=$a['url'];
+                }
+            }
+            $result=llama_research_broad_validate($context,['proposals'=>$decoded['proposals']],$urls)
+                + ['input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
+            if ($decoded['partial']) $result['web_error']='The provider returned an incomplete or split answer. Complete validated findings were preserved; no automatic paid retry.';
+            return $result;
+        }
         if (($reply['status'] ?? '') !== 'completed') {
             $failureStage = match ($reply['incomplete_details']['reason'] ?? '') {
                 'max_output_tokens'=>'incomplete model response (output token limit)',
@@ -862,19 +883,6 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
                 'unrecognized'=>$validated['rejected']], 'rate_closure_proposals'=>$validated['items'],
                 'input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,
                 'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
-        }
-        if ($broad) {
-            $urls=[];
-            foreach ($reply['output'] ?? [] as $item) {
-                if (($item['type'] ?? '')==='web_search_call') {
-                    foreach ($item['action']['sources'] ?? [] as $s) if (is_string($s['url'] ?? null)) $urls[]=$s['url'];
-                }
-                foreach ($item['content'] ?? [] as $part) {
-                    foreach ($part['annotations'] ?? [] as $a) if (($a['type'] ?? '')==='url_citation' && is_string($a['url'] ?? null)) $urls[]=$a['url'];
-                }
-            }
-            return llama_research_broad_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$urls)
-                + ['input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
         }
         $diagnostics = null;
         $proposals = llama_research_pilot_validate($context,json_decode($text[0],true,512,JSON_THROW_ON_ERROR),$diagnostics,

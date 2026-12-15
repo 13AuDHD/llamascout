@@ -93,10 +93,10 @@ $ctx=['name'=>'Fixture campground','locality'=>'Colorado','place_fields'=>[],
         18=>['site_id'=>18,'site_label'=>'Site 4','reference'=>'Site 4','site_identity'=>str_repeat('b',64),'missing'=>['amenity_picnic_table']]]];
 $payload=llama_research_broad_payload($ctx);
 $assert($payload['tools']===[['type'=>'web_search']] && $payload['max_tool_calls']===3
-    && str_contains($payload['instructions'],'independent camping guides/blogs')
-    && str_contains($payload['instructions'],'first search on Site-specific details')
-    && str_contains($payload['instructions'],'at least half of the findings to be Site answers if supported'),
-    'One broad request prioritizes individual Site evidence without a government-domain allowlist.');
+    && str_contains($payload['instructions'],'Start with cached official excerpts')
+    && str_contains($payload['instructions'],'target the remaining Place questions')
+    && str_contains($payload['instructions'],'no artificial quota for Site findings'),
+    'One broad request targets the missing fields, using cached evidence and Place facts before remaining Site research, without a government-domain allowlist.');
 $large=$ctx;
 $large['site_fields']=llama_research_individual_site_fields(true);
 $keys=array_keys($large['site_fields']);
@@ -116,7 +116,7 @@ foreach ($largeInput['targets'] as $t) {
     $assert($decodedKeys===$expected,'Compact Site question inventory preserves exact missing keys.');
 }
 $assert($largePayload['max_output_tokens']===16384 && $largePayload['reasoning']['effort']==='low'
-    && str_contains($largePayload['instructions'],'at most 25'),'Broad pass prioritizes a handful of findings with room to finish.');
+    && str_contains($largePayload['instructions'],'up to 80 total'),'Broad pass requests more supported answers within its existing output ceiling.');
 $assert(llama_research_pilot_web_cost(4200000,16384,3,true)<=llama_research_pilot_reservation(true),
     'Expanded broad output ceiling remains inside existing conservative hold.');
 $assert(str_contains((new LlamaResearchRequestException('provider HTTP 400',true,false))->getMessage(),'provider HTTP 400'),
