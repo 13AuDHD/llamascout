@@ -21,11 +21,21 @@ function llama_osm_fixture_services(array $services): bool {
 }
 function llama_osm_access_fixture_reason(array $tags,array $services): ?string {
     if (llama_osm_access_restricted($tags)) return 'Restricted source access; not a public standalone Resource.';
+    if (($tags['llama:context:kind']??'')==='campground') return 'Campground facility; associate with its Place.';
     if (!llama_osm_fixture_services($services)) return null;
     if (trim((string)($tags['access:conditional']??''))!=='') return 'Conditional access; verify public availability.';
     $kind=$tags['llama:context:kind']??'';
-    if ($kind==='campground') return 'Campground facility; associate with its Place.';
     if (in_array($kind,['theme_park','water_park','zoo','resort','military'],true)) return 'Restricted or admission-based property; verify public access outside gates.';
     if (in_array($kind,['campus','school','mall','hospital','stadium'],true) && !llama_osm_access_public($tags)) return 'Mapped institutional property; review standalone usefulness.';
     return null;
+}
+
+/** Strong evidence for reversible cleanup, even when property polygons are
+ * unavailable. Guest/customer access alone could be a campground facility. */
+function llama_osm_access_archive_evidence(array $tags): bool {
+    if (($tags['llama:context:kind']??'')==='campground' || !llama_osm_access_restricted($tags)) return false;
+    if (in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military'],true)) return true;
+    foreach (['access','toilets:access','drinking_water:access'] as $key)
+        if (array_intersect(llama_osm_access_tokens($tags,$key),['students','employees','staff','members','residents','ticket','ticket_holders','authorized'])) return true;
+    return false;
 }
