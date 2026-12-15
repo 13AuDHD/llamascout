@@ -7,7 +7,7 @@
     const status=root.querySelector('[data-reconcile-status]');
     const progress=root.querySelector('[data-reconcile-progress]');
     let running=false,pending=false,timer=null,retries=0;
-    let run=root.dataset.run||'',newRun=root.dataset.runningJob!=='1',requestStart=false;
+    let run=root.dataset.run||'',newRun=root.dataset.runningJob!=='1',requestStart=false,phase='property';
     function controls(){
         start.disabled=running||pending;
         start.textContent=running?'Reconciling…':newRun?'Reconcile state':'Resume reconciliation';
@@ -28,7 +28,7 @@
             let response;
             try{
                 response=await fetch('/resource-reconcile-step.php',{method:'POST',credentials:'same-origin',cache:'no-store',
-                    headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region,start:requestStart?'1':'0',run})});
+                    headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region,start:requestStart?'1':'0',run,phase})});
             }catch(_){if(retry('Connection interrupted.'))return;throw new Error('Connection interrupted.');}
             let data;
             try{data=await response.json();}catch(_){
@@ -42,6 +42,14 @@
                 throw new Error(message);
             }
             if(data.waiting){if(retry(data.message))return;throw new Error(data.message);}
+            if(phase==='property'){
+                retries=0;
+                if(data.done){phase='reconcile';status.textContent='Property checks complete. Reconciling saved Resources…';}
+                else status.textContent='Identifying properties · '+Number(data.checked).toLocaleString()+' checked · '+Number(data.matched).toLocaleString()+' matched in this batch';
+                progress.removeAttribute('value');
+                if(running)schedule(1500);else stop('Paused. Property checks saved.');
+                return;
+            }
             if(!data.job)throw new Error('No saved reconciliation. Reload this state.');
             retries=0;requestStart=false;run=data.job.run_id;newRun=data.job.status==='complete';
             const j=data.job;
