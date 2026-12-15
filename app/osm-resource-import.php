@@ -124,6 +124,17 @@ function llama_osm_resource_preferred_mode(bool $fullReady,bool $workerAvailable
     return 'browser';
 }
 
+/** Determine the next selected-state action without advancing any other job. */
+function llama_osm_resource_job_route(?array $job): string
+{
+    if (!$job) return 'missing';
+    $status=$job['status']??'';
+    if ($status==='complete') return 'complete';
+    if (!in_array($status,['queued','importing'],true)) return 'failed';
+    $mode=$job['import_mode']??'local';
+    return $mode==='full' || ($mode==='local' && $status==='importing')?'server':'browser';
+}
+
 function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false, bool $full = false, ?int $actor=null, bool $browser=false, bool $switchQueued=false): array
 {
     if ($full && !llama_osm_resource_full_queue_ready($db)) throw new RuntimeException('Run the full state queue migration first.');
