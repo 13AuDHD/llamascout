@@ -510,7 +510,7 @@ require __DIR__ . '/_header.php';
 <?php if ($ready && $view==='reconcile-review') require __DIR__.'/_state-reconciliation.php'; ?>
 <?php if ($ready && $view==='addresses') require __DIR__.'/_state-address-repair.php'; ?>
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
-<script src="/js/admin-osm-resource-import.js?v=20261215-recovery" defer></script>
+<script src="/js/admin-osm-resource-import.js?v=20261215-property" defer></script>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261215-cleanup" defer></script>
 <?php endif; ?>
