@@ -1,4 +1,5 @@
 <?php
+if (!isset($adminUser,$db,$region)) { http_response_code(404); exit; }
 $next=$out['after']??$after;
 $url='/resource-map-data.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$next.'#state-reconciliation';
 
@@ -64,7 +65,7 @@ document.getElementById('clear-archive-review')?.addEventListener('click',functi
 </form>
 <script>
 document.getElementById('reconciliation-next')?.addEventListener('submit',function(event){
-    var confirm=this.elements.confirm;
+    var confirm=this.elements.namedItem('confirm');
     if(event.submitter?.value==='apply'&&!confirm.checked){
         event.preventDefault();
         confirm.setCustomValidity('Confirm automatic changes first.');
@@ -75,7 +76,7 @@ document.getElementById('reconciliation-next')?.addEventListener('submit',functi
 });
 </script>
 <?php if ($automatic && $reconcileError===''): ?>
-<script>window.setTimeout(function(){var f=document.getElementById('reconciliation-next');if(f&&f.elements.continue.checked&&f.elements.confirm.checked)f.requestSubmit(f.querySelector('[value="apply"]'));},1200);</script>
+<script>window.setTimeout(function(){var f=document.getElementById('reconciliation-next');if(f&&f.elements.namedItem('continue').checked&&f.elements.namedItem('confirm').checked)f.requestSubmit(f.querySelector('[value="apply"]'));},1200);</script>
 <?php endif; ?>
 <?php endif; ?>
 <?php if ($out!==null && !$apply): ?><p><a href="<?= $e('/resource-map-data.php?region='.rawurlencode($region).'&service='.rawurlencode($service).'&after='.$after.'#state-reconciliation') ?>">Return to the beginning of this preview batch to apply it.</a></p><?php endif; ?>
