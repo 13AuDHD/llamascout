@@ -237,7 +237,7 @@ assert.match(controller,/<select id="cpr-site" hidden tabindex="-1" aria-hidden=
 assert.doesNotMatch(controller,/<label for="cpr-site">Select site/);
 assert.match(controller,/id="cpr-site-picker"[\s\S]*id="cpr-bulk-all"[\s\S]*id="cpr-bulk-multiple"[\s\S]*id="cpr-bulk-none"[\s\S]*id="cpr-bulk-sites"/);
 assert.match(browser,/\$\('site-picker'\)\.hidden = !state\.place/);
-assert.match(browser,/if \(!isMultiple\(\)\) \{ choosePickerSite\(id\); return; \}/);
+assert.match(browser,/if \(!isMultiple\(\)\) \{\s*if \(\$\('bulk-season'\)\.value==='0'\) \{ if \(bulkEligible\(id\)\) choosePickerSite\('multiple',\[id\]\); \}\s*else choosePickerSite\(id\);\s*return;\s*\}/,'Base Rates opens the selected-Sites editor while dated seasons retain single-Site editing');
 assert.match(browser,/state\.bulkIds = new Set\(ids\)/);
 assert.match(browser,/state\.bulk\?\.picker_statuses/);
 assert.match(service,/\$snapshot = array_intersect_key\(\$pickerSnapshot, \$overnight\)/);
