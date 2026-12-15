@@ -144,8 +144,12 @@ class PropertyContext:
         # institution grounds over a typed building inside those grounds.
         prop = min(matches, key=lambda p: (p["kind"] != "campground",
                    p["building_only"], p["geometry"].area, p["identity"]))
-        return {"llama:context:id": prop["identity"], "llama:context:kind": prop["kind"],
-                "llama:context:name": prop["name"][:255]}
+        result = {"llama:context:id": prop["identity"], "llama:context:kind": prop["kind"],
+                  "llama:context:name": prop["name"][:255]}
+        for key in ("access", "fee"):
+            if prop.get(key):
+                result["llama:context:" + key] = prop[key][:255]
+        return result
 
 
 def main():
@@ -215,7 +219,8 @@ def main():
                         properties.append({"geometry": geometry, "kind": category,
                             "identity": f"{kind}/{ident}",
                             "name": tags.get("name") or tags.get("official_name") or "",
-                            "building_only": property_kind(grounds) is None})
+                            "building_only": property_kind(grounds) is None,
+                            "access": tags.get("access", ""), "fee": tags.get("fee", "")})
                     if service_types:
                         point = geometry.representative_point()
                         record(kind, ident, tags, point.y, point.x)
