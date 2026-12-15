@@ -396,6 +396,7 @@ function llama_place_report_add_site_fields(
         'turnaround_space' => 'Turnaround space?',
         'pull_through' => 'Pull-through site?',
         'back_in' => 'Back-in site?',
+        'parallel' => 'Parallel parking?',
     ] as $key => $label) {
         $add($key, $label, 'site_vehicle', 'tri', 'details.' . $key, [
             'allow_unknown' => true,
