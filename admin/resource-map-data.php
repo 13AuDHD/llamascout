@@ -21,6 +21,7 @@ $catalogReady=llama_osm_campground_catalog_ready($db);
 $fullQueueReady=$ready && $catalogReady && llama_osm_resource_full_queue_ready($db);
 $catalogInventory=$catalogReady?llama_osm_campground_catalog_inventory($db):[];
 $fullWorkerStatus=llama_osm_local_worker_status();
+$fullWorkerAvailable=llama_osm_resource_worker_available($fullWorkerStatus);
 $publicationReady = $ready && llama_osm_publication_ready($db);
 $reviewReady=$publicationReady && llama_osm_publication_review_ready($db);
 $states=llama_osm_resource_states();
@@ -46,14 +47,13 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
         $action = (string)($_POST['action'] ?? '');
         if ($action==='recover_boundary_baseline') {
             $notice=llama_osm_boundary_recover_baseline($db,(int)($_POST['feature_id']??0));
-        } elseif (in_array($action,['full_selected','full_missing'],true)) {
+        } elseif ($action==='full_selected') {
             if (!$fullQueueReady) throw new RuntimeException('Run the campground catalog and full queue SQL migrations first.');
-            $regions=[$region];
-            if (!$regions && $action==='full_selected') throw new InvalidArgumentException('Select at least one state.');
-            $queued=$regions?llama_osm_resource_queue($db,$regions,false,true):[];
-            $notice=$queued?count($queued).' state(s) queued for the full server worker. Browser point imports will not consume these jobs.'
-                : 'No additional full states queued. Existing active jobs were left untouched.';
-            // No auto-run: a web request cannot start the full extractor.
+            $current=$inventory[$region]['job']??null;
+            $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!=='full';
+            $queued=llama_osm_resource_queue($db,[$region],$upgrade,true,(int)$adminUser['id']);
+            $notice=$queued?'Full state import queued for the server worker.':'Existing active job retained.';
+            $autoRun=true;
         } elseif ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
         } elseif ($action === 'preview_published_property' || $action === 'archive_published_property') {
@@ -79,14 +79,15 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
                 (array)($_POST['candidate_ids'] ?? []),(int)($adminUser['id'] ?? 0));
             $notice = $result['published'].' Resources published; '.$result['review'].' held for duplicate or Facility review.';
         } else {
-        $regions=[$region];
         if (!in_array($action,['selected','restart'],true)) throw new InvalidArgumentException('Choose an import action.');
         if (!$browserReady) throw new RuntimeException('Run the browser import SQL migration first.');
-        if (!$regions && in_array($action,['selected','restart'],true)) throw new InvalidArgumentException('Select at least one state.');
-        $queued = $regions ? llama_osm_resource_queue($db,$regions,$action === 'restart') : [];
-        $autoRun = true;
-        $notice = $queued ? count($queued) . ' state(s) queued. Existing snapshots remain available during refresh.'
-            : 'No additional states to queue. Select a state for a selected-state action; existing queued or importing states were left untouched.';
+        $current=$inventory[$region]['job']??null;
+        $mode=llama_osm_resource_preferred_mode($fullQueueReady,$fullWorkerAvailable,$current);
+        $upgrade=($current['status']??'')==='queued' && ($current['import_mode']??'')!==$mode;
+        $queued=llama_osm_resource_queue($db,[$region],$action==='restart'||$upgrade,$mode==='full',(int)$adminUser['id'],$mode==='browser');
+        $autoRun=true;
+        $notice=$queued?($mode==='full'?'Full state import queued. Existing snapshots remain available during refresh.':'Browser point import queued. Existing snapshots remain available during refresh.')
+            :'Existing active job retained. Continuing the selected state.';
         }
     } catch (PDOException $e) {
         llama_log_caught_exception($e,'admin.osm_resource_import');
@@ -140,6 +141,8 @@ if ($ready) {
 }
 $stateSnapshot=$inventory[$region]['snapshot'] ?? null;
 $stateJob=$inventory[$region]['job'] ?? null;
+$preferredMode=llama_osm_resource_preferred_mode($fullQueueReady,$fullWorkerAvailable,$stateJob);
+$serverJob=($stateJob['import_mode']??'')==='full' || (($stateJob['import_mode']??'')==='local' && ($stateJob['status']??'')==='importing');
 $stateBoundary=$catalogInventory[$region] ?? null;
 $processingReady=$browserReady && llama_osm_processing_ready($db);
 $processing=$processingReady?llama_osm_processing_status($db,$region):null;
@@ -210,20 +213,20 @@ require __DIR__ . '/_header.php';
                 <div><small><?= $e($label) ?></small><div style="font-size:1.65rem;font-weight:600"><?= $value===null?'—':number_format((int)$value) ?></div></div>
             <?php endforeach; ?>
         </div>
-        <p><small>Import and Refresh currently scan points; full area imports are under Job status and import options.</small></p>
+        <p><small><?php if ($preferredMode==='full'): ?>Import and Refresh use the full server worker, including property context and campground outlines.<?= !$fullWorkerAvailable?' Worker not recently seen; queued work waits for its next run.':'' ?><?php else: ?>Import and Refresh use browser point downloads because the full server worker is not available. Property context and campground outlines need a full import.<?php endif; ?></small></p>
         <small>— means no recorded total. Source records count distinct mapped features; published and archived totals reflect current recorded dispositions.</small>
         <p>Latest source snapshot: <strong><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong><br>
             Campground boundary snapshot: <strong><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
         <?php if (!$browserReady): ?><p role="alert">Run <code>20261127_osm_browser_import.sql</code> to enable browser imports.</p>
         <?php else: ?>
-            <div data-osm-import-controls data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
+            <div data-osm-import-controls data-server-job="<?= $serverJob?'1':'0' ?>" data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
                 <?php if (!$processingReady): ?><p>Run <code>20261214_osm_state_processing.sql</code> and the existing enrichment migrations to enable automatic processing. Point downloads still work.</p><?php endif; ?>
-                <p>Import and Refresh download the state, then fill blank fields and publish eligible sources in saved batches. Resume also continues processing a completed download.</p>
+                <p>Import and Refresh download the state, then fill blank fields and publish eligible sources in saved batches. Resume also continues a completed download. Full server jobs keep running when this page is closed if the scheduled worker is configured.</p>
                 <p role="status" aria-live="polite" data-osm-status><?= $e($processing?'Processing: '.$processing['phase'].' · '.$processing['reconciled'].' matched · '.$processing['updated_resources'].' updated · '.$processing['published'].' published · '.$processing['held'].' held':($stateJob['message']??'Ready to import or refresh this state.')) ?></p>
                 <progress style="width:100%" data-osm-progress max="100" value="<?= ($stateJob['status']??'')==='complete'?100:0 ?>" aria-label="Current state scan progress"></progress>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem">
                     <button type="button" class="admin-button is-primary" data-osm-resume>Resume</button>
-                    <button type="button" class="admin-button" data-osm-pause disabled>Pause</button>
+                    <button type="button" class="admin-button" data-osm-pause disabled><?= $serverJob?'Pause monitoring':'Pause' ?></button>
                 </div>
                 <noscript>JavaScript is required for browser imports.</noscript>
             </div>
@@ -235,11 +238,12 @@ require __DIR__ . '/_header.php';
             <p><?= $working ?> state jobs queued or importing nationally. Other states are not processed by the selected-state Resume button.</p>
             <form method="post" action="<?= $e($stateUrl) ?>">
                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-                <button class="admin-button" name="action" value="restart" <?= $browserReady?'':'disabled' ?>>Restart point job</button>
-                <button class="admin-button" name="action" value="full_selected" <?= $fullQueueReady?'':'disabled' ?>>Queue full state import</button>
+                <button class="admin-button" name="action" value="restart" <?= $browserReady?'':'disabled' ?>>Restart selected job</button>
+                <?php if ($preferredMode!=='full'): ?><button class="admin-button" name="action" value="full_selected" <?= $fullQueueReady?'':'disabled' ?>>Request full state import</button><?php endif; ?>
                 <a class="admin-button" href="<?= $e($stateUrl) ?>">Refresh status</a>
             </form>
-            <p>Restart supersedes the selected state's previous job. Full jobs wait for the configured server worker.</p>
+            <p>Restart supersedes the selected state's previous job. Full jobs wait for the configured server worker. Pausing monitoring does not stop a running server job.</p>
+            <?php if (!llama_osm_resource_requester_ready($db)): ?><p>Run <code>20261215_osm_import_requester.sql</code> to let new full jobs publish automatically even with this page closed.</p><?php endif; ?>
             <?php if ($fullWorkerStatus): ?><p>Server worker last reported: <?= $e($fullWorkerStatus['state']) ?> · <?= $e($fullWorkerStatus['message']) ?> (<?= $e($fullWorkerStatus['at']) ?>)</p>
             <?php else: ?><p>Server worker has not reported a status.</p><?php endif; ?>
         </details>
@@ -485,7 +489,7 @@ require __DIR__ . '/_header.php';
 <?php require __DIR__.'/_state-address-repair.php'; ?>
 <?php require __DIR__.'/_state-source-recovery.php'; ?>
 <?php endif; ?>
-<script src="/js/admin-osm-resource-import.js?v=20261214-process" defer></script>
+<script src="/js/admin-osm-resource-import.js?v=20261215-unified" defer></script>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261214-published-property" defer></script>
 <?php endif; ?>
