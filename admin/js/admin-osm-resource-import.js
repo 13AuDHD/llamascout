@@ -81,7 +81,7 @@
             try {
                 response = await fetch('/resource-map-data-step.php',{
                     method:'POST',credentials:'same-origin',cache:'no-store',
-                    body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase}),
+                    body:new URLSearchParams({csrf_token:root.dataset.csrf,region:root.dataset.region || '',phase,attempt:String(retries)}),
                     headers:{Accept:'application/json'}
                 });
             } catch (_) {
