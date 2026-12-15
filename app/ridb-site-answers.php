@@ -129,7 +129,7 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
     $bool=llama_ridb_site_answer_value('bool',$raw);
     if ($canonical==='double_driveway') {
         // No does not establish single parking: triple/group may be possible.
-        return $bool==='0'?[]:['parking_size'=>$bool==='1'?'double':null];
+        return ['parking_size'=>$bool==='1'?'double':null];
     }
     if ($canonical==='parking_type') {
         $style=match(llama_ridb_normalization_key($raw)) {
