@@ -582,9 +582,18 @@
     let osmBoundaryBusy=false, osmBoundaryLoaded=false;
     const syncOsmBoundaryButton=()=>{
         if (!osmBoundaryButton) return;
-        osmBoundaryButton.hidden=!osmBoundaryLoaded || editorMode!=='place' || features.some(f=>f.feature_type==='place_boundary');
-        osmBoundaryButton.disabled=osmBoundaryBusy || dirty || placePinEditing;
+        const existing=features.some(f=>f.feature_type==='place_boundary');
+        const availability=editor.querySelector('[data-osm-boundary-availability]');
+        const message=!osmBoundaryLoaded?'Waiting for saved boundaries to load.'
+            :existing?'A boundary is already saved. Import will not overwrite it.'
+            :osmBoundaryBusy?'Searching for the mapped campground outline.'
+            :dirty||placePinEditing?'Save or discard your current changes first.'
+            :editorMode!=='place'?'Switch to the Place tab to import its boundary.'
+            :'Import the campground outline from OpenStreetMap, if available.';
+        osmBoundaryButton.hidden=false;
+        osmBoundaryButton.disabled=!osmBoundaryLoaded || existing || osmBoundaryBusy || dirty || placePinEditing || editorMode!=='place';
         osmBoundaryButton.textContent=osmBoundaryBusy?'Importing OSM boundary…':'Import OSM Boundary';
+        if (availability) availability.textContent=message;
     };
     let existingLayers = [];
 
@@ -2440,7 +2449,7 @@
                 canDeleteSite = data.can_delete_site;
             }
             syncDeleteSiteButton();
-            osmBoundaryLoaded=true;
+            if (Array.isArray(data.features)) osmBoundaryLoaded=true;
             syncOsmBoundaryButton();
         };
 
