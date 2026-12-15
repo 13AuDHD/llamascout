@@ -186,6 +186,7 @@ require __DIR__ . '/_header.php';
                 <div><small><?= $e($label) ?></small><div style="font-size:1.65rem;font-weight:600"><?= $value===null?'—':number_format((int)$value) ?></div></div>
             <?php endforeach; ?>
         </div>
+        <p><small>Import and Refresh currently scan points; full area imports are under Job status and import options.</small></p>
         <small>— means no recorded total. Source records count distinct mapped features; published and archived totals reflect current recorded dispositions.</small>
         <p>Latest source snapshot: <strong><?= $e($stateSnapshot['snapshot_date']??'Not imported') ?></strong><br>
             Campground boundary snapshot: <strong><?= $e($stateBoundary['snapshot_date']??'Not imported') ?></strong></p>
@@ -312,7 +313,7 @@ require __DIR__ . '/_header.php';
         <?php endif; ?>
         <h3 id="resource-cleanup">Imported water and trash cleanup</h3>
         <div data-osm-cleanup data-csrf="<?= $e(moderation_csrf_token()) ?>">
-            <select data-cleanup-region hidden aria-hidden="true" tabindex="-1"><option value="<?= $e($region) ?>"><?= $e($states[$region]) ?></option></select>
+            <select data-cleanup-region hidden style="display:none" aria-hidden="true" tabindex="-1"><option value="<?= $e($region) ?>"><?= $e($states[$region]) ?></option></select>
             <label><input type="checkbox" data-cleanup-missing> Also archive untouched Resources missing from the refreshed source</label>
             <button type="button" class="admin-button" data-cleanup-refresh disabled>Refresh state</button>
             <button type="button" class="admin-button" data-cleanup-preview disabled>Preview cleanup</button>
