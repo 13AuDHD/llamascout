@@ -199,6 +199,7 @@ require_once dirname(__DIR__,2).'/app/osm-state-statistics.php';
 $metrics=llama_osm_state_metrics($db,'alaska');
 $assert($metrics['source']===5 && $metrics['published']===3 && $metrics['held']===1,'State totals distinguish source identities, published and held');
 $assert($metrics['reconciled']===2 && $metrics['updated']>=0,'Metrics read current batch counters');
+$db->beginTransaction();
 $source->execute(['node',987654350,'potable_water','Same feature',60,-150,$date,json_encode([])]);
 $assert(llama_osm_state_snapshot($db,'alaska')['source_records']==5,'Multiple services count as one source record');
 $db->prepare("UPDATE resources SET is_active=0 WHERE id=?")->execute([$existing]);
@@ -208,6 +209,7 @@ $db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$exi
 $db->prepare('DELETE FROM resources WHERE id=?')->execute([$existing]);
 $metrics=llama_osm_state_metrics($db,'alaska');
 $assert($metrics['archived']===0 && $metrics['missing']===1,'Missing linked publication distinguished from inactive record');
+$db->rollBack();
 $assert(llama_osm_state_progress(['status'=>'queued'],null,true)['percent']===null,'Queued job has no invented percentage');
 $assert(llama_osm_state_progress(['status'=>'importing','import_mode'=>'browser','source_bytes'=>1000,'source_offset'=>250],null,true)['percent']===25,'Browser progress uses source bytes');
 $assert(llama_osm_state_progress(['status'=>'importing','import_mode'=>'full','expected_rows'=>80,'received_rows'=>20],null,true)['percent']===25,'Server import progress uses received rows');
