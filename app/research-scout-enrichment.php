@@ -21,7 +21,7 @@ function llama_research_enrichment_context(PDO $db,int $placeId,bool $sites): ar
 function llama_research_enrichment_eligible(array $item,array $context): bool
 {
     $key=(string)($item['key'] ?? '');
-    if (!empty($item['visitor_observation']) || trim((string)($item['evidence'] ?? ''))==='') return false;
+    if (!empty($item['supplied_evidence']) || !empty($item['visitor_observation']) || trim((string)($item['evidence'] ?? ''))==='') return false;
     $pages=$key==='current_fire_restrictions_url'?$context['fire_pages']:$context['pages'];
     if (!empty($item['campground_coverage'])) return llama_research_coverage_proposal_valid($item,$context['linked']);
     if (!empty($item['universal_research'])) {
