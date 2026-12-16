@@ -7871,9 +7871,10 @@ $check('Arapaho Bay visible screenshot tables recover all four carriers and all 
     $model=['label'=>'Site','values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],'place_type'=>'developed-campground','ridb_facility_ids'=>['231860']];
     $models=array_fill(1,79,$model);
     $plan=llama_research_apply_site_plan($models,$proposals,$states);
-    $assert($plan['write_count']===316,'Four carrier answers on 79 blank Site records: '.json_encode(array_map(static fn(array $r):array=>array_intersect_key($r,array_flip(['key','status','ready','recorded','inapplicable'])),$plan['rows'])));
+    $expected=llama_place_report_rating_min()===0?316:237;
+    $assert($plan['write_count']===$expected,'All valid carrier answers on 79 blank Site records; legacy scale must reject explicit zero rather than change it');
     $models[1]['values']['connectivity_verizon']='5';
-    $assert(llama_research_apply_site_plan($models,$proposals,$states)['write_count']===315,'Existing Site rating stays protected');
+    $assert(llama_research_apply_site_plan($models,$proposals,$states)['write_count']===$expected-1,'Existing Site rating stays protected');
     $truncated='{"table_captures":'.json_encode($captures).',"proposals":[{"key":"unfinished';
     $partial=llama_research_unified_decode($reply($truncated,'incomplete','max_output_tokens'));
     $assert($partial['partial'] && count(llama_research_unified_validate($ctx,$partial,[])['rate_screenshot_draft'])===4,'Preserve complete table capture on token limit');
