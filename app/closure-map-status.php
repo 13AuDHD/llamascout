@@ -85,6 +85,19 @@ function llama_closure_map_schedules(PDO $db, array $batch): array
     return $groups;
 }
 
+/** Sort seasonal cards by published ISO date, unknown dates last.
+ * Keep the prior alphabetical / ID order as a stable tie-breaker. */
+function llama_closure_admin_calendar_sort(array $closed): array
+{
+    usort($closed, static function (array $a, array $b): int {
+        return (($a['next_open'] === null) <=> ($b['next_open'] === null))
+            ?: strcmp($a['next_open'] ?? '', $b['next_open'] ?? '')
+            ?: strcasecmp($a['place_name'], $b['place_name'])
+            ?: ($a['place_id'] <=> $b['place_id']);
+    });
+    return $closed;
+}
+
 /** Admin listing uses the same normal calendar projection as the map.
  * No synthetic verified closure records, no individual Site closure inference.
  */
@@ -107,8 +120,7 @@ function llama_closure_admin_calendar_list(PDO $db, array $places, array $verifi
             ];
         }
     }
-    usort($closed,static fn(array $a,array $b): int=>strcasecmp($a['place_name'],$b['place_name']) ?: ($a['place_id']<=>$b['place_id']));
-    return $closed;
+    return llama_closure_admin_calendar_sort($closed);
 }
 
 /**
