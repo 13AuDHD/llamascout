@@ -30,6 +30,7 @@ on:
       - 'admin/_submission-site-queue.php'
       - 'app/moderation.php'
       - 'tools/tests/standalone-site-submission.php'
+      - 'tools/tests/admin-submission-counts-mariadb.php'
       - 'account/contributions.php'
   workflow_dispatch:
 
@@ -82,4 +83,6 @@ jobs:
           LLAMA_SITE_SUBMISSION_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_site_submission_test;charset=utf8mb4
           LLAMA_SITE_SUBMISSION_TEST_USER: root
           LLAMA_SITE_SUBMISSION_TEST_PASSWORD: site-test-only
-        run: php tools/tests/standalone-site-mariadb.php
+        run: |
+          php tools/tests/standalone-site-mariadb.php
+          php tools/tests/admin-submission-counts-mariadb.php

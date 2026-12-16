@@ -728,19 +728,3 @@ $check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=902 
 $againRange=llama_site_inventory_plan($db,902,'','',$url,$range);
 $check(llama_site_inventory_import($db,902,9,'','',$url,$againRange['signature'],true,$range)===['added'=>0,'held'=>13],'Repeat range import creates no duplicates.');
 echo "PASS: reviewed official Site inventory import and duplicate protection.\n";
-
-// Isolate moderation count fixtures from the publication fixtures above.
-// Temporary tables shadow the disposable test database's existing tables.
-require_once dirname(__DIR__, 2) . '/app/moderation.php';
-$db->exec('CREATE TEMPORARY TABLE place_submissions (status VARCHAR(30))');
-$db->exec('CREATE TEMPORARY TABLE place_site_submissions (status VARCHAR(30))');
-$db->exec('CREATE TEMPORARY TABLE resource_submissions (status VARCHAR(30), target_resource_id BIGINT NULL)');
-$db->exec("INSERT INTO place_submissions VALUES ('pending'), ('needs-changes'), ('approved'), ('rejected')");
-$db->exec("INSERT INTO place_site_submissions VALUES ('pending'), ('pending'), ('pending'), ('needs-changes'), ('approved'), ('rejected')");
-$db->exec("INSERT INTO resource_submissions VALUES ('pending',NULL), ('needs-changes',NULL), ('pending',99), ('needs-changes',99), ('approved',NULL)");
-$submissionCounts = moderation_new_submission_counts($db);
-$check($submissionCounts === ['places' => 2, 'sites' => 3, 'resources' => 2], 'Three queue counts match reviewable status and exclude Resource updates.');
-$check(array_sum($submissionCounts) === 7, 'Combined submission badge includes all three queues.');
-$db->exec("UPDATE place_site_submissions SET status = 'approved' WHERE status = 'pending' LIMIT 1");
-$check(moderation_new_submission_counts($db)['sites'] === 2, 'Approving a Site removes it from its queue count.');
-echo "PASS: Admin submission counts are separated and reflect moderation decisions.\n";
