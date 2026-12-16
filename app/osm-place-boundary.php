@@ -164,7 +164,7 @@ function llama_osm_boundary_match(array $place,array $response): array {
     $base=llama_osm_boundary_base_name((string)$place['name']);
     if ($name==='') return ['state'=>'manual_required','reason'=>'missing_name'];
     $sites=$place['site_points'] ?? [];
-    $matching=[];$unsupported=false;$namedCandidates=0;$siteConflicts=0;
+    $matching=[];$unsupported=false;$unsupportedIdentity=null;$namedCandidates=0;$siteConflicts=0;
     foreach ($response['elements'] as $element) {
         $tags=$element['tags'] ?? [];
         if (!in_array($tags['tourism'] ?? '',['camp_site','caravan_site'],true)) continue;
@@ -185,7 +185,7 @@ function llama_osm_boundary_match(array $place,array $response): array {
         $identity=$type.'/'.$id;
         if (isset($matching[$identity])) continue;
         $ring=llama_osm_boundary_ring($element);
-        if (!$ring) {$unsupported=true;continue;}
+        if (!$ring) {$unsupported=true;$unsupportedIdentity=$identity;continue;}
         $inside=0;
         foreach ($sites as $site) if (llama_research_resource_strict_interior($ring,(float)$site['latitude'],(float)$site['longitude'])) ++$inside;
         // A Place marker can be at an entrance or miles away. Site evidence,
@@ -200,7 +200,13 @@ function llama_osm_boundary_match(array $place,array $response): array {
             'source_record'=>llama_osm_boundary_source_record($element,['type'=>'Polygon','coordinates'=>[$ring]])];
     }
     if (count($matching)>1) return ['state'=>'ambiguous','reason'=>'multiple_matches'];
-    if ($unsupported) return ['state'=>'manual_required','reason'=>'unsupported_geometry'];
+    if ($unsupported) {
+        $failure=['state'=>'manual_required','reason'=>'unsupported_geometry'];
+        // Only a single identifiable named object is eligible for a catalog
+        // recheck. Never use this to bypass ambiguity or a Site conflict.
+        if ($namedCandidates===1 && $unsupportedIdentity!==null && !$matching) $failure['recheck_identity']=$unsupportedIdentity;
+        return $failure;
+    }
     if (!$matching) {
         $loops=llama_osm_boundary_loop_match($place,$response);
         if ($loops!==null) return $loops;
@@ -375,6 +381,27 @@ function llama_osm_boundary_after_import(PDO $db,int $placeId,int $actor,bool $c
     return llama_osm_boundary_import_missing($db,$placeId,$actor,$lookup);
 }
 
+/** A local snapshot can contain an unsupported/stale representation of a
+ * named object that is valid in current OSM. Require a complete live lookup
+ * and the exact same object to pass every ordinary matching check. */
+function llama_osm_boundary_recheck_catalog(array $target,array $local,?callable $lookup=null): array {
+    $identity=$local['recheck_identity']??null;
+    if (($local['reason']??'')!=='unsupported_geometry' || !is_string($identity)) return $local;
+    if ($lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE) {
+        $local['recheck_status']='offline';return $local;
+    }
+    $diagnostics=[];
+    $response=$lookup===null?llama_osm_boundary_lookup($target,null,$diagnostics):$lookup($target);
+    if (!is_array($response)||!llama_osm_boundary_response_usable($response)) {
+        $local['recheck_status']='unavailable';$local['diagnostics']=$diagnostics;return $local;
+    }
+    $live=llama_osm_boundary_match($target,$response);
+    if (($live['state']??'')==='matched' && ($live['identity']??null)===$identity) return $live;
+    $local['recheck_status']=($live['reason']??'')==='unsupported_geometry' && ($live['recheck_identity']??null)===$identity
+        ?'still_unsupported':'no_confirmed_same_object';
+    return $local;
+}
+
 /** Explicit editor action and new-import hook share the same no-overwrite path. */
 function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?callable $lookup=null): array {
     if ($actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place and user required.');
@@ -402,6 +429,10 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
             }
         }
         $lookupOrigin='state_catalog';
+        if ($lookup===null && $match!==null && isset($match['recheck_identity'])) {
+            $match=llama_osm_boundary_recheck_catalog($target,$match);
+            if ($match['state']==='matched') $lookupOrigin='live_osm';
+        }
         if ($match===null) {
             $offline=$lookup===null && defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE;
             $diagnostics=[];
