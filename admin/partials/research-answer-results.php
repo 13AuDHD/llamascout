@@ -37,7 +37,7 @@ $renderFinding = static function(array $item): void {
 $renderEvidence = static function(array $item): void {
     ?>
     <details class="research-evidence">
-        <summary><?= !empty($item['visitor_observation']) ? 'Visitor observation · verify' : (!empty($item['external']) ? 'Web source · verify' : 'View evidence') ?></summary>
+        <summary><?= !empty($item['supplied_evidence']) ? 'Supplied evidence · review' : (!empty($item['visitor_observation']) ? 'Visitor observation · verify' : (!empty($item['external']) ? 'Web source · verify' : 'View evidence')) ?></summary>
         <p><?= nl2br(moderation_e((string)($item['evidence'] ?? ''))) ?></p>
         <p class="research-secondary"><?= moderation_e((string)($item['source_label'] ?? '')) ?>
             <?php if (!empty($item['visitor_observation'])) require_once dirname(__DIR__,2).'/app/research-scout-visitor.php'; ?>

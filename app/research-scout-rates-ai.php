@@ -675,7 +675,7 @@ function llama_research_screenshot_apply(PDO $db,int $placeId,string $runId,int 
         if (!$lock->fetchColumn()) throw new InvalidArgumentException('Saved screenshot draft not found.');
         $lock=$db->prepare('SELECT id FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');$lock->execute([$placeId]);$lock->fetchAll(PDO::FETCH_COLUMN);
         $run=llama_research_run_get($db,$placeId,$runId);
-        if (!$run||$run['status']!=='completed'||$run['model_id']!=='gpt-6-luna-rates'||!is_array($run['result']['rate_screenshot_draft']??null))
+        if (!$run||!in_array($run['status'],['completed','partial'],true)||!($run['model_id']==='gpt-6-luna-rates'||($run['model_id']==='gpt-6-luna'&&!empty($run['result']['unified_import'])))||!is_array($run['result']['rate_screenshot_draft']??null))
             throw new InvalidArgumentException('Saved screenshot draft not found.');
         $rows=$run['result']['rate_screenshot_draft'];
         $plan=llama_research_screenshot_match_preview($db,$placeId,$rows);
@@ -811,7 +811,7 @@ function llama_research_screenshot_setup_apply(PDO $db,int $placeId,string $runI
         $lock=$db->prepare('SELECT run_id FROM research_scout_runs WHERE run_id=? AND place_id=? FOR UPDATE');$lock->execute([$runId,$placeId]);
         if (!$lock->fetchColumn()) throw new InvalidArgumentException('Saved screenshot draft not found.');
         $run=llama_research_run_get($db,$placeId,$runId);
-        if (!$run||$run['status']!=='completed'||$run['model_id']!=='gpt-6-luna-rates'||!is_array($run['result']['rate_screenshot_draft']??null))
+        if (!$run||!in_array($run['status'],['completed','partial'],true)||!($run['model_id']==='gpt-6-luna-rates'||($run['model_id']==='gpt-6-luna'&&!empty($run['result']['unified_import'])))||!is_array($run['result']['rate_screenshot_draft']??null))
             throw new InvalidArgumentException('Saved screenshot draft not found.');
         $doc=llama_pricing_document($db,['id'=>$placeId]);
         $seasons=llama_seasons_for_place($db,$placeId,true);

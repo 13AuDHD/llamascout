@@ -2194,6 +2194,7 @@ $check('Screenshot rate drafts preserve duplicate categories and explicit reserv
     $snapshot=llama_research_run_encode(['proposals'=>[],'diagnostics'=>['questions'=>[]],'rate_screenshot_draft'=>$rows,'screenshot_images'=>$context['screenshot_images']]);
     $assert(json_decode($snapshot,true)['rate_screenshot_draft']===$rows && !str_contains($snapshot,'fixture-image-one'),'Save only drafts, not images');
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
     $assert(str_contains($page,'multipart/form-data') && str_contains($page,'name="screenshots[]"') && str_contains($page,'rate_screenshot_draft'),'Existing upload and results page wired');
 });
 
@@ -2209,6 +2210,7 @@ $check('Overnight permission defaults from existing Site use and finite stay lim
         [[],null],
     ] as [$values,$expected]) $assert(llama_place_report_overnight_default($values)===$expected,'Correct overnight default');
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
     $assert(str_contains($page,'confirm_rates_with_setup')&&str_contains($page,'#screenshot-rate-review')&&str_contains($page,'nightly rate groups saved'),'Rate save continuation is explicit');
 });
 
@@ -2279,6 +2281,7 @@ $check('Screenshot drafts match existing listed Site capacity and provider categ
     $uncertain=llama_research_screenshot_match_plan([$base,$ambiguous],$sites,$seasons,$doc);
     $assert(!$uncertain['rows'][1]['matched'] && $uncertain['rows'][1]['uncertain'],'Higher ambiguous rate cannot inherit the single classification');
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
     $assert(str_contains($page,'llama_research_screenshot_match_preview(')&&str_contains($page,'Sites without a definite rate match'),'Saved drafts show current inventory review');
 });
 
@@ -2337,6 +2340,7 @@ $check('Screenshot batch publishes only approved Site-season rates and preserves
     $replay=llama_research_screenshot_match_plan($rows,$sites,$seasons,$after);
     $assert(!$replay['rows'][0]['eligible_matched']&&!$replay['rows'][1]['eligible_matched'],'Saved prices protected on repeat review');
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
     $assert(str_contains($page,'name="form_complete"')&&str_contains($page,'moderation_verify_csrf(')&&str_contains($page,'Save selected rates'),'Batch review has confirmation and truncation guard');
     $source=file_get_contents(dirname(__DIR__).'/app/research-scout-rates-ai.php');
     $apply=substr($source,strpos($source,'function llama_research_screenshot_apply('));
@@ -2396,6 +2400,7 @@ $check('Screenshot calendar setup preserves existing data and imports selected s
         $assert($rejected,'Reject unsupported rules, missing holidays or unconfirmed pricing impact');
     }
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
+    $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
     $assert(str_contains($page,'apply_screenshot_setup')&&str_contains($page,'name="confirm_setup"')&&str_contains($page,'name="setup_version"'),'Calendar review requires explicit confirmation and revision');
 });
 
@@ -7777,6 +7782,61 @@ $check('Base Pricing in broad research prefers exact Seasons tab and keeps categ
     $payload=llama_research_broad_payload($ctx);
     $input=json_decode($payload['input'],true);
     $assert($input['seasons_pages']===[$url] && $payload['max_tool_calls']===3,'Pricing uses exact tab within original research call limit');
+});
+
+
+$check('Free official text scan extracts published carrier aggregates and exact rates without a provider call', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-free.php';
+    $base='https://www.recreation.gov/camping/campgrounds/231860';
+    $ctx=['name'=>'Fixture','locality'=>'Colorado','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+        'ridb_ids'=>['231860'],'research_coverage'=>array_keys(llama_research_coverage_carriers()),'research_base_pricing'=>true];
+    $text="Mobile Coverage\nVerizon (214 reviews)\n2.5 - Some Coverage\nT-Mobile (106 reviews)\n1.2 - Major Issues\nSprint (8 reviews)\n0.5 - Major Issues\nAT&T (95 reviews)\n2.2 - Some Coverage\nSort by: Most Recent";
+    $out=llama_research_free_result($ctx,$base.'?tab=ratings',$text);
+    $assert(array_column($out['proposals'],'value','key')===['connectivity_verizon'=>'2','connectivity_att'=>'2','connectivity_t_mobile'=>'1','connectivity_other_cell'=>'0'],'Published aggregates map into all four existing Site keys');
+    $assert($out['estimated_microusd']===0 && $out['web_calls']===0 && $out['free_source_scan'],'Free text must not use the AI provider');
+    $rates=llama_research_free_result($ctx,$base.'?tab=seasons',"Single Site: \$29 per night\nDouble Site: \$58 per night\nGroup Site: \$40-\$80 per night\nSingle Site: \$35 per night on weekends");
+    $assert(count($rates['base_rate_proposals'])===2 && $rates['base_rate_proposals'][0]['amount_min']==='29' && $rates['base_rate_proposals'][1]['amount_min']==='58','Only complete exact unconditional rate rows are imported');
+    $bad=false;
+    try { llama_research_free_result($ctx,'https://www.recreation.gov/camping/campgrounds/999?tab=ratings',$text); } catch (InvalidArgumentException $e) { $bad=true; }
+    $assert($bad,'Another facility cannot be selected');
+    $assert(!llama_research_free_result($ctx,$base.'?tab=ratings',"Verizon (214 reviews) 2.5")['proposals'],'No aggregate section means no carrier import');
+    $rejected=llama_research_broad_validate($ctx,['proposals'=>[['target_id'=>-3,'reference'=>'Verizon','key'=>'connectivity_verizon','value'=>'{"average":"2.5","reports":214}','evidence'=>'Verizon (214 reviews) 2.5','source_url'=>$base.'?tab=ratings']]],[]);
+    $assert($rejected['diagnostics']['returned']===1 && $rejected['diagnostics']['rejection_reasons']['coverage_not_supported_or_bound']===1
+        && !$rejected['broad_research']['exact_ratings_source_returned'],'Distinguish returned but rejected rows from no rows');
+    $encoded=json_decode(llama_research_run_encode($out),true);
+    $assert($encoded['free_source_scan']===true,'Persist scan provenance');
+});
+
+
+$check('Unified importer sends mixed supplied evidence in one request and keeps web opt-in', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-unified.php';
+    $ctx=['name'=>'Fixture','locality'=>'Colorado','place_fields'=>['amenity_toilets'=>llama_research_pilot_question(llama_report_question('amenity_toilets'),'place')],
+        'site_fields'=>[],'targets'=>[],'ridb_ids'=>['231860'],'research_coverage'=>array_keys(llama_research_coverage_carriers()),
+        'research_base_pricing'=>true,'supplied_text'=>'Vault toilets are provided.','screenshot_images'=>[['mime'=>'image/jpeg','base64'=>'fixture-image']]];
+    $local=llama_research_unified_payload($ctx,false);
+    $web=llama_research_unified_payload($ctx,true);
+    $assert(!isset($local['tools']) && $web['max_tool_calls']===3,'Web tools are optional, never silently enabled');
+    $assert($local['input'][0]['content'][3]['image_url']==='data:image/jpeg;base64,fixture-image','Text and image use the same request');
+    $assert(isset($local['text']['format']['schema']['properties']['proposals'],$local['text']['format']['schema']['properties']['rows']),'One output schema handles questions and rich rate rows');
+    $toilet=['target_id'=>0,'reference'=>'','key'=>'amenity_toilets','value'=>'pit','evidence'=>'Vault toilets are provided.','source_url'=>'supplied:0'];
+    $coverage=['target_id'=>-3,'reference'=>'Verizon','key'=>'connectivity_verizon','value'=>'{"average":"2.5","reports":214}','evidence'=>'Verizon (214 reviews) 2.5','source_url'=>'supplied:1'];
+    $rate=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'single','season_name'=>'Peak Season','start'=>'2027-01-01','end'=>'2027-12-31',
+        'date_kind'=>'dated','unit'=>'night','base'=>'29','weekend'=>'2','weekend_mode'=>'additional','holiday'=>'','holiday_mode'=>'unspecified',
+        'maximum_nights'=>null,'maximum_reservations'=>null,'weekdays'=>[],'holiday_events'=>[],'holiday_block'=>'unspecified','effective_from'=>'','effective_through'=>'',
+        'source_index'=>1,'evidence'=>'Standard Nonelectric $29 per night + $2 weekend','notes'=>''];
+    $out=llama_research_unified_validate($ctx,['proposals'=>[$toilet,$coverage,array_replace($toilet,['evidence'=>'Invented evidence.']),array_replace($coverage,['source_url'=>'supplied:99'])],'rows'=>[$rate]],[]);
+    $assert(count($out['proposals'])===2 && $out['diagnostics']['unrecognized']===2,'Reject unsupported text or nonexistent image references');
+    $byKey=array_column($out['proposals'],null,'key');
+    $assert($byKey['amenity_toilets']['value']==='pit' && !$byKey['amenity_toilets']['external'],'Supplied text is not attributed to a fabricated web URL');
+    $assert($byKey['connectivity_verizon']['scope']==='all_sites' && $byKey['connectivity_verizon']['value']==='2','Aggregate goes into existing Site fields');
+    $assert(count(llama_research_review_proposals($out))===2,'Saved proposals are reviewable');
+    $assert(!llama_research_enrichment_eligible($byKey['amenity_toilets'],['linked'=>['231860'],'pages'=>[],'fire_pages'=>[],'models'=>[]])
+        && !llama_research_enrichment_eligible($byKey['connectivity_verizon'],['linked'=>['231860'],'pages'=>[],'fire_pages'=>[],'models'=>[]]),'Supplied evidence requires human review');
+    $assert($out['rate_screenshot_draft'][0]['weekday_total']==='29.00' && $out['rate_screenshot_draft'][0]['weekend_total']==='31.00','Reuse exact pricing validator and surcharge logic');
+    $encoded=llama_research_run_encode($out+['screenshot_images'=>$ctx['screenshot_images'],'supplied_text'=>$ctx['supplied_text']]);
+    $assert(!str_contains($encoded,'fixture-image') && json_decode($encoded,true)['unified_import'],'Save the validated draft, not original uploads');
+    $page=file_get_contents(dirname(__DIR__).'/admin/research-place.php');
+    $assert(str_contains($page,'name="screenshots[]"') && str_contains($page,'name="source_text"') && str_contains($page,'name="import_mode"') && str_contains($page,'research-rate-draft-results.php'),'One input and review page');
 });
 
 $check('Canonical field contract', static function () use ($assert): void {
