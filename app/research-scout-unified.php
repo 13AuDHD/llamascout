@@ -161,3 +161,85 @@ function llama_research_unified_decode(array $reply): array
     if (is_array($whole) && is_array($whole['rows']??null) && array_is_list($whole['rows'])) $decoded['rows']=$whole['rows'];
     return $decoded;
 }
+
+
+/** Only explicit paid modes reach the provider. Free work precedes paid
+ * extraction, and every saved result is durable before any publication. */
+function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base,array $refresh,string $mode,string $text,string $url,array $files): array
+{
+    if (!in_array($mode,['free','ai','web'],true) || strlen($text)>60000) throw new InvalidArgumentException('Invalid import mode or pasted text exceeds 60,000 bytes.');
+    $text=trim($text);
+    $hasFiles=isset($files['error']) && $files['error']!==[UPLOAD_ERR_NO_FILE] && $files['error']!==UPLOAD_ERR_NO_FILE;
+    if ($mode==='free' && $hasFiles) throw new InvalidArgumentException('Screenshot analysis needs the AI option. No credits were used.');
+    $images=$hasFiles?llama_research_rates_screenshot_images($files):[];
+    $initial=llama_research_broad_context($db,$base,true);
+    if ($url!=='' && ($text==='' || !isset(llama_research_free_source_pages($initial)[$url])))
+        throw new InvalidArgumentException('Choose a linked official source only when pasting its text.');
+    $freeSites=llama_research_enrichment_cached_sites($db,$placeId,$actor);
+    $base=llama_research_pilot_context($db,$placeId,$refresh);
+    $ctx=llama_research_broad_context($db,$base,true);
+    // Do not spend a credit to read exact structured text. For text without
+    // an independently selected source, keep any literal matches for review.
+    $free=llama_research_free_result($ctx,$url,$url!==''?$text:'');
+    if ($url==='' && $text!=='') {
+        $sourceCtx=$ctx+['supplied_text'=>$text];
+        $rows=llama_research_free_text_rows($ctx,$text);
+        if (count($ctx['ridb_ids']??[])===1 && !empty($ctx['research_coverage'])) {
+            $ratings=llama_research_external_pages($ctx['ridb_ids'],'ratings')[0];
+            foreach (llama_research_free_text_rows($ctx,$text,$ratings) as $row)
+                if ($row['target_id']===-3) $rows[]=$row;
+        }
+        foreach ($rows as &$row) $row['source_url']='supplied:0';
+        unset($row);
+        $supplied=llama_research_unified_validate($sourceCtx,['proposals'=>$rows,'rows'=>[]],[]);
+        // In paid modes the model will cover this same supplied text; keep
+        // the deterministic draft only when explicitly running for free.
+        if ($mode==='free') {
+            $seen=[];
+            foreach (array_merge($free['proposals'],$supplied['proposals']) as $p) {
+                $key=$p['scope'].':'.($p['site_id']??0).':'.$p['key'];
+                if (isset($seen[$key]) && is_array($seen[$key]) && $seen[$key]['value']!==$p['value']) $seen[$key]=false;
+                elseif (!array_key_exists($key,$seen)) $seen[$key]=$p;
+            }
+            $free['proposals']=array_values(array_filter($seen));
+            $free['diagnostics']['returned']+=count($rows);
+        }
+    }
+    $freeId=llama_research_run_start($db,$placeId,$actor,'local',$ctx,'ridb-structured');
+    llama_research_run_save($db,$placeId,$freeId,$free,'completed');
+    $freeApplied=llama_research_enrichment_apply($db,$placeId,$actor,$freeId);
+    $freeRates=llama_research_apply_base_rates($db,$placeId,$actor,$freeId,$ctx,$free['base_rate_proposals']??[]);
+    $summary=$freeSites+$freeApplied;
+    if ($mode==='free') return ['run_id'=>$freeId,'notice'=>'Free scan: '.$summary.' questionnaire findings and '.$freeRates['applied'].' Base Pricing groups saved. No AI credits used.'];
+    $base=llama_research_pilot_context($db,$placeId,$refresh);
+    $ctx=llama_research_broad_context($db,$base,true);
+    if (!$text && !$images && !$ctx['place_fields'] && !$ctx['targets'] && !$ctx['research_coverage'] && !$ctx['research_base_pricing'])
+        return ['run_id'=>$freeId,'notice'=>'Free scan completed all eligible missing answers. No AI request was needed.'];
+    if ($mode==='ai' && !$text && !$images && empty($ctx['cached_sources']))
+        return ['run_id'=>$freeId,'notice'=>'No readable local evidence remains. No AI credits were used. Paste text or upload screenshots.'];
+    $web=$mode==='web';
+    $budget=llama_research_budget_snapshot($db);
+    if ($budget['model_id']!=='gpt-6-luna'||$budget['available']<llama_research_pilot_reservation($web)
+        || llama_research_openai_key(app_config())===null || !function_exists('curl_init'))
+        return ['run_id'=>$freeId,'notice'=>'Free scan saved. Paid extraction unavailable under the current budget or provider settings.'];
+    $ctx['unified_import']=true;
+    $ctx['supplied_text']=$text;
+    $ctx['screenshot_images']=$images;
+    $runId=llama_research_run_start($db,$placeId,$actor,$web?'web':'local',$ctx);
+    try {
+        $result=llama_research_run_execute($db,$placeId,$runId,$ctx,$web);
+        $result['rate_closure_evidence_run']=$freeId;
+        llama_research_run_save($db,$placeId,$runId,$result,!empty($result['web_error'])?'partial':'completed');
+    } catch (Throwable $e) {
+        try {llama_research_run_fail($db,$placeId,$runId);} catch (Throwable $ignored) {}
+        return ['run_id'=>$freeId,'notice'=>'Free findings are saved. Paid extraction did not complete; check the failed run and usage before retrying. '.($e instanceof LlamaResearchRequestException?$e->getMessage():'')];
+    }
+    try {
+        $applied=llama_research_enrichment_apply($db,$placeId,$actor,$runId);
+        $prices=llama_research_apply_base_rates($db,$placeId,$actor,$runId,$ctx,$result['base_rate_proposals']??[]);
+        return ['run_id'=>$runId,'notice'=>$summary.' free questionnaire findings, '.$applied.' research findings and '.($freeRates['applied']+$prices['applied']).' Base Pricing groups saved. Review supplied evidence and pricing/calendar drafts below.'];
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'research.unified_apply');
+        return ['run_id'=>$runId,'notice'=>'Extraction is saved. Automatic application did not fully complete. Review saved findings without another paid request.'];
+    }
+}
