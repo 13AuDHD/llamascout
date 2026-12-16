@@ -18,6 +18,33 @@ $assert = static function (bool $condition, string $why): void {
     if (!$condition) throw new RuntimeException($why);
 };
 
+$check('Columbine-style campground boundary relations use the same topology and matching checks', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/osm-place-boundary.php';
+    // Actual relation ID, tags and member identity from the reported OSM
+    // page. Coordinates are a synthetic closed-ring fixture, not live OSM.
+    $ring=[[-105.551,39.815],[-105.549,39.815],[-105.549,39.817],[-105.551,39.817],[-105.551,39.815]];
+    $points=array_map(static fn(array $p):array=>['lon'=>$p[0],'lat'=>$p[1]],$ring);
+    $element=['type'=>'relation','id'=>10012168,'tags'=>['type'=>'boundary','boundary'=>'administrative','admin_level'=>'8','tourism'=>'camp_site','name'=>'Columbine Campground'],
+        'members'=>[['type'=>'way','ref'=>720961528,'role'=>'outer','geometry'=>$points]]];
+    $target=['name'=>'Columbine Campground','latitude'=>39.816,'longitude'=>-105.550,
+        'site_points'=>[['latitude'=>39.816,'longitude'=>-105.550]]];
+    $match=llama_osm_boundary_match($target,['elements'=>[$element]]);
+    $assert($match['state']==='matched' && $match['identity']==='relation/10012168','Named boundary relation imports using its relation identity');
+    $assert($match['geometry']['coordinates'][0]===$ring,'Preserve the exact outer ring');
+    $multi=$element;$multi['tags']['type']='multipolygon';
+    $assert(llama_osm_boundary_ring($multi)===$ring,'Existing multipolygon behavior remains unchanged');
+    $route=$element;$route['tags']['type']='route';
+    $assert(llama_osm_boundary_ring($route)===null,'Unrelated relation types remain rejected');
+    $inner=$element;$inner['members'][]=['type'=>'way','ref'=>12,'role'=>'inner','geometry'=>$points];
+    $assert(llama_osm_boundary_ring($inner)===null,'Unsupported inner rings remain rejected');
+    $open=$element;array_pop($open['members'][0]['geometry']);
+    $assert(llama_osm_boundary_ring($open)===null,'Unclosed boundary remains rejected');
+    $cross=$element;$cross['members'][0]['geometry']=[$points[0],$points[2],$points[1],$points[3],$points[0]];
+    $assert(llama_osm_boundary_ring($cross)===null,'Self-intersecting boundary remains rejected');
+    $other=$element;unset($other['tags']['tourism']);
+    $assert(llama_osm_boundary_match($target,['elements'=>[$other]])['state']!=='matched','Ordinary administrative boundaries are not campground matches');
+});
+
 $check('Unsupported catalog outline can recover only through the same live OSM identity', static function () use ($assert): void {
     require_once dirname(__DIR__).'/app/osm-place-boundary.php';
     $target=['name'=>'Columbine Campground','latitude'=>39.01,'longitude'=>-105.01,'site_points'=>[
