@@ -93,6 +93,57 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
             $error = 'The official RIDB record could not be refreshed. Existing sources are still available.';
         }
     }
+
+} elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && in_array($_POST['action']??'', ['apply_screenshot_setup','apply_screenshot_rates'],true)) {
+    $runId=is_string($_GET['run']??null)?$_GET['run']:'';
+    try {
+        require_once dirname(__DIR__).'/app/research-scout-unified.php';
+        $saved=llama_research_run_get($db,$placeId,$runId);
+        if (!$saved || empty($saved['result']['unified_import']) || !is_array($saved['result']['rate_screenshot_draft']??null))
+            throw new InvalidArgumentException('Saved import draft not found.');
+        if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])||($_POST['form_complete']??'')!=='1')
+            throw new InvalidArgumentException('Reload the complete review form before saving.');
+        if ($_POST['action']==='apply_screenshot_setup') {
+            if (($_POST['confirm_setup']??'')!=='1'||!is_string($_POST['setup_version']??null)) throw new InvalidArgumentException('Confirm the calendar and rules before saving.');
+            foreach (['seasons','events','rules','rule_events'] as $key) if (!is_array($_POST[$key]??[])) throw new InvalidArgumentException('Invalid review selection.');
+            $applied=llama_research_screenshot_setup_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['setup_version'],
+                $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1',($_POST['confirm_rates_with_setup']??'')==='1'?(string)($_POST['setup_rate_version']??''):'');
+            $notice=$applied['seasons'].' seasons, '.$applied['holidays'].' holidays, '.$applied['rules'].' reservation rules and '.$applied['rate_rows'].' rate groups saved.'.($applied['stay_limit_updated']?' Stay limit updated.':'');
+        } else {
+            if (($_POST['confirm_apply']??'')!=='1'||!is_array($_POST['selected']??null)||!is_array($_POST['choices']??null)||!is_string($_POST['match_version']??null))
+                throw new InvalidArgumentException('Select and confirm the prices before saving.');
+            $applied=llama_research_screenshot_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['match_version'],$_POST['selected'],$_POST['choices']);
+            $notice=$applied['rows'].' rate groups saved across '.$applied['assignments'].' Site-season assignments.';
+        }
+        $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'notice'=>$notice];
+        header('Location: /research-place.php?id='.$placeId.'&run='.$runId.'#research-results',true,303);exit;
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'research.unified_rate_review');
+        $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'Rate review could not be saved. Reload the saved draft; no AI request was sent.'];
+        header('Location: /research-place.php?id='.$placeId.'&run='.rawurlencode($runId).'#research-results',true,303);exit;
+    }
+} elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['research_action']??'')==='unified_import') {
+    $pending=$_SESSION['research_unified_nonce']??null;
+    unset($_SESSION['research_unified_nonce']);
+    if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
+        ||!is_array($pending)||!is_string($_POST['unified_nonce']??null)||!hash_equals($pending['token'],$_POST['unified_nonce'])
+        ||$pending['place']!==$placeId||$pending['actor']!==(int)$adminUser['id']||$pending['expires']<time()
+        ||!$context||!$storageReady||!hash_equals($pending['hash'],llama_research_run_hash($context))) {
+        $error='The import form expired or changed. Reload before importing. No credits were used.';
+    } else {
+        try {
+            require_once dirname(__DIR__).'/app/research-scout-unified.php';
+            $mode=is_string($_POST['import_mode']??null)?$_POST['import_mode']:'';
+            $sourceText=is_string($_POST['source_text']??null)?$_POST['source_text']:'';
+            $sourceUrl=is_string($_POST['source_url']??null)?$_POST['source_url']:'';
+            $scan=llama_research_unified_run($db,$placeId,(int)$adminUser['id'],$context,$refresh,$mode,$sourceText,$sourceUrl,$_FILES['screenshots']??[]);
+            $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$scan['run_id'],'actor'=>(int)$adminUser['id'],'notice'=>$scan['notice']];
+            header('Location: /research-place.php?id='.$placeId.'&run='.$scan['run_id'].'#research-results',true,303);exit;
+        } catch (Throwable $e) {
+            llama_log_caught_exception($e,'research.unified_import');
+            $error=$e instanceof InvalidArgumentException?$e->getMessage():'Import stopped. Check saved history and usage before retrying.';
+        }
+    }
  } elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['research_action'] ?? '') === 'free_source_scan') {
     if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])) {
         $error='Your session expired. Reload and try again.';
@@ -233,6 +284,19 @@ if ($selectedRun !== null && is_array($result)
         $researchReviewError = 'These saved findings cannot be selected yet. The saved review could not be loaded; no answers have been changed.';
     }
 }
+$unifiedNonce='';
+if ($context!==null && $storageReady && session_status()===PHP_SESSION_ACTIVE) {
+    $unifiedNonce=bin2hex(random_bytes(32));
+    $_SESSION['research_unified_nonce']=['token'=>$unifiedNonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],'hash'=>llama_research_run_hash($context),'expires'=>time()+900];
+}
+$matchPlan=null;$setupPlan=null;$matchError='';
+if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_screenshot_draft'])) {
+    try {
+        require_once dirname(__DIR__).'/app/research-scout-unified.php';
+        $matchPlan=llama_research_screenshot_match_preview($db,$placeId,$result['rate_screenshot_draft']);
+        $setupPlan=llama_research_screenshot_setup_plan($result['rate_screenshot_draft'],llama_seasons_for_place($db,$placeId,true),llama_pricing_document($db,['id'=>$placeId]),llama_place_report_current_place_answers($db,$placeId)['stay_limit_days']??[]);
+    } catch (Throwable $e) {$matchError='Site matching is unavailable. The extracted draft is saved; reload after checking Place inventory.';}
+}
 $adminPageTitle = 'Research Place';
 $adminPageEyebrow = 'Research Scout';
 $adminActiveNav = 'research-scout';
@@ -259,62 +323,31 @@ require __DIR__ . '/_header.php';
             <?php endif; ?>
         </div>
         <?php if ($context !== null): ?>
-        <div class="research-action-grid">
+        <?php if ($storageReady && $unifiedNonce!==''): ?>
+            <?php require_once dirname(__DIR__).'/app/research-scout-unified.php'; ?>
             <div class="research-action research-action-primary">
-                <h3>Research Place &amp; Sites</h3>
-                <p>Fill missing questionnaire answers, Base Pricing and published carrier averages on Sites. Scan cached Site data for free first, then use existing official evidence and up to three web tool calls in one paid request. Verified source-bound facts are saved automatically; uncertain findings stay for review.</p>
-                <?php if ($canBroad && $nonce !== ''): ?>
-                    <form method="post" action="/research-place.php?id=<?= $placeId ?>">
-                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                        <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                        <button type="submit" name="research_mode" value="web" class="admin-button">Research &amp; fill missing answers</button>
-                    </form>
-                    <p class="research-secondary">Temporary budget hold: $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>. Actual estimated usage is recorded after the request. Search results are not exhaustive.</p>
-                <?php elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST'): ?><p class="research-secondary"><a href="/research-place.php?id=<?= $placeId ?>">Reload research page</a> to review the updated budget and run history.</p>
-                <?php else: ?><p class="research-secondary">Paid web research unavailable. Check budget and Research Scout settings.</p><?php endif; ?>
-            </div>
-            <div class="research-action">
-                <h3>Imported data</h3>
-                <p>Extract supported missing Place and shared Site facts from cached records.</p>
-                <?php if ($canRun && $nonce !== '' && $context['source'] !== ''): ?>
-                    <form method="post" action="/research-place.php?id=<?= $placeId ?>">
-                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                        <input type="hidden" name="pilot_nonce" value="<?= moderation_e($nonce) ?>">
-                        <button type="submit" name="research_mode" value="local" class="admin-button is-muted">Research imported data</button>
-                    </form>
-                <?php endif; ?>
-                <?php if ($context['site_count'] > 0): ?><p><a class="admin-button is-muted" href="/research-campground.php?id=<?= $placeId ?>">Advanced cached campground research</a></p><?php endif; ?>
-            </div>
-            <div class="research-action">
-                <h3>Free research</h3><p>Find structured facts without an AI request.</p>
-                <?php if ($storageReady && count($context['ridb_ids'] ?? [])===1): ?>
-                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
+                <h3>Import missing information</h3>
+                <p>Existing description and imported records are included automatically. Paste any relevant text, attach screenshots, or leave both blank to research existing records. Confirm that supplied evidence describes this Place.</p>
+                <form method="post" enctype="multipart/form-data" action="/research-place.php?id=<?= $placeId ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <button type="submit" name="research_action" value="free_source_scan" class="admin-button">Scan cached official facts (free)</button>
-                </form>
-                <?php endif; ?>
-                <?php if ($context['site_count'] > 0): ?><a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Scan individual Sites</a><?php endif; ?>
-                <a class="admin-button is-muted" href="/research-rates.php?id=<?= $placeId ?>">Scan Rates &amp; Closures</a>
-            </div>
-        </div>
-        <?php if ($storageReady && count($context['ridb_ids'] ?? [])===1): ?>
-            <?php require_once dirname(__DIR__).'/app/research-scout-free.php'; ?>
-            <details class="research-disclosure"><summary>Use official page text (free) or screenshots</summary>
-                <p>When web search cannot read a tab, copy its visible text and paste it here. The free parser recognizes explicit carrier averages, exact nightly base prices and selected official questionnaire facts. It does not call AI.</p>
-                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
-                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <p><label>Official source <select name="source_url" required>
-                    <?php foreach (llama_research_free_source_pages($context) as $url=>$label): ?>
-                        <option value="<?= moderation_e($url) ?>"><?= moderation_e($label) ?></option>
-                    <?php endforeach; ?>
+                    <input type="hidden" name="unified_nonce" value="<?= moderation_e($unifiedNonce) ?>">
+                    <input type="hidden" name="research_action" value="unified_import">
+                    <p><label for="research-source-text">Paste information (optional)</label><textarea id="research-source-text" name="source_text" rows="7" maxlength="60000" placeholder="Campground details, rules, rates, seasons, cellular coverage, Site details..."></textarea></p>
+                    <p><label>Source of pasted text (optional; enables free exact extraction) <select name="source_url"><option value="">Not specified / mixed sources</option>
+                    <?php foreach (llama_research_free_source_pages($context) as $url=>$label): ?><option value="<?= moderation_e($url) ?>"><?= moderation_e($label) ?></option><?php endforeach; ?>
                     </select></label></p>
-                    <p><label>Visible page text <textarea name="source_text" rows="8" maxlength="60000" required></textarea></label></p>
-                    <button type="submit" name="research_action" value="free_source_scan" class="admin-button">Extract &amp; fill missing answers (free)</button>
+                    <p><label>Screenshots (optional) <input type="file" name="screenshots[]" accept="image/png,image/jpeg" multiple></label></p>
+                    <p class="research-secondary">Up to four PNG/JPEG screenshots, 3 MB each, 6 MB total. Images are processed by the configured provider and not saved in research history.</p>
+                    <fieldset><legend>Research method</legend>
+                        <p><label><input type="radio" name="import_mode" value="free" checked> Free scan only</label> · Cached and recognizable pasted facts. No AI or web search.</p>
+                        <p><label><input type="radio" name="import_mode" value="ai"> Free scan + AI extraction</label> · Read the description, pasted text and screenshots; one paid request, no web search. Temporary hold $<?= number_format(llama_research_pilot_reservation(false)/1000000,2) ?>.</p>
+                        <p><label><input type="radio" name="import_mode" value="web"> Free scan + AI extraction and web research</label> · Same extraction with up to three web tool calls for remaining gaps. Temporary hold $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>.</p>
+                    </fieldset>
+                    <p class="research-secondary">Free supported facts are saved first. AI-supplied screenshot/text findings and complex rates are reviewed below. Existing answers are protected. Unused budget holds are released.</p>
+                    <button type="submit" class="admin-button">Import missing information</button>
                 </form>
-                <p><a class="admin-button is-muted" href="/research-rates-ai.php?id=<?= $placeId ?>&amp;screenshots=1">Import pricing, seasons &amp; rules screenshots</a></p>
-                <p class="research-secondary">Screenshot extraction uses one paid vision request, no web searches. Use the free text route for cellular coverage; the existing image importer does not yet handle it.</p>
-            </details>
-        <?php endif; ?>
+            </div>
+        <?php else: ?><p>Import unavailable. Reload the page and check saved research storage.</p><?php endif; ?>
         <?php endif; ?>
     </div>
 </section>
@@ -335,6 +368,15 @@ require __DIR__ . '/_header.php';
             $researchReturnToPlace = true;
             require __DIR__ . '/partials/research-answer-results.php';
         ?>
+        <?php if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_screenshot_draft'])):
+            $saved=$selectedRun;$runId=$selectedRun['run_id'];$rateReviewAction='/research-place.php?id='.$placeId.'&run='.rawurlencode($runId);
+            $label=static fn(string $value):string=>ucfirst(str_replace('_',' ',$value));
+            require __DIR__.'/partials/research-rate-draft-results.php';
+        endif; ?>
+        <?php if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_closure_evidence_run'])): ?>
+            <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($result['rate_closure_evidence_run']) ?>#research-results">View this import's free scan and any remaining findings</a></p>
+        <?php endif; ?>
+
         <?php if ($selectedRun !== null && empty($result['campground_batch']) && empty($result['site_target'])
             && $selectedRun['model_id'] !== 'ridb-structured' && empty($result['broad_research'])
             && ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context)))): ?>
@@ -360,7 +402,7 @@ require __DIR__ . '/_header.php';
             <?php if (isset($result['local_count'])): ?><p>Imported: <?= (int)$result['local_count'] ?> findings. Web: <?= (int)$result['web_count'] ?> additional findings.</p><?php endif; ?>
             <?php $diagnosticLabels = [
                 'accepted'=>'Found','web_review'=>'Web finding: verify source','unsupported'=>'Insufficient or ambiguous evidence',
-                'omitted'=>'Not answered','invalid_format'=>'Invalid result','evidence_rejected'=>'Evidence did not match source',
+                'omitted'=>'Not answered','supplied_review'=>'Supplied evidence: review','invalid_format'=>'Invalid result','evidence_rejected'=>'Evidence did not match source',
                 'choice_rejected'=>'Answer not in choices','canonical_rejected'=>'Failed question validation','conflicting'=>'Conflicting findings',
             ]; ?>
             <ul><?php foreach (($result['diagnostics']['questions'] ?? []) as $question): ?>
