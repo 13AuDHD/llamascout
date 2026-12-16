@@ -58,14 +58,14 @@
                                         <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: $<?= moderation_e($rate['weekday_total']??'Not reported') ?> / $<?= moderation_e($rate['weekend_total']??'Not reported') ?> / $<?= moderation_e($rate['holiday_total']??'Not reported') ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)</p>
                                     <?php endforeach; ?>
                                     <input type="hidden" name="setup_rate_version" value="<?= moderation_e($matchPlan['version']) ?>">
-                                    <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save prices for confirmed Sites. Existing, uncertain and overlapping prices are protected; blank totals use the pricing fallback.</label></p>
+                                    <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save prices for confirmed Sites. Existing rates are protected; uncertain or overlapping matches are skipped. Blank totals use the pricing fallback.</label></p>
                                 <?php endif; ?>
                                 <input type="hidden" name="form_complete" value="1">
-                                <button type="submit" class="admin-button">Save calendar &amp; selected prices</button>
+                                <button type="submit" class="admin-button">Save calendar, rules &amp; selected prices</button>
                             </form>
                         </section>
                     <?php endif; ?>
-                    <details class="research-disclosure" id="screenshot-rate-review" <?= ($setupPlan===null||$setupPlan['blocked'])?'open':'' ?>><summary>Detailed pricing &amp; Site review</summary>
+                    <details class="research-disclosure" id="screenshot-rate-review" <?= ($setupPlan===null||$setupPlan['blocked']||!empty($matchPlan['invalid_pricing'])||!empty($matchPlan['unmatched']))?'open':'' ?>><summary>Detailed pricing &amp; Site review<?= !empty($matchPlan['unmatched'])?' · '.count($matchPlan['unmatched']).' unmatched Sites':'' ?></summary>
                     <p>Adjust rates or Site matches here. No new AI request is needed.</p>
                     <?php if (!array_filter($draft,static fn($r)=>($r['kind']??'')==='rate')): ?><p role="alert">No rate rows were extracted from the supplied evidence. Check the saved draft before submitting another image.</p><?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
