@@ -772,14 +772,92 @@ function moderation_new_submission_counts(PDO $db): array
     return $counts;
 }
 
+/** Site updates share place_update_submissions; the persisted scope identifies them.
+ *  Malformed or legacy non-Site payloads remain visible in the Places queue. */
+function moderation_update_tab_sql(): string
+{
+    return "CASE WHEN JSON_VALID(pus.proposed_changes) THEN
+        CASE WHEN BINARY JSON_UNQUOTE(JSON_EXTRACT(pus.proposed_changes, '$.__scoped_report__.scope')) = 'site'
+            THEN 'sites' ELSE 'places' END
+        ELSE 'places' END";
+}
+
+function moderation_update_counts(PDO $db): array
+{
+    $counts = ['places' => 0, 'sites' => 0, 'resources' => 0];
+    try {
+        $scopeSql = moderation_update_tab_sql();
+        $rows = $db->query(
+            "SELECT $scopeSql AS queue_tab, COUNT(*) AS queue_count
+             FROM place_update_submissions pus
+             INNER JOIN places p ON p.id = pus.place_id
+             INNER JOIN users u ON u.id = pus.user_id
+             WHERE pus.status IN ('pending','needs-changes')
+             GROUP BY queue_tab"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
+            $counts[$row['queue_tab']] = (int) $row['queue_count'];
+        }
+    } catch (PDOException $exception) {
+        error_log('Admin Place/Site update count error: ' . $exception->getMessage());
+    }
+    try {
+        $counts['resources'] = (int) $db->query(
+            "SELECT COUNT(*) FROM resource_submissions
+             WHERE status IN ('pending','needs-changes') AND target_resource_id IS NOT NULL"
+        )->fetchColumn();
+    } catch (PDOException) {
+        // Resource submission storage may not yet be installed.
+    }
+    return $counts;
+}
+
+/** Display the exact recorded update target without changing its moderation workflow. */
+function moderation_update_queue_details(array $item): array
+{
+    if (!empty($item['is_resource'])) {
+        return ['tab' => 'resources', 'type' => 'Resource Update', 'target_label' => '', 'change_count' => null];
+    }
+    $proposed = moderation_decode_json($item['proposed'] ?? $item['proposed_changes'] ?? '');
+    $payload = $proposed['__scoped_report__'] ?? null;
+    $scope = is_array($payload) ? ($payload['scope'] ?? '') : '';
+    $type = match ($scope) {
+        'site' => 'Site Update',
+        'area' => 'Legacy Area Update',
+        default => 'Place Update',
+    };
+    $label = '';
+    $count = count($proposed);
+    if (is_array($payload)) {
+        $label = is_string($payload['target_label'] ?? null) ? trim($payload['target_label']) : '';
+        if ($label === '' && in_array($scope, ['area', 'site'], true)) {
+            $id = (int) ($payload['id'] ?? 0);
+            $label = ucfirst($scope) . ($id > 0 ? ' #' . $id : '');
+        }
+        $count = count((array) ($payload['answers'] ?? []))
+            + count((array) ($payload['site_identity'] ?? []));
+        if (!isset($payload['answers']) && isset($payload['field_key'])) {
+            $count++;
+        }
+    }
+    return [
+        'tab' => $scope === 'site' ? 'sites' : 'places',
+        'type' => $type,
+        'target_label' => $label,
+        'change_count' => $count,
+    ];
+}
+
 function moderation_dashboard_counts(PDO $db): array
 {
     $queries = [
-        'updates' => "SELECT COUNT(*) FROM place_update_submissions WHERE status IN ('pending','needs-changes')",
         'reports' => "SELECT COUNT(*) FROM place_reports WHERE status IN ('open','investigating')",
     ];
 
-    $counts = ['new_places' => array_sum(moderation_new_submission_counts($db))];
+    $counts = [
+        'new_places' => array_sum(moderation_new_submission_counts($db)),
+        'updates' => array_sum(moderation_update_counts($db)),
+    ];
 
     foreach ($queries as $key => $sql) {
         $counts[$key] = (int) $db->query($sql)->fetchColumn();
@@ -805,8 +883,12 @@ function moderation_new_place_queue(PDO $db): array
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-function moderation_update_queue(PDO $db): array
+function moderation_update_queue(PDO $db, ?string $tab = null): array
 {
+    if ($tab !== null && !in_array($tab, ['places', 'sites'], true)) {
+        throw new InvalidArgumentException('Invalid Place/Site update queue.');
+    }
+    $filter = $tab === null ? '' : " AND (" . moderation_update_tab_sql() . ") = '$tab'";
     $stmt = $db->query(
         "SELECT
             pus.*,
@@ -818,8 +900,9 @@ function moderation_update_queue(PDO $db): array
          FROM place_update_submissions pus
          INNER JOIN places p ON p.id = pus.place_id
          INNER JOIN users u ON u.id = pus.user_id
-         WHERE pus.status IN ('pending','needs-changes')
-         ORDER BY pus.submitted_at ASC, pus.id ASC"
+         WHERE pus.status IN ('pending','needs-changes')"
+         . $filter .
+         " ORDER BY pus.submitted_at ASC, pus.id ASC"
     );
 
     return $stmt->fetchAll(PDO::FETCH_ASSOC);

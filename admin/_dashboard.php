@@ -131,8 +131,8 @@ function admin_dashboard_stats(PDO $db): array
             );
 
 
-    $resourceQueueReady = llama_resource_submissions_ready($db);
     $submissionCounts = moderation_new_submission_counts($db);
+    $updateCounts = moderation_update_counts($db);
 
     return [
         // Entire inventory, including unpublished and restricted records.
@@ -151,16 +151,8 @@ function admin_dashboard_stats(PDO $db): array
         'new_submission_counts' => $submissionCounts,
         'new_places' => array_sum($submissionCounts),
 
-        'updates' => admin_safe_count(
-            $db,
-            "SELECT COUNT(*)
-             FROM place_update_submissions
-             WHERE status IN ('pending','needs-changes')"
-        ) + ($resourceQueueReady ? admin_safe_count(
-            $db,
-            "SELECT COUNT(*) FROM resource_submissions
-             WHERE status IN ('pending','needs-changes') AND target_resource_id IS NOT NULL"
-        ) : 0),
+        'update_counts' => $updateCounts,
+        'updates' => array_sum($updateCounts),
 
         'reports' => admin_safe_count(
             $db,
@@ -294,6 +286,7 @@ function admin_dashboard_queue(PDO $db): array
         $stmt = $db->query(
             "SELECT
                 pus.id,
+                pus.proposed_changes,
                 p.name AS title,
                 pus.submitted_at AS occurred_at,
                 COALESCE(
@@ -312,10 +305,13 @@ function admin_dashboard_queue(PDO $db): array
         );
 
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $details = moderation_update_queue_details($row);
             $items[] = [
-                'type' => 'Place Update',
+                'type' => $details['type'],
                 'icon' => 'edit',
-                'title' => (string) $row['title'],
+                'title' => $details['target_label'] !== ''
+                    ? $details['target_label'] . ' · ' . $row['title']
+                    : (string) $row['title'],
                 'meta' => 'Submitted by ' . (string) $row['actor'],
                 'time' => (string) $row['occurred_at'],
                 'href' => '/moderate-update.php?id=' . (int) $row['id'],

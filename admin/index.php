@@ -133,7 +133,7 @@ require __DIR__ . '/_header.php';
         <div>
             <span>Pending Updates</span>
             <strong><?= (int) $stats['updates'] ?></strong>
-            <small>Existing Place changes</small>
+            <small>Places, Sites and Resources</small>
         </div>
     </a>
 

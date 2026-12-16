@@ -221,7 +221,7 @@ require __DIR__ . '/_header.php';
 <header class="admin-panel-header">
     <div>
         <p>Queue</p>
-        <h2>Place and Resource Updates</h2>
+        <h2>Updates</h2>
     </div>
 
     <a class="admin-button is-muted" href="/updates.php">
@@ -233,7 +233,7 @@ require __DIR__ . '/_header.php';
 
 <div class="admin-empty-state">
     <i aria-hidden="true"><?= llama_icon('circle-check') ?></i>
-    <p>No Place or Resource updates waiting.</p>
+    <p>No Place, Site or Resource updates waiting.</p>
 </div>
 
 <?php else: ?>
@@ -242,10 +242,7 @@ require __DIR__ . '/_header.php';
 
 <?php foreach ($updates as $item): ?>
 <?php
-$changes =
-    moderation_decode_json(
-        $item['proposed_changes'] ?? ''
-    );
+$details = moderation_update_queue_details($item);
 ?>
 
 <article>
@@ -269,19 +266,21 @@ $changes =
 <div>
     <strong>
         <?= moderation_e(
-            (string) $item['place_name']
+            $details['target_label'] ?: (string) $item['place_name']
         ) ?>
     </strong>
+    <?php if ($details['target_label'] !== ''): ?>
+        <small>Parent Place: <?= moderation_e($item['place_name']) ?></small>
+    <?php endif; ?>
 
     <span>
         <?= moderation_e(
             (string) $item['contributor_name']
         ) ?>
         ·
-        <?php if (!empty($item['is_resource'])): ?>
-            Resource update
-        <?php else: ?>
-            <?= number_format(count($changes)) ?> changed field<?= count($changes) === 1 ? '' : 's' ?>
+        <?= moderation_e($details['type']) ?>
+        <?php if ($details['change_count'] !== null): ?>
+            · <?= number_format($details['change_count']) ?> changed field<?= $details['change_count'] === 1 ? '' : 's' ?>
         <?php endif; ?>
     </span>
 
