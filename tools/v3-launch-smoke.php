@@ -7871,7 +7871,7 @@ $check('Arapaho Bay visible screenshot tables recover all four carriers and all 
     $model=['label'=>'Site','values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],'place_type'=>'developed-campground','ridb_facility_ids'=>['231860']];
     $models=array_fill(1,79,$model);
     $plan=llama_research_apply_site_plan($models,$proposals,$states);
-    $assert($plan['write_count']===316,'Four carrier answers on 79 blank Site records');
+    $assert($plan['write_count']===316,'Four carrier answers on 79 blank Site records: '.json_encode(array_map(static fn(array $r):array=>array_intersect_key($r,array_flip(['key','status','ready','recorded','inapplicable'])),$plan['rows'])));
     $models[1]['values']['connectivity_verizon']='5';
     $assert(llama_research_apply_site_plan($models,$proposals,$states)['write_count']===315,'Existing Site rating stays protected');
     $truncated='{"table_captures":'.json_encode($captures).',"proposals":[{"key":"unfinished';
