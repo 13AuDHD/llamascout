@@ -327,23 +327,23 @@ require __DIR__ . '/_header.php';
             <?php require_once dirname(__DIR__).'/app/research-scout-unified.php'; ?>
             <div class="research-action research-action-primary">
                 <h3>Import missing information</h3>
-                <p>Existing description and imported records are included automatically. Paste any relevant text, attach screenshots, or leave both blank to research existing records. Confirm that supplied evidence describes this Place.</p>
+                <p>Paste text or upload screenshots for this Place. Existing descriptions and records are included automatically.</p>
                 <form method="post" enctype="multipart/form-data" action="/research-place.php?id=<?= $placeId ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="unified_nonce" value="<?= moderation_e($unifiedNonce) ?>">
                     <input type="hidden" name="research_action" value="unified_import">
                     <p><label for="research-source-text">Paste information (optional)</label><textarea id="research-source-text" name="source_text" rows="7" maxlength="60000" placeholder="Campground details, rules, rates, seasons, cellular coverage, Site details..."></textarea></p>
-                    <p><label>Source of pasted text (optional; enables free exact extraction) <select name="source_url"><option value="">Not specified / mixed sources</option>
+                    <p><label>Text source (optional) <select name="source_url"><option value="">Not specified / mixed sources</option>
                     <?php foreach (llama_research_free_source_pages($context) as $url=>$label): ?><option value="<?= moderation_e($url) ?>"><?= moderation_e($label) ?></option><?php endforeach; ?>
                     </select></label></p>
                     <p><label>Screenshots (optional) <input type="file" name="screenshots[]" accept="image/png,image/jpeg" multiple></label></p>
-                    <p class="research-secondary">Up to four PNG/JPEG screenshots, 3 MB each, 6 MB total. Images are processed by the configured provider and not saved in research history.</p>
+                    <p class="research-secondary">Up to 4 PNG/JPEG images · 3 MB each · 6 MB total. Images are sent to the AI provider, not retained in history.</p>
                     <fieldset><legend>Research method</legend>
-                        <p><label><input type="radio" name="import_mode" value="free" checked> Free scan only</label> · Cached and recognizable pasted facts. No AI or web search.</p>
-                        <p><label><input type="radio" name="import_mode" value="ai"> Free scan + AI extraction</label> · Read the description, pasted text and screenshots; one paid request, no web search. Temporary hold $<?= number_format(llama_research_pilot_reservation(false)/1000000,2) ?>.</p>
-                        <p><label><input type="radio" name="import_mode" value="web"> Free scan + AI extraction and web research</label> · Same extraction with up to three web tool calls for remaining gaps. Temporary hold $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>.</p>
+                        <p><label><input type="radio" name="import_mode" value="free" checked> Free scan only</label> · Existing data and pasted facts. No charge.</p>
+                        <p><label><input type="radio" name="import_mode" value="ai"> Free scan + AI extraction</label> · One paid request, no web search. Temporary hold $<?= number_format(llama_research_pilot_reservation(false)/1000000,2) ?>.</p>
+                        <p><label><input type="radio" name="import_mode" value="web"> Free scan + AI extraction and web research</label> · One paid request + up to 3 web calls. Temporary hold $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>.</p>
                     </fieldset>
-                    <p class="research-secondary">Free supported facts are saved first. AI-supplied screenshot/text findings and complex rates are reviewed below. Existing answers are protected. Unused budget holds are released.</p>
+                    <p class="research-secondary">Free facts save first. Review AI findings and rates below. Existing answers are protected; unused holds are released.</p>
                     <button type="submit" class="admin-button">Import missing information</button>
                 </form>
             </div>
@@ -374,7 +374,7 @@ require __DIR__ . '/_header.php';
             require __DIR__.'/partials/research-rate-draft-results.php';
         endif; ?>
         <?php if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_closure_evidence_run'])): ?>
-            <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($result['rate_closure_evidence_run']) ?>#research-results">View this import's free scan and any remaining findings</a></p>
+            <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($result['rate_closure_evidence_run']) ?>#research-results">View free scan findings</a></p>
         <?php endif; ?>
 
         <?php if ($selectedRun !== null && empty($result['campground_batch']) && empty($result['site_target'])
@@ -383,6 +383,7 @@ require __DIR__ . '/_header.php';
             <p class="research-secondary">Place data has changed since this research. Current answers and targets are rechecked when saving.</p>
         <?php endif; ?>
         <?php if (isset($result['broad_research'])): ?>
+            <details class="research-disclosure" <?= (empty($result['proposals']) && empty($result['base_rate_proposals']) && empty($result['rate_screenshot_draft']))?'open':'' ?>><summary>Extraction diagnostics</summary>
             <div class="research-secondary">
                 <?php if (!empty($result['free_source_scan'])): ?><p>Free deterministic scan; no provider request.</p><?php endif; ?>
                 <?php if (isset($result['diagnostics']['supplied_images'])): ?><p>Images supplied: <?= (int)$result['diagnostics']['supplied_images'] ?> · Acknowledged: <?= (int)$result['diagnostics']['images_acknowledged'] ?> · Nonempty table captures: <?= (int)$result['diagnostics']['captured_tables'] ?> · Carrier rows recovered: <?= (int)$result['diagnostics']['captured_carriers'] ?> · Nightly price rows recovered: <?= (int)$result['diagnostics']['captured_rate_rows'] ?> · Detailed rate rows returned: <?= (int)($result['diagnostics']['rate_rows_returned']??0) ?> · Rejected: <?= (int)($result['diagnostics']['rate_rows_rejected']??0) ?>.</p><?php endif; ?>
@@ -394,7 +395,7 @@ require __DIR__ . '/_header.php';
                     <p>Rejection reasons: <?php foreach ($result['diagnostics']['rejection_reasons'] as $reason=>$count): ?><?= moderation_e(str_replace('_',' ',$reason)) ?> (<?= (int)$count ?>); <?php endforeach; ?></p>
                 <?php endif; ?>
                 <?php if (empty($result['proposals']) && empty($result['base_rate_proposals']) && empty($result['rate_screenshot_draft'])): ?><p>No usable findings. Do not repeat this paid search just to troubleshoot. Try the free scan or supply source text.</p><?php endif; ?>
-            </div>
+            </div></details>
         <?php endif; ?>
         <details class="research-disclosure"><summary>Run details &amp; unanswered questions</summary>
             <?php if ($selectedRun !== null): ?><p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['model_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?></p><?php endif; ?>

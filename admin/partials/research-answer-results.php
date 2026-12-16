@@ -58,9 +58,9 @@ $renderEvidence = static function(array $item): void {
     </div>
 </div>
 <?php if (!empty($researchResult['unified_import'])): ?>
-    <p class="research-secondary">Supplied evidence import · <?= (int)($researchResult['diagnostics']['supplied_images']??0) ?> screenshots sent · <?= (int)($researchResult['diagnostics']['images_acknowledged']??0) ?> acknowledged · <?= count($researchResult['rate_screenshot_draft']??[]) ?> rate/calendar draft rows.<?= !empty($researchResult['web_mode'])?' Web research enabled.':' No web search.' ?></p>
+    <p class="research-secondary">Import · <?= (int)($researchResult['diagnostics']['supplied_images']??0) ?> screenshots · <?= (int)($researchResult['diagnostics']['images_acknowledged']??0) ?> acknowledged · <?= count($researchResult['rate_screenshot_draft']??[]) ?> rate/calendar rows.<?= !empty($researchResult['web_mode'])?' Web research enabled.':' No web search.' ?></p>
 <?php elseif (is_array($researchResult['broad_research'] ?? null)): $broadSummary=$researchResult['broad_research']; ?>
-    <p class="research-secondary">Broad web research · <?= (int)($broadSummary['source_count'] ?? 0) ?> eligible source URLs returned by search · <?= (int)($broadSummary['eligible_sites'] ?? 0) ?> Sites with missing eligible questions. This is a bounded search, not a full survey of every Site or review. Verify findings before saving.</p>
+    <p class="research-secondary">Broad web research · <?= (int)($broadSummary['source_count'] ?? 0) ?> eligible source URLs returned by search · <?= (int)($broadSummary['eligible_sites'] ?? 0) ?> Sites with missing eligible questions. Verify findings before saving; search coverage is limited.</p>
 <?php endif; ?>
 <?php if (is_array($researchResult['visitor_coverage'] ?? null)): $coverage=$researchResult['visitor_coverage']; ?>
     <p class="research-secondary">Visitor research: <?= moderation_e(match ($coverage['status'] ?? '') {
@@ -76,7 +76,7 @@ $renderEvidence = static function(array $item): void {
         <article class="research-row"><div class="research-secondary"><?= moderation_e($headings[$item['scope']]) ?></div><div class="research-finding"><?php $renderFinding($item); ?></div><?php $renderEvidence($item); ?></article>
     <?php endforeach; ?>
 <?php elseif ($remaining > 0): ?>
-    <p class="research-secondary">Choose answers below or save all findings at once. Existing answers stay protected. Check source evidence before saving.</p>
+    <p class="research-secondary">Review the answers. Existing answers are protected.</p>
     <form method="post" action="<?= moderation_e($saveUrl) ?>" data-research-selection>
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <input type="hidden" name="version" value="<?= moderation_e(llama_research_review_version($researchProposals,$researchStates)) ?>">
@@ -112,13 +112,13 @@ $renderEvidence = static function(array $item): void {
         <?php endforeach; ?>
         <details class="research-disclosure"><summary>Other review actions</summary>
             <button class="admin-button is-muted" type="submit" name="decision" value="rejected" data-research-requires-selection>Reject selected answers</button>
-            <p class="research-secondary">Rejection leaves the original research in history without changing the questionnaires.</p>
+            <p class="research-secondary">Rejected findings stay in history.</p>
         </details>
     </form>
 <?php elseif (!$found): ?>
-    <p>No supported answers were found in this run. You can research another source without changing existing answers.</p>
+    <p>No questionnaire answers found.</p>
 <?php else: ?>
-    <p>There are no remaining answers to save in this run. Saved and rejected findings are below.</p>
+    <p>All findings reviewed.</p>
 <?php endif; ?>
 <?php if ($archived): ?>
     <details class="research-disclosure"><summary>Saved and rejected answers (<?= count($archived) ?>)</summary>
@@ -140,7 +140,7 @@ $renderEvidence = static function(array $item): void {
 <?php endif; ?>
 <?php if ($researchReviewReady && $found): ?>
     <details class="research-disclosure"><summary>Advanced save details</summary>
-        <p>Inspect exact eligibility and previously approved answers.</p>
+        <p>View individual save eligibility.</p>
         <p><a href="/research-apply.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($researchRun['run_id']) ?>">Place application details</a> · <a href="/research-apply-sites.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($researchRun['run_id']) ?>">Site application details</a></p>
     </details>
 <?php endif; ?>
