@@ -51,7 +51,7 @@ $adminNavCounts = [
 
 
 $adminPageTitle =
-    'Review Place Update';
+    'Review Update';
 
 $adminPageEyebrow =
     'Moderation';
@@ -102,6 +102,10 @@ if (!$item) {
     exit;
 }
 
+
+$updateDetails = moderation_update_queue_details($item);
+$updateQueueUrl = '/updates.php?tab=' . $updateDetails['tab'];
+$adminPageTitle = 'Review ' . $updateDetails['type'];
 
 /*
  * =========================================================
@@ -222,7 +226,7 @@ if (
 
 
             header(
-                'Location: /updates.php?deleted=1'
+                'Location: ' . $updateQueueUrl . '&deleted=1'
             );
 
             exit;
@@ -431,7 +435,7 @@ if (
 
 
             header(
-                'Location: /updates.php?approved=1'
+                'Location: ' . $updateQueueUrl . '&approved=1'
             );
 
             exit;
@@ -559,7 +563,7 @@ if (
 
 
             header(
-                'Location: /updates.php?updated=1'
+                'Location: ' . $updateQueueUrl . '&updated=1'
             );
 
             exit;
@@ -898,15 +902,18 @@ $formatTime =
     <div>
 
         <p class="admin-update-eyebrow">
-            Place update
+            <?= moderation_e($updateDetails['type']) ?>
         </p>
 
 
         <h2>
             <?= moderation_e(
-                $item['place_name']
+                $updateDetails['target_label'] ?: $item['place_name']
             ) ?>
         </h2>
+        <?php if ($updateDetails['target_label'] !== ''): ?>
+            <p>Parent Place: <?= moderation_e($item['place_name']) ?></p>
+        <?php endif; ?>
 
 
         <p>
@@ -932,6 +939,8 @@ $formatTime =
 
     </div>
 
+
+    <a class="admin-button is-muted" href="<?= moderation_e($updateQueueUrl) ?>">Back to Updates</a>
 
     <a
         class="admin-button"
@@ -996,49 +1005,7 @@ $formatTime =
 
 
         <span class="admin-update-change-count">
-
-            <?= isset(
-                $proposed['__scoped_report__']['answers']
-            )
-                ? count(
-                    (array) $proposed[
-                        '__scoped_report__'
-                    ]['answers']
-                ) + count((array) ($proposed['__scoped_report__']['site_identity'] ?? []))
-                : count(
-                    array_filter(
-                        array_keys($proposed),
-                        static fn (
-                            string $key
-                        ): bool =>
-                            $key !==
-                            '__scoped_report__'
-                    )
-                ) ?>
-
-            field<?= (
-                isset(
-                    $proposed['__scoped_report__']['answers']
-                )
-                    ? count(
-                        (array) $proposed[
-                            '__scoped_report__'
-                        ]['answers']
-                    )
-                    : count(
-                        array_filter(
-                            array_keys($proposed),
-                            static fn (
-                                string $key
-                            ): bool =>
-                                $key !==
-                                '__scoped_report__'
-                        )
-                    )
-            ) === 1
-                ? ''
-                : 's' ?>
-
+            <?= $updateDetails['change_count'] ?> field<?= $updateDetails['change_count'] === 1 ? '' : 's' ?>
         </span>
 
     </header>

@@ -132,7 +132,7 @@ if (
                     llama_log_caught_exception($exception, 'email.resource_review', ['submission_id' => $submissionId]);
                 }
 
-                $queue = $submission['target_resource_id'] ? '/updates.php?resource_review=' : '/submissions.php?tab=resources&resource_review=';
+                $queue = $submission['target_resource_id'] ? '/updates.php?tab=resources&resource_review=' : '/submissions.php?tab=resources&resource_review=';
                 header('Location: ' . $queue . $decision, true, 303);
                 exit;
             }
@@ -651,7 +651,7 @@ $e =
                     <pre><?= moderation_e(json_encode($reviewDocument['_resource_observation'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) ?></pre>
                 </details>
             <?php endif; ?>
-            · <a href="<?= $resourceSubmission['target_resource_id'] ? '/updates.php' : '/submissions.php?tab=resources' ?>">Back to moderation queue</a>
+            · <a href="<?= $resourceSubmission['target_resource_id'] ? '/updates.php?tab=resources' : '/submissions.php?tab=resources' ?>">Back to moderation queue</a>
         </p>
     <?php endif; ?>
     <?php if ($pendingResourceParentId > 0): ?>

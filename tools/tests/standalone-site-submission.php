@@ -119,14 +119,16 @@ echo "PASS: required Site visit length, legacy compatibility and visit metadata 
 
 $root = dirname(__DIR__, 2);
 $queue = (string) file_get_contents($root . '/admin/submissions.php');
+$queueTabs = (string) file_get_contents($root . '/admin/_moderation-queue-tabs.php');
 $sitePanel = (string) file_get_contents($root . '/admin/_submission-site-queue.php');
 $oldPage = (string) file_get_contents($root . '/admin/site-submissions.php');
 $header = (string) file_get_contents($root . '/admin/_header.php');
 $overview = (string) file_get_contents($root . '/admin/moderation.php');
 $resourceAdmin = (string) file_get_contents($root . '/admin/resources.php');
 siteContractAssert(str_contains($queue, "['places' => 'Places', 'sites' => 'Sites', 'resources' => 'Resources']")
-    && str_contains($queue, 'number_format($counts[$key])')
-    && str_contains($queue, 'aria-current="page"')
+    && str_contains($queueTabs, 'number_format($counts[$key])')
+    && str_contains($queueTabs, 'aria-current="page"')
+    && str_contains($queue, '/_moderation-queue-tabs.php')
     && str_contains($queue, 'moderation_new_place_queue($db)')
     && str_contains($queue, 'llama_resource_submission_queue($db, false)')
     && str_contains($queue, 'llama_site_submission_queue($db, 100)'),
@@ -146,3 +148,22 @@ siteContractAssert(str_contains($header, '<span>New Submissions</span>')
     && str_contains($resourceAdmin, '/submissions.php?tab=resources&resource_review='),
     'Navigation and review returns use the unified queue.');
 echo "PASS: Unified Admin submission queues and review routing.\n";
+
+$updates = (string) file_get_contents($root . '/admin/updates.php');
+$updateReview = (string) file_get_contents($root . '/admin/moderate-update.php');
+$dashboard = (string) file_get_contents($root . '/admin/_dashboard.php');
+siteContractAssert(str_contains($updates, "['places' => 'Places', 'sites' => 'Sites', 'resources' => 'Resources']")
+    && str_contains($updates, '/_moderation-queue-tabs.php')
+    && str_contains($updates, 'moderation_update_queue($db, $tab)')
+    && str_contains($updates, 'llama_resource_submission_queue($db, true)')
+    && str_contains($dashboard, "'update_counts' =>")
+    && str_contains($header, '<span>Updates</span>'),
+    'Updates uses the same three-tab layout with separate filtered queues and counts.');
+siteContractAssert(str_contains($updateReview, "moderation_update_queue_details(\$item)")
+    && str_contains($updateReview, "'/updates.php?tab=' . \$updateDetails['tab']")
+    && str_contains($updateReview, "\$updateQueueUrl . '&approved=1'")
+    && str_contains($updateReview, "\$updateQueueUrl . '&updated=1'")
+    && str_contains($updateReview, "\$updateQueueUrl . '&deleted=1'")
+    && str_contains($resourceAdmin, '/updates.php?tab=resources&resource_review='),
+    'Place, Site and Resource review returns use their matching queue.');
+echo "PASS: Unified Admin Updates tab and review routing.\n";

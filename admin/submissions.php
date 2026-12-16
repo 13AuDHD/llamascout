@@ -81,16 +81,11 @@ $adminActiveNav = 'submissions';
 require __DIR__ . '/_header.php';
 ?>
 
-<nav class="admin-submission-tabs" aria-label="Submission queues">
-    <?php foreach ($tabs as $key => $label): ?>
-        <a href="/submissions.php?tab=<?= $key ?>"
-            data-submission-tab="<?= $key ?>"
-            <?= $tab === $key ? 'aria-current="page"' : '' ?>>
-            <span><?= $label ?></span>
-            <strong><?= number_format($counts[$key]) ?></strong>
-        </a>
-    <?php endforeach; ?>
-</nav>
+<?php
+$queuePath = '/submissions.php';
+$queueLabel = 'Submission queues';
+require __DIR__ . '/_moderation-queue-tabs.php';
+?>
 
 <?php if ($tab === 'sites'): ?>
     <?php require __DIR__ . '/_submission-site-queue.php'; ?>

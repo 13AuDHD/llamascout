@@ -31,6 +31,7 @@ $adminPageEyebrow = (string) ($adminPageEyebrow ?? 'Llama Scout Admin');
 $adminActiveNav = (string) ($adminActiveNav ?? '');
 $adminPageActions = (string) ($adminPageActions ?? '');
 $adminNavCounts['new_places'] ??= array_sum(moderation_new_submission_counts(db()));
+$adminNavCounts['updates'] ??= array_sum(moderation_update_counts(db()));
 
 $adminUserId = (int) ($adminUser['id'] ?? 0);
 $adminDisplayName = trim((string) ($adminUser['display_name'] ?? ''));
@@ -623,7 +624,7 @@ function admin_shell_nav_class(string $key, string $active): string
             href="<?= moderation_e($adminUrl . '/updates.php') ?>"
         >
             <i  aria-hidden="true"><?= llama_icon('edit') ?></i>
-            <span>Place Updates</span>
+            <span>Updates</span>
             <?php if (!empty($adminNavCounts['updates'])): ?>
                 <b><?= (int) $adminNavCounts['updates'] ?></b>
             <?php endif; ?>
