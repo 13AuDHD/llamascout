@@ -20,8 +20,9 @@ function llama_research_review_proposals(array $result): array
         $visitor = ($item['visitor_observation'] ?? false) === true;
         $broad = ($item['broad_research'] ?? false) === true;
         if ($broad) require_once __DIR__ . '/research-scout-broad.php';
-        if ($broad && ($visitor || empty($item['external']) || !in_array($item['scope'],['place','site'],true)
-            || !llama_research_broad_source_url($item['source_url']))) throw new RuntimeException('Invalid broad research source.');
+        $supplied=($item['supplied_evidence']??false)===true;
+        if ($broad && ($visitor || !in_array($item['scope'],['place','site'],true)
+            || ($supplied ? ($item['external']!==false || $item['source_url']!=='') : (empty($item['external']) || !llama_research_broad_source_url($item['source_url']))))) throw new RuntimeException('Invalid broad research source.');
         if ($visitor) require_once __DIR__ . '/research-scout-visitor.php';
         if ($visitor && (!$item['external'] || $item['scope']==='all_sites'
             || !llama_research_visitor_source_url($item['source_url']))) throw new RuntimeException('Invalid visitor source.');
@@ -128,11 +129,13 @@ function llama_research_review_save(PDO $db,int $placeId,string $runId,int $acto
         $changed = [];
         $enrichmentContext=null;
         foreach ($hashes as $hash) {
-            if ($automatic && !empty($proposals[$hash]['visitor_observation'])) throw new InvalidArgumentException('Public web observations require explicit human review.');
+            if ($automatic && (!empty($proposals[$hash]['supplied_evidence']) || !empty($proposals[$hash]['visitor_observation']))) throw new InvalidArgumentException('Public web observations require explicit human review.');
             if (!empty($proposals[$hash]['campground_coverage']) || ($automatic && !empty($proposals[$hash]['broad_research']))) {
                 require_once __DIR__ . '/research-scout-enrichment.php';
                 $enrichmentContext ??= llama_research_enrichment_context($db,$placeId,true);
-                if (!llama_research_enrichment_eligible($proposals[$hash],$enrichmentContext)) {
+                if (!(!empty($proposals[$hash]['campground_coverage']) && !empty($proposals[$hash]['supplied_evidence']) && !$automatic
+                    ? llama_research_coverage_proposal_valid($proposals[$hash],$enrichmentContext['linked'])
+                    : llama_research_enrichment_eligible($proposals[$hash],$enrichmentContext))) {
                     throw new InvalidArgumentException('Unbound public web findings require explicit human review.');
                 }
             }
