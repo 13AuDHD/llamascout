@@ -635,7 +635,13 @@ try {
             'manual_required'=>match($result['reason']??'') {
                 'no_named_outline'=>'No named campground outline matching this Place was found within 3 km of the saved Place pin or Site cluster.',
                 'site_conflict'=>'An OSM outline matched the name, but too few saved Site pins fall inside it. No boundary was saved.',
-                'unsupported_geometry'=>'A matching OSM outline was found, but its geometry cannot be safely imported by the current editor.',
+                'unsupported_geometry'=>match($result['recheck_status']??'') {
+                    'unavailable'=>'A matching catalog outline is unsupported. Live OSM could not be reached to recheck it. No boundary was saved.',
+                    'offline'=>'A matching catalog outline is unsupported. Live OSM lookup is disabled. No boundary was saved.',
+                    'still_unsupported'=>'The matching outline was rechecked against live OSM, but its geometry is still unsupported. No boundary was saved.',
+                    'no_confirmed_same_object'=>'Live OSM did not confirm the same catalog outline as a valid, unambiguous match. No boundary was saved.',
+                    default=>'A matching OSM outline was found, but its geometry cannot be safely imported by the current editor.',
+                },
                 'missing_name'=>'A Place name is required to identify an OSM outline.',
                 default=>'No unambiguous matching OSM outline was found. No boundary was saved.',
             },

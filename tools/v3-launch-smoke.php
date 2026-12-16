@@ -18,6 +18,34 @@ $assert = static function (bool $condition, string $why): void {
     if (!$condition) throw new RuntimeException($why);
 };
 
+$check('Unsupported catalog outline can recover only through the same live OSM identity', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/osm-place-boundary.php';
+    $target=['name'=>'Columbine Campground','latitude'=>39.01,'longitude'=>-105.01,'site_points'=>[
+        ['latitude'=>39.011,'longitude'=>-105.011],
+        ['latitude'=>39.012,'longitude'=>-105.012],
+        ['latitude'=>39.013,'longitude'=>-105.013],
+    ]];
+    $tags=['tourism'=>'camp_site','name'=>'Columbine Campground'];
+    $ring=[[-105.02,39.00],[-105.00,39.00],[-105.00,39.02],[-105.02,39.02],[-105.02,39.00]];
+    $hole=[[-105.019,39.001],[-105.018,39.001],[-105.018,39.002],[-105.019,39.002],[-105.019,39.001]];
+    $catalog=['type'=>'way','id'=>123,'tags'=>$tags,'catalog_geometry'=>['type'=>'Polygon','coordinates'=>[$ring,$hole]]];
+    $live=['type'=>'way','id'=>123,'tags'=>$tags,'geometry'=>array_map(static fn($p)=>['lon'=>$p[0],'lat'=>$p[1]],$ring)];
+    $local=llama_osm_boundary_match($target,['elements'=>[$catalog]]);
+    $assert(($local['recheck_identity']??null)==='way/123','Only named unsupported object is eligible for live recheck');
+    $match=llama_osm_boundary_recheck_catalog($target,$local,static fn($p)=>['elements'=>[$live]]);
+    $assert($match['state']==='matched' && $match['identity']==='way/123','Same live object passes regular matching');
+    $other=$live;$other['id']=456;
+    foreach ([['elements'=>[$other]],['elements'=>[$live,$other]],['elements'=>[]],null] as $response) {
+        $result=llama_osm_boundary_recheck_catalog($target,$local,static fn($p)=>$response);
+        $assert($result['state']==='manual_required','Different, ambiguous, missing or unavailable live result cannot be imported');
+    }
+    $result=llama_osm_boundary_recheck_catalog($target,$local,static fn($p)=>['elements'=>[$catalog]]);
+    $assert(($result['recheck_status']??null)==='still_unsupported','Unsupported current geometry is still rejected');
+    $ambiguous=llama_osm_boundary_match($target,['elements'=>[$catalog,$other]]);
+    $assert(!isset($ambiguous['recheck_identity']),'Multiple named catalog candidates do not qualify');
+    $assert(llama_osm_boundary_recheck_catalog($target,$ambiguous,static function(){throw new RuntimeException('Unexpected request');})===$ambiguous,'Ambiguous catalog is never rechecked');
+});
+
 $check('Arizona State Park diagnostic is bounded and read-only', static function () use ($assert): void {
     $root=dirname(__DIR__);
     require_once $root.'/app/state-park-probe.php';
