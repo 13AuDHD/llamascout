@@ -1,28 +1,29 @@
                     <?php $draft=$saved['result']['rate_screenshot_draft']; $events=llama_calendar_events(); ?>
-                    <h3><?= count($draft) ?> extracted draft rows</h3>
-                    <p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
-                    <p>Check the supplied evidence against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matches are proposed from the current listed inventory. Review and save selected rates together. Existing rates are protected. Blank weekend or holiday totals use the existing pricing fallback; fill them in if a different amount applies.</p>
+                    <h2>Rates &amp; calendar <span class="research-count"><?= count($draft) ?></span></h2>
+                    <details class="research-disclosure"><summary>Pricing review help &amp; cost</summary><p>Estimated cost: $<?= number_format((int)($saved['result']['estimated_microusd']??0)/1000000,6) ?>. <?= (int)($saved['result']['diagnostics']['unrecognized']??0) ?> rows rejected by validation.</p>
+                    <p>Check the supplied evidence against these results. Blank amounts are unreported. Comparable single and double rates are classified automatically where supported; inferred capacity is identified separately from published capacity. Site matches are proposed from the current listed inventory. Review and save selected rates together. Existing rates are protected. Blank weekend or holiday totals use the existing pricing fallback; fill them in if a different amount applies.</p></details>
                     <?php if ($matchError!==''): ?><p role="alert"><?= moderation_e($matchError) ?></p><?php endif; ?>
                     <?php if ($setupPlan!==null&&!$setupPlan['blocked']): ?>
                         <section class="admin-panel">
-                            <h3>Seasons, holidays &amp; reservation requirements</h3>
+                            <h3>Calendar &amp; prices</h3>
                             <form method="post" action="<?= moderation_e($rateReviewAction) ?>">
                                 <input type="hidden" name="action" value="apply_screenshot_setup">
                                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                                 <input type="hidden" name="setup_version" value="<?= moderation_e($setupPlan['version']) ?>">
                                 <h4>Operating seasons</h4>
-                                <p>Confirm the operating schedule before saving. Rate dates alone do not prove when camping is open; dates outside a managed schedule may be treated as closed.</p>
+                                <p>Verify opening dates. Rate dates alone do not prove the campground is open; dates outside the schedule may be treated as closed.</p>
                                 <?php foreach ($setupPlan['seasons'] as $key=>$option): ?>
                                     <p><label><input type="checkbox" name="seasons[]" value="<?= moderation_e($key) ?>" <?= $option['status']!=='available'?'disabled':'' ?>>
                                         <?= moderation_e($option['season']['name'].' · '.$option['start'].' to '.$option['end']) ?> <?= $option['season']['is_recurring']?' (annual)':'' ?> · <?= $option['kind']==='rate'?'Rate dates; confirm operating season':'Published operating season' ?><?= $option['status']==='existing'?' · Already exists':($option['status']==='overlap'?' · Overlaps existing season':'') ?></label></p>
                                 <?php endforeach; ?>
                                 <?php if (!$setupPlan['seasons']): ?><p>No supported season dates extracted.</p><?php endif; ?>
-                                <h4>Named holidays (actual dates)</h4>
-                                <p>Choose only holidays this Place uses. Suggested names come from the supplied evidence; verify them. Existing selections are retained.</p>
+                                <details class="research-disclosure" <?= $setupPlan['suggested']?'open':'' ?>><summary>Holidays (<?= count($setupPlan['holiday_ids']) ?> existing · <?= count($setupPlan['suggested']) ?> suggested)</summary>
+                                <p>Select applicable holidays only. Existing holidays are retained.</p>
                                 <?php foreach ($events as $id=>$event): ?>
                                     <label style="display:inline-block;margin:4px 12px 4px 0"><input type="checkbox" name="events[]" value="<?= moderation_e($id) ?>" <?= isset($setupPlan['holiday_ids'][$id])?'checked disabled':(in_array($id,$setupPlan['suggested'],true)?'checked':'') ?>> <?= moderation_e($event['name']) ?></label>
                                 <?php endforeach; ?>
                                 <?php if ($setupPlan['has_holiday_rates']): ?><p><label><input type="checkbox" name="confirm_holiday_impact" value="1"> I understand adding holidays may change dates charged existing holiday prices.</label></p><?php endif; ?>
+                                </details>
                                 <?php if ($setupPlan['stay_limits']): ?>
                                     <h4>Questionnaire Stay limit</h4>
                                     <?php $stay=$setupPlan['stay_answer']; $current=($stay['state']??'')==='answered'?($stay['value']??''):''; ?>
@@ -34,7 +35,7 @@
                                     <?php endforeach; ?>
                                     <p><label><input type="checkbox" name="confirm_stay" value="1"> Confirm the selected limit is the normal Place-wide policy and may replace the existing questionnaire answer.</label></p>
                                 <?php endif; ?>
-                                <h4>Reservation requirements</h4>
+                                <details class="research-disclosure" <?= $setupPlan['rules']?'open':'' ?>><summary>Reservation rules (<?= count($setupPlan['rules']) ?>)</summary>
                                 <?php foreach ($setupPlan['rules'] as $i=>$item): $rule=$item['rule']; ?>
                                     <div class="admin-panel">
                                         <p><label><input type="checkbox" name="rules[]" value="<?= $i ?>"> <strong><?= moderation_e($rule['name']) ?></strong> (Entire Place)</label></p>
@@ -49,23 +50,23 @@
                                         <p><?= moderation_e($rule['notes']) ?> <?= moderation_e($item['notes']) ?></p>
                                     </div>
                                 <?php endforeach; ?>
-                                <p>Transaction reservation limits and other unsupported restrictions remain in the extracted draft for manual review.</p>
-                                <p><label><input type="checkbox" name="confirm_setup" value="1" required> I verified the operating schedule, holiday dates and Place-wide scope of the selected rules.</label></p>
+                                <p>Other extracted restrictions are available in the detailed review below.</p></details>
+                                <p><label><input type="checkbox" name="confirm_setup" value="1" required> I verified the selected dates, holidays and Place-wide rules.</label></p>
                                 <?php if ($matchPlan!==null&&$matchPlan['rows']): ?>
                                     <h4>Nightly prices</h4>
                                     <?php foreach ($matchPlan['rows'] as $index=>$match): $rate=$draft[$index]; ?>
                                         <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: $<?= moderation_e($rate['weekday_total']??'Not reported') ?> / $<?= moderation_e($rate['weekend_total']??'Not reported') ?> / $<?= moderation_e($rate['holiday_total']??'Not reported') ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)</p>
                                     <?php endforeach; ?>
                                     <input type="hidden" name="setup_rate_version" value="<?= moderation_e($matchPlan['version']) ?>">
-                                    <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save the displayed nightly rates to their confirmed Site matches after creating the selected seasons. Leave uncertain, overlapping and previously priced Sites unchanged. Blank weekend or holiday totals use the existing pricing fallback.</label></p>
+                                    <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save prices for confirmed Sites. Existing, uncertain and overlapping prices are protected; blank totals use the pricing fallback.</label></p>
                                 <?php endif; ?>
                                 <input type="hidden" name="form_complete" value="1">
-                                <button type="submit" class="admin-button">Save selected calendar, rules &amp; confirmed prices</button>
+                                <button type="submit" class="admin-button">Save calendar &amp; selected prices</button>
                             </form>
                         </section>
                     <?php endif; ?>
-                    <h3 id="screenshot-rate-review">Step 2: Review &amp; save nightly prices</h3>
-                    <p>Calendar and rule selections do not save prices. The extracted rates remain in this saved draft; no new AI request is needed.</p>
+                    <details class="research-disclosure" id="screenshot-rate-review" <?= ($setupPlan===null||$setupPlan['blocked'])?'open':'' ?>><summary>Detailed pricing &amp; Site review</summary>
+                    <p>Adjust rates or Site matches here. No new AI request is needed.</p>
                     <?php if (!array_filter($draft,static fn($r)=>($r['kind']??'')==='rate')): ?><p role="alert">No rate rows were extracted from the supplied evidence. Check the saved draft before submitting another image.</p><?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
                         <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows with confirmed matches ready to save</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
@@ -126,10 +127,12 @@
                     <?php endforeach; ?>
                     <?php if ($matchPlan!==null): ?>
                         <?php if (array_filter($matchPlan['rows'],static fn($r)=>$r['saveable'])): ?>
-                            <p>Only the checked rate rows and eligible selected Sites will be saved. Holiday prices use the Place's saved holiday calendar. Save calendar and reservation requirements above first if necessary.</p>
+                            <p>Only selected rates and eligible Sites are saved. Holiday prices use the saved holiday calendar.</p>
                             <p><label><input type="checkbox" name="confirm_apply" value="1" required> I reviewed the selected Site groups, season dates and nightly totals.</label></p>
                             <input type="hidden" name="form_complete" value="1">
                             <button type="submit" class="admin-button">Save selected rates</button>
                         <?php endif; ?>
                         </form>
                     <?php endif; ?>
+
+                    </details>
