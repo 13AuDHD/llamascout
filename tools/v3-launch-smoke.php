@@ -7839,6 +7839,54 @@ $check('Unified importer sends mixed supplied evidence in one request and keeps 
     $assert(str_contains($page,'name="screenshots[]"') && str_contains($page,'name="source_text"') && str_contains($page,'name="import_mode"') && str_contains($page,'research-rate-draft-results.php'),'One input and review page');
 });
 
+
+$check('Arapaho Bay visible screenshot tables recover all four carriers and all four dated rate rows', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-unified.php';
+    // Manually transcribed from the user's two production screenshots.
+    // This is an extraction-to-write regression, not a live vision API test.
+    $prices="Peak Season | 2027-05-14 | 2027-09-18\nStandard Nonelectric | \$29.00\nStandard Nonelectric | \$58.00\nTent Only Nonelectric | \$29.00\nRV Nonelectric | \$29.00";
+    $coverage="Mobile Coverage\nVerizon (214 reviews) 2.5\nT-Mobile (106 reviews) 1.2\nSprint (8 reviews) 0.5\nAT&T (95 reviews) 2.2";
+    $ctx=['name'=>'Arapaho Bay','locality'=>'Colorado','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+        'ridb_ids'=>['231860'],'research_coverage'=>array_keys(llama_research_coverage_carriers()),'research_base_pricing'=>false,
+        'screenshot_images'=>[['mime'=>'image/png','base64'=>'price-image-fixture'],['mime'=>'image/png','base64'=>'coverage-image-fixture']]];
+    $captures=[['source_index'=>0,'text'=>$prices],['source_index'=>1,'text'=>$coverage]];
+    $payload=llama_research_unified_payload($ctx,false);
+    $assert(!isset($payload['tools']) && $payload['text']['format']['schema']['required'][0]==='table_captures','Capture images before processing questionnaire; no web search');
+    $content=$payload['input'][0]['content'];
+    $assert($content[2]['image_url']==='data:image/png;base64,price-image-fixture'
+        && $content[4]['image_url']==='data:image/png;base64,coverage-image-fixture'
+        && str_contains($content[5]['text'],'Questionnaire inventory'),'Both images in the real provider payload before inventory');
+    $reply=static fn(string $body,string $status='completed',string $reason='')=>['status'=>$status,'incomplete_details'=>['reason'=>$reason],
+        'output'=>[['type'=>'message','content'=>[['type'=>'output_text','text'=>$body]]]]];
+    $decoded=llama_research_unified_decode($reply(json_encode(['table_captures'=>$captures,'proposals'=>[],'rows'=>[]])));
+    $out=llama_research_unified_validate($ctx,$decoded,[]);
+    $assert($out['diagnostics']['supplied_images']===2 && $out['diagnostics']['captured_tables']===2,'Both screenshots acknowledged and captured');
+    $assert(array_column($out['proposals'],'value','key')===['connectivity_verizon'=>'2','connectivity_att'=>'2','connectivity_t_mobile'=>'1','connectivity_other_cell'=>'0'],'All four carrier averages converted, including explicit zero');
+    $assert(count($out['rate_screenshot_draft'])===4 && array_column($out['rate_screenshot_draft'],'weekday_total')===['29.00','58.00','29.00','29.00'],'All four table rates recovered even when detailed extraction returns nothing');
+    $assert(array_column($out['rate_screenshot_draft'],'start')===array_fill(0,4,'2027-05-14') && array_column($out['rate_screenshot_draft'],'end')===array_fill(0,4,'2027-09-18'),'Exact dated peak rate window preserved');
+    $assert(array_slice(array_column($out['rate_screenshot_draft'],'capacity'),0,2)===['single','double'],'Comparable standard rates correctly paired');
+    $assert($out['rate_screenshot_draft'][0]['weekend_total']===null,'Unknown weekend fees remain unknown');
+    $proposals=llama_research_review_proposals($out);
+    $states=array_fill_keys(array_keys($proposals),['decision'=>'approved']);
+    $model=['label'=>'Site','values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],'place_type'=>'developed-campground','ridb_facility_ids'=>['231860']];
+    $models=array_fill(1,79,$model);
+    $plan=llama_research_apply_site_plan($models,$proposals,$states);
+    $expected=llama_place_report_rating_min()===0?316:237;
+    $assert($plan['write_count']===$expected,'All valid carrier answers on 79 blank Site records; legacy scale must reject explicit zero rather than change it');
+    $models[1]['values']['connectivity_verizon']='5';
+    $assert(llama_research_apply_site_plan($models,$proposals,$states)['write_count']===$expected-1,'Existing Site rating stays protected');
+    $truncated='{"table_captures":'.json_encode($captures).',"proposals":[{"key":"unfinished';
+    $partial=llama_research_unified_decode($reply($truncated,'incomplete','max_output_tokens'));
+    $assert($partial['partial'] && count(llama_research_unified_validate($ctx,$partial,[])['rate_screenshot_draft'])===4,'Preserve complete table capture on token limit');
+    $empty=llama_research_unified_validate($ctx,['proposals'=>[],'rows'=>[]],[]);
+    $assert(!empty($empty['web_error']),'No screenshot findings must not be reported as a successful image import');
+    $paste=$prices."\n".$coverage;
+    $freeCtx=array_replace($ctx,['screenshot_images'=>[],'supplied_text'=>$paste]);
+    $literal=llama_research_unified_table_coverage($freeCtx,$paste,0);
+    $freeOut=llama_research_unified_validate($freeCtx,['proposals'=>$literal,'rows'=>[]],[]);
+    $assert(count($freeOut['proposals'])===4 && count(llama_research_unified_table_rows($paste,0))===4,'Same verified text can be processed without a paid request');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');

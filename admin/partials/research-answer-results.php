@@ -57,7 +57,9 @@ $renderEvidence = static function(array $item): void {
             <?php if ($researchRun !== null): ?> · <?= moderation_e($researchRun['created_at']) ?><?php endif; ?></p>
     </div>
 </div>
-<?php if (is_array($researchResult['broad_research'] ?? null)): $broadSummary=$researchResult['broad_research']; ?>
+<?php if (!empty($researchResult['unified_import'])): ?>
+    <p class="research-secondary">Supplied evidence import · <?= (int)($researchResult['diagnostics']['supplied_images']??0) ?> screenshots sent · <?= (int)($researchResult['diagnostics']['images_acknowledged']??0) ?> acknowledged · <?= count($researchResult['rate_screenshot_draft']??[]) ?> rate/calendar draft rows.<?= !empty($researchResult['web_mode'])?' Web research enabled.':' No web search.' ?></p>
+<?php elseif (is_array($researchResult['broad_research'] ?? null)): $broadSummary=$researchResult['broad_research']; ?>
     <p class="research-secondary">Broad web research · <?= (int)($broadSummary['source_count'] ?? 0) ?> eligible source URLs returned by search · <?= (int)($broadSummary['eligible_sites'] ?? 0) ?> Sites with missing eligible questions. This is a bounded search, not a full survey of every Site or review. Verify findings before saving.</p>
 <?php endif; ?>
 <?php if (is_array($researchResult['visitor_coverage'] ?? null)): $coverage=$researchResult['visitor_coverage']; ?>

@@ -385,6 +385,7 @@ require __DIR__ . '/_header.php';
         <?php if (isset($result['broad_research'])): ?>
             <div class="research-secondary">
                 <?php if (!empty($result['free_source_scan'])): ?><p>Free deterministic scan; no provider request.</p><?php endif; ?>
+                <?php if (isset($result['diagnostics']['supplied_images'])): ?><p>Images supplied: <?= (int)$result['diagnostics']['supplied_images'] ?> · Acknowledged: <?= (int)$result['diagnostics']['images_acknowledged'] ?> · Nonempty table captures: <?= (int)$result['diagnostics']['captured_tables'] ?> · Carrier rows recovered: <?= (int)$result['diagnostics']['captured_carriers'] ?> · Nightly price rows recovered: <?= (int)$result['diagnostics']['captured_rate_rows'] ?> · Detailed rate rows returned: <?= (int)($result['diagnostics']['rate_rows_returned']??0) ?> · Rejected: <?= (int)($result['diagnostics']['rate_rows_rejected']??0) ?>.</p><?php endif; ?>
                 <p>Proposals received: <?= (int)($result['diagnostics']['returned']??0) ?> · Validation rejected: <?= (int)($result['diagnostics']['unrecognized']??0) ?> · Questionnaire findings: <?= count($result['proposals']??[]) ?> · Pricing findings: <?= count($result['base_rate_proposals']??[]) ?>.</p>
                 <?php if (array_key_exists('exact_seasons_source_returned',$result['broad_research']) && empty($result['free_source_scan'])): ?>
                     <p>Exact Seasons tab URL returned: <?= $result['broad_research']['exact_seasons_source_returned']?'Yes':'No' ?> · Exact Ratings tab URL returned: <?= $result['broad_research']['exact_ratings_source_returned']?'Yes':'No' ?>. A URL alone does not prove that its table was readable.</p>
@@ -392,7 +393,7 @@ require __DIR__ . '/_header.php';
                 <?php if (!empty($result['diagnostics']['rejection_reasons'])): ?>
                     <p>Rejection reasons: <?php foreach ($result['diagnostics']['rejection_reasons'] as $reason=>$count): ?><?= moderation_e(str_replace('_',' ',$reason)) ?> (<?= (int)$count ?>); <?php endforeach; ?></p>
                 <?php endif; ?>
-                <?php if (empty($result['proposals']) && empty($result['base_rate_proposals'])): ?><p>No usable findings. Do not repeat this paid search just to troubleshoot. Try the free scan or supply source text.</p><?php endif; ?>
+                <?php if (empty($result['proposals']) && empty($result['base_rate_proposals']) && empty($result['rate_screenshot_draft'])): ?><p>No usable findings. Do not repeat this paid search just to troubleshoot. Try the free scan or supply source text.</p><?php endif; ?>
             </div>
         <?php endif; ?>
         <details class="research-disclosure"><summary>Run details &amp; unanswered questions</summary>

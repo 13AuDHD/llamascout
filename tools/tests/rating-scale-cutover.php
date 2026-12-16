@@ -168,6 +168,26 @@ $resourceAdminSource=file_get_contents(dirname(__DIR__,2).'/admin/resources.php'
 $assert(str_contains($resourceAdminSource,"['save', 'approve_submission', 'request_changes', 'reject_submission']")
     && substr_count($resourceAdminSource,'name="_rating_scale_version"') === 2,
     'Both Resource edit/approval and review decision forms are protected.');
+// Exercise the screenshot-to-Site path using the actual configured rating scale.
+require_once dirname(__DIR__,2).'/app/research-scout-unified.php';
+$coverageText="Mobile Coverage\nVerizon (214 reviews) 2.5\nT-Mobile (106 reviews) 1.2\nSprint (8 reviews) 0.5\nAT&T (95 reviews) 2.2";
+$ctx=['name'=>'Arapaho Bay','locality'=>'Colorado','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+    'ridb_ids'=>['231860'],'research_coverage'=>array_keys(llama_research_coverage_carriers()),
+    'screenshot_images'=>[['mime'=>'image/png','base64'=>'fixture-image']]];
+$out=llama_research_unified_validate($ctx,['table_captures'=>[['source_index'=>0,'text'=>$coverageText]],'proposals'=>[],'rows'=>[]],[]);
+$proposals=llama_research_review_proposals($out);
+$states=array_fill_keys(array_keys($proposals),['decision'=>'approved']);
+$model=['label'=>'Site','values'=>[],'overrides'=>[],'baseline'=>[],'imported'=>[],'place_type'=>'developed-campground','ridb_facility_ids'=>['231860']];
+$models=array_fill(1,79,$model);
+$plan=llama_research_apply_site_plan($models,$proposals,$states);
+$assert(count($proposals)===4 && $plan['write_count']===($new?316:237),'Screenshot carrier values follow the canonical rating scale.');
+if ($new) {
+    $assert($plan['writes'][1]['connectivity_other_cell']['value']==='0','Published 0/5 remains explicit zero.');
+    $models[1]['values']['connectivity_verizon']='5';
+    $assert(llama_research_apply_site_plan($models,$proposals,$states)['write_count']===315,'Existing ratings remain protected.');
+}
+echo "PASS: Arapaho Bay screenshot carrier write plan (".$plan['write_count']." eligible Site answers)\n";
+
 // Render the actual shared Site form under the same settings marker.
 $argv[1] = 'site';
 ob_start();
