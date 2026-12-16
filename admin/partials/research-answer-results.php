@@ -96,7 +96,7 @@ $renderEvidence = static function(array $item): void {
             <section class="research-group research-group-<?= $scope ?>">
                 <header class="research-group-heading">
                     <div><h3><?= moderation_e($headings[$scope]) ?> <span class="research-count"><?= count($items) ?></span></h3>
-                        <?php if ($scope === 'all_sites'): ?><p class="research-secondary"><?= (int)$researchRun['site_count'] ?> Sites · fills missing answers only.</p><?php endif; ?></div>
+                        <?php if ($scope === 'all_sites'): ?><p class="research-secondary"><?= (int)$researchRun['site_count'] ?> Sites at research time; only eligible missing answers will be filled.</p><?php endif; ?></div>
                     <button type="submit" class="admin-button is-muted" name="decision" value="<?= $saveActions[$scope] ?>">Save <?= moderation_e($headings[$scope]) ?> answers</button>
                 </header>
                 <?php foreach ($items as $hash=>$item): ?>
