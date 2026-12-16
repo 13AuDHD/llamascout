@@ -7779,6 +7779,29 @@ $check('Base Pricing in broad research prefers exact Seasons tab and keeps categ
     $assert($input['seasons_pages']===[$url] && $payload['max_tool_calls']===3,'Pricing uses exact tab within original research call limit');
 });
 
+
+$check('Free official text scan extracts published carrier aggregates and exact rates without a provider call', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/research-scout-free.php';
+    $base='https://www.recreation.gov/camping/campgrounds/231860';
+    $ctx=['name'=>'Fixture','locality'=>'Colorado','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+        'ridb_ids'=>['231860'],'research_coverage'=>array_keys(llama_research_coverage_carriers()),'research_base_pricing'=>true];
+    $text="Mobile Coverage\nVerizon (214 reviews)\n2.5 - Some Coverage\nT-Mobile (106 reviews)\n1.2 - Major Issues\nSprint (8 reviews)\n0.5 - Major Issues\nAT&T (95 reviews)\n2.2 - Some Coverage\nSort by: Most Recent";
+    $out=llama_research_free_result($ctx,$base.'?tab=ratings',$text);
+    $assert(array_column($out['proposals'],'value','key')===['connectivity_verizon'=>'2','connectivity_att'=>'2','connectivity_t_mobile'=>'1','connectivity_other_cell'=>'0'],'Published aggregates map into all four existing Site keys');
+    $assert($out['estimated_microusd']===0 && $out['web_calls']===0 && $out['free_source_scan'],'Free text must not use the AI provider');
+    $rates=llama_research_free_result($ctx,$base.'?tab=seasons',"Single Site: \$29 per night\nDouble Site: \$58 per night\nGroup Site: \$40-\$80 per night\nSingle Site: \$35 per night on weekends");
+    $assert(count($rates['base_rate_proposals'])===2 && $rates['base_rate_proposals'][0]['amount_min']==='29' && $rates['base_rate_proposals'][1]['amount_min']==='58','Only complete exact unconditional rate rows are imported');
+    $bad=false;
+    try { llama_research_free_result($ctx,'https://www.recreation.gov/camping/campgrounds/999?tab=ratings',$text); } catch (InvalidArgumentException $e) { $bad=true; }
+    $assert($bad,'Another facility cannot be selected');
+    $assert(!llama_research_free_result($ctx,$base.'?tab=ratings',"Verizon (214 reviews) 2.5")['proposals'],'No aggregate section means no carrier import');
+    $rejected=llama_research_broad_validate($ctx,['proposals'=>[['target_id'=>-3,'reference'=>'Verizon','key'=>'connectivity_verizon','value'=>'{"average":"2.5","reports":214}','evidence'=>'Verizon (214 reviews) 2.5','source_url'=>$base.'?tab=ratings']]],[]);
+    $assert($rejected['diagnostics']['returned']===1 && $rejected['diagnostics']['rejection_reasons']['coverage_not_supported_or_bound']===1
+        && !$rejected['broad_research']['exact_ratings_source_returned'],'Distinguish returned but rejected rows from no rows');
+    $encoded=json_decode(llama_research_run_encode($out),true);
+    $assert($encoded['free_source_scan']===true,'Persist scan provenance');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
