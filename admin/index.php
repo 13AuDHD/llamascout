@@ -120,9 +120,9 @@ require __DIR__ . '/_header.php';
             <i aria-hidden="true"><?= llama_icon('map-pin') ?></i>
         </span>
         <div>
-            <span>Pending Places</span>
+            <span>New Submissions</span>
             <strong><?= (int) $stats['new_places'] ?></strong>
-            <small>New submissions</small>
+            <small>Places, Sites and Resources</small>
         </div>
     </a>
 

@@ -16,10 +16,15 @@ $queueStats =
 
 $newResources = llama_resource_submission_queue($db, false, 40);
 $resourceUpdates = llama_resource_submission_queue($db, true, 40);
-$newPlaces = array_slice(llama_resource_merge_queue(admin_moderation_new_places($db), $newResources), 0, 40);
+$newSites = $queueStats['new_sites'] > 0 ? admin_moderation_new_sites($db) : [];
+$newSubmissions = array_slice(
+    llama_resource_merge_queue(array_merge(admin_moderation_new_places($db), $newSites), $newResources),
+    0,
+    40
+);
 $updates = array_slice(llama_resource_merge_queue(admin_moderation_updates($db), $resourceUpdates), 0, 40);
-if ($newPlaces) {
-    $queueStats['oldest_submission'] = $newPlaces[0]['submitted_at'];
+if ($newSubmissions) {
+    $queueStats['oldest_submission'] = $newSubmissions[0]['submitted_at'];
 }
 if ($updates) {
     $queueStats['oldest_update'] = $updates[0]['submitted_at'];
@@ -50,12 +55,6 @@ require __DIR__ . '/_header.php';
 
 <section class="admin-moderation-overview-grid">
 
-<a href="/site-submissions.php">
-    <span>New Sites</span>
-    <strong><?= number_format($queueStats['new_sites']) ?></strong>
-    <small>Oldest: <?= moderation_e(admin_moderation_age_label($queueStats['oldest_site'])) ?></small>
-</a>
-
 <?php if ($queueStats['legacy_areas'] > 0): ?>
 <a href="/area-submissions.php">
     <span>Legacy Area Submissions</span>
@@ -65,7 +64,7 @@ require __DIR__ . '/_header.php';
 <?php endif; ?>
 
 <a href="/submissions.php">
-    <span>New Places and Resources</span>
+    <span>New Submissions</span>
     <strong>
         <?= number_format(
             $queueStats['new_places']
@@ -125,7 +124,7 @@ require __DIR__ . '/_header.php';
 <header class="admin-panel-header">
     <div>
         <p>Queue</p>
-        <h2>New Places and Resources</h2>
+        <h2>New Submissions</h2>
     </div>
 
     <a class="admin-button is-muted" href="/submissions.php">
@@ -133,18 +132,18 @@ require __DIR__ . '/_header.php';
     </a>
 </header>
 
-<?php if (!$newPlaces): ?>
+<?php if (!$newSubmissions): ?>
 
 <div class="admin-empty-state">
     <i aria-hidden="true"><?= llama_icon('circle-check') ?></i>
-    <p>No new Place or Resource submissions waiting.</p>
+    <p>No new Place, Site or Resource submissions waiting.</p>
 </div>
 
 <?php else: ?>
 
 <div class="admin-moderation-console-list">
 
-<?php foreach ($newPlaces as $item): ?>
+<?php foreach ($newSubmissions as $item): ?>
 
 <article>
 
@@ -195,13 +194,13 @@ require __DIR__ . '/_header.php';
             )
         ) ?>
         ·
-        <?= !empty($item['is_resource']) ? 'New Resource' : 'New Place · ' . moderation_e($item['role_at_submission'] ?: 'member') ?>
+        <?= !empty($item['is_site']) ? 'New Site' : (!empty($item['is_resource']) ? 'New Resource' : 'New Place · ' . moderation_e($item['role_at_submission'] ?: 'member')) ?>
     </small>
 </div>
 
 <a
     class="admin-button"
-    href="<?= !empty($item['is_resource']) ? '/resources.php?submission=' : '/moderate-submission.php?id=' ?><?= (int) $item['id'] ?>"
+    href="<?= !empty($item['is_site']) ? '/submissions.php?tab=sites#site-submission-' : (!empty($item['is_resource']) ? '/resources.php?submission=' : '/moderate-submission.php?id=') ?><?= (int) $item['id'] ?>"
 >
     Review
 </a>

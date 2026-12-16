@@ -30,6 +30,7 @@ $adminPageTitle = (string) ($adminPageTitle ?? 'Dashboard');
 $adminPageEyebrow = (string) ($adminPageEyebrow ?? 'Llama Scout Admin');
 $adminActiveNav = (string) ($adminActiveNav ?? '');
 $adminPageActions = (string) ($adminPageActions ?? '');
+$adminNavCounts['new_places'] ??= array_sum(moderation_new_submission_counts(db()));
 
 $adminUserId = (int) ($adminUser['id'] ?? 0);
 $adminDisplayName = trim((string) ($adminUser['display_name'] ?? ''));
@@ -258,12 +259,8 @@ function admin_shell_nav_class(string $key, string $active): string
             'features' => ['person-detail.css'],
         ],
         'submissions.php' => [
-            'pages' => [],
-            'features' => ['moderation-queue.css'],
-        ],
-        'site-submissions.php' => [
             'pages' => ['site-submissions.css'],
-            'features' => ['moderation-review.css'],
+            'features' => ['moderation-queue.css', 'moderation-review.css'],
         ],
         'moderate-submission.php' => [
             'pages' => ['moderate-submission.css'],
@@ -615,7 +612,7 @@ function admin_shell_nav_class(string $key, string $active): string
             href="<?= moderation_e($adminUrl . '/submissions.php') ?>"
         >
             <i  aria-hidden="true"><?= llama_icon('map-pin') ?></i>
-            <span>New Places</span>
+            <span>New Submissions</span>
             <?php if (!empty($adminNavCounts['new_places'])): ?>
                 <b><?= (int) $adminNavCounts['new_places'] ?></b>
             <?php endif; ?>

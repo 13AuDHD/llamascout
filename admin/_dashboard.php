@@ -132,6 +132,7 @@ function admin_dashboard_stats(PDO $db): array
 
 
     $resourceQueueReady = llama_resource_submissions_ready($db);
+    $submissionCounts = moderation_new_submission_counts($db);
 
     return [
         // Entire inventory, including unpublished and restricted records.
@@ -147,16 +148,8 @@ function admin_dashboard_stats(PDO $db): array
             $db,
             "SELECT COUNT(*) FROM resources"
         ),
-        'new_places' => admin_safe_count(
-            $db,
-            "SELECT COUNT(*)
-             FROM place_submissions
-             WHERE status IN ('pending','needs-changes')"
-        ) + ($resourceQueueReady ? admin_safe_count(
-            $db,
-            "SELECT COUNT(*) FROM resource_submissions
-             WHERE status IN ('pending','needs-changes') AND target_resource_id IS NULL"
-        ) : 0),
+        'new_submission_counts' => $submissionCounts,
+        'new_places' => array_sum($submissionCounts),
 
         'updates' => admin_safe_count(
             $db,

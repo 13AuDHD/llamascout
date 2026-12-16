@@ -9,8 +9,63 @@ require_once dirname(__DIR__) . '/app/resource-submissions.php';
 $adminUser = moderation_require_admin();
 $db = db();
 
-$stats = admin_dashboard_stats($db);
+$tabs = ['places' => 'Places', 'sites' => 'Sites', 'resources' => 'Resources'];
+$tab = $_GET['tab'] ?? (($_GET['kind'] ?? '') === 'resource' ? 'resources' : 'places');
+$tab = is_string($tab) && isset($tabs[$tab]) ? $tab : 'places';
+if ($tab === 'sites') {
+    require_once dirname(__DIR__) . '/app/site-submissions.php';
+}
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if ($tab !== 'sites') {
+        http_response_code(405);
+        exit;
+    }
+    llama_place_report_require_rating_version_page($_POST);
+}
 
+if ($tab === 'sites') {
+    $ready = llama_site_submissions_ready($db);
+    $error = '';
+
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        if (!moderation_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
+            $error = 'Your session expired. Reload before reviewing this Site.';
+        } elseif (!$ready) {
+            $error = 'Install the standalone Site submissions migration first.';
+        } else {
+            try {
+                $siteId = llama_site_submission_moderate(
+                    $db,
+                    (int) ($_POST['submission_id'] ?? 0),
+                    (int) ($adminUser['id'] ?? 0),
+                    (string) ($_POST['site_decision'] ?? ''),
+                    (string) ($_POST['review_notes'] ?? '')
+                );
+                header('Location: /submissions.php?tab=sites&reviewed=1'
+                    . ($siteId ? '&site=' . $siteId : ''), true, 303);
+                exit;
+            } catch (Throwable $exception) {
+                llama_log_caught_exception($exception, 'admin.site.review',
+                    ['actor_id' => (int) ($adminUser['id'] ?? 0)]);
+                $error = $exception instanceof InvalidArgumentException
+                    || ($exception instanceof RuntimeException
+                        && str_contains($exception->getMessage(), 'already exists'))
+                    ? $exception->getMessage()
+                    : 'This Site review could not be saved. No Site was published.';
+            }
+        }
+    }
+    $items = $ready ? llama_site_submission_queue($db, 100) : [];
+    $siteFields = llama_site_submission_fields();
+    $e = static fn (mixed $v): string => moderation_e($v);
+} else {
+    $items = $tab === 'resources'
+        ? llama_resource_submission_queue($db, false)
+        : moderation_new_place_queue($db);
+}
+
+$stats = admin_dashboard_stats($db);
+$counts = $stats['new_submission_counts'];
 $adminNavCounts = [
     'new_places' => $stats['new_places'],
     'updates' => $stats['updates'],
@@ -19,31 +74,35 @@ $adminNavCounts = [
     'scout_reviews' => $stats['scout_reviews'],
 ];
 
-$resourcesOnly = ($_GET['kind'] ?? '') === 'resource';
-$adminPageTitle = $resourcesOnly ? 'New Resource Submissions' : 'New Place and Resource Submissions';
+$adminPageTitle = 'New Submissions';
 $adminPageEyebrow = 'Moderation';
 $adminActiveNav = 'submissions';
 
 require __DIR__ . '/_header.php';
-
-$resources = llama_resource_submission_queue($db, false);
-$items = $resourcesOnly ? $resources : llama_resource_merge_queue(moderation_new_place_queue($db), $resources);
 ?>
 
+<nav class="admin-submission-tabs" aria-label="Submission queues">
+    <?php foreach ($tabs as $key => $label): ?>
+        <a href="/submissions.php?tab=<?= $key ?>"
+            data-submission-tab="<?= $key ?>"
+            <?= $tab === $key ? 'aria-current="page"' : '' ?>>
+            <span><?= $label ?></span>
+            <strong><?= number_format($counts[$key]) ?></strong>
+        </a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if ($tab === 'sites'): ?>
+    <?php require __DIR__ . '/_submission-site-queue.php'; ?>
+<?php else: ?>
 <?php
-$resourceReviewNotice = match ($_GET['resource_review'] ?? '') {
+$resourceReviewNotice = $tab === 'resources' ? match ($_GET['resource_review'] ?? '') {
     'approved' => 'Resource contribution approved.',
     'rejected' => 'Resource contribution rejected.',
     'needs-changes' => 'Changes requested from the contributor.',
     default => '',
-};
+} : '';
 ?>
-<?php if (!$resourcesOnly): ?>
-<section class="admin-panel">
-    <a class="admin-button" href="/site-submissions.php">Review new Site submissions</a>
-</section>
-<?php endif; ?>
-
 <?php if ($resourceReviewNotice !== ''): ?>
     <div class="admin-user-notice is-success" role="status"><?= moderation_e($resourceReviewNotice) ?></div>
 <?php endif; ?>
@@ -55,7 +114,7 @@ $resourceReviewNotice = match ($_GET['resource_review'] ?? '') {
         <div class="admin-empty-state">
             <i aria-hidden="true"><?= llama_icon('circle-check') ?></i>
             <h2>Queue clear.</h2>
-            <p><?= $resourcesOnly ? 'There are no new Resource submissions waiting for review.' : 'There are no new Place or Resource submissions waiting for review.' ?></p>
+            <p>There are no new <?= $tab === 'resources' ? 'Resource' : 'Place' ?> submissions waiting for review.</p>
         </div>
 
     <?php else: ?>
@@ -104,5 +163,6 @@ $resourceReviewNotice = match ($_GET['resource_review'] ?? '') {
     <?php endif; ?>
 
 </section>
+<?php endif; ?>
 
 <?php require __DIR__ . '/_footer.php'; ?>
