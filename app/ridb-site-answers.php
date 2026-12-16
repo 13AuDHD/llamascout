@@ -118,6 +118,32 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
 }
 
 
+/** RIDB publishes some explicit amenity and hookup entries as a name/value
+ * pair (e.g. Picnic Table: Picnic Table, GRILLS: Grills). Translate only
+ * recognized labels for the same physical feature, never arbitrary text. */
+function llama_ridb_site_presence_value(string $canonical,string $raw,string $kind='bool'): ?string
+{
+    $value=llama_ridb_site_answer_value($kind,$raw);
+    if ($value!==null) return $value;
+    $label=llama_ridb_normalization_match($raw)['canonical']??'';
+    if (in_array($canonical,['electric_hookup','electricity_available'],true)) {
+        return in_array($label,['electric_hookup','electricity_available'],true)?'1':null;
+    }
+    return in_array($canonical,['picnic_table','grill','food_storage','lantern_post','fire_ring',
+        'water_hookup','sewer_hookup','full_hookup'],true)&&$label===$canonical?'1':null;
+}
+
+/** Explicit individual Site access labels; generic proximity is not access. */
+function llama_ridb_site_direct_access_key(string $name): ?string
+{
+    return match(llama_ridb_normalization_key($name)) {
+        'DIRECT LAKE ACCESS','LAKE ACCESS FROM SITE','LAKE ACCESS AT SITE','LAKE ACCESS'=>'site_lake_access',
+        'DIRECT RIVER ACCESS','RIVER ACCESS FROM SITE','RIVER ACCESS AT SITE','RIVER ACCESS'=>'site_river_access',
+        'DIRECT TRAIL ACCESS','TRAIL ACCESS FROM SITE','TRAIL ACCESS AT SITE','TRAIL ACCESS'=>'site_trail_access',
+        default=>null,
+    };
+}
+
 /** One source attribute can establish more than one exact questionnaire fact.
  * This contract is shared by the stored Site baseline and cached RIDB research.
  * Generic proximity and administrative metadata are not individual amenities.
@@ -184,30 +210,26 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
         if ($value==='1' && (str_ends_with($nameKey,'SEASONAL') || str_ends_with($nameKey,'PEAK SEASON'))) $value='2';
         return ['site_potable_water'=>$value];
     }
-    $directAccess=match($nameKey) {
-        'DIRECT LAKE ACCESS','LAKE ACCESS FROM SITE','LAKE ACCESS AT SITE','LAKE ACCESS'=>'site_lake_access',
-        'DIRECT RIVER ACCESS','RIVER ACCESS FROM SITE','RIVER ACCESS AT SITE','RIVER ACCESS'=>'site_river_access',
-        'DIRECT TRAIL ACCESS','TRAIL ACCESS FROM SITE','TRAIL ACCESS AT SITE','TRAIL ACCESS'=>'site_trail_access',
-        default=>null,
-    };
-    if ($directAccess!==null) return [$directAccess=>$bool];
+    $directAccess=llama_ridb_site_direct_access_key($name);
+    if ($directAccess!==null) return [$directAccess=>$bool??(llama_ridb_site_direct_access_key($raw)===$directAccess?'1':null)];
     // Owner policy: imported RIDB rings/pits are developed fire-ring
     // equipment. This does not apply to manually scouted rock rings.
     if ($canonical==='fire_ring') {
-        return ['amenity_fire_ring'=>llama_ridb_site_answer_value('amenity',$raw)
+        return ['amenity_fire_ring'=>llama_ridb_site_presence_value($canonical,$raw,'amenity')
             ??(in_array(llama_ridb_normalization_key($raw),['METAL','METAL FIRE RING','METAL CAMPFIRE RING','FIRE RING','FIRE PIT'],true)?'1':null)];
     }
     if (in_array($canonical,['electric_hookup','electricity_available','electric_amperage'],true)) {
         $service=llama_ridb_site_answer_value('electric',$raw);
-        return ['hookup_electric_service'=>$service??($bool==='1'?'unspecified':null),
-            'site_hookups_available'=>($bool==='1'||($service!==null&&$service!=='none'))?'1':null];
+        $present=llama_ridb_site_presence_value($canonical,$raw);
+        return ['hookup_electric_service'=>$service??($present==='1'?'unspecified':null),
+            'site_hookups_available'=>($present==='1'||($service!==null&&$service!=='none'))?'1':null];
     }
     if ($canonical==='hookups_available') return ['site_hookups_available'=>$bool];
-    if ($canonical==='full_hookup' && $bool==='1') return ['hookup_water'=>'1','hookup_sewer'=>'1','hookup_electric_service'=>'unspecified','site_hookups_available'=>'1'];
+    if ($canonical==='full_hookup' && llama_ridb_site_presence_value($canonical,$raw)==='1') return ['hookup_water'=>'1','hookup_sewer'=>'1','hookup_electric_service'=>'unspecified','site_hookups_available'=>'1'];
     $entry=llama_ridb_site_answer_map()[$canonical]??null;
     if ($entry===null) return [];
     [$key,$kind]=$entry;
-    return [$key=>llama_ridb_site_answer_value($kind,$raw)];
+    return [$key=>in_array($kind,['amenity','bool'],true)?llama_ridb_site_presence_value($canonical,$raw,$kind):llama_ridb_site_answer_value($kind,$raw)];
 }
 
 /** A blank source is not an answer. Explicit invalid values and conflicts are
@@ -465,7 +487,7 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
     foreach (array_merge($mapped['electric_hookup']??[],$mapped['electricity_available']??[]) as $row) {
         $raw=trim((string)($row['value']??''));
         if ($raw==='') continue;
-        $bool=llama_ridb_site_answer_value('bool',$raw);
+        $bool=llama_ridb_site_presence_value('electric_hookup',$raw);
         $service=llama_ridb_site_answer_value('electric',$raw);
         $evidence['electric'][]=$bool??($service!==null?'1':null);
         if ($bool!=='1') $services[]=$service;
@@ -478,10 +500,10 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
     }
     foreach (['water','sewer'] as $key) foreach ($mapped[$key.'_hookup']??[] as $row) {
         $raw=trim((string)($row['value']??''));
-        if ($raw!=='') $evidence[$key][]=llama_ridb_site_answer_value('bool',$raw);
+        if ($raw!=='') $evidence[$key][]=llama_ridb_site_presence_value($key.'_hookup',$raw);
     }
     foreach ($mapped['full_hookup']??[] as $row) {
-        if (llama_ridb_site_answer_value('bool',(string)($row['value']??''))==='1') {
+        if (llama_ridb_site_presence_value('full_hookup',(string)($row['value']??''))==='1') {
             foreach ($evidence as &$values) $values[]='1';
             unset($values);
         }
