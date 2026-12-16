@@ -64,7 +64,7 @@ function llama_research_broad_site_inventory(array $models): array
     return ['targets'=>$targets,'fields'=>$fields];
 }
 
-function llama_research_broad_context(PDO $db,array $base): array
+function llama_research_broad_context(PDO $db,array $base,bool $allowEmpty=false): array
 {
     $id=(int)$base['id'];
     $official=llama_place_facility_public_data($db,$id);
@@ -93,7 +93,7 @@ function llama_research_broad_context(PDO $db,array $base): array
             }
         }
     }
-    if (!$place && !$site['targets'] && !$coverage && !$basePricing) throw new InvalidArgumentException('No eligible missing Place or distinct Site answers to research.');
+    if (!$allowEmpty && !$place && !$site['targets'] && !$coverage && !$basePricing) throw new InvalidArgumentException('No eligible missing Place or distinct Site answers to research.');
     return ['id'=>$id,'name'=>$base['name'],'locality'=>$base['locality'] ?? '',
         'site_count'=>count($models),'source'=>'','fields'=>$place+$site['fields'],'broad_mode'=>true,
         'place_fields'=>$place,'site_fields'=>$site['fields'],'targets'=>$site['targets'],
