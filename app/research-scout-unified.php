@@ -76,7 +76,9 @@ function llama_research_unified_table_coverage(array $ctx,string $text,int $inde
     $url=llama_research_external_pages($ctx['ridb_ids']??[],'ratings')[0]??'';
     if ($url==='') return [];
     $rows=[];
-    foreach (llama_research_free_text_rows($ctx,$text,$url) as $row) {
+    // Capture all displayed carriers; the live eligibility filter runs later.
+    $captureCtx=array_replace($ctx,['research_coverage'=>array_keys(llama_research_coverage_carriers())]);
+    foreach (llama_research_free_text_rows($captureCtx,$text,$url) as $row) {
         if ($row['target_id']!==-3) continue;
         $row['source_url']='supplied:'.$index;
         $rows[]=$row;
@@ -197,6 +199,7 @@ function llama_research_unified_validate(array $ctx,array $decoded,array $urls):
     $out['diagnostics']['captured_tables']=count($captureText);
     $out['diagnostics']['supplied_proposals']=count($supplied);
     $out['diagnostics']['captured_carriers']=count($captureRows);
+    $out['diagnostics']['eligible_carriers']=count($ctx['research_coverage']??[]);
     $out['diagnostics']['captured_rate_rows']=count($captureRateRows);
     if ($sources && is_array($rows) && array_is_list($rows)) {
         $eligible=[];
@@ -238,13 +241,44 @@ function llama_research_unified_validate(array $ctx,array $decoded,array $urls):
  * broad decoder still salvages complete questionnaire rows if truncated. */
 function llama_research_unified_decode(array $reply): array
 {
-    $decoded=llama_research_broad_decode_reply($reply);
     $parts=[];
     foreach ($reply['output']??[] as $item) foreach ($item['content']??[] as $p)
         if (($p['type']??'')==='output_text' && is_string($p['text']??null)) $parts[]=$p['text'];
-    $whole=json_decode(implode('',$parts),true);
+    $joined=implode('',$parts);
+    $whole=json_decode($joined,true);
+    // Preserve a complete capture array even if later output is truncated.
+    // Only accept an explicitly token-limited response; never recover refusals.
+    $capture=null;
+    if (($reply['status']??'')==='incomplete' && ($reply['incomplete_details']['reason']??'')==='max_output_tokens'
+        && preg_match('/^\s*\{\s*"table_captures"\s*:\s*\[/D',$joined,$m)) {
+        $from=strlen($m[0])-1;$depth=0;$quoted=false;$escape=false;
+        for ($i=$from,$n=strlen($joined);$i<$n;$i++) {
+            $c=$joined[$i];
+            if ($quoted) {
+                if ($escape) $escape=false;
+                elseif ($c==="\\") $escape=true;
+                elseif ($c==='"') $quoted=false;
+                continue;
+            }
+            if ($c==='"') $quoted=true;
+            elseif ($c==='[') ++$depth;
+            elseif ($c===']' && --$depth===0) {
+                $candidate=json_decode(substr($joined,$from,$i-$from+1),true);
+                if (is_array($candidate)&&array_is_list($candidate)) $capture=$candidate;
+                break;
+            }
+        }
+    }
+    try {$decoded=llama_research_broad_decode_reply($reply);}
+    catch (RuntimeException $e) {
+        foreach ($reply['output']??[] as $item) foreach ($item['content']??[] as $p)
+            if (($p['type']??'')==='refusal') throw $e;
+        if ($capture===null) throw $e;
+        $decoded=['proposals'=>[],'partial'=>true];
+    }
     if (is_array($whole) && is_array($whole['rows']??null) && array_is_list($whole['rows'])) $decoded['rows']=$whole['rows'];
     if (is_array($whole) && is_array($whole['table_captures']??null) && array_is_list($whole['table_captures'])) $decoded['table_captures']=$whole['table_captures'];
+    elseif ($capture!==null) $decoded['table_captures']=$capture;
     return $decoded;
 }
 
