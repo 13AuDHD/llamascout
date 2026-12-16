@@ -35,7 +35,9 @@ function llama_osm_boundary_ring(array $element): ?array {
     } elseif (($element['type'] ?? '')==='way') {
         $ring=llama_osm_boundary_points($element['geometry'] ?? []);
     } elseif (($element['type'] ?? '')==='relation') {
-        if (($element['tags']['type'] ?? '')!=='multipolygon') return null;
+        // Campgrounds can be mapped as boundary relations as well as multipolygons.
+        // Both must pass the same single-outer-ring and topology checks below.
+        if (!in_array($element['tags']['type'] ?? '', ['multipolygon','boundary'], true)) return null;
         $parts=[];
         foreach ($element['members'] ?? [] as $member) {
             if (($member['type'] ?? '')!=='way' || ($member['role'] ?? '')!=='outer') return null;
