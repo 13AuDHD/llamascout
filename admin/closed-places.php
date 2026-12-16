@@ -179,54 +179,6 @@ require __DIR__ . '/_header.php';
         </article>
     </section>
 
-    <section class="admin-panel closure-review-panel" aria-labelledby="calendar-closed-title">
-        <header class="admin-panel-header closure-review-header">
-            <div>
-                <h2 id="calendar-closed-title">Seasonally closed Places</h2>
-                <p>From Rates &amp; Closures. No separate verified record is needed for a normal winter closure.</p>
-            </div>
-            <span class="closure-count"><?= count($calendarClosed) ?> Places</span>
-        </header>
-        <div class="admin-panel-body closure-review-body">
-            <?php if (!$calendarClosed): ?>
-                <p>No seasonal closures found in the saved operating calendars.</p>
-            <?php else: ?>
-                <div class="closure-review-list">
-                    <?php foreach ($calendarClosed as $row): ?>
-                        <article class="closure-review-card is-active">
-                            <div class="closure-review-main">
-                                <div class="closure-review-title-row">
-                                    <div>
-                                        <div class="closure-review-pills">
-                                            <span class="closure-status-pill">Seasonally closed</span>
-                                            <?php if ($row['verified_override']): ?>
-                                                <span class="closure-review-pill">Also has a verified closure</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <h3><?= moderation_e($row['place_name']) ?></h3>
-                                        <p><?= moderation_e($row['state']) ?></p>
-                                    </div>
-                                    <div class="closure-review-actions">
-                                        <a class="admin-button is-muted" href="/campsite-pricing.php?place_id=<?= (int)$row['place_id'] ?>">Rates &amp; Closures</a>
-                                        <a class="admin-button is-muted" href="/place.php?id=<?= (int)$row['place_id'] ?>">Manage Place</a>
-                                    </div>
-                                </div>
-                                <div class="closure-review-facts">
-                                    <div><span>Next scheduled opening</span>
-                                        <strong><?= moderation_e($row['next_open']??'Not published') ?></strong>
-                                    </div>
-                                </div>
-                                <?php if ($row['verified_override']): ?>
-                                    <p>The verified closure takes precedence over the normal season.</p>
-                                <?php endif; ?>
-                            </div>
-                        </article>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
-        </div>
-    </section>
-
     <section class="admin-panel closure-editor-panel" aria-labelledby="closure-editor-title">
         <header class="admin-panel-header">
             <div>
@@ -394,6 +346,54 @@ require __DIR__ . '/_header.php';
                                         <strong><?= moderation_e((string) ($row['verified_at'] ?? 'Unknown')) ?></strong>
                                     </div>
                                 </div>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+
+    <section class="admin-panel closure-review-panel" aria-labelledby="calendar-closed-title">
+        <header class="admin-panel-header closure-review-header">
+            <div>
+                <h2 id="calendar-closed-title">Seasonally closed Places</h2>
+                <p>From Rates &amp; Closures. No separate verified record is needed for a normal winter closure.</p>
+            </div>
+            <span class="closure-count"><?= count($calendarClosed) ?> Places</span>
+        </header>
+        <div class="admin-panel-body closure-review-body">
+            <?php if (!$calendarClosed): ?>
+                <p>No seasonal closures found in the saved operating calendars.</p>
+            <?php else: ?>
+                <div class="closure-review-list">
+                    <?php foreach ($calendarClosed as $row): ?>
+                        <article class="closure-review-card is-active">
+                            <div class="closure-review-main">
+                                <div class="closure-review-title-row">
+                                    <div>
+                                        <div class="closure-review-pills">
+                                            <span class="closure-status-pill">Seasonally closed</span>
+                                            <?php if ($row['verified_override']): ?>
+                                                <span class="closure-review-pill">Also has a verified closure</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <h3><?= moderation_e($row['place_name']) ?></h3>
+                                        <p><?= moderation_e($row['state']) ?></p>
+                                    </div>
+                                    <div class="closure-review-actions">
+                                        <a class="admin-button is-muted" href="/campsite-pricing.php?place_id=<?= (int)$row['place_id'] ?>">Rates &amp; Closures</a>
+                                        <a class="admin-button is-muted" href="/place.php?id=<?= (int)$row['place_id'] ?>">Manage Place</a>
+                                    </div>
+                                </div>
+                                <div class="closure-review-facts">
+                                    <div><span>Next scheduled opening</span>
+                                        <strong><?= moderation_e($row['next_open']??'Not published') ?></strong>
+                                    </div>
+                                </div>
+                                <?php if ($row['verified_override']): ?>
+                                    <p>The verified closure takes precedence over the normal season.</p>
+                                <?php endif; ?>
                             </div>
                         </article>
                     <?php endforeach; ?>

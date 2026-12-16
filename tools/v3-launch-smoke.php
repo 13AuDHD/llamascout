@@ -968,6 +968,23 @@ $check('Closed Places uses managed calendars and next published opening', static
     $page=file_get_contents(dirname(__DIR__).'/admin/closed-places.php');
     $assert(str_contains($page,'llama_closure_admin_calendar_list') && str_contains($page,'Next scheduled opening'),'Admin page uses shared calendar');
     $assert(str_contains($page,'Verified closure windows ended'),'Ending an exception does not promise reopening');
+    $rows=[
+        ['place_id'=>1,'place_name'=>'A Later Place','next_open'=>'2028-01-01','verified_override'=>false],
+        ['place_id'=>2,'place_name'=>'A Unknown Place','next_open'=>null,'verified_override'=>false],
+        ['place_id'=>3,'place_name'=>'Zulu Camp','next_open'=>'2027-12-31','verified_override'=>true],
+        ['place_id'=>4,'place_name'=>'Alpha Camp','next_open'=>'2027-12-31','verified_override'=>false],
+        ['place_id'=>5,'place_name'=>'Spring Camp','next_open'=>'2027-04-01','verified_override'=>false],
+        ['place_id'=>6,'place_name'=>'Zulu Unknown','next_open'=>null,'verified_override'=>false],
+        ['place_id'=>7,'place_name'=>'Alpha Camp','next_open'=>'2027-12-31','verified_override'=>false],
+    ];
+    $sorted=llama_closure_admin_calendar_sort($rows);
+    $assert(array_column($sorted,'place_id')===[5,4,7,3,1,2,6],'Earliest published opening first across years, same-date names/IDs, unknown dates last');
+    $assert($sorted[3]['verified_override']===true,'Verified closure warning preserved');
+    $editor=strpos($page,'aria-labelledby="closure-editor-title"');
+    $verified=strpos($page,'aria-labelledby="closure-review-title"');
+    $seasonal=strpos($page,'aria-labelledby="calendar-closed-title"');
+    $assert($editor!==false&&$verified!==false&&$seasonal!==false&&$editor<$verified&&$verified<$seasonal,
+        'Seasonally closed Places appear below the editor and all verified closures');
 });
 
 $check('Operating calendar replaces duplicate editable closure questions without deleting legacy answers', static function () use ($assert): void {
