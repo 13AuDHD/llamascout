@@ -307,23 +307,26 @@ function llama_research_broad_validate(array $ctx,array $decoded,array $urls): a
     $sources=[];
     foreach ($urls as $url) if (llama_research_broad_source_url($url)) $sources[$url]=true;
     $valid=[];$conflicts=[];$questions=[];$rejected=$returned-count($items);
-    $baseRates=[];
+    $baseRates=[];$rejectReasons=[];$returnedKinds=[];
+    $reject=static function(string $reason) use (&$rejected,&$rejectReasons):void {++$rejected;$rejectReasons[$reason]=($rejectReasons[$reason]??0)+1;};
     $universalFields=llama_research_broad_universal_fields($ctx);
     foreach ($ctx['place_fields'] as $key=>$q) $questions['0:'.$key]=['label'=>$q['label'],'scope'=>'place','status'=>'omitted'];
     foreach ($items as $item) {
-        if (!is_array($item) || !is_int($item['target_id'] ?? null)) {++$rejected;continue;}
+        if (!is_array($item) || !is_int($item['target_id'] ?? null)) {$reject('invalid_row');continue;}
         foreach (['reference','key','value','evidence','source_url'] as $f) {
-            if (!is_string($item[$f] ?? null)) {++$rejected;continue 2;}
+            if (!is_string($item[$f] ?? null)) {$reject('invalid_row');continue 2;}
         }
         $id=$item['target_id'];$key=$item['key'];$target=$ctx['targets'][$id] ?? null;
+        $kind=match($id){-3=>'coverage',-2=>'base_rate',-1=>'all_sites',0=>'place',default=>'site'};
+        $returnedKinds[$kind]=($returnedKinds[$kind]??0)+1;
         if ($id===-2) {
             $rate=llama_research_base_rate_item($item,$ctx,$sources);
-            if ($rate===null) ++$rejected; else $baseRates[]=$rate;
+            if ($rate===null) $reject('base_rate_not_supported_or_bound'); else $baseRates[]=$rate;
             continue;
         }
         if ($id===-3) {
             $coverage=llama_research_coverage_item($item,$ctx,$sources);
-            if ($coverage===null) {++$rejected;continue;}
+            if ($coverage===null) {$reject('coverage_not_supported_or_bound');continue;}
             $identity='-1:'.$key;
             $candidate=llama_research_coverage_proposal($coverage);
             if (isset($conflicts[$identity])) continue;
@@ -339,11 +342,11 @@ function llama_research_broad_validate(array $ctx,array $decoded,array $urls): a
         if ($id===-1) {
             if (!$q || !$field || $item['reference']!=='' || (llama_research_universal_values($evidence)[$key] ?? null)!==$value
                 || ($url!=='' && (!isset($sources[$url]) || !llama_research_pilot_web_url($url)))
-                || ($url==='' && !llama_research_broad_cached_source($ctx,$evidence))) {++$rejected;continue;}
+                || ($url==='' && !llama_research_broad_cached_source($ctx,$evidence))) {$reject('universal_evidence_or_scope');continue;}
             try {
                 $parsed=llama_place_report_parse_answer($field,llama_research_proposal_input($field,$value));
-                if ($parsed['state']!=='answered') {++$rejected;continue;}
-            } catch (InvalidArgumentException $e) {++$rejected;continue;}
+                if ($parsed['state']!=='answered') {$reject('canonical_answer_rejected');continue;}
+            } catch (InvalidArgumentException $e) {$reject('canonical_answer_rejected');continue;}
             $identity='-1:'.$key;
             if (isset($conflicts[$identity])) continue;
             if (isset($valid[$identity]) && $valid[$identity]['value']!==$value) {
@@ -363,16 +366,17 @@ function llama_research_broad_validate(array $ctx,array $decoded,array $urls): a
             $cached=$local[0] ?? null;
         }
         if (!$q || !$field || llama_research_inventory_question($field,$id===0?'place':'site',true)===null
-            || ($id===0 ? $item['reference']!=='' : (!$target || $item['reference']!==$target['reference'] || !in_array($key,$target['missing'],true)))
-            || (!$cached && !isset($sources[$url])) || strlen($evidence)<4 || strlen($evidence)>400 || $value==='' || strlen($value)>400
-            || (in_array($q['type'],['tri','select'],true) && !array_key_exists($value,$q['options']))
-            || ($key==='facility_map_url' && !llama_research_broad_map_url($value))
+            || ($id===0 ? $item['reference']!=='' : (!$target || $item['reference']!==$target['reference'] || !in_array($key,$target['missing'],true)))) {$reject('question_or_target_not_eligible');continue;}
+        if (!$cached && !isset($sources[$url])) {$reject('source_not_returned_or_cached');continue;}
+        if (strlen($evidence)<4 || strlen($evidence)>400 || $value==='' || strlen($value)>400) {$reject('invalid_evidence_or_value_length');continue;}
+        if (in_array($q['type'],['tri','select'],true) && !array_key_exists($value,$q['options'])) {$reject('invalid_choice');continue;}
+        if (($key==='facility_map_url' && !llama_research_broad_map_url($value))
             || ($key==='current_fire_restrictions_url' && ($id!==0 || $value!==$url || !llama_research_fire_restrictions_url($value)))
-            || (in_array($q['type'],['url','email'],true) && !str_contains($evidence,$value) && $value!==$url)) {++$rejected;continue;}
+            || (in_array($q['type'],['url','email'],true) && !str_contains($evidence,$value) && $value!==$url)) {$reject('unsupported_link_or_contact');continue;}
         try {
             $parsed=llama_place_report_parse_answer($field,llama_research_proposal_input($field,$value));
-            if ($parsed['state']!=='answered') {++$rejected;continue;}
-        } catch (InvalidArgumentException $e) {++$rejected;continue;}
+            if ($parsed['state']!=='answered') {$reject('canonical_answer_rejected');continue;}
+        } catch (InvalidArgumentException $e) {$reject('canonical_answer_rejected');continue;}
         $identity=$id.':'.$key;
         if (isset($conflicts[$identity])) continue;
         if (isset($valid[$identity])) {
@@ -397,8 +401,12 @@ function llama_research_broad_validate(array $ctx,array $decoded,array $urls): a
     foreach ($valid as $id=>$item) $questions[$id]=['label'=>$item['label'],'scope'=>$item['scope'],'status'=>empty($item['external'])?'accepted':'web_review'];
     foreach ($conflicts as $id=>$_) $questions[$id]=['label'=>$id,'scope'=>str_starts_with($id,'0:')?'place':(str_starts_with($id,'-1:')?'all_sites':'site'),'status'=>'conflicting'];
     $result=['proposals'=>array_values($valid),'diagnostics'=>['returned'=>$returned,'unrecognized'=>$rejected,
-        'questions'=>$questions,'counts'=>array_count_values(array_column($questions,'status'))],
-        'broad_research'=>['source_count'=>count($sources),'eligible_sites'=>count($ctx['targets'])]];
+        'questions'=>$questions,'counts'=>array_count_values(array_column($questions,'status')),
+        'rejection_reasons'=>$rejectReasons,'returned_kinds'=>$returnedKinds,'conflicting_count'=>count($conflicts)],
+        'broad_research'=>['source_count'=>count($sources),'eligible_sites'=>count($ctx['targets']),
+            'exact_seasons_source_returned'=>count(array_filter(array_keys($sources),static fn(string $url):bool=>llama_research_exact_tab($url,$ctx['ridb_ids']??[],'seasons')))>0,
+            'exact_ratings_source_returned'=>count(array_filter(array_keys($sources),static fn(string $url):bool=>llama_research_exact_tab($url,$ctx['ridb_ids']??[],'ratings')))>0,
+            'base_pricing_requested'=>!empty($ctx['research_base_pricing']),'coverage_requested'=>!empty($ctx['research_coverage'])]];
     if ($baseRates) $result['base_rate_proposals']=llama_research_prefer_base_rates($baseRates);
     return $result;
 }
