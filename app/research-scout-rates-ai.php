@@ -276,6 +276,19 @@ function llama_research_rates_screenshot_payload(array $context): array
                     'required'=>array_keys($fields),'properties'=>$fields]]]]]]];
 }
 
+/** Translate explicit provider labels to our existing season vocabulary.
+ * Keep unknown labels unchanged for review; never infer a season type. */
+function llama_research_screenshot_season_label(string $name): string
+{
+    return match (llama_pricing_token($name)) {
+        'peak season' => 'Peak Season',
+        'off peak season', 'non peak season', 'offpeak season', 'nonpeak season' => 'Off-Peak Season',
+        'fcfs season', 'first come first served season' => 'FCFS Season',
+        'closed' => 'Closed',
+        default => $name,
+    };
+}
+
 /** Owner-approved pricing heuristic. Infer capacity on comparable draft
  * rows, never on the inventory itself. Explicit source labels take priority.
  * A near-double price is 1.8–2.2x the lower price (including cents).
@@ -305,7 +318,7 @@ function llama_research_rates_screenshot_classify(array $rows): array
         $target=str_replace('non electric','nonelectric',$target);
         if (!preg_match('/^(?:standard|tent only|rv|walk to)(?: (?:electric|nonelectric))?$/D',$target)) continue;
         // Without explicit matching dates, compare only within one screenshot.
-        $window=[$row['season_name'],$row['date_kind'],$row['start'],$row['end'],$row['effective_from'],$row['effective_through']];
+        $window=[llama_research_screenshot_season_label($row['season_name']),$row['date_kind'],$row['start'],$row['end'],$row['effective_from'],$row['effective_through']];
         if ($row['start']===''||$row['end']==='') $window[]=$row['source_index'];
         $key=serialize([$target,$window,$row['unit']]);
         $cents=(int)str_replace('.','',$row['weekday_total']);
@@ -472,7 +485,7 @@ function llama_research_screenshot_season_ids(array $row,array $seasons): array
         if (llama_pricing_token($season['name']??'')==='closed') continue;
         if (($season[$recurring?'start_mmdd':'starts_on']??'')!==$row['start']
             ||($season[$recurring?'end_mmdd':'ends_on']??'')!==$row['end']) continue;
-        if (!empty($row['season_name'])&&llama_pricing_token($row['season_name'])!==llama_pricing_token($season['name']??'')) continue;
+        if (!empty($row['season_name'])&&llama_pricing_token(llama_research_screenshot_season_label($row['season_name']))!==llama_pricing_token(llama_research_screenshot_season_label($season['name']??''))) continue;
         $ids[]=(int)$season['id'];
     }
     return $ids;
@@ -493,12 +506,19 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
     foreach ($rows as $index=>$row) {
         if (($row['kind']??'')!=='rate') continue;
         $plan=['matched'=>[],'uncertain'=>[],'existing'=>[],'overlap'=>[],'season_ids'=>llama_research_screenshot_season_ids($row,$seasons),'reason'=>'','capacity'=>$row['capacity']??'unspecified','capacity_source'=>$row['capacity_source']??'unresolved'];
-        // A lone unclassified rate may match a homogeneous existing Site
-        // group, e.g. walk-to sites. Never use this to resolve the higher
-        // price of a pair, or override explicit/capacity-conflicting evidence.
+        // A lone unclassified rate within a date window may match a homogeneous
+        // existing Site group. Separate dated seasons are not alternative prices
+        // within that window. Never resolve the higher price of an overlapping
+        // or undated pair, or override explicit/capacity-conflicting evidence.
         if ($plan['capacity']==='unspecified'&&$plan['capacity_source']==='unresolved') {
             $family=llama_research_screenshot_category($row['target']);
-            $same=array_filter($rows,static fn($r)=>($r['kind']??'')==='rate'&&llama_research_screenshot_category($r['target'])===$family);
+            $same=array_filter($rows,static function($r) use($row,$family):bool {
+                if (($r['kind']??'')!=='rate'||llama_research_screenshot_category($r['target'])!==$family) return false;
+                if (($row['date_kind']??'')==='dated'&&($r['date_kind']??'')==='dated'
+                    &&!empty($row['start'])&&!empty($row['end'])&&!empty($r['start'])&&!empty($r['end'])
+                    &&($row['end']<$r['start']||$r['end']<$row['start'])) return false;
+                return true;
+            });
             if (count($same)===1) {
                 $known=[];$unknown=false;
                 foreach ($inventory as $site) {
@@ -706,7 +726,7 @@ function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $
         if (in_array($kind,['season','rate'],true)&&in_array($row['date_kind']??'',['dated','annual'],true)
             &&!empty($row['start'])&&!empty($row['end'])) {
             try {
-                $name=llama_season_editor_name($row['season_name']??'');
+                $name=llama_season_editor_name(llama_research_screenshot_season_label($row['season_name']??''));
                 if ($kind==='rate'&&$name==='Closed') continue;
                 $annual=$row['date_kind']==='annual';
                 $season=llama_season_definition(['name'=>$name,'is_recurring'=>$annual?1:0,
@@ -718,7 +738,7 @@ function llama_research_screenshot_setup_plan(array $rows,array $seasons,array $
                     $status='available';
                     foreach ($seasons as $existing) {
                         if (!(int)$existing['is_active']) continue;
-                        if ((string)$existing['name']===$name&&(bool)$existing['is_recurring']===$annual
+                        if (llama_research_screenshot_season_label((string)$existing['name'])===$name&&(bool)$existing['is_recurring']===$annual
                             &&$existing[$annual?'start_mmdd':'starts_on']===$row['start']
                             &&$existing[$annual?'end_mmdd':'ends_on']===$row['end']) {$status='existing';break;}
                         if (llama_seasons_overlap($existing,$season)) $status='overlap';

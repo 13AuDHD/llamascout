@@ -7942,6 +7942,63 @@ $check('Arapaho Bay visible screenshot tables recover all four carriers and all 
     $assert(count($freeOut['proposals'])===4 && count(llama_research_unified_table_rows($paste,0))===4,'Same verified text can be processed without a paid request');
 });
 
+
+$check('Recreation.gov Non-Peak screenshot windows survive extraction, calendar review and exact price matching', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-unified.php';
+    // Six distinct published periods, same $15 nightly amount in each.
+    // Transcribed from the administrator's source screenshot, not a model call.
+    $periods=[
+        ['Non-Peak Season','2026-12-01','2026-12-31'],
+        ['Non-Peak Season','2027-01-01','2027-02-28'],
+        ['Peak Season','2027-03-01','2027-05-31'],
+        ['Non-Peak Season','2027-06-01','2027-08-31'],
+        ['Peak Season','2027-09-01','2027-11-30'],
+        ['Non-Peak Season','2027-12-01','2027-12-31'],
+    ];
+    $capture=implode("\n",array_map(static fn($p)=>implode(' | ',$p)."\nTent Only Nonelectric | \$15.00",$periods));
+    $raw=llama_research_unified_table_rows($capture,0);
+    $assert(count($raw)===6&&array_map(static fn($r)=>[$r['season_name'],$r['start'],$r['end']],$raw)===$periods,
+        'Preserve every source label and its own dates, including hyphens and equal rates');
+    $ctx=['name'=>'Campground','locality'=>'','place_fields'=>[],'site_fields'=>[],'targets'=>[],
+        'ridb_ids'=>[],'research_coverage'=>[],'research_base_pricing'=>false,
+        'screenshot_images'=>[['mime'=>'image/png','base64'=>'fixture']]];
+    // Detailed output may already have translated Non-Peak to Off-Peak.
+    $out=llama_research_unified_validate($ctx,['proposals'=>[],
+        'rows'=>[array_replace($raw[0],['season_name'=>'Off-Peak Season'])],
+        'table_captures'=>[['source_index'=>0,'text'=>$capture]]],[]);
+    $rows=$out['rate_screenshot_draft'];
+    $assert(count($rows)===6&&array_column($rows,'weekday_total')===array_fill(0,6,'15.00'),'Recover all six without duplicating the translated detailed row');
+    $doc=llama_pricing_empty();
+    $plan=llama_research_screenshot_setup_plan($rows,[],$doc);
+    $names=['Off-Peak Season','Off-Peak Season','Peak Season','Off-Peak Season','Peak Season','Off-Peak Season'];
+    $options=array_values($plan['seasons']);
+    $assert(count($options)===6&&array_column(array_column($options,'season'),'name')===$names,'All six canonical season candidates');
+    $seasons=[];
+    foreach ($options as $i=>$option) {
+        $assert($option['kind']==='rate'&&!$option['season']['is_recurring']
+            &&$option['start']===$periods[$i][1]&&$option['end']===$periods[$i][2],'Retain exact dated windows and require operating confirmation');
+        $seasons[]=array_replace($option['season'],['id'=>$i+1]);
+    }
+    llama_seasons_validate_schedule($seasons);
+    $existing=llama_research_screenshot_setup_plan($rows,[$seasons[2]],$doc);
+    $assert(count($existing['seasons'])===6&&array_values($existing['seasons'])[2]['status']==='existing','Do not duplicate an already approved Peak Season');
+    $sites=[['id'=>1,'site_code'=>'1','raw_site_type'=>'TENT ONLY NONELECTRIC','pricing_category'=>'single']];
+    $match=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
+    foreach ($match['rows'] as $i=>$r) {
+        $assert($r['season_ids']===[$i+1]&&$r['matched']===[1]&&!$r['overlap'],'Alias matches saved canonical season and separate dated prices match homogeneous Site inventory');
+    }
+    $mixed=$rows;$mixed[]=array_replace($rows[0],['weekday_total'=>'30.00']);
+    $held=llama_research_screenshot_match_plan($mixed,$sites,$seasons,$doc);
+    $assert(!$held['rows'][0]['matched']&&!$held['rows'][6]['matched'],'Competing prices for the same window still require capacity review');
+    $annual=llama_research_unified_table_rows("Non-Peak Season | 12-01 | 02-28 | annual\nTent Only Nonelectric | \$15.00",0);
+    $annualPlan=llama_research_screenshot_setup_plan($annual,[],$doc);
+    $assert(count($annualPlan['seasons'])===1&&reset($annualPlan['seasons'])['season']['is_recurring']===1,'Explicit annual non-peak works across New Year');
+    $malformed=llama_research_unified_table_rows("Peak Season | 2027-03-01 | 2027-05-31\nNon-Peak Season | unknown | unknown\nTent Only Nonelectric | \$15.00",0);
+    $assert($malformed[0]['start']===''&&$malformed[0]['date_kind']==='unspecified','Malformed header cannot inherit a prior season');
+    $unknown=llama_research_screenshot_setup_plan([array_replace($raw[0],['season_name'=>'Unclassified Season']),array_replace($raw[0],['season_name'=>'Closed'])],[],$doc);
+    $assert(!$unknown['seasons'],'Unknown labels and rate-only closure are never inferred');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
