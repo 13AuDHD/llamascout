@@ -752,15 +752,34 @@ function moderation_attach_place_photos(
     return $added;
 }
 
+/** Counts follow the three actionable submission queues, excluding updates. */
+function moderation_new_submission_counts(PDO $db): array
+{
+    $queries = [
+        'places' => "SELECT COUNT(*) FROM place_submissions WHERE status IN ('pending','needs-changes')",
+        'sites' => "SELECT COUNT(*) FROM place_site_submissions WHERE status = 'pending'",
+        'resources' => "SELECT COUNT(*) FROM resource_submissions WHERE status IN ('pending','needs-changes') AND target_resource_id IS NULL",
+    ];
+    $counts = [];
+    foreach ($queries as $key => $sql) {
+        try {
+            $counts[$key] = (int) $db->query($sql)->fetchColumn();
+        } catch (PDOException) {
+            // The Site and Resource submission tables are optional on older installs.
+            $counts[$key] = 0;
+        }
+    }
+    return $counts;
+}
+
 function moderation_dashboard_counts(PDO $db): array
 {
     $queries = [
-        'new_places' => "SELECT COUNT(*) FROM place_submissions WHERE status IN ('pending','needs-changes')",
         'updates' => "SELECT COUNT(*) FROM place_update_submissions WHERE status IN ('pending','needs-changes')",
         'reports' => "SELECT COUNT(*) FROM place_reports WHERE status IN ('open','investigating')",
     ];
 
-    $counts = [];
+    $counts = ['new_places' => array_sum(moderation_new_submission_counts($db))];
 
     foreach ($queries as $key => $sql) {
         $counts[$key] = (int) $db->query($sql)->fetchColumn();

@@ -54,6 +54,27 @@ function admin_moderation_new_places(
     return $db->query($sql)->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
 
+/** Lightweight Site preview: no submitted answers or photo JSON on the overview. */
+function admin_moderation_new_sites(PDO $db, int $limit = 40): array
+{
+    $limit = max(1, min(100, $limit));
+    try {
+        return $db->query(
+            'SELECT s.id, s.site_name AS place_name, s.status, s.created_at AS submitted_at,
+                COALESCE(NULLIF(u.display_name, ""), NULLIF(u.username, ""), "Former Llama Scout Member") AS contributor_name,
+                ' . admin_moderation_avatar_sql('u') . ' AS profile_image_src,
+                1 AS is_site
+             FROM place_site_submissions s
+             LEFT JOIN users u ON u.id = s.submitted_by
+             WHERE s.status = "pending"
+             ORDER BY s.created_at ASC, s.id ASC
+             LIMIT ' . $limit
+        )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (PDOException) {
+        return [];
+    }
+}
+
 function admin_moderation_updates(
     PDO $db,
     int $limit = 40

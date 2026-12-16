@@ -149,14 +149,14 @@ $assert(str_contains($recoverySource,"':rating-scale-' + scaleVersion"), 'Local 
 // Admin questionnaire saves and review decisions must also carry the
 // version, including the separate linked Facility form and Resource review.
 foreach (['app/admin-place-actions.php','admin/resources.php','admin/edit-submission.php',
-    'admin/moderate-submission.php','admin/moderate-update.php','admin/site-submissions.php',
+    'admin/moderate-submission.php','admin/moderate-update.php','admin/submissions.php',
     'admin/area-submissions.php'] as $file) {
     $source=file_get_contents(dirname(__DIR__,2).'/'.$file);
     $assert(str_contains($source,'llama_place_report_require_rating_version_page($_POST)'), 'Admin POST guard: '.$file);
 }
 foreach (['admin/partials/place-summary-report.php','admin/partials/place-linked-facility-editor.php',
     'admin/resources.php','admin/edit-submission.php','admin/_moderation-submission-decision.php',
-    'admin/moderate-update.php','admin/site-submissions.php','admin/area-submissions.php'] as $file) {
+    'admin/moderate-update.php','admin/_submission-site-queue.php','admin/area-submissions.php'] as $file) {
     $source=file_get_contents(dirname(__DIR__,2).'/'.$file);
     $assert(str_contains($source,'name="_rating_scale_version"'), 'Admin hidden version: '.$file);
 }

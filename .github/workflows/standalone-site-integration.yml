@@ -26,6 +26,11 @@ on:
       - 'js/add-site-submit.js'
       - 'partials/place-report/site-identity-fields.php'
       - 'admin/site-submissions.php'
+      - 'admin/submissions.php'
+      - 'admin/_submission-site-queue.php'
+      - 'app/moderation.php'
+      - 'tools/tests/standalone-site-submission.php'
+      - 'tools/tests/admin-submission-counts-mariadb.php'
       - 'account/contributions.php'
   workflow_dispatch:
 
@@ -69,6 +74,8 @@ jobs:
           node --check js/add-site-submit.js
           php tools/tests/standalone-site-submission.php
           php -l admin/site-submissions.php
+          php -l admin/submissions.php
+          php -l admin/_submission-site-queue.php
           php -l account/contributions.php
           php -l tools/tests/standalone-site-mariadb.php
       - name: Submit, revise, approve and reject independent Sites
@@ -76,4 +83,6 @@ jobs:
           LLAMA_SITE_SUBMISSION_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_site_submission_test;charset=utf8mb4
           LLAMA_SITE_SUBMISSION_TEST_USER: root
           LLAMA_SITE_SUBMISSION_TEST_PASSWORD: site-test-only
-        run: php tools/tests/standalone-site-mariadb.php
+        run: |
+          php tools/tests/standalone-site-mariadb.php
+          php tools/tests/admin-submission-counts-mariadb.php

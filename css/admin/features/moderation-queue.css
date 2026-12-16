@@ -81,3 +81,55 @@
         justify-content: space-between;
     }
 }
+
+/* Three equal-width queues, styled like the Place Report selector. */
+.admin-submission-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: min(100%, 480px);
+    margin: 0 auto 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.admin-submission-tabs a {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 60px;
+    padding: 8px 3px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    color: var(--text);
+    font-size: .9rem;
+    font-weight: 750;
+    text-align: center;
+    text-decoration: none;
+    --queue-accent: var(--place-accent, #74b865);
+}
+
+.admin-submission-tabs [data-submission-tab="sites"] {
+    --queue-accent: #f2a44e;
+}
+
+.admin-submission-tabs [data-submission-tab="resources"] {
+    --queue-accent: var(--resource-accent, #49b8ad);
+}
+
+.admin-submission-tabs a:hover,
+.admin-submission-tabs a:focus-visible {
+    border-color: var(--border);
+}
+
+.admin-submission-tabs [aria-current="page"] {
+    border-color: color-mix(in srgb, var(--queue-accent) 55%, var(--border));
+    background: color-mix(in srgb, var(--queue-accent) 24%, var(--surface));
+}
+
+.admin-submission-tabs strong {
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+}

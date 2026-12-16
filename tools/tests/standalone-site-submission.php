@@ -116,3 +116,33 @@ siteContractAssert(llama_site_submission_visit_length([],true)===null,'Legacy pe
 siteContractAssert(llama_site_submission_facts($visitFacts)===['site_number'=>'12'],
     'Personal visit metadata never becomes current Site facts');
 echo "PASS: required Site visit length, legacy compatibility and visit metadata isolation.\n";
+
+$root = dirname(__DIR__, 2);
+$queue = (string) file_get_contents($root . '/admin/submissions.php');
+$sitePanel = (string) file_get_contents($root . '/admin/_submission-site-queue.php');
+$oldPage = (string) file_get_contents($root . '/admin/site-submissions.php');
+$header = (string) file_get_contents($root . '/admin/_header.php');
+$overview = (string) file_get_contents($root . '/admin/moderation.php');
+$resourceAdmin = (string) file_get_contents($root . '/admin/resources.php');
+siteContractAssert(str_contains($queue, "['places' => 'Places', 'sites' => 'Sites', 'resources' => 'Resources']")
+    && str_contains($queue, 'number_format($counts[$key])')
+    && str_contains($queue, 'aria-current="page"')
+    && str_contains($queue, 'moderation_new_place_queue($db)')
+    && str_contains($queue, 'llama_resource_submission_queue($db, false)')
+    && str_contains($queue, 'llama_site_submission_queue($db, 100)'),
+    'New Submissions exposes all three distinct queues and their counts.');
+siteContractAssert(str_contains($queue, 'moderation_verify_csrf')
+    && str_contains($queue, 'llama_place_report_require_rating_version_page($_POST)')
+    && str_contains($queue, 'llama_site_submission_moderate(')
+    && str_contains($queue, '/submissions.php?tab=sites&reviewed=1')
+    && str_contains($sitePanel, 'action="/submissions.php?tab=sites#site-submission-')
+    && str_contains($sitePanel, 'name="_rating_scale_version"')
+    && str_contains($sitePanel, 'name="csrf_token"'),
+    'Site approval retains the CSRF, rating version and redirect to the active queue.');
+siteContractAssert(str_contains($header, '<span>New Submissions</span>')
+    && !str_contains($overview, 'href="/site-submissions.php"')
+    && str_contains($overview, '/submissions.php?tab=sites#site-submission-')
+    && str_contains($oldPage, '/submissions.php?tab=sites')
+    && str_contains($resourceAdmin, '/submissions.php?tab=resources&resource_review='),
+    'Navigation and review returns use the unified queue.');
+echo "PASS: Unified Admin submission queues and review routing.\n";
