@@ -772,7 +772,8 @@ final class LlamaResearchRequestException extends RuntimeException
 /** Paid pilot. A committed reservation must precede the only network request. */
 function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): array
 {
-    if (!$context['fields'] || (!$web && $context['source'] === '')) throw new InvalidArgumentException('No eligible questions or description.');
+    $unified=!empty($context['unified_import']);
+    if (!$unified && (empty($context['fields']) && empty($context['research_base_pricing']) && empty($context['research_coverage']) || (!$web && $context['source'] === ''))) throw new InvalidArgumentException('No eligible questions or description.');
     $key = llama_research_openai_key(app_config());
     if ($key === null || !function_exists('curl_init')) throw new RuntimeException('OpenAI connection unavailable.');
     $rates = !empty($context['rates_ai']);
@@ -784,11 +785,12 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
     $broad = !empty($context['broad_mode']);
     if ($broad) {
         require_once __DIR__ . '/research-scout-broad.php';
-        if (!$web) throw new InvalidArgumentException('Broad research requires web search.');
+        if (!$web && !$unified) throw new InvalidArgumentException('Broad research requires web search.');
     }
-    $payload = json_encode($broad ? llama_research_broad_payload($context)
-        : ($screenshots ? llama_research_rates_screenshot_payload($context) : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web))), JSON_THROW_ON_ERROR);
-    if (strlen($payload) > ($screenshots ? 9*1024*1024 : ($broad ? 400000 : 100000))) throw new InvalidArgumentException('Research input exceeds its safe size limit. No provider request was sent.');
+    if ($unified) require_once __DIR__ . '/research-scout-unified.php';
+    $payload = json_encode($unified ? llama_research_unified_payload($context,$web) : ($broad ? llama_research_broad_payload($context)
+        : ($screenshots ? llama_research_rates_screenshot_payload($context) : ($rates ? llama_research_rates_ai_payload($context,$web) : llama_research_pilot_payload($context,$web)))), JSON_THROW_ON_ERROR);
+    if (strlen($payload) > (($screenshots || $unified) ? 9*1024*1024 : ($broad ? 400000 : 100000))) throw new InvalidArgumentException('Research input exceeds its safe size limit. No provider request was sent.');
     $curl = curl_init('https://api.openai.com/v1/responses');
     if ($curl === false) throw new RuntimeException('OpenAI connection unavailable.');
     $body = '';
@@ -841,7 +843,7 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
             // Keep complete rows even when the provider splits text or runs out
             // of output tokens. Never recover a refusal or content-filtered reply.
             $failureStage = 'reading broad research output';
-            $decoded=llama_research_broad_decode_reply($reply);
+            $decoded=$unified?llama_research_unified_decode($reply):llama_research_broad_decode_reply($reply);
             $failureStage = 'validating individual research answers';
             $urls=[];
             foreach ($reply['output'] ?? [] as $item) {
@@ -852,7 +854,7 @@ function llama_research_pilot_run(PDO &$db, array $context, bool $web = false): 
                     foreach ($part['annotations'] ?? [] as $a) if (($a['type'] ?? '')==='url_citation' && is_string($a['url'] ?? null)) $urls[]=$a['url'];
                 }
             }
-            $result=llama_research_broad_validate($context,['proposals'=>$decoded['proposals']],$urls)
+            $result=($unified?llama_research_unified_validate($context,$decoded,$urls):llama_research_broad_validate($context,['proposals'=>$decoded['proposals']],$urls))
                 + ['input_tokens'=>$input,'output_tokens'=>$output,'estimated_microusd'=>$cost,'web_calls'=>$calls,'web_mode'=>$web,'request_ids'=>[$id]];
             if ($decoded['partial']) $result['web_error']='The provider returned an incomplete or split answer. Complete validated findings were preserved; no automatic paid retry.';
             return $result;
