@@ -7999,6 +7999,77 @@ $check('Recreation.gov Non-Peak screenshot windows survive extraction, calendar 
     $assert(!$unknown['seasons'],'Unknown labels and rate-only closure are never inferred');
 });
 
+
+$check('RIDB name-as-value amenities are affirmative site facts, not unsupported booleans', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/ridb-import.php';
+    require_once dirname(__DIR__).'/app/admin-place-sites.php';
+    require_once dirname(__DIR__).'/app/place-report/target-model.php';
+    require_once dirname(__DIR__).'/app/ridb-answer-coverage.php';
+    // Production attribute inventory: these exact cooking, fire, lantern
+    // and hookup labels; the access and food storage forms exercise the
+    // same bounded decoder. Each amperage is attached to its own Site.
+    $attrs=[
+        ['AttributeName'=>'Picnic Table','AttributeValue'=>'Picnic Table'],
+        ['AttributeName'=>'GRILLS','AttributeValue'=>'Grills'],
+        ['AttributeName'=>'CAMPFIRE RINGS','AttributeValue'=>'Campfire Rings'],
+        ['AttributeName'=>'LANTERN POSTS','AttributeValue'=>'Lantern Posts'],
+        ['AttributeName'=>'RIVER ACCESS','AttributeValue'=>'River Access'],
+        ['AttributeName'=>'ELECTRIC HOOKUPS','AttributeValue'=>'Electric Hookups'],
+        ['AttributeName'=>'ELECTRICITY','AttributeValue'=>'Electricity'],
+        ['AttributeName'=>'Electricity Hookup','AttributeValue'=>'50'],
+        ['AttributeName'=>'Water Hookup','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'WATER HOOKUPS','AttributeValue'=>'Water Hookups'],
+        ['AttributeName'=>'Sewer Hookup','AttributeValue'=>'No'],
+        ['AttributeName'=>'Food Storage Locker','AttributeValue'=>'Food Storage Locker'],
+    ];
+    $raw=['CampsiteName'=>'1','CampsiteType'=>'STANDARD ELECTRIC','CampsiteAccessible'=>true,'ATTRIBUTES'=>$attrs];
+    $p=llama_ridb_import_site_payload($raw,[]);
+    $site=$p['identity']+$p['facts']+['id'=>1,'source_provider'=>'ridb',
+        'features'=>array_map(static fn($f)=>$f+['source_provider'=>'Recreation.gov / RIDB','is_active'=>1],$p['features'])];
+    $cached=llama_ridb_site_answer_extract([['raw'=>$raw,'attrs'=>[]]]);
+    // Previously imported rows retain raw features even when old summary
+    // columns were null. They must recover without a database refresh.
+    $old=array_replace($site,['electric_hookup'=>null,'electric_service'=>null,'water_hookup'=>null,'hookup_status'=>null]);
+    $admin=admin_place_campsite_imported_form_values($old);
+    $public=llama_place_report_with_campsite_baseline(['direct'=>[]],$old);
+    $expected=['amenity_picnic_table'=>'1','amenity_grill'=>'1','amenity_fire_ring'=>'1',
+        'amenity_lantern_post'=>'1','site_river_access'=>'1','hookup_electric_service'=>'50a',
+        'hookup_water'=>'1','hookup_sewer'=>'0','site_hookups_available'=>'1','amenity_bear_box'=>'1','accessible_picnic_table'=>'1'];
+    foreach ($expected as $key=>$value) {
+        $assert(($cached['facts'][$key]['value']??null)===$value,'Translate named value: '.$key);
+        $assert(($admin[$key]??null)===$value&&($public['values'][$key]??null)===$value,'Recover old baseline: '.$key);
+        $assert(llama_ridb_coverage_compare(llama_report_question($key),$cached['facts'],$cached['blocked'],$admin,[],$key)==='matched','Coverage agrees: '.$key);
+    }
+    $assert($p['facts']['water_hookup']===true&&$p['facts']['electric_hookup']===true,'New imports populate structured hookup columns');
+    $fifteen=$raw;
+    $fifteen['ATTRIBUTES'][7]['AttributeValue']='15';
+    $other=llama_ridb_site_answer_extract([['raw'=>$fifteen]]);
+    $assert(($other['facts']['hookup_electric_service']['value']??null)==='20a','15 amp uses existing 15 / 20 amp option; named presence does not conflict');
+    $unknownAmps=llama_ridb_site_answer_extract([['attrs'=>[['AttributeName'=>'ELECTRIC HOOKUPS','AttributeValue'=>'Electric Hookups']]]]);
+    $assert(($unknownAmps['facts']['hookup_electric_service']['value']??null)==='unspecified','Named electricity alone does not invent amperage');
+    $assert(llama_place_report_campsite_answers($old,['amenity_picnic_table'=>'0'])['amenity_picnic_table']==='0','Curated answer remains authoritative');
+    foreach ([
+        ['Picnic Table','Grills','amenity_picnic_table'],
+        ['Picnic Table','Unknown','amenity_picnic_table'],
+        ['Picnic Table','Picnic Table nearby','amenity_picnic_table'],
+        ['River Access','Lake Access','site_river_access'],
+        ['Water Hookup','Drinking Water','hookup_water'],
+        ['Electrical Service','Electrical Service unavailable','hookup_electric_service'],
+    ] as [$name,$rawValue,$key]) {
+        $out=llama_ridb_site_answer_extract([['attrs'=>[['AttributeName'=>$name,'AttributeValue'=>$rawValue]]]]);
+        $assert(!isset($out['facts'][$key])&&isset($out['blocked'][$key]),'Unrelated, uncertain or qualified values remain held: '.$name);
+    }
+    $conflict=llama_ridb_site_answer_extract([['attrs'=>array_merge($attrs,[
+        ['AttributeName'=>'Picnic Tables','AttributeValue'=>'No'],
+        ['AttributeName'=>'Water Hookup','AttributeValue'=>'No'],
+    ])]]);
+    $assert(isset($conflict['blocked']['amenity_picnic_table'],$conflict['blocked']['hookup_water']),'Named presence cannot override explicit negative evidence');
+    $none=llama_ridb_site_answer_extract([['raw'=>['CampsiteType'=>'STANDARD NONELECTRIC'],'attrs'=>[
+        ['AttributeName'=>'ELECTRICITY','AttributeValue'=>'Electricity']
+    ]]]);
+    $assert(isset($none['blocked']['hookup_electric_service']),'Nonelectric type and explicitly listed electricity are a genuine conflict');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
