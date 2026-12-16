@@ -149,7 +149,18 @@ function llama_research_unified_validate(array $ctx,array $decoded,array $urls):
 {
     $sources=llama_research_unified_sources($ctx);
     $normal=[];$supplied=[];$rejected=0;
-    foreach ($decoded['proposals']??[] as $row) {
+    $captured=[];$captureRows=[];$captureRateRows=[];$captureText=[];
+    foreach ($decoded['table_captures']??[] as $capture) {
+        if (!is_array($capture)||!is_int($capture['source_index']??null)||!isset($sources[$capture['source_index']])
+            ||$sources[$capture['source_index']]['image']===null||!is_string($capture['text']??null)||strlen($capture['text'])>12000) continue;
+        $index=$capture['source_index'];
+        if (isset($captured[$index])) continue;
+        $captured[$index]=true;
+        if (trim($capture['text'])!=='') $captureText[$index]=true;
+        $captureRows=array_merge($captureRows,llama_research_unified_table_coverage($ctx,$capture['text'],$index));
+        $captureRateRows=array_merge($captureRateRows,llama_research_unified_table_rows($capture['text'],$index));
+    }
+    foreach (array_merge($captureRows,$decoded['proposals']??[]) as $row) {
         if (is_array($row) && is_string($row['source_url']??null) && str_starts_with($row['source_url'],'supplied:')) {
             $p=llama_research_unified_supplied($row,$ctx,$sources);
             if ($p) $supplied[]=$p; else ++$rejected;
@@ -181,6 +192,12 @@ function llama_research_unified_validate(array $ctx,array $decoded,array $urls):
         $out['diagnostics']['questions'][($p['scope']==='place'?0:($p['site_id']??-1)).':'.$p['key']]=['label'=>$p['label'],'scope'=>$p['scope'],'status'=>'supplied_review'];
     $out['diagnostics']['counts']=array_count_values(array_column($out['diagnostics']['questions'],'status'));
     $rows=$decoded['rows']??[];
+    $out['diagnostics']['supplied_images']=count($ctx['screenshot_images']??[]);
+    $out['diagnostics']['images_acknowledged']=count($captured);
+    $out['diagnostics']['captured_tables']=count($captureText);
+    $out['diagnostics']['supplied_proposals']=count($supplied);
+    $out['diagnostics']['captured_carriers']=count($captureRows);
+    $out['diagnostics']['captured_rate_rows']=count($captureRateRows);
     if ($sources && is_array($rows) && array_is_list($rows)) {
         $eligible=[];
         foreach (array_slice($rows,0,60) as $row) {
@@ -193,13 +210,27 @@ function llama_research_unified_validate(array $ctx,array $decoded,array $urls):
             $eligible[]=$row;
         }
         $draft=llama_research_rates_screenshot_validate(['screenshot_images'=>$sources],['rows'=>$eligible]);
+        // Match validated detailed rows, not raw model rows. A partially
+        // extracted table must not prevent recovery of its other prices.
+        $identity=static fn(array $r):string=>serialize([$r['source_index'],llama_research_screenshot_category($r['target']),
+            $r['season_name'],$r['start'],$r['end'],$r['weekday_total']]);
+        $known=[];
+        foreach ($draft['rows'] as $r) if ($r['kind']==='rate') $known[$identity($r)]=true;
+        $simple=llama_research_rates_screenshot_validate(['screenshot_images'=>$sources],['rows'=>array_slice($captureRateRows,0,60)]);
+        foreach ($simple['rows'] as $r) if (!isset($known[$identity($r)]) && count($draft['rows'])<60) {
+            $draft['rows'][]=$r;$known[$identity($r)]=true;
+        }
+        $draft['rows']=llama_research_rates_screenshot_classify($draft['rows']);
         foreach ($draft['rows'] as &$r) $r['source_label']='Administrator-supplied '.$sources[$r['source_index']]['label'];
         unset($r);
         if ($draft['rows']) $out['rate_screenshot_draft']=$draft['rows'];
         $out['diagnostics']['rate_rows_returned']=count($rows);
-        $out['diagnostics']['rate_rows_rejected']=count($rows)-count($draft['rows']);
+        $out['diagnostics']['rate_rows_rejected']=count($rows)-count($eligible)+$draft['rejected'];
     }
     $out['unified_import']=true;
+    if ($out['diagnostics']['supplied_images']>0 && !$out['diagnostics']['supplied_proposals'] && empty($out['rate_screenshot_draft'])) {
+        $out['web_error']='No usable findings from the uploaded screenshots. Cached answers are not proof that the images were read. Do not pay to retry; use the free text import.';
+    }
     return $out;
 }
 
@@ -213,6 +244,7 @@ function llama_research_unified_decode(array $reply): array
         if (($p['type']??'')==='output_text' && is_string($p['text']??null)) $parts[]=$p['text'];
     $whole=json_decode(implode('',$parts),true);
     if (is_array($whole) && is_array($whole['rows']??null) && array_is_list($whole['rows'])) $decoded['rows']=$whole['rows'];
+    if (is_array($whole) && is_array($whole['table_captures']??null) && array_is_list($whole['table_captures'])) $decoded['table_captures']=$whole['table_captures'];
     return $decoded;
 }
 
@@ -257,6 +289,20 @@ function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base
             }
             $free['proposals']=array_values(array_filter($seen));
             $free['diagnostics']['returned']+=count($rows);
+        }
+    }
+    // A verified transcription of a nightly table can be reviewed without
+    // vision or web charges, even when no current Base Pricing is missing.
+    if ($text!=='' && $mode==='free') {
+        $table=llama_research_unified_table_rows($text,0);
+        if ($table) {
+            $draft=llama_research_rates_screenshot_validate(['screenshot_images'=>[[]]],['rows'=>$table]);
+            foreach ($draft['rows'] as &$row) $row['source_label']='Administrator-pasted nightly price table';
+            unset($row);
+            if ($draft['rows']) {
+                $free['rate_screenshot_draft']=$draft['rows'];
+                $free['unified_import']=true;
+            }
         }
     }
     $freeId=llama_research_run_start($db,$placeId,$actor,'local',$ctx,'ridb-structured');
