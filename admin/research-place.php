@@ -93,6 +93,26 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
             $error = 'The official RIDB record could not be refreshed. Existing sources are still available.';
         }
     }
+ } elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['research_action'] ?? '') === 'free_source_scan') {
+    if (!is_string($_POST['csrf_token'] ?? null) || !moderation_verify_csrf($_POST['csrf_token'])) {
+        $error='Your session expired. Reload and try again.';
+    } elseif (!$storageReady || !$context) {
+        $error='Saved research storage or Place unavailable.';
+    } else {
+        try {
+            require_once dirname(__DIR__).'/app/research-scout-free.php';
+            $freeContext=llama_research_broad_context($db,$context);
+            $url=is_string($_POST['source_url']??null)?$_POST['source_url']:'';
+            $text=is_string($_POST['source_text']??null)?$_POST['source_text']:'';
+            $scan=llama_research_free_run($db,$placeId,(int)$adminUser['id'],$freeContext,$url,trim($text));
+            $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$scan['run_id'],'actor'=>(int)$adminUser['id'],
+                'notice'=>'Free scan: '.$scan['applied'].' questionnaire findings and '.$scan['prices']['applied'].' Base Pricing groups saved. No AI credits used.'];
+            header('Location: /research-place.php?id='.$placeId.'&run='.$scan['run_id'],true,303);exit;
+        } catch (Throwable $e) {
+            llama_log_caught_exception($e,'research.free_source_scan');
+            $error=$e instanceof InvalidArgumentException?$e->getMessage():'Free extraction stopped. Check saved findings; no AI credits were used.';
+        }
+    }
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     $mode = $_POST['research_mode'] ?? 'local';
     $web = $mode === 'web';
@@ -267,10 +287,34 @@ require __DIR__ . '/_header.php';
             </div>
             <div class="research-action">
                 <h3>Free research</h3><p>Find structured facts without an AI request.</p>
+                <?php if ($storageReady && count($context['ridb_ids'] ?? [])===1): ?>
+                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <button type="submit" name="research_action" value="free_source_scan" class="admin-button">Scan cached official facts (free)</button>
+                </form>
+                <?php endif; ?>
                 <?php if ($context['site_count'] > 0): ?><a class="admin-button is-muted" href="/research-individual-sites.php?id=<?= $placeId ?>">Scan individual Sites</a><?php endif; ?>
                 <a class="admin-button is-muted" href="/research-rates.php?id=<?= $placeId ?>">Scan Rates &amp; Closures</a>
             </div>
         </div>
+        <?php if ($storageReady && count($context['ridb_ids'] ?? [])===1): ?>
+            <?php require_once dirname(__DIR__).'/app/research-scout-free.php'; ?>
+            <details class="research-disclosure"><summary>Use official page text (free) or screenshots</summary>
+                <p>When web search cannot read a tab, copy its visible text and paste it here. The free parser recognizes explicit carrier averages, exact nightly base prices and selected official questionnaire facts. It does not call AI.</p>
+                <form method="post" action="/research-place.php?id=<?= $placeId ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <p><label>Official source <select name="source_url" required>
+                    <?php foreach (llama_research_free_source_pages($context) as $url=>$label): ?>
+                        <option value="<?= moderation_e($url) ?>"><?= moderation_e($label) ?></option>
+                    <?php endforeach; ?>
+                    </select></label></p>
+                    <p><label>Visible page text <textarea name="source_text" rows="8" maxlength="60000" required></textarea></label></p>
+                    <button type="submit" name="research_action" value="free_source_scan" class="admin-button">Extract &amp; fill missing answers (free)</button>
+                </form>
+                <p><a class="admin-button is-muted" href="/research-rates-ai.php?id=<?= $placeId ?>&amp;screenshots=1">Import pricing, seasons &amp; rules screenshots</a></p>
+                <p class="research-secondary">Screenshot extraction uses one paid vision request, no web searches. Use the free text route for cellular coverage; the existing image importer does not yet handle it.</p>
+            </details>
+        <?php endif; ?>
         <?php endif; ?>
     </div>
 </section>
@@ -295,6 +339,19 @@ require __DIR__ . '/_header.php';
             && $selectedRun['model_id'] !== 'ridb-structured' && empty($result['broad_research'])
             && ($context === null || !hash_equals($selectedRun['context_hash'],llama_research_run_hash($context)))): ?>
             <p class="research-secondary">Place data has changed since this research. Current answers and targets are rechecked when saving.</p>
+        <?php endif; ?>
+        <?php if (isset($result['broad_research'])): ?>
+            <div class="research-secondary">
+                <?php if (!empty($result['free_source_scan'])): ?><p>Free deterministic scan; no provider request.</p><?php endif; ?>
+                <p>Proposals received: <?= (int)($result['diagnostics']['returned']??0) ?> · Validation rejected: <?= (int)($result['diagnostics']['unrecognized']??0) ?> · Questionnaire findings: <?= count($result['proposals']??[]) ?> · Pricing findings: <?= count($result['base_rate_proposals']??[]) ?>.</p>
+                <?php if (array_key_exists('exact_seasons_source_returned',$result['broad_research']) && empty($result['free_source_scan'])): ?>
+                    <p>Exact Seasons tab URL returned: <?= $result['broad_research']['exact_seasons_source_returned']?'Yes':'No' ?> · Exact Ratings tab URL returned: <?= $result['broad_research']['exact_ratings_source_returned']?'Yes':'No' ?>. A URL alone does not prove that its table was readable.</p>
+                <?php endif; ?>
+                <?php if (!empty($result['diagnostics']['rejection_reasons'])): ?>
+                    <p>Rejection reasons: <?php foreach ($result['diagnostics']['rejection_reasons'] as $reason=>$count): ?><?= moderation_e(str_replace('_',' ',$reason)) ?> (<?= (int)$count ?>); <?php endforeach; ?></p>
+                <?php endif; ?>
+                <?php if (empty($result['proposals']) && empty($result['base_rate_proposals'])): ?><p>No usable findings. Do not repeat this paid search just to troubleshoot. Try the free scan or supply source text.</p><?php endif; ?>
+            </div>
         <?php endif; ?>
         <details class="research-disclosure"><summary>Run details &amp; unanswered questions</summary>
             <?php if ($selectedRun !== null): ?><p>Run <?= moderation_e($selectedRun['run_id']) ?> · <?= moderation_e($selectedRun['model_id']) ?> · <?= moderation_e($selectedRun['created_at']) ?></p><?php endif; ?>
