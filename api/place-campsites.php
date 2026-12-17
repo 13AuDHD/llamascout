@@ -163,10 +163,11 @@ try {
         $state = llama_place_campsite_browser_state($place, $sites);
         $catalog = [];
         $inventory = [];
+        $inventoryLinked = false;
         try {
             require_once dirname(__DIR__).'/app/recreation-inventory.php';
             $inventory = llama_rec_catalog($db,$placeId,array_column($sites,'id'),time(),
-                is_string($_GET['inventory_month'] ?? null) ? $_GET['inventory_month'] : '');
+                is_string($_GET['inventory_month'] ?? null) ? $_GET['inventory_month'] : '', $inventoryLinked);
         } catch (Throwable $exception) {
             llama_log_caught_exception($exception,'site.inventory.catalog');
         }
@@ -514,6 +515,7 @@ try {
             'browser' => $state,
             'sites' => $catalog,
             'recreation' => $inventory,
+            'recreation_linked' => $inventoryLinked,
         ]);
     }
 
