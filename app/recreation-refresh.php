@@ -80,14 +80,15 @@ function llama_rec_cache(PDO $db,string $f,string $part,array $data): void
     $now=time();
     $db->prepare("INSERT INTO recreation_inventory(facility,part,updated,due,payload,requested)
         VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE updated=VALUES(updated),due=VALUES(due),
-        payload=VALUES(payload),requested=GREATEST(requested,VALUES(requested))")
+        payload=VALUES(payload)")
         ->execute([$f,$part,$now,$now+($part==='rates'?86400:600),json_encode($data,JSON_THROW_ON_ERROR),$part==='rates'?0:$now]);
 }
 
 function llama_rec_refresh(PDO $db, int $limit=8, ?string $only=null, ?array &$receipt=null,
-    callable $fetch='llama_rec_fetch', bool $setupOnly=false): array
+    ?callable $fetch=null, bool $setupOnly=false): array
 {
     if (!$db->query("SELECT GET_LOCK('llama_rec_inventory',0)")->fetchColumn()) return [];
+    $fetch ??= 'llama_rec_fetch';
     $result = [];
     try {
         llama_rec_storage($db);
@@ -109,23 +110,28 @@ function llama_rec_refresh(PDO $db, int $limit=8, ?string $only=null, ?array &$r
         $jobs->execute($only===null?[$now,$now-3600]:[$now,$now-3600,$only]);
         $retry = $db->prepare('UPDATE recreation_inventory SET due=? WHERE facility=? AND part=?');
         $started = microtime(true);
+        $handled=[];
         foreach ($jobs->fetchAll(PDO::FETCH_ASSOC) as $job) {
             if (microtime(true)-$started>24) break;
             $f = (string)$job['facility'];
             $part = $job['part'];
+            if (isset($handled[$f][$part])) continue;
             try {
                 if ($part==='setup') {
                     $request=json_decode($job['setup_data'],true,16,JSON_THROW_ON_ERROR);
                     $data=llama_rec_download($f,'rates',$fetch);
                     llama_rec_cache($db,$f,'rates',$data);
                     $today=(new DateTimeImmutable('now',new DateTimeZone($data['zone'])))->format('Y-m-d');
+                    $handled[$f]['rates']=true;
+                    $month=substr($today,0,7);
+                    $db->prepare("INSERT INTO recreation_inventory(facility,part,requested) VALUES(?,?,?)
+                        ON DUPLICATE KEY UPDATE requested=VALUES(requested)")->execute([$f,$month,time()]);
                     $receipt=llama_rec_apply($db,$request['place'],$request['actor'],$f,$data,$today);
                     $db->prepare("DELETE FROM recreation_inventory WHERE facility=? AND part='setup' AND payload=?")
                         ->execute([$f,$job['setup_data']]);
                     $result["$f/setup"]=$receipt['prices'];
-                    $part=substr($today,0,7);
-                    $db->prepare("INSERT INTO recreation_inventory(facility,part,requested) VALUES(?,?,?)
-                        ON DUPLICATE KEY UPDATE requested=VALUES(requested)")->execute([$f,$part,time()]);
+                    $part=$month;
+                    $handled[$f][$part]=true;
                 }
                 $data = llama_rec_download($f,$part,$fetch);
                 llama_rec_cache($db,$f,$part,$data);
