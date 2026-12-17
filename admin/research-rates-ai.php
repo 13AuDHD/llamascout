@@ -34,6 +34,9 @@ try {
 } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
 catch (Throwable $e) { $error='Saved evidence, research storage or budget is unavailable.'; }
 $appliedMessage='';
+$rateFeedback=[];$rateReceipt=$_SESSION['research_rate_feedback']??null;
+if (is_array($rateReceipt)&&($rateReceipt['place']??0)===$placeId&&($rateReceipt['run']??'')===$runId
+    &&($rateReceipt['actor']??0)===(int)$adminUser['id']&&($rateReceipt['expires']??0)>=time()) $rateFeedback=$rateReceipt;
 if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply_screenshot_setup') {
     if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
         ||($_POST['form_complete']??'')!=='1'||($_POST['confirm_setup']??'')!=='1'||!is_string($_POST['setup_version']??null)) {
@@ -48,20 +51,18 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply
         } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
         catch (Throwable $e) { $error='Calendar or rule import failed. No partial changes were published. Reload to review.'; }
     }
-} elseif (($_SERVER['REQUEST_METHOD']??'')==='POST' && ($_POST['action']??'')==='apply_screenshot_rates') {
-    if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
-        ||($_POST['form_complete']??'')!=='1'||($_POST['confirm_apply']??'')!=='1'
-        ||!is_array($_POST['selected']??null)||!is_array($_POST['choices']??null)||!is_string($_POST['match_version']??null)) {
-        $error='Select rates, confirm the changes and reload if the form was incomplete.';
-    } else {
-        try {
-            $applied=llama_research_screenshot_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['match_version'],$_POST['selected'],$_POST['choices']);
-            $_SESSION['screenshot_rate_saved']=['place'=>$placeId,'run'=>$runId,'message'=>$applied['rows'].' rate groups saved across '.$applied['assignments'].' Site-season assignments.'];
-            header('Location: /research-rates-ai.php?id='.$placeId.'&run='.$runId.'&screenshots=1',true,303);
-            exit;
-        } catch (InvalidArgumentException $e) { $error=$e->getMessage(); }
-        catch (Throwable $e) { $error='The rate batch could not be saved. No partial changes were published. Reload to review.'; }
+} elseif (($_SERVER['REQUEST_METHOD']??'')==='POST' && (($_POST['action']??'')==='apply_screenshot_rates'||($_GET['review']??'')==='site-rates')) {
+    $scope=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'expires'=>time()+900];
+    try {
+        $csrfValid=is_string($_POST['csrf_token']??null)&&moderation_verify_csrf($_POST['csrf_token']);
+        $applied=llama_research_screenshot_rate_submission($db,$placeId,$runId,(int)$adminUser['id'],$_POST,$csrfValid);
+        $_SESSION['research_rate_feedback']=$scope+['notice'=>$applied['rows'].' rate groups saved across '.$applied['assignments'].' Site-season assignments.'];
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'research.screenshot_rate_review');
+        $_SESSION['research_rate_feedback']=$scope+['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'Database or rate verification failed; changes were rolled back. No AI request was sent.'];
     }
+    if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
+    header('Location: /research-rates-ai.php?id='.$placeId.'&run='.rawurlencode($runId).'&screenshots=1#site-rate-review',true,303);exit;
 } elseif (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     $pending=$_SESSION['research_rates_ai_nonce']??null;
     $submitted=$_POST['nonce']??null;
