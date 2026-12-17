@@ -162,6 +162,14 @@ try {
         }
         $state = llama_place_campsite_browser_state($place, $sites);
         $catalog = [];
+        $inventory = [];
+        try {
+            require_once dirname(__DIR__).'/app/recreation-inventory.php';
+            $inventory = llama_rec_catalog($db,$placeId,array_column($sites,'id'),time(),
+                is_string($_GET['inventory_month'] ?? null) ? $_GET['inventory_month'] : '');
+        } catch (Throwable $exception) {
+            llama_log_caught_exception($exception,'site.inventory.catalog');
+        }
         $heroImages = $canRead ? llama_place_campsite_hero_images($db, $placeId, array_column($sites, 'id')) : [];
         $cellRatings = $canRead ? llama_authorized_site_cell_ratings($db,$placeId,array_column($sites,'id'),(string)($place['type'] ?? $publicPlace['type'] ?? '')) : [];
 
@@ -505,6 +513,7 @@ try {
             'ok' => true,
             'browser' => $state,
             'sites' => $catalog,
+            'recreation' => $inventory,
         ]);
     }
 
