@@ -720,3 +720,9 @@ check(llama_ridb_site_answer_entries('Driveway Surface','Loose Gravel')===['park
 check(llama_ridb_canonical_surface_value('Loose Gravel')==='loose-gravel','Site and Place surface use the same parser');
 check(llama_ridb_site_consensus([['value'=>'Flat'],['value'=>'Level']],'grade')==='level','Equivalent exact grades agree');
 echo "PASS: exact Place and Site dimension and surface parity.\n";
+
+check(llama_ridb_canonical_presence('Grills','GRILLS')===true,'Named grill is affirmative Place evidence');
+check(llama_ridb_canonical_presence('unknown','Accessible Restrooms')===null,'Unknown accessibility is not a positive fact');
+check(!llama_ridb_canonical_name_contains([['name'=>'Accessible Toilets','value'=>'Unknown']],['accessible toilets']),'Never publish an unknown accessible toilet as present');
+check(llama_ridb_canonical_presence('Not working','Water Hookup')===null,'Unrecognized nonempty text is not a positive hookup');
+echo "PASS: Place amenity promotion requires affirmative source evidence.\n";

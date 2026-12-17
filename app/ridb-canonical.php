@@ -12,30 +12,33 @@ function llama_ridb_canonical_bool(mixed $value): ?bool
     return llama_ridb_exact_bool($value);
 }
 
-function llama_ridb_canonical_presence(mixed $value): ?bool
+/** A positive source must name the same amenity, supply an explicit flag,
+ * or report an exact equipment count/service. Other nonempty text is unknown. */
+function llama_ridb_canonical_presence(mixed $value,string $name='',string $canonical=''): ?bool
 {
-    $bool = llama_ridb_canonical_bool($value);
-
-    if ($bool !== null) {
-        return $bool;
+    $bool=llama_ridb_exact_bool($value);
+    if ($bool!==null) return $bool;
+    if (!is_scalar($value)) return null;
+    $raw=trim((string)$value);
+    if ($raw==='') return null;
+    $canonical=$canonical!==''?$canonical:(llama_ridb_normalization_match($name)['canonical']??'');
+    $label=llama_ridb_normalization_match($raw)['canonical']??'';
+    if (in_array($canonical,['electric_hookup','electricity_available','electric_amperage'],true)) {
+        $service=llama_ridb_site_answer_value('electric',$raw);
+        if ($service!==null) return $service!=='none';
+        if (in_array($label,['electric_hookup','electricity_available'],true)) return true;
     }
-
-    $key = llama_ridb_normalization_key((string) $value);
-
-    if ($key === '') {
-        return null;
+    if (in_array($canonical,['picnic_table','grill','food_storage','lantern_post','fire_ring'],true)) {
+        $present=llama_ridb_site_presence_value($canonical,$raw,'amenity');
+        if ($present!==null) return $present==='1';
     }
-
-    if (in_array($key, [
-        'UNKNOWN',
-        'N A',
-        'NA',
-        'NOT APPLICABLE',
-    ], true)) {
-        return null;
-    }
-
-    return true;
+    $key=llama_ridb_normalization_key($raw);
+    if (in_array($key,['UNKNOWN','N A','NA','NOT APPLICABLE'],true)) return null;
+    if ($canonical!=='' && $label===$canonical) return true;
+    if ($name!=='' && $key===llama_ridb_normalization_key($name)) return true;
+    if (in_array($canonical,['toilet','flush_toilet'],true)
+        && in_array($label,['toilet','flush_toilet'],true)) return true;
+    return null;
 }
 
 function llama_ridb_canonical_time(mixed $value): ?string
@@ -215,13 +218,14 @@ function llama_ridb_canonical_group_evidence(array $evidence,array $groups): arr
             } else {
                 $signs=[];
                 foreach ($siteRows as $row) {
-                    $presence=llama_ridb_canonical_presence($row['value']);
+                    $presence=llama_ridb_canonical_presence($row['value'],(string)($row['name']??''),$canonical);
+                    if ($presence===null && trim((string)$row['value'])!=='') $signs['unknown']=true;
                     if ($presence!==null) $signs[(int)$presence]=true;
                 }
                 if (count($signs)>1) continue;
                 if (isset($signs[1])) {
                     foreach ($siteRows as $row)
-                        if (llama_ridb_canonical_presence($row['value'])===true) $accepted[]=$row;
+                        if (llama_ridb_canonical_presence($row['value'],(string)($row['name']??''),$canonical)===true) $accepted[]=$row;
                 }
             }
         }
@@ -236,8 +240,8 @@ function llama_ridb_canonical_any_positive(
     foreach ($rows as $row) {
         if (
             llama_ridb_canonical_presence(
-                $row['value']
-                ?? null
+                $row['value']??null,
+                (string)($row['name']??'')
             ) === true
         ) {
             return true;
@@ -416,9 +420,9 @@ function llama_ridb_canonical_name_contains(
                     )
                 )
                 && llama_ridb_canonical_presence(
-                    $row['value']
-                    ?? null
-                ) !== false
+                    $row['value']??null,
+                    (string)($row['name']??'')
+                ) === true
             ) {
                 return true;
             }
