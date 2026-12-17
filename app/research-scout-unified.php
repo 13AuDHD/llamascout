@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/research-scout-free.php';
 require_once __DIR__ . '/research-scout-rates-ai.php';
+require_once __DIR__ . '/research-scout-append.php';
 
 /** One provider request, with the same question inventory and the existing
  * complete rate/calendar schema. Supplied evidence is never a searched URL. */
@@ -286,9 +287,12 @@ function llama_research_unified_decode(array $reply): array
 
 /** Only explicit paid modes reach the provider. Free work precedes paid
  * extraction, and every saved result is durable before any publication. */
-function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base,array $refresh,string $mode,string $text,string $url,array $files): array
+function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base,array $refresh,string $mode,string $text,string $url,array $files,string $priorId=''): array
 {
     if (!in_array($mode,['free','ai','web'],true) || strlen($text)>60000) throw new InvalidArgumentException('Invalid import mode or pasted text exceeds 60,000 bytes.');
+    $prior=$priorId!==''?llama_research_run_get($db,$placeId,$priorId):null;
+    if ($priorId!==''&&!llama_research_appendable($prior))
+        throw new InvalidArgumentException('Previous review unavailable. Reload before importing. No credits were used.');
     $text=trim($text);
     $hasFiles=isset($files['error']) && $files['error']!==[UPLOAD_ERR_NO_FILE] && $files['error']!==UPLOAD_ERR_NO_FILE;
     if ($mode==='free' && $hasFiles) throw new InvalidArgumentException('Screenshot analysis needs the AI option. No credits were used.');
@@ -341,7 +345,8 @@ function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base
         }
     }
     $freeId=llama_research_run_start($db,$placeId,$actor,'local',$ctx,'ridb-structured');
-    llama_research_run_save($db,$placeId,$freeId,$free,'completed');
+    $freeCombined=llama_research_append_save($db,$placeId,$freeId,$free,'completed',$prior);
+    if (!$freeCombined) return ['run_id'=>$priorId,'notice'=>'Could not combine reviews. New free findings are saved separately in history; no AI credits used.'];
     $freeApplied=llama_research_enrichment_apply($db,$placeId,$actor,$freeId);
     $freeRates=llama_research_apply_base_rates($db,$placeId,$actor,$freeId,$ctx,$free['base_rate_proposals']??[]);
     $summary=$freeSites+$freeApplied;
@@ -364,7 +369,9 @@ function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base
     try {
         $result=llama_research_run_execute($db,$placeId,$runId,$ctx,$web);
         $result['rate_closure_evidence_run']=$freeId;
-        llama_research_run_save($db,$placeId,$runId,$result,!empty($result['web_error'])?'partial':'completed');
+        $freeRun=llama_research_run_get($db,$placeId,$freeId);
+        $combined=llama_research_append_save($db,$placeId,$runId,$result,!empty($result['web_error'])?'partial':'completed',$freeRun);
+        if (!$combined) return ['run_id'=>$freeId,'notice'=>'Could not combine reviews. New extraction is saved separately in history; prior findings are unchanged.'];
     } catch (Throwable $e) {
         try {llama_research_run_fail($db,$placeId,$runId);} catch (Throwable $ignored) {}
         return ['run_id'=>$freeId,'notice'=>'Free findings are saved. Paid extraction did not complete; check the failed run and usage before retrying. '.($e instanceof LlamaResearchRequestException?$e->getMessage():'')];
@@ -372,7 +379,7 @@ function llama_research_unified_run(PDO &$db,int $placeId,int $actor,array $base
     try {
         $applied=llama_research_enrichment_apply($db,$placeId,$actor,$runId);
         $prices=llama_research_apply_base_rates($db,$placeId,$actor,$runId,$ctx,$result['base_rate_proposals']??[]);
-        return ['run_id'=>$runId,'notice'=>$summary.' free questionnaire findings, '.$applied.' research findings and '.($freeRates['applied']+$prices['applied']).' Base Pricing groups saved. Review supplied evidence and pricing/calendar drafts below.'];
+        return ['run_id'=>$runId,'notice'=>$summary.' free questionnaire findings, '.$applied.' research findings and '.($freeRates['applied']+$prices['applied']).' Base Pricing groups saved. '.($prior?'Evidence added to the current review.':'Review supplied evidence and pricing/calendar drafts below.')];
     } catch (Throwable $e) {
         llama_log_caught_exception($e,'research.unified_apply');
         return ['run_id'=>$runId,'notice'=>'Extraction is saved. Automatic application did not fully complete. Review saved findings without another paid request.'];
