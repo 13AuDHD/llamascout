@@ -73,6 +73,72 @@
         if (form.dataset.rateSaveBound) return;
         form.dataset.rateSaveBound = '1';
         const rows = Array.from(form.querySelectorAll('[data-research-rate-selected]'));
+        // Keep the original controls as the sole POST payload and no-script fallback.
+        form.querySelectorAll('[data-rate-pool]').forEach(function (pool) {
+            const sites = Array.from(pool.querySelectorAll('[data-rate-site]'));
+            const rates = pool.dataset.ratePool.split(',').map(function (index) {
+                const row = rows.find(input => input.value === index);
+                if (!row) return null;
+                const tr = row.closest('tr');
+                const detail = tr.nextElementSibling;
+                const controls = Array.from(detail.querySelectorAll('input[type="checkbox"]'));
+                const members = controls.filter(input => /\[(include|exclude)\]\[\]$/.test(input.name));
+                const byId = new Map(members.map(input => [input.value, input]));
+                if (sites.some(site => !byId.has(site.dataset.rateSite))) return null;
+                const matched = controls.find(input => input.name.endsWith('[matched]'));
+                return {index, row, tr, detail, controls, byId, matched};
+            });
+            if (rates.some(rate => !rate)) return;
+            const parts = Array.from(pool.querySelectorAll('[data-rate-part]'));
+            const sync = function () {
+                const assignments = new Map(sites.map(site => [site.dataset.rateSite, site.value]));
+                const pending = sites.filter(site => site.value === '').length;
+                pool.querySelector('[data-rate-remaining]').textContent = pending + ' unassigned';
+                parts.forEach(function (part) {
+                    const values = new Set(Array.from(part.querySelectorAll('[data-rate-site]'), site => site.value));
+                    part.querySelector('[data-rate-bulk]').value = values.size === 1 ? [...values][0] : 'mixed';
+                });
+                rates.forEach(function (rate) {
+                    rate.controls.forEach(input => { input.checked = false; });
+                    rate.row.checked = sites.some(site => site.value === rate.index);
+                    if (!rate.row.checked) return;
+                    rate.byId.forEach(function (input, id) {
+                        const chosen = assignments.get(id) === rate.index;
+                        if (input.name.endsWith('[exclude][]')) {
+                            input.checked = !chosen;
+                            if (chosen && rate.matched) rate.matched.checked = true;
+                        } else input.checked = chosen;
+                    });
+                });
+            };
+            rates.forEach(function (rate) {
+                const fields = pool.querySelector('[data-rate-fields="' + rate.index + '"]');
+                rate.tr.querySelectorAll('input[type="number"]').forEach(function (input, i) {
+                    const label = document.createElement('label');
+                    label.textContent = ['Base', 'Weekend', 'Holiday'][i];
+                    label.append(input);
+                    fields.append(label);
+                    if (!i) input.addEventListener('input', function () {
+                        pool.querySelectorAll('option[value="' + rate.index + '"]').forEach(function (option) {
+                            option.textContent = input.value === '' ? 'Missing base' : '$' + Number(input.value).toFixed(2);
+                        });
+                    });
+                });
+                rate.tr.hidden = true;
+                rate.detail.hidden = true;
+                const table = rate.tr.closest('table');
+                if (!table.querySelector('[data-research-rate-row]:not([hidden])')) table.parentElement.hidden = true;
+            });
+            pool.addEventListener('change', function (event) {
+                if (event.target.matches('[data-rate-bulk]')) {
+                    event.target.closest('tr').querySelectorAll('[data-rate-site]').forEach(site => { site.value = event.target.value; });
+                }
+                sync();
+            });
+            window.addEventListener('pageshow', sync);
+            sync();
+            pool.hidden = false;
+        });
         const summary = form.querySelector('[data-research-rate-summary]');
         const error = form.querySelector('[data-research-rate-error]');
         const submit = form.querySelector('[data-research-rate-submit]');
