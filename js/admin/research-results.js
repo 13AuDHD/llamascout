@@ -49,9 +49,60 @@
         });
         detail.addEventListener('change', function (event) {
             const control = event.target;
-            if (!control.checked || !control.name || !/\[(?:groups|include)\]\[\]$/.test(control.name)) return;
+            if (!control.name || !/\[(?:groups|include|exclude)\](?:\[\])?$|\[matched\]$/.test(control.name)) return;
             const select = detail.previousElementSibling?.querySelector('[data-research-rate-selected]');
-            if (select) select.checked = true;
+            if (!select) return;
+            const controls = Array.from(detail.querySelectorAll('input[type="checkbox"]'));
+            const groupOrSite = controls.some(function (input) {
+                return input.checked && /\[(?:groups|include)\]\[\]$/.test(input.name);
+            });
+            const matched = controls.some(function (input) {
+                return input.checked && /\[matched\]$/.test(input.name);
+            });
+            const excludes = controls.filter(function (input) { return /\[exclude\]\[\]$/.test(input.name); });
+            select.checked = groupOrSite || (matched && (!excludes.length || excludes.some(function (input) { return !input.checked; })));
         });
+    });
+})();
+
+/* The row selects the price; the nested controls select its Sites.
+ * Keep both native controls in sync without inventing a separate payload. */
+(function () {
+    'use strict';
+    document.querySelectorAll('[data-research-rate-form]').forEach(function (form) {
+        if (form.dataset.rateSaveBound) return;
+        form.dataset.rateSaveBound = '1';
+        const rows = Array.from(form.querySelectorAll('[data-research-rate-selected]'));
+        const summary = form.querySelector('[data-research-rate-summary]');
+        const error = form.querySelector('[data-research-rate-error]');
+        const submit = form.querySelector('[data-research-rate-submit]');
+        const update = function () {
+            const n = rows.filter(function (row) { return row.checked; }).length;
+            if (summary) summary.textContent = n + ' price rows selected';
+            if (submit) submit.disabled = n === 0;
+        };
+        form.addEventListener('change', function () {
+            if (error) error.hidden = true;
+            update();
+        });
+        form.addEventListener('submit', function (event) {
+            if (!rows.some(function (row) { return row.checked; })) {
+                event.preventDefault();
+                if (error) {
+                    error.textContent = 'Select at least one price row.';
+                    error.hidden = false;
+                }
+                return;
+            }
+            if (submit) {
+                submit.disabled = true;
+                submit.textContent = 'Saving…';
+            }
+        });
+        window.addEventListener('pageshow', function () {
+            if (submit) submit.textContent = 'Save selected rates';
+            update();
+        });
+        update();
     });
 })();
