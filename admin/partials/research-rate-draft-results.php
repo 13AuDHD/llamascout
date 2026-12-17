@@ -16,7 +16,8 @@ foreach ($draft as $index=>$row) {
 }
 ksort($rateRows,SORT_NATURAL);
 $rateCount=array_sum(array_map(static fn($g)=>count($g['rows']),$rateRows));
-$readyCount=count($matchPlan['ready_rows']??[]);
+$savedCount=count($matchPlan['saved_sites']??[]);
+$protectedCount=count($matchPlan['protected_sites']??[]);
 $unmatchedCount=count($matchPlan['unmatched']??[]);
 $suggestedCount=count($matchPlan['suggested_sites']??[]);
 $unsuggested=array_values(array_diff($matchPlan['unmatched']??[],$matchPlan['suggested_sites']??[]));
@@ -48,6 +49,7 @@ $showHooks=static function(array $facts) use ($showUtility):void {
 };
 $shortStatus=static function(?array $m):array {
     if ($m===null) return ['N/A','muted'];
+    if (!empty($m['fully_saved'])) return ['Saved','good'];
     if ($m['ready']) return ['Ready','good'];
     if (!empty($m['suggestion'])) return ['Suggested','warn'];
     if ($m['overlap']) return ['Conflict','warn'];
@@ -56,7 +58,7 @@ $shortStatus=static function(?array $m):array {
     if (str_starts_with($reason,'No unique existing season')) return ['Season required','warn'];
     if (str_contains($reason,'Detailed')) return ['Set Detailed','warn'];
     if (str_contains($reason,'fee classification')) return ['Set fee','warn'];
-    if (str_contains($reason,'protected pricing')) return ['Priced','good'];
+    if (str_contains($reason,'protected pricing')) return ['Protected','warn'];
     if (str_contains($reason,'manual matching')) return ['Review type','warn'];
     if (str_contains($reason,'effective dates')) return ['Review dates','warn'];
     return ['No match','muted'];
@@ -71,9 +73,9 @@ $shortStatus=static function(?array $m):array {
     <?php if ($matchPlan!==null): ?>
         <div class="research-rate-stats">
             <div><span>Sites</span><strong><?= (int)$inventoryCount ?></strong></div>
-            <div><span>Matched / priced</span><strong><?= max(0,(int)$inventoryCount-$unmatchedCount) ?></strong></div>
-            <div><span>Needs review</span><strong<?= $unmatchedCount?' class="research-warn"':'' ?>><?= $unmatchedCount ?></strong><?php if ($suggestedCount): ?><span><?= $suggestedCount ?> suggested</span><?php endif; ?></div>
-            <div><span>Rates ready</span><strong><?= $readyCount ?>/<?= $rateCount ?></strong></div>
+            <div><span>Saved matches</span><strong><?= $savedCount ?></strong></div>
+            <div><span>Protected / verify</span><strong<?= $protectedCount?' class="research-warn"':'' ?>><?= $protectedCount ?></strong></div>
+            <div><span>Unassigned</span><strong<?= $unmatchedCount?' class="research-warn"':'' ?>><?= $unmatchedCount ?></strong><?php if ($suggestedCount): ?><span><?= $suggestedCount ?> suggested</span><?php endif; ?></div>
         </div>
     <?php endif; ?>
     <?php if ($pendingSeasons): ?>
@@ -172,12 +174,12 @@ $shortStatus=static function(?array $m):array {
             <?php $groupRows=$group['rows']; uasort($groupRows,static fn($a,$b)=>(float)($a['weekday_total']??0)<=>(float)($b['weekday_total']??0)); ?>
             <div class="research-rate-window"><strong><?= moderation_e($group['window']) ?></strong><span><?= moderation_e($group['unit']==='night'?'Nightly':($group['unit']==='day'?'Daily':ucfirst($group['unit']))) ?></span></div>
             <div class="research-table-scroll"><table class="research-data-table research-price-table">
-                <thead><tr><th scope="col">Save</th><th scope="col">Type</th><th scope="col">Size</th><th scope="col">Hookups</th><th scope="col">Base ($)</th><th scope="col">Wknd ($)</th><th scope="col">Holiday ($)</th><th scope="col">Match</th><th scope="col">Review</th><th scope="col">Status</th></tr></thead>
+                <thead><tr><th scope="col">Save</th><th scope="col">Type</th><th scope="col">Size</th><th scope="col">Hookups</th><th scope="col">Base ($)</th><th scope="col">Wknd ($)</th><th scope="col">Holiday ($)</th><th scope="col">Match</th><th scope="col">Saved</th><th scope="col">Review</th><th scope="col">Status</th></tr></thead>
                 <tbody>
                 <?php foreach ($groupRows as $index=>$row):
                     $match=$matchPlan['rows'][$index]??null;
                     $suggestion=$match['suggestion']??null;
-                    $facts=$suggestion['summary']??$match['summary']??[];
+                    $facts=$match['inferred_group']??$match['summary']??[];
                     if (!$facts) {
                         $qualifier=llama_research_screenshot_rate_qualifier($row);
                         $rateType=$qualifier['target']??llama_research_screenshot_category($row['target']);
@@ -192,7 +194,15 @@ $shortStatus=static function(?array $m):array {
                     $shortType=preg_replace('/\bRv\b/i','RV',ucwords($shortType));
                     [$status,$statusClass]=$shortStatus($match);
                     $editable=!empty($match['saveable']);
-                    $reviewCount=$suggestion!==null?count($suggestion['site_ids']):count(array_unique(array_merge($match['uncertain']??[],$match['overlap']??[])));
+                    $reviewCount=count($match['review_ids']??[]);
+                    $savedIds=$match['saved_ids']??[];
+                    $storedGroups=[];
+                    foreach ($match['display_existing']??[] as $id) {
+                        $stored=$match['stored'][$id]??null;
+                        $key=json_encode([$stored,in_array($id,$savedIds,true)]);
+                        $storedGroups[$key]['rate']=$stored;
+                        $storedGroups[$key]['ids'][]=$id;
+                    }
                 ?>
                     <tr class="research-rate-row" data-research-rate-row>
                         <td><?php if ($editable): ?><input type="checkbox" name="selected[]" value="<?= $index ?>" aria-label="Save <?= moderation_e($match['review_target']) ?> <?= moderation_e($money($row['weekday_total'])) ?>" <?= $match['ready']?'checked':'' ?> data-research-rate-selected><?php else: ?><span class="research-secondary">·</span><?php endif; ?></td>
@@ -205,19 +215,26 @@ $shortStatus=static function(?array $m):array {
                                 <?php else: ?><span<?= $value===null?' class="research-secondary" title="Unreported"':'' ?>><?= moderation_e($money($value)) ?></span><?php endif; ?>
                             </td>
                         <?php endforeach; ?>
-                        <td class="research-number"><?= $match===null?'N/A':count($match['matched']) ?></td>
+                        <td class="research-number"><?= $match===null?'N/A':count($match['eligible_matched']) ?></td>
+                        <td class="research-number"><?= $match===null?'N/A':count($savedIds) ?></td>
                         <td class="research-number<?= $reviewCount?' research-warn':'' ?>"><?= $match===null?'N/A':$reviewCount ?></td>
                         <td><button type="button" class="research-rate-toggle" data-research-rate-toggle aria-expanded="false" aria-controls="research-rate-detail-<?= $index ?>" hidden title="<?= moderation_e($suggestion['reason']??$match['reason']??'Rate evidence') ?>"><span class="research-rate-status is-<?= $statusClass ?>"><?= moderation_e($status) ?></span><span aria-hidden="true">▾</span></button><noscript><span class="research-rate-status is-<?= $statusClass ?>"><?= moderation_e($status) ?></span></noscript></td>
                     </tr>
-                    <tr id="research-rate-detail-<?= $index ?>" data-research-rate-detail class="research-rate-detail"><td colspan="10">
+                    <tr id="research-rate-detail-<?= $index ?>" data-research-rate-detail class="research-rate-detail"><td colspan="11">
                         <details class="research-rate-detail-content">
                             <summary>Review <?= moderation_e($money($row['weekday_total'])) ?> · <?= moderation_e($match['review_target']??$row['target']) ?></summary>
                             <?php if ($match!==null): ?>
                                 <?php if ($suggestion!==null): ?><p class="research-secondary"><strong class="research-warn">Suggested:</strong> <?= moderation_e($suggestion['reason']) ?></p><?php endif; ?>
                                 <?php if ($match['reason']!==''): ?><p class="research-secondary"><?= moderation_e($match['reason']) ?></p><?php endif; ?>
                                 <div class="research-rate-detail-grid">
-                                    <?php if ($match['matched']): ?><div><strong>Matched <?= count($match['matched']) ?></strong><p><?= moderation_e($siteNames($match['matched'])) ?></p></div><?php endif; ?>
-                                    <?php if ($match['existing']): ?><div><strong>Protected <?= count($match['existing']) ?></strong><p><?= moderation_e($siteNames($match['existing'])) ?></p></div><?php endif; ?>
+                                    <?php if ($match['eligible_matched']): ?><div><strong>Matched <?= count($match['eligible_matched']) ?></strong><p><?= moderation_e($siteNames($match['eligible_matched'])) ?></p></div><?php endif; ?>
+                                    <?php foreach ($storedGroups as $storedGroup): $stored=$storedGroup['rate'];$ids=$storedGroup['ids']; ?>
+                                        <div><strong><?= !array_diff($ids,$savedIds)?'Saved match':'Protected' ?> <?= count($ids) ?></strong>
+                                            <?php if ($stored!==null): ?><p>Stored: <?= moderation_e($money($stored['price'])) ?> / <?= moderation_e($money($stored['weekend_price'])) ?> / <?= moderation_e($money($stored['holiday_price'])) ?></p>
+                                            <?php else: ?><p>Verify in Rates &amp; Closures</p><?php endif; ?>
+                                            <p><?= moderation_e($siteNames($ids)) ?></p>
+                                        </div>
+                                    <?php endforeach; ?>
                                     <?php if ($match['overlap']): ?><div><strong>Conflict <?= count($match['overlap']) ?></strong><p><?= moderation_e($siteNames($match['overlap'])) ?></p></div><?php endif; ?>
                                 </div>
                                 <?php if ($editable&&$match['eligible_matched']): ?>
@@ -226,7 +243,7 @@ $shortStatus=static function(?array $m):array {
                                         <?php foreach ($match['eligible_matched'] as $id): ?><label><input type="checkbox" name="choices[<?= $index ?>][exclude][]" value="<?= $id ?>"> <?= moderation_e($matchPlan['labels'][$id]) ?></label><?php endforeach; ?>
                                     </div></details>
                                 <?php endif; ?>
-                                <?php if ($match['groups']): ?>
+                                <?php if ($editable&&$match['groups']): ?>
                                     <h4>Site groups · <?= count($match['groups']) ?></h4>
                                     <table class="research-data-table research-group-table">
                                         <thead><tr><th scope="col">Use</th><th scope="col">Size</th><th scope="col">Hookups</th><th scope="col">Sewer</th><th scope="col">Sites</th><th scope="col">Site numbers</th></tr></thead>
@@ -244,7 +261,7 @@ $shortStatus=static function(?array $m):array {
                                     <details><summary>Individual Sites (<?= count($match['eligible_uncertain']) ?>)</summary><div class="research-check-grid">
                                         <?php foreach ($match['eligible_uncertain'] as $id): ?><label><input type="checkbox" name="choices[<?= $index ?>][include][]" value="<?= $id ?>"> <?= moderation_e($matchPlan['labels'][$id]) ?></label><?php endforeach; ?>
                                     </div></details>
-                                <?php elseif ($match['uncertain']&&!$match['groups']): ?><p>Review: <?= moderation_e($siteNames($match['uncertain'])) ?></p><?php endif; ?>
+                                <?php elseif ($reviewCount&&!$match['groups']): ?><p>Review: <?= moderation_e($siteNames($match['review_ids'])) ?></p><?php endif; ?>
                             <?php endif; ?>
                             <details class="research-rate-source"><summary>Source evidence</summary>
                                 <p><strong><?= moderation_e($row['source_label']) ?></strong>: <?= nl2br(moderation_e($row['evidence'])) ?></p>
