@@ -700,6 +700,136 @@ function llama_research_screenshot_season_ids(array $row,array $seasons): array
     return $ids;
 }
 
+
+/** Rank a pair of observed electrical groups only when there is a
+ * meaningful, consistent utility distinction. An unreported water hookup
+ * is never converted to No; in that case a separate amp distinction is
+ * required. These are suggestions, not published rate qualifiers. */
+function llama_research_screenshot_suggest_utility_pair(array $groups): ?array
+{
+    if (count($groups)!==2) return null;
+    $keys=array_keys($groups);
+    [$a,$b]=array_values($groups);
+    $amp=static function(array $g):?int {
+        if (!preg_match('/^(?:15|20|30|50)(?:\/(?:15|20|30|50))*A$/D',(string)($g['amps']??''))) return null;
+        return max(array_map('intval',explode('/',rtrim($g['amps'],'A'))));
+    };
+    $aa=$amp($a);$bb=$amp($b);
+    $aw=$a['water'];$bw=$b['water'];
+    if ($aw!==$bw) {
+        if ($aw!==true&&$bw!==true) return null;
+        if ($aw===true) {[$a,$b]=[$b,$a];[$aa,$bb]=[$bb,$aa];[$keys[0],$keys[1]]=[$keys[1],$keys[0]];}
+        // Reject contradictory known amperage ordering and require
+        // distinct amps when the lower tier's water availability is unknown.
+        if ($aa!==null&&$bb!==null&&$aa>$bb) return null;
+        if ($a['water']===null&&($aa===null||$bb===null||$aa>=$bb)) return null;
+        return $keys;
+    }
+    if ($aa===null||$bb===null||$aa===$bb) return null;
+    return $aa<$bb?$keys:array_reverse($keys);
+}
+
+/** Infer a suggested one-to-one assignment from distinct price tiers and
+ * imported Site features. Only complete two-tier or four-tier patterns
+ * in the same published category/date window qualify. Never mark a
+ * suggestion matched/ready, change Site facts, or guess a prime fee. */
+function llama_research_screenshot_group_suggestions(array $rows,array $plans): array
+{
+    $families=[];$suggestions=[];
+    foreach ($rows as $i=>$row) {
+        $family=llama_research_screenshot_category($row['target']);
+        if (!preg_match('/^(standard|rv|tent only|walk to|equestrian) electric$/D',$family)
+            ||llama_research_screenshot_rate_unit($row)!=='night') continue;
+        $families[$family][$i]=$row;
+    }
+    foreach ($families as $familyRows) {
+        $windows=[];
+        foreach ($familyRows as $i=>$row) {
+            if (!in_array($row['date_kind']??'',['dated','annual'],true)||empty($row['start'])||empty($row['end'])) continue;
+            $window=serialize([$row['date_kind'],$row['start'],$row['end'],
+                llama_research_screenshot_season_label($row['season_name']??''),$row['effective_from']??'',$row['effective_through']??'']);
+            $windows[$window][$i]=$row;
+        }
+        foreach ($windows as $windowRows) {
+            $n=count($windowRows);
+            if (!in_array($n,[2,4],true)) continue;
+            $first=reset($windowRows);
+            // Do not suggest over a competing quote with overlapping or
+            // unreported dates, even when its capacity is explicit.
+            foreach (array_diff_key($familyRows,$windowRows) as $other) {
+                if ($first['date_kind']==='dated'&&($other['date_kind']??'')==='dated'
+                    &&!empty($other['start'])&&!empty($other['end'])
+                    &&($other['end']<$first['start']||$first['end']<$other['start'])) continue;
+                continue 2;
+            }
+            $groups=null;$sameIds=null;$prices=[];
+            foreach ($windowRows as $i=>$row) {
+                $plan=$plans[$i];
+                if (!$plan['saveable']||$plan['matched']||$plan['overlap']||$plan['existing']
+                    ||($row['capacity']??'unspecified')!=='unspecified'||($plan['capacity_source']??'')!=='unresolved'
+                    ||($row['_water']??null)!==null||($row['_sewer']??null)!==null
+                    ||$plan['qualifier_indices']||count($plan['groups'])!==$n
+                    ||preg_match('/\b(?:prime|premium|waterfront|lakefront|riverfront|occupancy|discount|extra vehicle|accessible)\b/i',
+                        ($row['evidence']??'').' '.($row['notes']??''))) continue 2;
+                if ($groups===null) {$groups=$plan['groups'];$sameIds=$plan['eligible_uncertain'];}
+                elseif ($groups!==$plan['groups']||$sameIds!==$plan['eligible_uncertain']) continue 2;
+                $prices[$i]=(int)round((float)$row['weekday_total']*100);
+            }
+            if (count(array_unique($prices))!==$n||min($prices)<=0) continue;
+            asort($prices,SORT_NUMERIC);
+            $indices=array_keys($prices);
+            $features=[];$sewer=[];
+            foreach ($groups as $key=>$group) {
+                if (!in_array($group['capacity'],['Single','Double'],true)||$group['electric']!==true) continue 2;
+                $features[$group['capacity']][$key]=$group;
+                if (!in_array($group['sewer'],$sewer,true)) $sewer[]=$group['sewer'];
+            }
+            // Sewer changes or unknown capacity introduce another possible
+            // fee dimension that this pattern cannot distinguish.
+            if (count($sewer)!==1) continue;
+            $ordered=null;$reason='';
+            if ($n===2&&count($features)===1) {
+                $ordered=llama_research_screenshot_suggest_utility_pair($groups);
+                $reason='Two hookup groups and two prices.';
+            } elseif ($n===2&&isset($features['Single'],$features['Double'])) {
+                $a=reset($features['Single']);$b=reset($features['Double']);
+                if ($a['amps']!==$b['amps']||$a['water']!==$b['water']) continue;
+                $ordered=[array_key_first($features['Single']),array_key_first($features['Double'])];
+                $reason='Same hookups; single and double Sites.';
+            } elseif ($n===4&&isset($features['Single'],$features['Double'])) {
+                $singles=llama_research_screenshot_suggest_utility_pair($features['Single']);
+                $doubles=llama_research_screenshot_suggest_utility_pair($features['Double']);
+                if (!$singles||!$doubles) continue;
+                for ($j=0;$j<2;$j++) {
+                    $a=$groups[$singles[$j]];$b=$groups[$doubles[$j]];
+                    if ($a['amps']!==$b['amps']||$a['water']!==$b['water']) continue 2;
+                }
+                $ordered=array_merge($singles,$doubles);
+                $reason='Single/double Sites with the same two hookup tiers and equal price steps.';
+            }
+            if (!$ordered) continue;
+            // All published totals must support the same ordering. A four
+            // tier table needs the same upgrade surcharge for both capacities;
+            // partial totals or inconsistent price steps are not inferred.
+            foreach (['weekday_total','weekend_total','holiday_total'] as $field) {
+                $amounts=array_map(static fn($i)=>$windowRows[$i][$field]??null,$indices);
+                if (!array_filter($amounts,static fn($v)=>$v!==null)) continue;
+                if (in_array(null,$amounts,true)) continue 2;
+                $cents=array_map(static fn($v)=>(int)round((float)$v*100),$amounts);
+                for ($j=1;$j<$n;$j++) if ($cents[$j]<=$cents[$j-1]) continue 3;
+                if ($n===4&&$cents[1]-$cents[0]!==$cents[3]-$cents[2]) continue 2;
+            }
+            foreach ($indices as $j=>$i) {
+                $key=$ordered[$j];
+                $group=$groups[$key];
+                $suggestions[$i]=['group'=>$key,'site_ids'=>$group['site_ids'],'summary'=>$group,
+                    'reason'=>$reason.($group['water']===null?' Water hookup not reported.':'')];
+            }
+        }
+    }
+    return $suggestions;
+}
+
 /** Read-only preview; inventory and pricing contexts have already been
  * materialized once. No model call and no changes to Site classifications. */
 function llama_research_screenshot_match_plan(array $rows,array $sites,array $seasons,array $doc): array
@@ -845,6 +975,11 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         if ($plan['ready']) $ready[]=$i;
     }
     unset($plan);
+    $suggestedSites=[];
+    foreach (llama_research_screenshot_group_suggestions($uniqueRows,$plans) as $index=>$suggestion) {
+        $plans[$index]['suggestion']=$suggestion;
+        foreach ($suggestion['site_ids'] as $id) $suggestedSites[$id]=true;
+    }
     $labels=[];
     foreach ($inventory as $id=>$site) {
         $number=trim((string)($site['site_code']??''));
@@ -853,6 +988,7 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
             .(!empty($site['pricing_loop'])?' ('.$site['pricing_loop'].')':'');
     }
     return ['rows'=>$plans,'labels'=>$labels,'ready_rows'=>$ready,'unmatched'=>array_values(array_diff(array_keys($inventory),array_keys($covered))),
+        'suggested_sites'=>array_values(array_diff(array_keys($suggestedSites),array_keys($covered))),
         'inventory_count'=>count($inventory),'invalid_pricing'=>!empty($doc['invalid'])||($doc['profile']['mode']??'')!=='detailed'];
 }
 
@@ -928,17 +1064,29 @@ function llama_research_screenshot_rate_batch(array $doc,array $rows,array $plan
         foreach ($rates as $amount) if ($unit==='night'&&$amount!==null&&(($status==='free'&&$amount>0)||($status==='paid'&&$amount===0.0)))
             throw new InvalidArgumentException('Published fee classification conflicts with a selected rate.');
         $key=$unit.':'.implode(',',$ids);
+        // A selected suggestion is an administrator-confirmed group, not
+        // a claimed source qualifier. Label it by observed Site features
+        // only when the exact proposed group was actually selected.
+        $suggestedIds=$match['suggestion']['site_ids']??[];sort($suggestedIds,SORT_NUMERIC);
+        $usesSuggestion=$suggestedIds&&$suggestedIds===$ids;
+        $groupName=$match['qualifier_indices']?$match['review_target']:trim(ucfirst($match['capacity']).' '.$row['target']);
+        if ($usesSuggestion) {
+            $facts=$match['suggestion']['summary'];
+            $groupName=$facts['capacity'].' '.$row['target'].($facts['amps']!==''?' · '.$facts['amps']:'')
+                .($facts['water']===true?' + water':'');
+        }
         // Merge identical Site selections across separate seasons into one
         // canonical row; do not add one row for every individual Site.
         if (!isset($groups[$key])) {
             $groups[$key]=['id'=>'screenshot-'.substr(hash('sha256',$runId.':'.$index.':'.$key),0,48),
-                'name'=>mb_substr($match['qualifier_indices']?$match['review_target']:trim(ucfirst($match['capacity']).' '.$row['target']),0,120),
+                'name'=>mb_substr($groupName,0,120),
                 'match'=>['site_ids'=>$ids,'site_selection'=>true],'unit'=>$unit,
                 'price'=>null,'weekend_price'=>null,'holiday_price'=>null,'seasons'=>[],'notes'=>''];
         }
         $groups[$key]['seasons'][]=['season_id'=>$season]+$rates;
         $evidence=($row['source_label']??'Screenshot').': '.$row['evidence'];
         foreach ($match['qualifier_indices']??[] as $qi) $evidence.="\n".($rows[$qi]['source_label']??'Supplemental evidence').': '.$rows[$qi]['evidence'];
+        if ($usesSuggestion) $evidence.=' (Site feature suggestion; '.$match['suggestion']['reason'].')';
         $groups[$key]['notes']=mb_substr(trim($groups[$key]['notes']."\n".$evidence.' (Admin reviewed rates)'),0,1000);
         $applied[]=['draft_index'=>$index,'season_id'=>$season,'site_ids'=>$ids,'rates'=>$rates];
     }

@@ -137,3 +137,6 @@
     .research-rate-actions .admin-button { width: 100%; }
     .research-price-table { min-width: 640px; }
 }
+
+.research-suggested-group { background: color-mix(in srgb,#c78922 10%,var(--surface)); }
+.research-suggested-group td small { display: block; font-size: .72rem; }
