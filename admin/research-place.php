@@ -103,34 +103,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         }
     }
 
-} elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && in_array($_POST['action']??'', ['apply_screenshot_setup','apply_screenshot_rates'],true)) {
+} elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && (in_array($_POST['action']??'', ['apply_screenshot_setup','apply_screenshot_rates'],true)||($_GET['review']??'')==='site-rates')) {
     $runId=is_string($_GET['run']??null)?$_GET['run']:'';
+    $isRateReview=($_GET['review']??'')==='site-rates'||($_POST['action']??'')==='apply_screenshot_rates';
+    $feedbackKey=$isRateReview?'research_rate_feedback':'research_results_feedback';
+    $returnAnchor=$isRateReview?'#site-rate-review':'#research-results';
+    $feedbackScope=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'expires'=>time()+900];
     try {
         require_once dirname(__DIR__).'/app/research-scout-unified.php';
         $saved=llama_research_run_get($db,$placeId,$runId);
         if (!$saved || empty($saved['result']['unified_import']) || !is_array($saved['result']['rate_screenshot_draft']??null))
             throw new InvalidArgumentException('Saved import draft not found.');
-        if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])||($_POST['form_complete']??'')!=='1')
-            throw new InvalidArgumentException('Reload the complete review form before saving.');
-        if ($_POST['action']==='apply_screenshot_setup') {
+        $csrfValid=is_string($_POST['csrf_token']??null)&&moderation_verify_csrf($_POST['csrf_token']);
+        if (!$isRateReview) {
+            if (!$csrfValid||($_POST['form_complete']??'')!=='1')
+                throw new InvalidArgumentException('Reload the complete review form before saving.');
             if (($_POST['confirm_setup']??'')!=='1'||!is_string($_POST['setup_version']??null)) throw new InvalidArgumentException('Confirm the calendar and rules before saving.');
             foreach (['seasons','events','rules','rule_events'] as $key) if (!is_array($_POST[$key]??[])) throw new InvalidArgumentException('Invalid review selection.');
             $applied=llama_research_screenshot_setup_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['setup_version'],
                 $_POST['seasons']??[],$_POST['events']??[],$_POST['rules']??[],$_POST['rule_events']??[],($_POST['confirm_holiday_impact']??'')==='1',is_string($_POST['stay_index']??null)?$_POST['stay_index']:'',($_POST['confirm_stay']??'')==='1',($_POST['confirm_rates_with_setup']??'')==='1'?(string)($_POST['setup_rate_version']??''):'');
             $notice=$applied['seasons'].' seasons, '.$applied['holidays'].' holidays, '.$applied['rules'].' reservation rules and '.$applied['rate_rows'].' rate groups saved.'.($applied['stay_limit_updated']?' Stay limit updated.':'');
         } else {
-            if (($_POST['confirm_apply']??'')!=='1'||!is_array($_POST['selected']??null)||!is_array($_POST['choices']??null)||!is_string($_POST['match_version']??null))
-                throw new InvalidArgumentException('Select and confirm the prices before saving.');
-            $applied=llama_research_screenshot_apply($db,$placeId,$runId,(int)$adminUser['id'],$_POST['match_version'],$_POST['selected'],$_POST['choices']);
+            $applied=llama_research_screenshot_rate_submission($db,$placeId,$runId,(int)$adminUser['id'],$_POST,$csrfValid);
             $notice=$applied['rows'].' rate groups saved across '.$applied['assignments'].' Site-season assignments.';
         }
-        $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'notice'=>$notice];
-        header('Location: /research-place.php?id='.$placeId.'&run='.$runId.'#research-results',true,303);exit;
+        $_SESSION[$feedbackKey]=$feedbackScope+['notice'=>$notice];
     } catch (Throwable $e) {
         llama_log_caught_exception($e,'research.unified_rate_review');
-        $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'Rate review could not be saved. Reload the saved draft; no AI request was sent.'];
-        header('Location: /research-place.php?id='.$placeId.'&run='.rawurlencode($runId).'#research-results',true,303);exit;
+        $_SESSION[$feedbackKey]=$feedbackScope+['error'=>$e instanceof InvalidArgumentException?$e->getMessage():'Database or rate verification failed; changes were rolled back. No AI request was sent.'];
     }
+    if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
+    header('Location: /research-place.php?id='.$placeId.'&run='.rawurlencode($runId).$returnAnchor,true,303);exit;
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['research_action']??'')==='unified_import') {
     $pending=$_SESSION['research_unified_nonce']??null;
     unset($_SESSION['research_unified_nonce']);
@@ -306,6 +309,9 @@ if ($context!==null && $storageReady && session_status()===PHP_SESSION_ACTIVE) {
     $_SESSION['research_unified_nonce']=['token'=>$unifiedNonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],'hash'=>llama_research_run_hash($context),'expires'=>time()+900,
         'prior_run'=>llama_research_appendable($selectedRun)?$selectedRun['run_id']:''];
 }
+$rateFeedback=[];$rateReceipt=$_SESSION['research_rate_feedback']??null;
+if (is_array($rateReceipt)&&($rateReceipt['place']??0)===$placeId&&($rateReceipt['run']??'')===($selectedRun['run_id']??null)
+    &&($rateReceipt['actor']??0)===(int)$adminUser['id']&&($rateReceipt['expires']??0)>=time()) $rateFeedback=$rateReceipt;
 $matchPlan=null;$setupPlan=null;$matchError='';
 if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_screenshot_draft'])) {
     try {
