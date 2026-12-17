@@ -752,6 +752,8 @@ function llama_research_screenshot_stored_rate(array $doc,array $site,int $seaso
             $rate[$field]=$value===null?null:llama_pricing_amount($value);
         }
         if ($rate['price']===null) return null;
+        if (!empty($row['match']['site_selection'])&&in_array((int)$site['id'],$row['match']['site_ids']??[],true)
+            &&isset($p['season_id'])) $rate['explicit_site']=true;
         $found[]=$rate;
     }
     return count($found)===1?$found[0]:null;
@@ -1001,7 +1003,7 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
                 $storedCache[$cacheKey]=llama_research_screenshot_stored_rate($doc,$inventory[$id],$plan['season_ids'][0],$plan['unit']);
             }
             $plan['stored'][$id]=$storedCache[$cacheKey];
-            if (in_array($id,$plan['matched'],true)&&llama_research_screenshot_stored_agrees($plan['stored'][$id],$work[$i])) $plan['saved_ids'][]=$id;
+            if ((in_array($id,$plan['matched'],true)||!empty($plan['stored'][$id]['explicit_site']))&&llama_research_screenshot_stored_agrees($plan['stored'][$id],$work[$i])) $plan['saved_ids'][]=$id;
         }
         $plan['display_existing']=$plan['existing'];
         $summary=[];
@@ -1068,7 +1070,38 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $labels[$id]=($number!==''?$number:($name!==''?$name:'Site #'.$id))
             .(!empty($site['pricing_loop'])?' ('.$site['pricing_loop'].')':'');
     }
-    return ['rows'=>$plans,'labels'=>$labels,'ready_rows'=>$ready,'unmatched'=>array_values(array_diff(array_keys($inventory),array_keys($covered))),
+    // Share a picker only when every competing rate covers the same eligible inventory.
+    $pools=[];
+    foreach ($plans as $i=>$m) {
+        if (!$m['saveable']||$m['ready']||isset($m['suggestion'])||!$m['review_ids']) continue;
+        $ids=$m['review_ids'];sort($ids,SORT_NUMERIC);
+        $family=llama_research_screenshot_category($work[$i]['target']);
+        $key=hash('sha256',serialize([$family,$m['season_ids'],$m['unit'],$work[$i]['start']??'',$work[$i]['end']??'',$work[$i]['season_name']??'',$ids]));
+        $pools[$key]['indices'][]=$i;
+        $pools[$key]['family']=$family;
+        $pools[$key]['ids']=$ids;
+    }
+    $pickers=[];
+    foreach ($pools as $pool) {
+        $indices=$pool['indices'];
+        if (count($indices)<2) continue;
+        $prices=[];
+        foreach ($indices as $i) $prices[]=(float)$work[$i]['weekday_total'];
+        if (count(array_unique($prices))!==count($prices)) continue;
+        $parts=[];
+        foreach (llama_research_screenshot_candidate_groups($inventory,$pool['ids']) as $group) {
+            foreach ($group['site_ids'] as $id) {
+                $loop=trim((string)($inventory[$id]['pricing_loop']??''));
+                $waterfront=trim((string)($inventory[$id]['proximity_to_water']??''));
+                $key=hash('sha256',serialize([$group['label'],$loop,$waterfront]));
+                if (!isset($parts[$key])) $parts[$key]=array_replace($group,['loop'=>$loop,'proximity'=>$waterfront,'site_ids'=>[]]);
+                $parts[$key]['site_ids'][]=$id;
+            }
+        }
+        $pool['parts']=array_values($parts);
+        $pickers[$indices[0]]=$pool;
+    }
+    return ['pickers'=>$pickers,'rows'=>$plans,'labels'=>$labels,'ready_rows'=>$ready,'unmatched'=>array_values(array_diff(array_keys($inventory),array_keys($covered))),
         'suggested_sites'=>array_values(array_diff(array_keys($suggestedSites),array_keys($covered))),
         'saved_sites'=>array_keys($savedSites),'protected_sites'=>array_values(array_diff(array_keys($protectedSites),array_keys($savedSites))),
         'inventory_count'=>count($inventory),'invalid_pricing'=>!empty($doc['invalid'])||($doc['profile']['mode']??'')!=='detailed'];
