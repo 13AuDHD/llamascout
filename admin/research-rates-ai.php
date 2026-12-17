@@ -158,6 +158,7 @@ $label=static fn(string $value): string => ucfirst(str_replace('_',' ',$value));
             <?php else: ?>
                 <?php if (isset($saved['result']['rate_screenshot_draft'])): ?>
                     <?php $rateReviewAction='/research-rates-ai.php?id='.$placeId.'&run='.rawurlencode($runId).'&screenshots=1'; require __DIR__.'/partials/research-rate-draft-results.php'; ?>
+                    <script defer src="https://llamascout.com/js/admin/research-results.js?v=<?= (int)filemtime(dirname(__DIR__).'/js/admin/research-results.js') ?>"></script>
                     <p><a href="/research-rates-ai.php?id=<?= $placeId ?>&amp;screenshots=1">Extract another set of screenshots</a></p>
                 <?php else: ?>
                 <?php $items=$saved['result']['rate_closure_proposals']??[]; ?>

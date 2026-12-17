@@ -50,7 +50,11 @@ $renderEvidence = static function(array $item): void {
     </details>
     <?php
 };
+$rateOnly=$found===0&&!empty($researchResult['rate_screenshot_draft']);
 ?>
+<?php if ($rateOnly): ?>
+    <p class="research-secondary">Questionnaire: 0 findings · <?= (int)($researchResult['diagnostics']['supplied_images']??0) ?> screenshots<?= $researchRun!==null?' · '.moderation_e($researchRun['created_at']):'' ?></p>
+<?php else: ?>
 <div class="research-results-heading">
     <div><h2><?= $found ?> answers found</h2>
         <p class="research-secondary"><?= $researchReviewReady ? $remaining.' available to save · '.$applied.' saved · '.(count($archived)-$applied).' rejected' : 'Read-only findings' ?>
@@ -61,6 +65,7 @@ $renderEvidence = static function(array $item): void {
     <p class="research-secondary">Import · <?= (int)($researchResult['diagnostics']['supplied_images']??0) ?> screenshots · <?= (int)($researchResult['diagnostics']['images_acknowledged']??0) ?> acknowledged · <?= count($researchResult['rate_screenshot_draft']??[]) ?> rate/calendar rows.<?= !empty($researchResult['web_mode'])?' Web research enabled.':' No web search.' ?></p>
 <?php elseif (is_array($researchResult['broad_research'] ?? null)): $broadSummary=$researchResult['broad_research']; ?>
     <p class="research-secondary">Broad web research · <?= (int)($broadSummary['source_count'] ?? 0) ?> eligible source URLs returned by search · <?= (int)($broadSummary['eligible_sites'] ?? 0) ?> Sites with missing eligible questions. Verify findings before saving; search coverage is limited.</p>
+<?php endif; ?>
 <?php endif; ?>
 <?php if (is_array($researchResult['visitor_coverage'] ?? null)): $coverage=$researchResult['visitor_coverage']; ?>
     <p class="research-secondary">Visitor research: <?= moderation_e(match ($coverage['status'] ?? '') {
@@ -116,7 +121,7 @@ $renderEvidence = static function(array $item): void {
         </details>
     </form>
 <?php elseif (!$found): ?>
-    <p>No questionnaire answers found.</p>
+    <?php if (!$rateOnly): ?><p>No questionnaire answers found.</p><?php endif; ?>
 <?php else: ?>
     <p>All findings reviewed.</p>
 <?php endif; ?>
