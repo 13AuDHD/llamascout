@@ -5348,7 +5348,14 @@ $check('Cliff Exposure and Limited Cell Service are derived into Site Quick Warn
     $assert(isset($warnings['warning_no_cell_service'])
         && $warnings['warning_no_cell_service']['icon'] === 'antenna-bars-off'
         && $warnings['warning_no_cell_service']['label'] === 'Limited Cell Service',
-        'Overall cell service 1/5 must create a No cell service Quick Warning even with satellite 5/5');
+        'Overall cell service 1/5 must create a Limited Cell Service Quick Warning even with satellite 5/5');
+    $zero = llama_place_report_quick_warnings($data, 0.0);
+    $assert(($zero['warning_no_cell_service']['label'] ?? null) === 'NO cell service'
+        && ($zero['warning_no_cell_service']['icon'] ?? null) === 'antenna-bars-off',
+        'Exact zero must show NO cell service with the existing warning icon');
+    $low = llama_place_report_quick_warnings($data, 0.01);
+    $assert(($low['warning_no_cell_service']['label'] ?? null) === 'Limited Cell Service',
+        'Positive coverage that rounds to 0.0 must remain limited, not absent');
 
     $data['details']['cliff_exposure'] = '0';
     $data['connectivity']['overall'] = 1.5;
