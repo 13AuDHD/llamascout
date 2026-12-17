@@ -433,3 +433,56 @@ $twoRows=array_slice($ambiguousRates,0,2);
 $twoSites=array_slice($ambiguousSites,0,44);
 $assert(count(llama_research_screenshot_match_plan($twoRows,$twoSites,$rateSeason,$rateDoc)['suggested_sites'])===44,'Two unclassified prices and two utility groups can be suggested.');
 echo "PASS: feature-based group suggestions, explicit approval, unknown hookups, and ambiguous-price protections.\n";
+
+// Hunter Cove: the same 80 candidates recur at different prices within each window.
+$hcSites=[];
+foreach (range(1,128) as $id) {
+    $hcSites[]=['id'=>$id,'site_code'=>(string)$id,'raw_site_type'=>$id<=80?'STANDARD ELECTRIC':($id<=108?'STANDARD NONELECTRIC':'TENT ONLY NONELECTRIC'),
+        'pricing_category'=>'single','electric_hookup'=>$id<=80,'electric_service'=>$id<=31?'30a':($id<=80?'50a':''),
+        'water_hookup'=>$id>73&&$id<=80?true:null,'pricing_loop'=>$id<=31?'North':'Main'];
+}
+$hcRates=[];$hcSeasons=[];
+foreach ([[31,'2027-04-01','2027-04-30',[0,20]],[32,'2027-05-01','2027-09-30',[28,30,32,34]],[33,'2027-10-01','2027-11-30',[0,20]]] as [$sid,$from,$to,$amounts]) {
+    $seasonName=$sid===32?'Peak Season':'First-come, First-served Season';
+    $hcSeasons[]=array_replace($rateSeason[0],['id'=>$sid,'name'=>$seasonName,'starts_on'=>$from,'ends_on'=>$to]);
+    foreach ($amounts as $amount) $hcRates[]=array_replace($baseRate,['start'=>$from,'end'=>$to,'season_name'=>$seasonName,'weekday_total'=>number_format($amount,2),'evidence'=>'Standard Electric '.$amount]);
+}
+$hcPlan=llama_research_screenshot_match_plan($hcRates,$hcSites,$hcSeasons,$rateDoc);
+$assert(count($hcPlan['pickers'])===3&&$hcPlan['inventory_count']===128,'Separate FCFS and Peak choices.');
+foreach ($hcPlan['pickers'] as $pool) {
+    $ids=array_merge(...array_column($pool['parts'],'site_ids'));
+    $assert(count($ids)===80&&count(array_unique($ids))===80&&count($pool['parts'])===3,'80 electric Sites appear once in three distinct groups per window.');
+}
+$hcChoices=[];
+foreach ([0,1,6] as $i) $hcChoices[$i]=['include'=>$i===0?range(1,31):($i===1?range(32,80):range(1,80)),
+    'weekday'=>$hcRates[$i]['weekday_total'],'weekend'=>'','holiday'=>''];
+$hcBatch=llama_research_screenshot_rate_batch($rateDoc,$hcRates,$hcPlan,[0,1,6],$hcChoices,str_repeat('c',32));
+$hcFresh=llama_research_screenshot_match_plan($hcRates,$hcSites,$hcSeasons,$hcBatch['document']);
+$assert(count($hcFresh['rows'][0]['saved_ids'])===31&&count($hcFresh['rows'][1]['saved_ids'])===49&&count($hcFresh['rows'][6]['saved_ids'])===80,'Explicit free and paid assignments survive reload independently.');
+$hcChoices[1]['include'][]=1;
+try { llama_research_screenshot_rate_batch($rateDoc,$hcRates,$hcPlan,[0,1],$hcChoices,str_repeat('c',32)); throw new RuntimeException('Duplicate assignment accepted.'); }
+catch (InvalidArgumentException $e) {}
+if (isset($argv[1])) {
+    $saved=['result'=>['rate_screenshot_draft'=>$hcRates,'estimated_microusd'=>0]];
+    $matchPlan=$hcPlan;$matchPlan['version']=str_repeat('a',64);$setupPlan=null;$matchError='';
+    $rateReviewAction='/research-place.php?id=23&run='.str_repeat('a',32);
+    $label=static fn(string $v):string=>$v;
+    ob_start();require dirname(__DIR__,2).'/admin/partials/research-rate-draft-results.php';
+    $hcHtml=ob_get_clean();
+    $script=<<<'JS'
+const pools=document.querySelectorAll('[data-rate-pool]:not([hidden])');
+if (pools.length!==3) throw Error('Missing rate pickers');
+const form=document.querySelector('[data-research-rate-form]');
+const choose=(el,v)=>{el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));};
+const bulk=pools[0].querySelectorAll('[data-rate-bulk]');
+bulk.forEach(el=>choose(el,'0'));
+choose(pools[0].querySelector('[data-rate-site]'),'1');
+const payload=new FormData(form);
+if (payload.getAll('choices[0][include][]').length!==79||payload.getAll('choices[1][include][]').length!==1||
+    payload.getAll('selected[]').join(',')!=='0,1'||payload.get('choices[0][weekday]')!=='0.00'||
+    pools[1].querySelector('[data-rate-remaining]').textContent!=='80 unassigned') throw Error('Invalid assignments');
+document.body.setAttribute('data-picker-test','passed');
+JS;
+    file_put_contents($argv[1].'.picker.html','<!doctype html><meta charset="utf-8"><body>'.$hcHtml.'<script>'.$js."\n".$script.'</script></body>');
+}
+echo "PASS: 128-Site inventory, competing free and paid rates and independent seasons.\n";

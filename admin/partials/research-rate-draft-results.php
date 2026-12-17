@@ -176,8 +176,55 @@ $shortStatus=static function(?array $m):array {
                 <input type="hidden" name="match_version" value="<?= moderation_e($matchPlan['version']) ?>">
         <?php endif; ?>
         <?php foreach ($rateRows as $group): ?>
+            <?php if ($group['window']==='Season: N/A'): ?><details><summary>Undated rates · <?= count($group['rows']) ?> · Review only</summary><?php endif; ?>
             <?php $groupRows=$group['rows']; uasort($groupRows,static fn($a,$b)=>(float)($a['weekday_total']??0)<=>(float)($b['weekday_total']??0)); ?>
             <div class="research-rate-window"><strong><?= moderation_e($group['window']) ?></strong><span><?= moderation_e($group['unit']==='night'?'Nightly':($group['unit']==='day'?'Daily':ucfirst($group['unit']))) ?></span></div>
+            <?php foreach ($matchPlan['pickers']??[] as $pool):
+                if (array_diff($pool['indices'],array_keys($groupRows))) continue;
+                $options=array_intersect_key($groupRows,array_flip($pool['indices']));
+                $optionList=static function() use ($options,$money):void { ?>
+                    <option value="">Unassigned</option>
+                    <?php foreach ($options as $idx=>$option): ?>
+                        <option value="<?= (int)$idx ?>"><?= moderation_e($money($option['weekday_total'])) ?></option>
+                    <?php endforeach; ?>
+                <?php }; ?>
+                <section hidden data-rate-pool="<?= implode(',',array_keys($options)) ?>" class="research-rate-pool">
+                    <div class="research-rate-window"><strong><?= moderation_e(ucwords($pool['family'])) ?> · <?= count($pool['ids']) ?> Sites</strong>
+                        <span><?= implode(' / ',array_map(static fn($r)=>moderation_e($money($r['weekday_total'])),$options)) ?></span>
+                        <span data-rate-remaining role="status"></span></div>
+                    <div class="research-table-scroll"><table class="research-data-table">
+                        <thead><tr><th>Loop</th><th>Size</th><th>Hookups</th><th>Sewer</th><th>Sites</th><th>Rate</th></tr></thead>
+                        <tbody><?php foreach ($pool['parts'] as $part): ?>
+                            <tr data-rate-part>
+                                <td><?= moderation_e($part['loop']?:'N/A') ?><?php if ($part['proximity']!==''): ?><small> · <?= moderation_e($part['proximity']) ?></small><?php endif; ?></td>
+                                <td><?= moderation_e($part['capacity']??'N/A') ?></td>
+                                <td><?php $showHooks($part); ?></td>
+                                <td><?= $part['sewer']===null?'N/A':($part['sewer']?'Yes':'No') ?></td>
+                                <td><details><summary><?= count($part['site_ids']) ?> Sites</summary>
+                                    <?php foreach ($part['site_ids'] as $id): ?>
+                                        <label><?= moderation_e($matchPlan['labels'][$id]) ?>
+                                            <select data-rate-site="<?= (int)$id ?>"><?php $optionList(); ?></select>
+                                        </label>
+                                    <?php endforeach; ?>
+                                </details></td>
+                                <td><select data-rate-bulk aria-label="<?= moderation_e($part['loop'].' '.$part['label'].' group rate') ?>">
+                                    <option value="mixed" disabled>Mixed</option><?php $optionList(); ?>
+                                </select></td>
+                            </tr>
+                        <?php endforeach; ?></tbody>
+                    </table></div>
+                    <?php foreach ($options as $idx=>$option): if (!empty($matchPlan['rows'][$idx]['saved_ids'])): ?>
+                        <details><summary>Saved <?= moderation_e($money($option['weekday_total'])) ?> · <?= count($matchPlan['rows'][$idx]['saved_ids']) ?></summary><?= moderation_e($siteNames($matchPlan['rows'][$idx]['saved_ids'])) ?></details>
+                    <?php endif; endforeach; ?>
+                    <details><summary>Prices &amp; evidence</summary>
+                        <?php foreach ($options as $idx=>$option): ?>
+                            <div data-rate-fields="<?= (int)$idx ?>"><strong><?= moderation_e($money($option['weekday_total'])) ?></strong>
+                                <?= moderation_e((string)($option['evidence']??'')) ?>
+                            </div>
+                        <?php endforeach; ?>
+                    </details>
+                </section>
+            <?php endforeach; ?>
             <div class="research-table-scroll"><table class="research-data-table research-price-table">
                 <thead><tr><th scope="col">Save</th><th scope="col">Type</th><th scope="col">Size</th><th scope="col">Hookups</th><th scope="col">Base ($)</th><th scope="col">Wknd ($)</th><th scope="col">Holiday ($)</th><th scope="col">Match</th><th scope="col">Saved</th><th scope="col">Review</th><th scope="col">Status</th></tr></thead>
                 <tbody>
@@ -285,6 +332,7 @@ $shortStatus=static function(?array $m):array {
                 <?php endforeach; ?>
                 </tbody>
             </table></div>
+            <?php if ($group['window']==='Season: N/A'): ?></details><?php endif; ?>
         <?php endforeach; ?>
         <?php if ($matchPlan!==null): ?>
             <?php if ($saveable): ?>
