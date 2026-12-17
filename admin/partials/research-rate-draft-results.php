@@ -56,7 +56,7 @@
                                     <h4>Site rates</h4>
                                     <?php foreach ($matchPlan['rows'] as $index=>$match): $rate=$draft[$index]; ?>
                                         <?php if ($match['duplicate_of']!==null) continue; ?>
-                                        <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: <?= moderation_e(implode(' / ',array_map(static fn($amount)=>$amount===null?'Not reported':'$'.$amount,[$rate['weekday_total']??null,$rate['weekend_total']??null,$rate['holiday_total']??null]))) ?> / <?= moderation_e($match['unit']) ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)<?= $match['uncertain']?' · '.count($match['uncertain']).' need group review':'' ?></p>
+                                        <p><?= moderation_e($match['qualifier_indices']?$match['review_target']:($rate['target'].($match['capacity_source']==='rate_family'?'':' · '.$match['capacity']))) ?>: <?= moderation_e(implode(' / ',array_map(static fn($amount)=>$amount===null?'Not reported':'$'.$amount,[$rate['weekday_total']??null,$rate['weekend_total']??null,$rate['holiday_total']??null]))) ?> / <?= moderation_e($match['unit']) ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)<?= $match['uncertain']?' · '.count($match['uncertain']).' need group review':'' ?></p>
                                     <?php endforeach; ?>
                                     <input type="hidden" name="setup_rate_version" value="<?= moderation_e($matchPlan['version']) ?>">
                                     <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save prices for confirmed Sites. Existing rates are protected; uncertain or overlapping matches are skipped. Blank totals use the pricing fallback.</label></p>
@@ -82,13 +82,16 @@
                             <input type="hidden" name="match_version" value="<?= moderation_e($matchPlan['version']) ?>">
                     <?php endif; ?>
                     <?php foreach ($draft as $index=>$row): ?>
+                        <?php $rowMatch=$matchPlan['rows'][$index]??null; if ($rowMatch!==null&&$rowMatch['duplicate_of']!==null) continue; ?>
                         <article class="admin-panel">
-                            <h3><?= moderation_e($label($row['kind'])) ?><?= $row['target']!==''?' · '.moderation_e($row['target']):'' ?></h3>
+                            <h3><?= moderation_e($label($row['kind'])) ?><?= $row['target']!==''?' · '.moderation_e($rowMatch['review_target']??$row['target']):'' ?></h3>
                             <?php if ($row['kind']==='rate'): ?>
                                 <p>Base: <?= moderation_e($row['weekday_total']??'Not reported') ?> · Weekend: <?= moderation_e($row['weekend_total']??'Not reported') ?> · Holiday: <?= moderation_e($row['holiday_total']??'Not reported') ?> USD / <?= moderation_e($matchPlan['rows'][$index]['unit']??$row['unit']) ?></p>
                                 <p>Weekend source amount: <?= moderation_e($row['weekend']!==''?$row['weekend']:'Not reported') ?> (<?= moderation_e($row['weekend_mode']) ?>); holiday source amount: <?= moderation_e($row['holiday']!==''?$row['holiday']:'Not reported') ?> (<?= moderation_e($row['holiday_mode']) ?>). Capacity: <strong><?= moderation_e(ucfirst($row['capacity']==='unspecified'?'Needs review':$row['capacity'])) ?></strong><?= ($row['capacity_source']??'')==='inferred_rate_pair'?' (inferred from rates)':'' ?>.</p>
                                 <?php if (!empty($row['capacity_reason'])): ?><p><?= moderation_e($row['capacity_reason']) ?></p><?php endif; ?>
                                 <?php if (isset($matchPlan['rows'][$index])): $match=$matchPlan['rows'][$index]; ?>
+                                    <?php if ($match['capacity_source']==='supplied_qualifier'): ?><p>Matched using the supplied capacity and hookup description alongside <?= moderation_e($row['target']) ?>. Review the assignment before saving.</p><?php endif; ?>
+                                    <?php if ($match['capacity_source']==='rate_family'): ?><p>One price for this provider Site category; no separate capacity price was reported.</p><?php endif; ?>
                                     <?php if ($match['capacity_source']==='inventory'): ?><p>Suggested capacity: <strong><?= moderation_e(ucfirst($match['capacity'])) ?></strong> (all confirmed matching Sites have this capacity).</p><?php endif; ?>
                                     <p><strong><?= $match['ready']?'Ready for review':'Needs review' ?></strong> · <?= count($match['matched']) ?> matched Sites · <?= count($match['uncertain']) ?> uncertain · <?= count($match['existing']) ?> with existing rates · <?= count($match['overlap']) ?> overlapping draft matches.</p>
                                     <?php if ($match['reason']!==''): ?><p><?= moderation_e($match['reason']) ?></p><?php endif; ?>
@@ -132,6 +135,14 @@
                             <?php if ($row['effective_from']!==''||$row['effective_through']!==''): ?><p>Effective: <?= moderation_e($row['effective_from']?:'Not reported') ?> to <?= moderation_e($row['effective_through']?:'Not reported') ?></p><?php endif; ?>
                             <p><?= moderation_e($row['source_label']) ?>: <?= nl2br(moderation_e($row['evidence'])) ?></p>
                             <?php if ($row['notes']!==''): ?><p><?= nl2br(moderation_e($row['notes'])) ?></p><?php endif; ?>
+                            <?php if ($rowMatch!==null): $linked=array_filter($matchPlan['rows'],static fn($m)=>$m['duplicate_of']===$index); ?>
+                                <?php if ($linked): ?><details><summary>Additional rate evidence (<?= count($linked) ?>)</summary>
+                                    <?php foreach ($linked as $linkedIndex=>$unused): $extra=$draft[$linkedIndex]; ?>
+                                        <p><strong><?= moderation_e($extra['target']) ?></strong> · <?= moderation_e($extra['source_label']) ?>: <?= nl2br(moderation_e($extra['evidence'])) ?></p>
+                                        <?php if ($extra['notes']!==''): ?><p><?= nl2br(moderation_e($extra['notes'])) ?></p><?php endif; ?>
+                                    <?php endforeach; ?>
+                                </details><?php endif; ?>
+                            <?php endif; ?>
                         </article>
                     <?php endforeach; ?>
                     <?php if ($matchPlan!==null): ?>

@@ -2414,6 +2414,60 @@ $check('Screenshot rate review groups conflicting electric prices, deduplicates 
     }
 });
 
+$check('Aunts Creek saved descriptive and provider rate rows reconcile into seven prices for 53 Sites', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    $base=['kind'=>'rate','target'=>'Standard Electric','capacity'=>'unspecified','capacity_source'=>'unresolved',
+        'season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-05-01','end'=>'2027-09-14','unit'=>'night',
+        'weekday_total'=>'23.00','weekend_total'=>null,'holiday_total'=>null,'evidence'=>'Provider price','notes'=>''];
+    // The explanatory table contains no dates while the provider table gives
+    // the exact rate season. All seven amounts and both sets of labels are
+    // from the reported screenshot. The synthetic inventory tests matching.
+    $explain=array_replace($base,['season_name'=>'','date_kind'=>'unspecified','start'=>'','end'=>'','evidence'=>'Supplied explanatory table']);
+    $rows=[];
+    foreach ([
+        ['Single, no hookups','single','16.00','night'],['Single, electric','single','23.00','night'],
+        ['Single, electric + water','single','25.00','night'],['Double, electric','double','36.00','night'],
+        ['Double, electric + water','double','38.00','night'],['RV Electric','unspecified','25.00','night'],
+        ['Group picnic shelter (day use)','group','50.00','day'],
+    ] as [$target,$capacity,$rate,$unit]) $rows[]=array_replace($explain,['target'=>$target,'capacity'=>$capacity,'weekday_total'=>$rate,'unit'=>$unit,'capacity_source'=>$capacity==='unspecified'?'unresolved':'published']);
+    foreach ([['Standard Electric','unspecified','23.00'],['Standard Electric','unspecified','25.00'],
+        ['Standard Electric','unspecified','36.00'],['Standard Electric','unspecified','38.00'],
+        ['Standard Nonelectric','single','16.00'],['Rv Electric','unspecified','25.00'],
+        ['Group Shelter Electric','group','50.00']] as [$target,$capacity,$rate]) {
+        $rows[]=array_replace($base,['target'=>$target,'capacity'=>$capacity,'weekday_total'=>$rate,'capacity_source'=>$capacity==='unspecified'?'unresolved':'published']);
+    }
+    $sites=[];
+    for ($i=1;$i<=48;$i++) {
+        $sites[]=['id'=>$i,'raw_site_type'=>'STANDARD ELECTRIC','pricing_category'=>$i<=24?'single':'double',
+            'electric_hookup'=>true,'water_hookup'=>(($i-1)%24)>=12,'electric_service'=>'30a','is_active'=>1];
+    }
+    for ($i=49;$i<=51;$i++) $sites[]=['id'=>$i,'raw_site_type'=>'STANDARD NONELECTRIC','pricing_category'=>'single','electric_hookup'=>false,'is_active'=>1];
+    $sites[]=['id'=>52,'raw_site_type'=>'RV ELECTRIC','pricing_category'=>'','electric_hookup'=>true,'is_active'=>1];
+    $sites[]=['id'=>53,'raw_site_type'=>'GROUP SHELTER ELECTRIC','pricing_category'=>'group','electric_hookup'=>true,'is_active'=>1];
+    $seasons=[['id'=>27,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-01','ends_on'=>'2027-09-14']];
+    $doc=llama_pricing_empty();
+    $plan=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
+    $assert(count($plan['ready_rows'])===7&&!$plan['unmatched'],'All 53 synthetic Sites match seven dated provider prices with explicit explanatory evidence');
+    foreach ([range(1,12),range(13,24),range(25,36),range(37,48),range(49,51),[52],[53]] as $offset=>$ids)
+        $assert($plan['rows'][$offset+7]['matched']===$ids&&!$plan['rows'][$offset+7]['overlap'],'Distinct Site IDs matched to the correct price, no overlapping drafts');
+    for ($i=0;$i<7;$i++) $assert($plan['rows'][$i]['duplicate_of']!==null&&!$plan['rows'][$i]['saveable'],'Supplemental rows not independently published');
+    $choices=[];
+    foreach ($plan['ready_rows'] as $i) $choices[$i]=['matched'=>'1','weekday'=>$rows[$i]['weekday_total'],'weekend'=>'','holiday'=>''];
+    $after=llama_research_screenshot_rate_batch($doc,$rows,$plan,$plan['ready_rows'],$choices,str_repeat('c',32))['document'];
+    $after['_season_id']=27;
+    foreach ([1=>23.0,13=>25.0,25=>36.0,37=>38.0,49=>16.0,52=>25.0,53=>50.0] as $id=>$amount)
+        $assert(llama_pricing_for_site($after,$sites[$id-1],'2027-06-01',$id===53?'day':'night')['amount']===$amount,'Prices saved through canonical per-Site resolver');
+    $sites[0]['water_hookup']=null;
+    $unknown=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
+    $assert(in_array(1,$unknown['unmatched'],true)&&in_array(1,$unknown['rows'][7]['uncertain'],true)&&in_array(1,$unknown['rows'][8]['uncertain'],true),'Unknown water stays reviewable, never guessed');
+    $ambiguous=$rows;$ambiguous[]=array_replace($rows[7],['start'=>'2028-05-01','end'=>'2028-09-14']);
+    $ambiguousPlan=llama_research_screenshot_match_plan($ambiguous,$sites,$seasons,$doc);
+    $assert($ambiguousPlan['rows'][1]['duplicate_of']===null&&!$ambiguousPlan['rows'][7]['ready'],'Undated qualifier cannot select between two identical prices from different seasons');
+    $conflict=$rows;$conflict[]=array_replace($rows[1],['target'=>'Double, electric','capacity'=>'double']);
+    $conflicting=llama_research_screenshot_match_plan($conflict,$sites,$seasons,$doc);
+    $assert(!$conflicting['rows'][7]['ready'],'Contradictory descriptions cannot decide a price');
+});
+
 $check('Screenshot batch publishes only approved Site-season rates and preserves existing pricing', static function () use ($assert):void {
     require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
     $row=['kind'=>'rate','target'=>'Standard Nonelectric','capacity'=>'single','capacity_source'=>'inferred_rate_pair',
