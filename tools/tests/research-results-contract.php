@@ -354,8 +354,47 @@ $batch=llama_research_screenshot_rate_batch($rateDoc,$ambiguousRates,$suggestPla
 $assert($batch['added_rows']===4&&array_map(static fn($r)=>count($r['site_ids']),$batch['applied'])===$expected,
     'Explicit approval uses the existing protected group save path, one pricing row per group.');
 $assert($ambiguousSites[0]['water_hookup']===null,'Suggestion does not change Site amenities.');
-$assert(!llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$batch['document'])['suggested_sites'],'Published prices remain protected on refresh.');
-$renderSuggested=static function() use ($ambiguousRates,$suggestPlan,$rateSeason,$rateDoc,$placeId):string {
+$savedPlan=llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$batch['document']);
+$assert(!$savedPlan['suggested_sites']&&!$savedPlan['unmatched']&&count($savedPlan['saved_sites'])===48
+    &&!$savedPlan['protected_sites'],'Published prices remain protected and are individually recognized on refresh.');
+foreach ($expected as $i=>$count) {
+    $m=$savedPlan['rows'][$i];
+    $assert($m['fully_saved']&&!$m['saveable']&&!$m['review_ids']&&count($m['saved_ids'])===$count,
+        'Each saved tier is separately recognized with zero pending review.');
+}
+// Reproduce the live report: only the 18 Site $25 group has been saved.
+$firstBatch=llama_research_screenshot_rate_batch($rateDoc,$ambiguousRates,$suggestPlan,[1],$choices,str_repeat('d',32));
+$partialDoc=$firstBatch['document'];
+$partialPlan=llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$partialDoc);
+$assert(count($partialPlan['saved_sites'])===18&&count($partialPlan['suggested_sites'])===30
+    &&count($partialPlan['unmatched'])===30&&!$partialPlan['protected_sites'],'Partial save must retain the remaining suggestions.');
+$assert($partialPlan['rows'][1]['fully_saved']&&!$partialPlan['rows'][1]['saveable']&&!$partialPlan['rows'][1]['review_ids']
+    &&count($partialPlan['rows'][1]['saved_ids'])===18,'Only the saved $25 row has 18 confirmed stored rates.');
+foreach ([0,2,3] as $i) {
+    $m=$partialPlan['rows'][$i];
+    $assert(count($m['review_ids'])===$expected[$i]&&count($m['suggestion']['site_ids'])===$expected[$i]
+        &&!array_intersect($m['suggestion']['site_ids'],$partialPlan['saved_sites']),'Other tiers contain only unsaved Sites.');
+}
+$remainder=llama_research_screenshot_rate_batch($partialDoc,$ambiguousRates,$partialPlan,[0,2,3],$choices,str_repeat('e',32));
+$assert($remainder['added_rows']===3&&count($remainder['document']['rows'])===4,'Saving remaining tiers leaves the protected group intact.');
+foreach ($ambiguousSites as $site) {
+    $i=$site['id']<=26?0:($site['id']<=44?1:($site['id']<=47?2:3));
+    $resolved=llama_pricing_for_site($remainder['document']+['_season_id'=>27],$site,'2027-06-01');
+    $assert($resolved['state']==='priced'&&$resolved['amount']===(float)$ambiguousRates[$i]['weekday_total'],
+        'Canonical public price resolution returns the stored seasonal amount for Site '.$site['id']);
+}
+// A protection flag or mismatched price must never be shown as a successful save.
+$wrongDoc=$partialDoc;$wrongDoc['rows'][0]['seasons'][0]['price']=99.0;
+$wrongPlan=llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$wrongDoc);
+$assert(!$wrongPlan['saved_sites']&&count($wrongPlan['protected_sites'])===18&&!$wrongPlan['suggested_sites']
+    &&count($wrongPlan['rows'][1]['review_ids'])===30,'An incompatible existing price is protected, not called Saved or used to infer a tier.');
+$assert($wrongPlan['rows'][1]['stored'][27]['price']===99.0,'Show the actual stored amount rather than the draft price.');
+$splitChoices=$choices;$splitChoices[1]['groups']=[];$splitChoices[1]['include']=[27,28];
+$splitDoc=llama_research_screenshot_rate_batch($rateDoc,$ambiguousRates,$suggestPlan,[1],$splitChoices,str_repeat('f',32))['document'];
+$splitPlan=llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$splitDoc);
+$assert(count($splitPlan['rows'][1]['review_ids'])===16&&count($splitPlan['rows'][1]['saved_ids'])===2
+    &&count($splitPlan['suggested_sites'])===46,'Partial Site group save suggests only the unsaved remainder.');
+$renderSuggested=static function(array $suggestPlan,array $rateDoc) use ($ambiguousRates,$rateSeason,$placeId):string {
     $saved=['result'=>['rate_screenshot_draft'=>$ambiguousRates,'estimated_microusd'=>0]];
     $matchPlan=$suggestPlan;$matchPlan['version']=str_repeat('a',64);
     $setupPlan=llama_research_screenshot_setup_plan($ambiguousRates,$rateSeason,$rateDoc);
@@ -365,10 +404,17 @@ $renderSuggested=static function() use ($ambiguousRates,$suggestPlan,$rateSeason
     ob_start();require dirname(__DIR__,2).'/admin/partials/research-rate-draft-results.php';
     return ob_get_clean();
 };
-$suggestHtml=$renderSuggested();
+$suggestHtml=$renderSuggested($suggestPlan,$rateDoc);
 $assert(substr_count($suggestHtml,'checked data-research-suggested-group')===4&&str_contains($suggestHtml,'48 suggested Sites'),'Suggested groups preselected visibly.');
 $assert(!preg_match('/checked[^>]*data-research-rate-selected/',$suggestHtml),'Suggested rates are not pre-approved for publication.');
 $assert(str_contains($suggestHtml,'Water hookup not reported.')&&str_contains($suggestHtml,'is-water is-unknown'),'Unknown water information remains visible.');
+$partialHtml=$renderSuggested($partialPlan,$partialDoc);
+$assert(str_contains($partialHtml,'30 suggested Sites')&&str_contains($partialHtml,'Saved match 18')
+    &&str_contains($partialHtml,'Stored: $25.00 / N/A / N/A')&&substr_count($partialHtml,'checked data-research-suggested-group')===3,
+    'Partial save displays the true saved price and remaining suggestions.');
+$finalHtml=$renderSuggested($savedPlan,$batch['document']);
+$assert(!str_contains($finalHtml,'Save selected rates')&&substr_count($finalHtml,'>Saved</span>')>=4,
+    'All saved rows are visibly complete with no unnecessary save controls.');
 $badPrices=$ambiguousRates;$badPrices[3]['weekday_total']='39.00';
 $assert(!llama_research_screenshot_match_plan($badPrices,$ambiguousSites,$rateSeason,$rateDoc)['suggested_sites'],'Unequal upgrade steps are ambiguous.');
 $badEvidence=$ambiguousRates;$badEvidence[3]['notes']='Prime waterfront rate';
