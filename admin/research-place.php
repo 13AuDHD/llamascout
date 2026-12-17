@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/research-scout-runs.php';
+require_once dirname(__DIR__) . '/app/research-scout-append.php';
 $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
 $db = db();
@@ -21,7 +22,15 @@ try {
     $history = llama_research_run_history($db,$placeId);
     $storageReady = true;
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-        $selectedId = is_string($_GET['run'] ?? null) ? $_GET['run'] : ($history[0]['run_id'] ?? '');
+        $selectedId = is_string($_GET['run'] ?? null) ? $_GET['run'] : '';
+        if ($selectedId==='') {
+            foreach ($history as $entry) {
+                if (!in_array($entry['status'],['completed','partial'],true)
+                    ||in_array($entry['model_id'],['ridb-rates','gpt-6-luna-rates'],true)) continue;
+                $selectedId=$entry['run_id'];break;
+            }
+            if ($selectedId==='') $selectedId=$history[0]['run_id']??'';
+        }
         if ($selectedId !== '') {
             $selectedRun = llama_research_run_get($db,$placeId,$selectedId);
             if (!$selectedRun) $error = 'Saved research run not found for this Place.';
@@ -125,10 +134,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['research_action']??'')==='unified_import') {
     $pending=$_SESSION['research_unified_nonce']??null;
     unset($_SESSION['research_unified_nonce']);
+    if ($storageReady&&is_array($pending)&&($pending['place']??0)===$placeId&&($pending['actor']??0)===(int)$adminUser['id']&&!empty($pending['prior_run'])) {
+        try {
+            $selectedRun=llama_research_run_get($db,$placeId,(string)$pending['prior_run']);
+            $result=$selectedRun['result']??null;
+        } catch (Throwable $e) { $error='Previous review unavailable. Reload before importing.'; }
+    }
     if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
         ||!is_array($pending)||!is_string($_POST['unified_nonce']??null)||!hash_equals($pending['token'],$_POST['unified_nonce'])
         ||$pending['place']!==$placeId||$pending['actor']!==(int)$adminUser['id']||$pending['expires']<time()
-        ||!$context||!$storageReady||!hash_equals($pending['hash'],llama_research_run_hash($context))) {
+        ||!$context||!$storageReady||(!empty($pending['prior_run'])&&!llama_research_appendable($selectedRun))
+        ||!hash_equals($pending['hash'],llama_research_run_hash($context))) {
         $error='The import form expired or changed. Reload before importing. No credits were used.';
     } else {
         try {
@@ -136,7 +152,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
             $mode=is_string($_POST['import_mode']??null)?$_POST['import_mode']:'';
             $sourceText=is_string($_POST['source_text']??null)?$_POST['source_text']:'';
             $sourceUrl=is_string($_POST['source_url']??null)?$_POST['source_url']:'';
-            $scan=llama_research_unified_run($db,$placeId,(int)$adminUser['id'],$context,$refresh,$mode,$sourceText,$sourceUrl,$_FILES['screenshots']??[]);
+            $scan=llama_research_unified_run($db,$placeId,(int)$adminUser['id'],$context,$refresh,$mode,$sourceText,$sourceUrl,$_FILES['screenshots']??[],(string)($pending['prior_run']??''));
             $_SESSION['research_results_feedback']=['place'=>$placeId,'run'=>$scan['run_id'],'actor'=>(int)$adminUser['id'],'notice'=>$scan['notice']];
             header('Location: /research-place.php?id='.$placeId.'&run='.$scan['run_id'].'#research-results',true,303);exit;
         } catch (Throwable $e) {
@@ -287,7 +303,8 @@ if ($selectedRun !== null && is_array($result)
 $unifiedNonce='';
 if ($context!==null && $storageReady && session_status()===PHP_SESSION_ACTIVE) {
     $unifiedNonce=bin2hex(random_bytes(32));
-    $_SESSION['research_unified_nonce']=['token'=>$unifiedNonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],'hash'=>llama_research_run_hash($context),'expires'=>time()+900];
+    $_SESSION['research_unified_nonce']=['token'=>$unifiedNonce,'place'=>$placeId,'actor'=>(int)$adminUser['id'],'hash'=>llama_research_run_hash($context),'expires'=>time()+900,
+        'prior_run'=>llama_research_appendable($selectedRun)?$selectedRun['run_id']:''];
 }
 $matchPlan=null;$setupPlan=null;$matchError='';
 if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_screenshot_draft'])) {
@@ -326,8 +343,8 @@ require __DIR__ . '/_header.php';
         <?php if ($storageReady && $unifiedNonce!==''): ?>
             <?php require_once dirname(__DIR__).'/app/research-scout-unified.php'; ?>
             <details class="research-action research-action-primary research-import" <?= !is_array($result)?'open':'' ?>>
-                <summary>Import missing information</summary>
-                <form method="post" enctype="multipart/form-data" action="/research-place.php?id=<?= $placeId ?>">
+                <summary><?= llama_research_appendable($selectedRun)?'Import more information':'Import missing information' ?></summary>
+                <form method="post" enctype="multipart/form-data" action="/research-place.php?id=<?= $placeId ?><?= llama_research_appendable($selectedRun)?'&amp;run='.rawurlencode($selectedRun['run_id']):'' ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="unified_nonce" value="<?= moderation_e($unifiedNonce) ?>">
                     <input type="hidden" name="research_action" value="unified_import">
@@ -345,7 +362,7 @@ require __DIR__ . '/_header.php';
                         <label><input type="radio" name="import_mode" value="web"><span><strong>AI + web</strong><small>Free scan + AI + ≤3 web calls · $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?> hold</small></span></label>
                     </fieldset>
                     <p class="research-secondary">Existing answers protected. Unused holds released.</p>
-                    <button type="submit" class="admin-button">Import missing information</button>
+                    <button type="submit" class="admin-button"><?= llama_research_appendable($selectedRun)?'Import more information':'Import missing information' ?></button>
                 </form>
             </details>
         <?php else: ?><p>Import unavailable. Reload the page and check saved research storage.</p><?php endif; ?>
@@ -359,6 +376,16 @@ require __DIR__ . '/_header.php';
         <?php if ($researchSaveError !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($researchSaveError) ?></div><?php endif; ?>
         <?php if ($saveWarning !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($saveWarning) ?></div><?php endif; ?>
         <?php if ($selectedRun !== null && $selectedRun['status'] === 'partial'): ?><p class="research-secondary">Partial results. Check saved usage before retrying an interrupted request.</p><?php endif; ?>
+        <?php if (!empty($result['append_parent'])): ?><p class="research-secondary">Combined review · <a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($result['append_parent']) ?>#research-results">Previous review</a></p><?php endif; ?>
+        <?php if (!empty($result['append_conflicts'])): ?>
+            <details class="research-disclosure"><summary>Conflicting answers (<?= count($result['append_conflicts']) ?>)</summary>
+                <p>Not auto-saved. Check the source before editing the report.</p>
+                <?php foreach ($result['append_conflicts'] as $conflict): ?>
+                    <p><?= moderation_e(($conflict['site_label']??($conflict['scope']==='all_sites'?'All Sites':'Place')).' · '.$conflict['label'].': '.$conflict['answer_label']) ?><br>
+                    <small><?= moderation_e($conflict['source_label'].': '.$conflict['evidence']) ?></small></p>
+                <?php endforeach; ?>
+            </details>
+        <?php endif; ?>
         <?php if (!empty($result['web_error'])): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($result['web_error']) ?></div><?php endif; ?>
         <?php if (!empty($result['campground_batch']) && $selectedRun !== null): ?>
             <p><a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($selectedRun['run_id']) ?>">Open campground progress &amp; results</a></p>
@@ -375,7 +402,7 @@ require __DIR__ . '/_header.php';
             require __DIR__.'/partials/research-rate-draft-results.php';
         endif; ?>
         <?php if ($selectedRun!==null && !empty($result['unified_import']) && !empty($result['rate_closure_evidence_run'])): ?>
-            <p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($result['rate_closure_evidence_run']) ?>#research-results">View free scan findings</a></p>
+            <?php if (empty($result['append_parent'])): ?><p><a href="/research-place.php?id=<?= $placeId ?>&amp;run=<?= rawurlencode($result['rate_closure_evidence_run']) ?>#research-results">View free scan findings</a></p><?php endif; ?>
         <?php endif; ?>
 
         <?php if ($selectedRun !== null && empty($result['campground_batch']) && empty($result['site_target'])
