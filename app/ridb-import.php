@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
 require_once __DIR__ . '/ridb-site-answers.php';
+require_once __DIR__ . '/ridb-place-amenities.php';
 require_once __DIR__ . '/ridb-site-identity.php';
 
 function llama_ridb_import_text(mixed $value): ?string {
@@ -738,9 +739,19 @@ function llama_ridb_import_site_features(
     return $features;
 }
 
+function llama_ridb_import_camp_defaults(PDO $db,int $placeId,array $facility): array
+{
+    $q=$db->prepare('SELECT type FROM places WHERE id=?');
+    $q->execute([$placeId]);
+    $developed=in_array($q->fetchColumn(),['developed-campground','campground'],true);
+    $html=(string)llama_ridb_record_value($facility,['FacilityDescription','facilityDescription'],'');
+    return ['developed'=>$developed,'defaults'=>llama_camp_site_defaults($html,$developed)];
+}
+
 function llama_ridb_import_site_payload(
     array $site,
-    array $attributes
+    array $attributes,
+    array $camp=[]
 ): array {
     [$latitude,$longitude] = llama_ridb_import_coordinate_pair(
         llama_ridb_record_value($site,['CampsiteLatitude','Latitude','latitude']),
@@ -755,6 +766,22 @@ function llama_ridb_import_site_payload(
 
     $parkingRaw = llama_ridb_import_first($mapped, 'parking_type');
     $rawType = trim((string)llama_ridb_record_value($site,['CampsiteType','CampsiteTypeDescription','campsiteType'],''));
+    if ($camp) {
+        if (!$camp['developed']) {
+            $attributes=array_values(array_filter($attributes,static function($a) {
+                if ((llama_ridb_normalization_match($a['AttributeName'])['canonical']??'')!=='fire_ring') return true;
+                return llama_ridb_exact_bool($a['AttributeValue'])===false
+                    || preg_match('/\b(?:metal|steel)\b/i',$a['AttributeName'].' '.$a['AttributeValue']);
+            }));
+        }
+        if (llama_camp_overnight_site($rawType,(string)($site['TypeOfUse']??$site['typeOfUse']??''))) {
+            foreach ($camp['defaults'] as $a) {
+                $canonical=llama_ridb_normalization_match($a['attribute_name'])['canonical']??'';
+                if ($canonical && !isset($mapped[$canonical])) $attributes[]=['AttributeName'=>$a['attribute_name'],'AttributeValue'=>$a['attribute_value']];
+            }
+        }
+        $mapped=llama_ridb_import_attribute_map($attributes);
+    }
     $hookups = llama_ridb_site_hookup_evidence($mapped,$rawType);
     $asBool = static fn(?string $v):?bool => $v===null?null:$v==='1';
     $electric=$asBool($hookups['electric']);
@@ -1214,6 +1241,7 @@ function llama_ridb_import_facility(
         // An incomplete or empty source list is not a Site closure.
         // Only explicit moderation may deactivate an existing Site.
 
+        $camp=llama_ridb_import_camp_defaults($mainDb,$placeId,$facility);
         $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
         llama_ridb_site_lock_place($mainDb, $placeId);
         $screen = llama_ridb_site_import_screen($mainDb,$placeId,$campsites,$facilityId);
@@ -1249,7 +1277,8 @@ function llama_ridb_import_facility(
 
             $payload = llama_ridb_import_site_payload(
                 $site,
-                $attributes
+                $attributes,
+                $camp
             );
 
             $campsiteId = llama_ridb_import_upsert_site(

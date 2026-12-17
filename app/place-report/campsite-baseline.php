@@ -263,7 +263,7 @@ function llama_place_report_campsite_utility_values(array $site): array
     return $values;
 }
 
-function llama_place_report_campsite_imported_form_values(array $site): array
+function llama_place_report_campsite_imported_form_values(array $site,bool $deriveFire=true): array
 {
     $values = llama_place_report_campsite_length_values($site);
 
@@ -438,14 +438,22 @@ function llama_place_report_campsite_imported_form_values(array $site): array
         $values[$key] = $fact['value'];
     }
 
+    if ($deriveFire && ($values['amenity_fire_ring']??null)==='1' && !isset($extracted['blocked']['campfire_allowed'])) {
+        $values['campfire_allowed']??='1';
+    }
     return $values;
 }
 
 
 /** Imported facts are a baseline only; direct Scout overrides take precedence. */
-function llama_place_report_campsite_answers(array $site, array $overrides = []): array
+function llama_place_report_campsite_answers(array $site, array $overrides = [],bool $deriveFire=true): array
 {
-    $answers = llama_place_report_campsite_imported_form_values($site);
+    $answers = llama_place_report_campsite_imported_form_values($site,false);
+    $ring=$overrides['amenity_fire_ring']??$answers['amenity_fire_ring']??null;
+    if ($deriveFire && (string)$ring==='1' && !isset($answers['campfire_allowed'])
+        && !isset(llama_ridb_site_feature_answers($site)['blocked']['campfire_allowed'])) {
+        $answers['campfire_allowed']='1';
+    }
     $number = trim((string) ($site['site_code'] ?? ''));
     if ($number !== '') { $answers['site_number'] = $number; }
     return array_replace($answers, $overrides);

@@ -26,3 +26,20 @@ $calendar = llama_rec_month('2027-04',[11=>['campsite_id'=>'11','availabilities'
     'quantities'=>[$a=>1]],12=>['campsite_id'=>'12','availabilities'=>[$a=>'Available'],'quantities'=>[$a=>0]]]);
 rec_expect($calendar===[11=>['2027-04-01'=>'Available','2027-04-02'=>'Not reservable']]);
 echo "Recreation inventory OK\n";
+
+$full=['name'=>'Peak Season','start'=>'2026-01-01','end'=>'2026-12-31'];
+$next=['name'=>'Peak Season','start'=>'2027-01-01','end'=>'2027-12-31'];
+rec_expect(llama_rec_annual([$full,$next],'2026-12-17'));
+rec_expect(!llama_rec_annual([$next],'2026-12-17'));
+rec_expect(!llama_rec_annual([$full,['name'=>'Closed']+$next],'2026-12-17'));
+rec_expect(!llama_rec_annual([['name'=>'Closed']+$full],'2026-12-17'));
+rec_expect(!llama_rec_annual([$full,['start'=>'2027-05-14','end'=>'2027-09-18']+$next],'2026-12-17'));
+rec_expect(!llama_rec_annual([$full,$full],'2026-12-17'));
+$amenities=llama_ridb_place_amenity_columns('It has vault toilets, drinking water, picnic tables, and fire rings.');
+rec_expect($amenities===['toilets'=>1,'toilet_type'=>'pit','potable_water'=>1,'picnic_table'=>1,'fire_ring'=>1]);
+rec_expect(!llama_camp_site_defaults('Most sites have a fire ring.',true));
+rec_expect(!llama_camp_site_defaults('Each site has a rock fire ring.',true));
+rec_expect(!llama_camp_site_defaults('Each site has a fire ring.',false));
+rec_expect(!llama_camp_site_defaults('Fires are allowed in fire rings.',true));
+rec_expect(llama_camp_site_defaults('Every campsite has a steel fire ring.',false)[0]['attribute_value']==='Yes');
+rec_expect(llama_camp_site_defaults('Each site has no fire ring.',true)[0]['attribute_value']==='No');

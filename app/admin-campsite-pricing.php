@@ -203,6 +203,7 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
         $topScore = -1;
         $bestRates = [];
         $bestPeriods = [];
+        $published=[];
         foreach ($document['rows'] as $row) {
             if (($row['unit'] ?? 'night') !== $unit) continue;
             $score = llama_pricing_match($row['match'] ?? [], $context);
@@ -221,6 +222,12 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
             ];
             $period = null;
             foreach ((array) ($row['seasons'] ?? []) as $candidate) {
+                if (!empty($season['is_recurring']) && ($season['start_mmdd']??'')==='01-01'
+                    && ($season['end_mmdd']??'')==='12-31' && str_starts_with((string)($row['id']??''),'rec-')
+                    && !isset($candidate['season_id']) && empty($candidate['recurring']) && $candidate['price']!==null
+                    && $candidate['name']===$season['name'] && $candidate['end']>=gmdate('Y-m-d')) {
+                    $published[substr($candidate['start'],0,4)]=$candidate['price'];
+                }
                 if ($seasonId > 0 && (int) ($candidate['season_id'] ?? 0) === $seasonId) {
                     $period = $candidate;
                     break;
@@ -260,6 +267,10 @@ function admin_cpr_resolve_season_rates(array $document, array $context, string 
         }
         $ratesBySeason[(string) $seasonId] = count($bestRates) === 1
             ? $bestRates[0] : ['weekday' => null, 'weekend' => null, 'holiday' => null];
+        if (!$bestRates && $published) {
+            ksort($published);
+            $ratesBySeason[(string)$seasonId]['published']=(object)$published;
+        }
         if (count($bestRates)===1 && $bestPeriods[0]!==null) $overridesBySeason[(string)$seasonId]=$bestPeriods[0];
     }
     return [$ratesBySeason, $rateConflict, $overridesBySeason];

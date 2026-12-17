@@ -526,6 +526,7 @@ require __DIR__ . '/_header.php';
 
                 <div class="cpr-rate-panel">
                     <h3 id="cpr-rates-title">Rates for selected Site</h3>
+                    <p id="cpr-published-rates" hidden></p>
                     <p id="cpr-rate-help">Set separate prices for weekday, weekend, and holiday stays in this season.</p>
                     <div class="cpr-rate-types">
                         <span>Site / Rate Type</span>

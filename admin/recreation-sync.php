@@ -29,6 +29,10 @@ try {
     if ($receipt!==null) {
         $message=sprintf('%d Sites matched, %d seasons and %d Site prices added. ',
             $receipt['matched'],$receipt['seasons'],$receipt['prices']);
+        if ($receipt['annual']) $message.='Jan 1 through Dec 31 repeats annually. ';
+        if (!$receipt['matched']) $message.='No matching Recreation.gov Site IDs. Check the facility link. ';
+        if (!empty($receipt['answers'])) $message.=$receipt['answers'].' missing amenity or Site fields filled. ';
+        if (!empty($receipt['answer_error'])) $message.='Could not save Site or amenity details. See Admin Error Log. ';
         if ($receipt['held']) $message.=$receipt['held'].' periods or groups held for review. ';
         if ($receipt['invalid']) $message.='Existing pricing needs review. ';
         $message.=isset($receipt['calendar']) ? $receipt['calendar'].' Sites with current-month calendar data.'

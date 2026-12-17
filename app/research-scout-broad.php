@@ -96,6 +96,7 @@ function llama_research_broad_context(PDO $db,array $base,bool $allowEmpty=false
     }
     if (!$allowEmpty && !$place && !$site['targets'] && !$coverage && !$basePricing) throw new InvalidArgumentException('No eligible missing Place or distinct Site answers to research.');
     return ['id'=>$id,'name'=>$base['name'],'locality'=>$base['locality'] ?? '',
+        'place_type'=>($models ? reset($models)['place_type']??'' : ($base['type']??'')),
         'site_count'=>count($models),'source'=>'','fields'=>$place+$site['fields'],'broad_mode'=>true,
         'place_fields'=>$place,'site_fields'=>$site['fields'],'targets'=>$site['targets'],
         'ridb_ids'=>$base['ridb_ids'] ?? [],'official_web_pages'=>$base['official_web_pages'] ?? [],
@@ -104,16 +105,10 @@ function llama_research_broad_context(PDO $db,array $base,bool $allowEmpty=false
 
 /** These patterns deliberately require explicit whole-campground wording.
  * Never generalize a listing for a single Site or a subset/loop. */
-function llama_research_universal_values(string $evidence): array
+function llama_research_universal_values(string $evidence,bool $developed=true): array
 {
     $text=trim(preg_replace('/\s+/u',' ',$evidence) ?? '');
-    $out=[];
-    if (preg_match('/^(?:each|every|all)\s+(?:camp\s*sites?|sites?)\s+(?:is|are|has|have|includes?|offers?)\s+(?:equipped with\s+)?([^.!?]+)[.!?]?$/iD',$text,$m)
-        && !preg_match('/\b(?:no|not|except|some|most|only|may|without|unless|loop|excluding)\b/i',$m[1])) {
-        foreach (['amenity_picnic_table'=>'picnic tables?','amenity_fire_ring'=>'(?:campfire|fire) rings?','tent_pad'=>'tent pads?'] as $key=>$pattern) {
-            if (preg_match('/\b'.$pattern.'\b/i',$m[1])) $out[$key]='1';
-        }
-    }
+    $out=llama_camp_site_equipment($text,$developed);
     if (preg_match('/^no (?:RV water connections or utility hookups|utility hookups|water,? electric(?:al)?(?:,? or| and) sewer hookups) (?:are|is) available[.!]?$/iD',$text)) {
         $out+=['site_hookups_available'=>'0','hookup_electric_service'=>'none','hookup_water'=>'0','hookup_sewer'=>'0'];
     }
@@ -145,14 +140,14 @@ function llama_research_broad_cached_rows(array $ctx): array
     $out=[];
     foreach ($ctx['cached_sources'] ?? [] as $source) {
         if (!preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/D',(string)($source['label'] ?? ''))) continue;
-        foreach (llama_ridb_place_amenity_rows((string)($source['text'] ?? '')) as $row) {
+        foreach (llama_ridb_place_amenity_rows((string)($source['text'] ?? ''),($ctx['place_type']??'developed-campground')==='developed-campground') as $row) {
             if (isset($ctx['place_fields'][$row['key']])) $out[]=$row+['target_id'=>0,'reference'=>'','source_url'=>''];
         }
         $sentences=preg_split('/(?<=[.!?])\s+|\n+/u',(string)($source['text'] ?? '')) ?: [];
         foreach ($sentences as $sentence) {
             $sentence=trim($sentence);
             if (strlen($sentence)>400 || strlen($sentence)<4) continue;
-            foreach (llama_research_universal_values($sentence) as $key=>$value) {
+            foreach (llama_research_universal_values($sentence,($ctx['place_type']??'developed-campground')==='developed-campground') as $key=>$value) {
                 if (!isset(llama_research_broad_universal_fields($ctx)[$key])) continue;
                 $out[]=['target_id'=>-1,'reference'=>'','key'=>$key,'value'=>$value,'evidence'=>$sentence,'source_url'=>''];
             }
@@ -344,7 +339,7 @@ function llama_research_broad_validate(array $ctx,array $decoded,array $urls): a
         $value=$item['value'];$evidence=trim($item['evidence']);$url=$item['source_url'];
         $cached=null;
         if ($id===-1) {
-            if (!$q || !$field || $item['reference']!=='' || (llama_research_universal_values($evidence)[$key] ?? null)!==$value
+            if (!$q || !$field || $item['reference']!=='' || (llama_research_universal_values($evidence,($ctx['place_type']??'developed-campground')==='developed-campground')[$key] ?? null)!==$value
                 || ($url!=='' && (!isset($sources[$url]) || !llama_research_pilot_web_url($url)))
                 || ($url==='' && !llama_research_broad_cached_source($ctx,$evidence))) {$reject('universal_evidence_or_scope');continue;}
             try {

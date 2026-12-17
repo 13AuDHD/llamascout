@@ -706,6 +706,7 @@ function llama_ridb_safe_sync_facility(
 
     // A cached mirror can be empty or partial. Absence is not a closure.
 
+    $camp=llama_ridb_import_camp_defaults($mainDb,$placeId,$facility);
     $loopFacility = llama_ridb_site_loop_storage_ready($mainDb) ? $facilityId : null;
     $mainDb->beginTransaction();
     try {
@@ -742,7 +743,8 @@ function llama_ridb_safe_sync_facility(
         $payload =
             llama_ridb_import_site_payload(
                 $site,
-                $attributes
+                $attributes,
+                $camp
             );
 
         $campsiteId =

@@ -18,7 +18,7 @@ function llama_rec_periods(string $facility, array $seasons): array
         $name = match (llama_pricing_token($type)) {
             'peak', 'peak season' => 'Peak Season',
             'off peak', 'offpeak', 'non peak', 'nonpeak', 'off peak season', 'non peak season' => 'Off-Peak Season',
-            'walk in', 'walkin', 'fcfs', 'first come first served', 'fcfs season' => 'FCFS Season',
+            'walk up', 'walk up season', 'walk in', 'walkin', 'fcfs', 'first come first served', 'fcfs season' => 'FCFS Season',
             'closed', 'closed season' => 'Closed',
             default => null,
         };
@@ -28,9 +28,76 @@ function llama_rec_periods(string $facility, array $seasons): array
     return array_values($periods);
 }
 
+// Only a uniform full-year operating schedule can repeat. Do not turn
+// a future opening, an exception, a closure or a gap into perpetual access.
+function llama_rec_annual(array $periods, string $today): bool
+{
+    $year = (int)substr($today,0,4);
+    $name = null;
+    foreach ($periods as $p) {
+        if ($p['end'] < $today) continue;
+        if (!$p['name'] || $p['name']==='Closed' || ($name && $name!==$p['name'])
+            || $p['start']!==$year.'-01-01' || $p['end']!==$year.'-12-31') return false;
+        $name=$p['name'];
+        ++$year;
+    }
+    return $name!==null;
+}
+
+// A previous import may have created separate full years with linked
+// prices. Retire only matching generated seasons. Keep the old IDs for
+// history and preserve every amount on its original absolute dates.
+function llama_rec_prepare_annual(PDO $db,int $place,int $actor,string $url,array $p,array &$existing,array &$doc): bool
+{
+    $legacy=[];
+    foreach ($existing as $old) {
+        if (!$old['is_active']) continue;
+        if ($old['name']!==$p['name'] || $old['start_mmdd']!=='01-01' || $old['end_mmdd']!=='12-31') return false;
+        if ($old['is_recurring']) return true;
+        if ($old['source_url']!==$url || $old['notes']!=='Recreation.gov: '.$p['type']
+            || $old['is_default'] || $old['sort_order'] || !empty($doc['invalid'])
+            || substr($old['starts_on'],0,4)!==substr($old['ends_on'],0,4)) return false;
+        $legacy[$old['id']]=$old;
+    }
+    if (!$legacy) return true;
+    foreach (['place_season_site_status','place_season_answers'] as $table) {
+        $check=$db->prepare("SELECT 1 FROM $table WHERE place_id=? AND season_id IN (".implode(',',array_map('intval',array_keys($legacy))).") LIMIT 1");
+        $check->execute([$place]);
+        if ($check->fetchColumn()) return false;
+    }
+    $copy=$doc;
+    foreach ($copy['rows'] as &$row) {
+        foreach ($row['seasons'] as &$rate) {
+            $old=$legacy[$rate['season_id']??0]??null;
+            if (!$old) continue;
+            if (!str_starts_with($row['id'],'rec-') || $row['source_url']!==$url
+                || $row['price']!==null || $row['weekend_price']!==null || $row['holiday_price']!==null
+                || $row['holiday_prices'] || $row['needs_review']) return false;
+            unset($rate['season_id']);
+            $rate+=['name'=>$old['name'],'start'=>$old['starts_on'],'end'=>$old['ends_on'],'recurring'=>false];
+        }
+        unset($rate);
+    }
+    unset($row);
+    // Other rules may have their own season references. Leave those alone.
+    if (preg_match('/"season_id":(?:'.implode('|',array_keys($legacy)).')(?![0-9])/',json_encode($copy,JSON_THROW_ON_ERROR))) return false;
+    if ($copy!==$doc) {
+        try { $copy=llama_pricing_validate($copy); }
+        catch (InvalidArgumentException) { return false; }
+        $json=json_encode($copy,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+        if (strlen($json)>60000) return false;
+        $db->prepare('UPDATE place_rules SET rate_cards_json=? WHERE place_id=?')->execute([$json,$place]);
+        $doc=llama_pricing_document($db,['id'=>$place]);
+        if ($doc!==$copy) throw new RuntimeException('Could not preserve original rate dates');
+    }
+    foreach ($legacy as $old) llama_season_save($db,$place,$actor,['is_active'=>0]+$old);
+    $existing=llama_seasons_for_place($db,$place,true);
+    return true;
+}
+
 // Existing broad rates can apply to a Site even without an explicit ID.
 // Never silently supersede one, or layer another price onto the same dates.
-function llama_rec_protected(array $doc, int $id, int $season, string $unit): bool
+function llama_rec_protected(array $doc, int $id, int $season, string $unit, array $period): bool
 {
     foreach ($doc['rows'] as $row) {
         if ($row['unit'] !== $unit) continue;
@@ -39,7 +106,9 @@ function llama_rec_protected(array $doc, int $id, int $season, string $unit): bo
         if ($row['price'] !== null || $row['weekend_price'] !== null || $row['holiday_price'] !== null
             || !empty($row['holiday_prices']) || !empty($row['occupancy_tiers']) || $row['needs_review']) return true;
         foreach ($row['seasons'] as $p) {
-            if (!isset($p['season_id']) || $p['season_id'] === $season) return true;
+            if (isset($p['season_id'])) {
+                if ($p['season_id'] === $season) return true;
+            } elseif (!empty($p['recurring']) || ($p['start'] <= $period['end'] && $p['end'] >= $period['start'])) return true;
         }
     }
     return false;
@@ -72,15 +141,18 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
         $url = 'https://www.recreation.gov/camping/campgrounds/'.$facility;
         $groups = [];
         $added = $prices = $held = 0;
-        foreach ($data['periods'] as $i=>$p) {
-            if ($p['end'] < $today) continue;
+        $current=array_values(array_filter($data['periods'],static fn($p)=>$p['end'] >= $today));
+        $annual=$local && count($facilities)===1 && llama_rec_annual($current,$today)
+            && llama_rec_prepare_annual($db,$place,$actor,$url,$current[0],$existing,$doc);
+        foreach ($current as $i=>$p) {
             if (!$local || !$p['name']) { ++$held; continue; }
             try {
-                $candidate = llama_season_definition(['name'=>$p['name'],'is_recurring'=>0,
+                $candidate = llama_season_definition(['name'=>$p['name'],'is_recurring'=>(int)$annual,
+                    'start_mmdd'=>'01-01','end_mmdd'=>'12-31',
                     'starts_on'=>$p['start'],'ends_on'=>$p['end'],'is_active'=>1,'source_url'=>$url,
                     'notes'=>'Recreation.gov: '.$p['type']]);
             } catch (InvalidArgumentException) { ++$held; continue; }
-            foreach ($data['periods'] as $j=>$other) {
+            foreach ($current as $j=>$other) {
                 if ($j!==$i && $other['start'] <= $p['end'] && $other['end'] >= $p['start']) {
                     ++$held;
                     continue 2;
@@ -88,9 +160,9 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
             }
             $season = 0;
             foreach ($existing as $old) {
-                if (!llama_seasons_overlap($old,$candidate)) continue;
-                if ($old['is_active'] && !$old['is_recurring'] && $old['starts_on']===$p['start']
-                    && $old['ends_on']===$p['end'] && $old['name']===$p['name']) {
+                if (!$old['is_active'] || !llama_seasons_overlap($old,$candidate)) continue;
+                if ($old['name']===$p['name'] && ($annual ? $old['is_recurring']
+                    : (!$old['is_recurring'] && $old['starts_on']===$p['start'] && $old['ends_on']===$p['end']))) {
                     $season = (int)$old['id'];
                 } else { ++$held; continue 2; }
             }
@@ -98,6 +170,7 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
                 // One provider's operating dates cannot close a combined Place.
                 if (count($facilities)>1 || $added>=60) { ++$held; continue; }
                 $season = llama_season_save($db,$place,$actor,$candidate);
+                $existing[]=array_replace($candidate,['id'=>$season]);
                 ++$added;
             }
             if ($p['name']==='Closed' || !empty($doc['invalid'])) continue;
@@ -111,8 +184,11 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
                 $price = array_key_first($amounts)/100;
                 $status = $doc['profile']['fee_status'] ?? null;
                 if ($unit==='night' && (($status==='free' && $price>0) || ($status==='paid' && $price==0))) continue;
-                if (llama_rec_protected($doc,$id,$season,$unit)) continue;
-                $groups[$unit][$id][] = ['season_id'=>$season,'price'=>$price];
+                if (llama_rec_protected($doc,$id,$season,$unit,$p)) continue;
+                // The operating calendar repeats. A future price still requires a dated quote.
+                $groups[$unit][$id][] = $annual
+                    ? ['name'=>$p['name'],'start'=>$p['start'],'end'=>$p['end'],'recurring'=>false,'price'=>$price]
+                    : ['season_id'=>$season,'price'=>$price];
             }
         }
         // Group identical complete schedules, never infer a price from a Site type.
@@ -128,16 +204,25 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
         $count = 0;
         foreach ($rows as $group) {
             $ids = $group['ids'];
-            if ($count>=60 || count($ids)>1000 || count($group['seasons'])>30) { ++$held; continue; }
+            if (count($doc['rows'])>=500 || $count>=60 || count($ids)>1000 || count($group['seasons'])>30) { ++$held; continue; }
             $doc['rows'][] = ['id'=>'rec-'.bin2hex(random_bytes(12)), 'name'=>'Recreation.gov '.$group['unit'].' rate',
                 'match'=>['site_ids'=>$ids,'site_selection'=>true], 'unit'=>$group['unit'],
                 'seasons'=>$group['seasons'],'source_url'=>$url,'verified_on'=>$today];
             ++$count;
             $prices += count($ids)*count($group['seasons']);
         }
-        if ($count) admin_cpr_insert_research_document($db,$place,$doc,$count);
+        if ($count) {
+            try { admin_cpr_insert_research_document($db,$place,$doc,$count); }
+            catch (InvalidArgumentException $e) {
+                // Validation happens before the write. Preserve valid operating dates even if
+                // the combined rate card exceeds storage/validation limits.
+                $held+=$count;
+                $prices=0;
+                if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'recreation.pricing');
+            }
+        }
         $db->commit();
-        return ['matched'=>count($local),'seasons'=>$added,'prices'=>$prices,'held'=>$held,'invalid'=>!empty($doc['invalid'])];
+        return ['annual'=>$annual,'matched'=>count($local),'seasons'=>$added,'prices'=>$prices,'held'=>$held,'invalid'=>!empty($doc['invalid'])];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;
