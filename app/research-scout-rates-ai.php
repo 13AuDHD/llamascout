@@ -729,6 +729,44 @@ function llama_research_screenshot_suggest_utility_pair(array $groups): ?array
     return $aa<$bb?$keys:array_reverse($keys);
 }
 
+/** Read a single, unambiguous stored rate for the selected Site and season.
+ * A protection flag alone is not proof of a rate: complex, overlapping, or
+ * incomplete pricing is reported as protected without claiming an amount. */
+function llama_research_screenshot_stored_rate(array $doc,array $site,int $seasonId,string $unit): ?array
+{
+    if (!empty($doc['invalid'])||($doc['profile']['mode']??'')!=='detailed') return null;
+    $found=[];
+    foreach ($doc['rows'] as $row) {
+        if (!llama_research_selected_rate_conflict(['rows'=>[$row]],$site,$seasonId,$unit)) continue;
+        if (llama_pricing_match($row['match'],llama_pricing_site_context($site))<0
+            ||!empty($row['needs_review'])||!empty($row['occupancy_tiers'])||!empty($row['holiday_prices'])) return null;
+        $periods=array_values(array_filter($row['seasons'],static fn($p)=>!isset($p['season_id'])||(int)$p['season_id']===$seasonId));
+        if (count($periods)>1||($periods&&!isset($periods[0]['season_id']))) return null;
+        $p=$periods[0]??[];
+        if (!empty($p['holiday_prices'])||!empty($p['occupancy_tiers'])) return null;
+        $rate=[];
+        foreach (['price','weekend_price','holiday_price'] as $field) {
+            // Canonical pricing uses seasonal base as the fallback, not the
+            // row's old weekend/holiday prices, when the season has a base.
+            $value=$p[$field]??(($p['price']??null)===null?($row[$field]??null):null);
+            $rate[$field]=$value===null?null:llama_pricing_amount($value);
+        }
+        if ($rate['price']===null) return null;
+        $found[]=$rate;
+    }
+    return count($found)===1?$found[0]:null;
+}
+
+function llama_research_screenshot_stored_agrees(?array $stored,array $draft): bool
+{
+    if ($stored===null||($draft['weekday_total']??null)===null) return false;
+    foreach (['weekday_total'=>'price','weekend_total'=>'weekend_price','holiday_total'=>'holiday_price'] as $source=>$field) {
+        if (($draft[$source]??null)===null) continue;
+        if ($stored[$field]===null||round((float)$stored[$field]*100)!==round((float)$draft[$source]*100)) return false;
+    }
+    return true;
+}
+
 /** Infer a suggested one-to-one assignment from distinct price tiers and
  * imported Site features. Only complete two-tier or four-tier patterns
  * in the same published category/date window qualify. Never mark a
@@ -765,14 +803,14 @@ function llama_research_screenshot_group_suggestions(array $rows,array $plans): 
             $groups=null;$sameIds=null;$prices=[];
             foreach ($windowRows as $i=>$row) {
                 $plan=$plans[$i];
-                if (!$plan['saveable']||$plan['matched']||$plan['overlap']||$plan['existing']
+                if (!$plan['pattern_eligible']||$plan['matched']||$plan['overlap']
                     ||($row['capacity']??'unspecified')!=='unspecified'||($plan['capacity_source']??'')!=='unresolved'
                     ||($row['_water']??null)!==null||($row['_sewer']??null)!==null
-                    ||$plan['qualifier_indices']||count($plan['groups'])!==$n
+                    ||$plan['qualifier_indices']||count($plan['candidate_groups'])!==$n
                     ||preg_match('/\b(?:prime|premium|waterfront|lakefront|riverfront|occupancy|discount|extra vehicle|accessible)\b/i',
                         ($row['evidence']??'').' '.($row['notes']??''))) continue 2;
-                if ($groups===null) {$groups=$plan['groups'];$sameIds=$plan['eligible_uncertain'];}
-                elseif ($groups!==$plan['groups']||$sameIds!==$plan['eligible_uncertain']) continue 2;
+                if ($groups===null) {$groups=$plan['candidate_groups'];$sameIds=$plan['uncertain'];}
+                elseif ($groups!==$plan['candidate_groups']||$sameIds!==$plan['uncertain']) continue 2;
                 $prices[$i]=(int)round((float)$row['weekday_total']*100);
             }
             if (count(array_unique($prices))!==$n||min($prices)<=0) continue;
@@ -819,10 +857,20 @@ function llama_research_screenshot_group_suggestions(array $rows,array $plans): 
                 for ($j=1;$j<$n;$j++) if ($cents[$j]<=$cents[$j-1]) continue 3;
                 if ($n===4&&$cents[1]-$cents[0]!==$cents[3]-$cents[2]) continue 2;
             }
+            // An existing price is useful evidence only when it agrees with
+            // the proposed tier. Never infer around an incompatible or unclear
+            // protected price, and never offer a protected Site for writing.
+            foreach ($indices as $j=>$i) {
+                $group=$groups[$ordered[$j]];
+                foreach (array_intersect($group['site_ids'],$plans[$i]['existing']) as $id) {
+                    if (!llama_research_screenshot_stored_agrees($plans[$i]['stored'][$id]??null,$windowRows[$i])) continue 3;
+                }
+            }
             foreach ($indices as $j=>$i) {
                 $key=$ordered[$j];
                 $group=$groups[$key];
-                $suggestions[$i]=['group'=>$key,'site_ids'=>$group['site_ids'],'summary'=>$group,
+                $suggestions[$i]=['group'=>$key,'site_ids'=>array_values(array_diff($group['site_ids'],$plans[$i]['existing'])),
+                    'all_site_ids'=>$group['site_ids'],'summary'=>$group,
                     'reason'=>$reason.($group['water']===null?' Water hookup not reported.':'')];
             }
         }
@@ -932,7 +980,7 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
             &&($x['end']<$y['start']||$y['end']<$x['start'])) continue;
         $plans[$a]['overlap'][]=$id;$plans[$b]['overlap'][]=$id;
     }
-    $covered=[];$ready=[];
+    $covered=[];$ready=[];$storedCache=[];
     foreach ($plans as $i=>&$plan) {
         $plan['overlap']=array_values(array_unique($plan['overlap']));
         $plan['ready']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
@@ -945,6 +993,17 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         // values are distinct, and the quoted utility condition takes priority.
         $candidateIds=array_values(array_unique(array_merge($plan['matched'],$plan['uncertain'])));
         $facts=llama_research_screenshot_candidate_groups($inventory,$candidateIds);
+        $plan['candidate_groups']=$facts;
+        $plan['stored']=[];$plan['saved_ids']=[];
+        foreach ($plan['existing'] as $id) {
+            $cacheKey=$plan['unit'].':'.$plan['season_ids'][0].':'.$id;
+            if (!array_key_exists($cacheKey,$storedCache)) {
+                $storedCache[$cacheKey]=llama_research_screenshot_stored_rate($doc,$inventory[$id],$plan['season_ids'][0],$plan['unit']);
+            }
+            $plan['stored'][$id]=$storedCache[$cacheKey];
+            if (in_array($id,$plan['matched'],true)&&llama_research_screenshot_stored_agrees($plan['stored'][$id],$work[$i])) $plan['saved_ids'][]=$id;
+        }
+        $plan['display_existing']=$plan['existing'];
         $summary=[];
         foreach (['capacity','electric','water','sewer','amps'] as $field) {
             // PHP's regular comparison equates null and false; preserve unknown.
@@ -958,9 +1017,10 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         foreach (['_water'=>'water','_sewer'=>'sewer'] as $field=>$utility) if (($row[$field]??null)!==null) $summary[$utility]=$row[$field];
         if (in_array($plan['capacity'],['single','double','group'],true)) $summary['capacity']=ucfirst($plan['capacity']);
         $plan['summary']=$summary;
-        $plan['saveable']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
-            &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']===''
-            &&($plan['eligible_matched']||$plan['eligible_uncertain']);
+        $plan['pattern_eligible']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
+            &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']==='';
+        $plan['saveable']=$plan['pattern_eligible']&&($plan['eligible_matched']||$plan['eligible_uncertain']);
+        $plan['fully_saved']=$candidateIds&&count($plan['saved_ids'])===count($candidateIds);
         // Uncertain candidates and already-priced Sites do not prevent
         // publishing the remaining definite matches. Overlap still does.
         $plan['ready']=$plan['saveable']&&$plan['eligible_matched']&&!$plan['overlap'];
@@ -977,9 +1037,30 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
     unset($plan);
     $suggestedSites=[];
     foreach (llama_research_screenshot_group_suggestions($uniqueRows,$plans) as $index=>$suggestion) {
-        $plans[$index]['suggestion']=$suggestion;
-        foreach ($suggestion['site_ids'] as $id) $suggestedSites[$id]=true;
+        $plan=&$plans[$index];
+        $plan['inferred_group']=$suggestion['summary'];
+        $plan['display_existing']=array_values(array_intersect($suggestion['all_site_ids'],$plan['existing']));
+        $plan['saved_ids']=$plan['display_existing'];
+        if ($suggestion['site_ids']) {
+            $plan['suggestion']=$suggestion;
+            foreach ($suggestion['site_ids'] as $id) $suggestedSites[$id]=true;
+        } else {
+            $plan['fully_saved']=true;
+            $plan['saveable']=false;
+            $plan['reason']='';
+        }
+        unset($plan);
     }
+    $savedSites=[];$protectedSites=[];
+    foreach ($plans as &$plan) {
+        // Only count still-eligible candidates in Review, not protected ones.
+        $plan['review_ids']=($plan['fully_saved']??false)?[]:($plan['suggestion']['site_ids']??
+            array_values(array_diff(array_unique(array_merge($plan['uncertain'],$plan['overlap'])),$plan['existing'])));
+        foreach ($plan['saved_ids']??[] as $id) $savedSites[$id]=true;
+        foreach ($plan['existing'] as $id) $protectedSites[$id]=true;
+        unset($plan['candidate_groups'],$plan['pattern_eligible']);
+    }
+    unset($plan);
     $labels=[];
     foreach ($inventory as $id=>$site) {
         $number=trim((string)($site['site_code']??''));
@@ -989,6 +1070,7 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
     }
     return ['rows'=>$plans,'labels'=>$labels,'ready_rows'=>$ready,'unmatched'=>array_values(array_diff(array_keys($inventory),array_keys($covered))),
         'suggested_sites'=>array_values(array_diff(array_keys($suggestedSites),array_keys($covered))),
+        'saved_sites'=>array_keys($savedSites),'protected_sites'=>array_values(array_diff(array_keys($protectedSites),array_keys($savedSites))),
         'inventory_count'=>count($inventory),'invalid_pricing'=>!empty($doc['invalid'])||($doc['profile']['mode']??'')!=='detailed'];
 }
 
