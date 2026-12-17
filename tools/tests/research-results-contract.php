@@ -320,3 +320,69 @@ $matches=llama_research_screenshot_match_plan($full['rate_screenshot_draft'],$ra
 $assert(count($setup['rules'])===2 && count($setup['seasons'])===1,'Supplemental weekend and holiday rules appear with the original season.');
 $assert($matches['rows'][0]['matched']===$ratePlan['rows'][0]['matched'] && $matches['rows'][1]['matched']===$ratePlan['rows'][1]['matched'],
     'Adding rules does not disturb the original rate matches.');
+
+/** Aunts Creek live-shaped fixture: 48 candidates, four published prices,
+ * no price labels beyond Standard Electric, and four observed Site groups. */
+$ambiguousRates=[];
+foreach (['23.00','25.00','36.00','38.00'] as $amount) $ambiguousRates[]=array_replace($baseRate,[
+    'weekday_total'=>$amount,'evidence'=>'Standard Electric $'.$amount]);
+$ambiguousSites=[];
+$id=1;
+foreach ([['single','30a',null,26],['single','50a',true,18],['double','30a',null,3],['double','50a',true,1]] as [$size,$amps,$water,$count]) {
+    for ($i=0;$i<$count;$i++) {
+        $ambiguousSites[]=['id'=>$id,'site_code'=>(string)$id,'raw_site_type'=>'STANDARD ELECTRIC','pricing_category'=>$size,
+            'electric_hookup'=>true,'water_hookup'=>$water,'electric_service'=>$amps];
+        $id++;
+    }
+}
+$suggestPlan=llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$rateDoc);
+$expected=[26,18,3,1];
+$assigned=[];$choices=[];
+foreach ($expected as $i=>$count) {
+    $m=$suggestPlan['rows'][$i];
+    $s=$m['suggestion']??null;
+    $assert($s!==null&&count($s['site_ids'])===$count,'Ambiguous priced group must suggest the right number of Sites for rate '.$i);
+    $assert($s['summary']['capacity']===($i<2?'Single':'Double')&&$s['summary']['water']===($i%2===0?null:true),
+        'Suggestion displays real capacity and preserves missing water; no factual No is inferred.');
+    $assert(!$m['ready']&&!$m['matched']&&isset($m['groups'][$s['group']]),'Suggestions require explicit review and use existing eligible groups.');
+    $assigned=array_merge($assigned,$s['site_ids']);
+    $choices[$i]=['groups'=>[$s['group']],'weekday'=>$ambiguousRates[$i]['weekday_total'],'weekend'=>'','holiday'=>''];
+}
+$assert(count(array_unique($assigned))===48&&count($suggestPlan['suggested_sites'])===48&&count($suggestPlan['unmatched'])===48
+    &&!$suggestPlan['ready_rows'],'Suggested groups cover all 48 without treating them as confirmed.');
+$batch=llama_research_screenshot_rate_batch($rateDoc,$ambiguousRates,$suggestPlan,[0,1,2,3],$choices,str_repeat('c',32));
+$assert($batch['added_rows']===4&&array_map(static fn($r)=>count($r['site_ids']),$batch['applied'])===$expected,
+    'Explicit approval uses the existing protected group save path, one pricing row per group.');
+$assert($ambiguousSites[0]['water_hookup']===null,'Suggestion does not change Site amenities.');
+$assert(!llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,$rateSeason,$batch['document'])['suggested_sites'],'Published prices remain protected on refresh.');
+$renderSuggested=static function() use ($ambiguousRates,$suggestPlan,$rateSeason,$rateDoc,$placeId):string {
+    $saved=['result'=>['rate_screenshot_draft'=>$ambiguousRates,'estimated_microusd'=>0]];
+    $matchPlan=$suggestPlan;$matchPlan['version']=str_repeat('a',64);
+    $setupPlan=llama_research_screenshot_setup_plan($ambiguousRates,$rateSeason,$rateDoc);
+    $setupPlan['version']=str_repeat('b',64);
+    $matchError='';$rateReviewAction='/research-place.php?id='.$placeId.'&run='.str_repeat('a',32);
+    $label=static fn(string $v):string=>ucfirst(str_replace('_',' ',$v));
+    ob_start();require dirname(__DIR__,2).'/admin/partials/research-rate-draft-results.php';
+    return ob_get_clean();
+};
+$suggestHtml=$renderSuggested();
+$assert(substr_count($suggestHtml,'checked data-research-suggested-group')===4&&str_contains($suggestHtml,'48 suggested Sites'),'Suggested groups preselected visibly.');
+$assert(!preg_match('/checked[^>]*data-research-rate-selected/',$suggestHtml),'Suggested rates are not pre-approved for publication.');
+$assert(str_contains($suggestHtml,'Water hookup not reported.')&&str_contains($suggestHtml,'is-water is-unknown'),'Unknown water information remains visible.');
+$badPrices=$ambiguousRates;$badPrices[3]['weekday_total']='39.00';
+$assert(!llama_research_screenshot_match_plan($badPrices,$ambiguousSites,$rateSeason,$rateDoc)['suggested_sites'],'Unequal upgrade steps are ambiguous.');
+$badEvidence=$ambiguousRates;$badEvidence[3]['notes']='Prime waterfront rate';
+$assert(!llama_research_screenshot_match_plan($badEvidence,$ambiguousSites,$rateSeason,$rateDoc)['suggested_sites'],'Prime site evidence cannot be replaced by a hookup suggestion.');
+$badSites=$ambiguousSites;$badSites[0]['electric_service']='20a';
+$assert(!llama_research_screenshot_match_plan($ambiguousRates,$badSites,$rateSeason,$rateDoc)['suggested_sites'],'Extra utility group requires review.');
+$badSites=$ambiguousSites;
+foreach ($badSites as &$ambiguousSite) if ($ambiguousSite['water_hookup']===null) $ambiguousSite['electric_service']='50a';
+unset($ambiguousSite);
+$assert(!llama_research_screenshot_match_plan($ambiguousRates,$badSites,$rateSeason,$rateDoc)['suggested_sites'],'Unknown water without independent hookup difference must not be inferred.');
+$badRates=$ambiguousRates;$badRates[]=array_replace($baseRate,['weekday_total'=>'42.00','start'=>'2027-05-02']);
+$assert(!llama_research_screenshot_match_plan($badRates,$ambiguousSites,$rateSeason,$rateDoc)['suggested_sites'],'Overlapping price windows require review.');
+$assert(!llama_research_screenshot_match_plan($ambiguousRates,$ambiguousSites,[],$rateDoc)['suggested_sites'],'No eligible season, no publishable group suggestion.');
+$twoRows=array_slice($ambiguousRates,0,2);
+$twoSites=array_slice($ambiguousSites,0,44);
+$assert(count(llama_research_screenshot_match_plan($twoRows,$twoSites,$rateSeason,$rateDoc)['suggested_sites'])===44,'Two unclassified prices and two utility groups can be suggested.');
+echo "PASS: feature-based group suggestions, explicit approval, unknown hookups, and ambiguous-price protections.\n";
