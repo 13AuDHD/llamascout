@@ -2345,7 +2345,10 @@ $check('Screenshot drafts match existing listed Site capacity and provider categ
     $assert($plan['rows'][0]['season_ids']===[27] && $plan['rows'][3]['ready'],'Exact existing dated season');
     $dup=$rows;$dup[]=$base;
     $duplicate=llama_research_screenshot_match_plan($dup,$sites,$seasons,$doc);
-    $assert($duplicate['rows'][0]['overlap']===[1,12] && !$duplicate['rows'][5]['ready'],'Overlapping drafts cannot both be treated as ready');
+    $assert(!$duplicate['rows'][0]['overlap']&&$duplicate['rows'][0]['ready']&&$duplicate['rows'][5]['duplicate_of']===0&&!$duplicate['rows'][5]['saveable'],'Identical rate evidence is held as a duplicate');
+    $dup[5]['weekday_total']='43.00';
+    $different=llama_research_screenshot_match_plan($dup,$sites,$seasons,$doc);
+    $assert($different['rows'][0]['overlap']===[1,12]&&!$different['rows'][5]['ready'],'Different overlapping prices still require review');
     $other=array_replace($base,['start'=>'2028-01-01','end'=>'2028-12-31']);
     $separate=llama_research_screenshot_match_plan([$base,$other],$sites,$seasons,$doc);
     $assert(!$separate['rows'][0]['overlap']&&!$separate['rows'][1]['season_ids']&&!$separate['rows'][1]['ready'],'Separate year not a conflict and no inferred recurring season');
@@ -2355,6 +2358,60 @@ $check('Screenshot drafts match existing listed Site capacity and provider categ
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
     $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
     $assert(str_contains($page,'llama_research_screenshot_match_preview(')&&str_contains($page,'Sites without a definite rate match'),'Saved drafts show current inventory review');
+});
+
+$check('Screenshot rate review groups conflicting electric prices, deduplicates RV rates and preserves day-use pricing', static function () use ($assert):void {
+    require_once dirname(__DIR__).'/app/research-scout-rates-ai.php';
+    $base=['kind'=>'rate','target'=>'Standard Electric','capacity'=>'unspecified','capacity_source'=>'unresolved',
+        'season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-05-01','end'=>'2027-09-14','unit'=>'night',
+        'weekday_total'=>'23.00','weekend_total'=>null,'holiday_total'=>null,'evidence'=>'Published rate'];
+    $rows=[$base,array_replace($base,['weekday_total'=>'25.00']),array_replace($base,['weekday_total'=>'36.00']),
+        array_replace($base,['weekday_total'=>'38.00']),array_replace($base,['target'=>'Standard Nonelectric','weekday_total'=>'16.00','capacity'=>'single']),
+        array_replace($base,['target'=>'RV Electric','weekday_total'=>'25.00']),
+        array_replace($base,['target'=>'Group Shelter Electric','weekday_total'=>'50.00','capacity'=>'group'])];
+    $rows[]=$rows[5];
+    $site=static fn(int $id,string $raw,string $cap,?bool $water,string $electric):array=>[
+        'id'=>$id,'raw_site_type'=>$raw,'pricing_category'=>$cap,'water_hookup'=>$water,'electric_service'=>$electric,'is_active'=>1];
+    $sites=[$site(1,'STANDARD ELECTRIC','single',false,'30a'),$site(2,'STANDARD ELECTRIC','single',true,'50a'),
+        $site(3,'STANDARD ELECTRIC','double',false,'30a'),$site(4,'STANDARD ELECTRIC','double',true,'50a'),
+        $site(5,'STANDARD NONELECTRIC','single',false,'none'),$site(6,'RV ELECTRIC','single',true,'50a'),
+        $site(7,'GROUP SHELTER ELECTRIC','group',null,'20a'),$site(8,'STANDARD ELECTRIC','single',null,'30a'),
+        $site(9,'STANDARD ELECTRIC','single',false,'30a'),$site(10,'STANDARD ELECTRIC','single',false,'30a')];
+    $seasons=[['id'=>27,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-01','ends_on'=>'2027-09-14']];
+    $doc=llama_pricing_empty();
+    $doc['rows']=[['id'=>'existing','match'=>['site_ids'=>[9]],'unit'=>'night','price'=>24]];
+    $doc=llama_pricing_validate($doc);
+    $plan=llama_research_screenshot_match_plan($rows,$sites,$seasons,$doc);
+    $assert(!$plan['rows'][0]['matched']&&count($plan['rows'][0]['groups'])===5,'Four competing prices require explicit group assignments; unknown water is separate');
+    $assert($plan['rows'][0]['existing']===[9]&&$plan['rows'][0]['ready']===false,'Protected price is excluded from group assignments');
+    $assert($plan['rows'][5]['eligible_matched']===[6]&&$plan['rows'][7]['duplicate_of']===5&&!$plan['rows'][7]['saveable'],'Duplicate RV price does not block lone rate');
+    $assert($plan['rows'][6]['unit']==='day'&&$plan['rows'][6]['eligible_matched']===[7],'Shelter matches only daily inventory');
+    $choices=[];
+    foreach (range(0,6) as $i) {
+        $choices[$i]=['weekday'=>$rows[$i]['weekday_total'],'weekend'=>'','holiday'=>''];
+        if ($i<4) {
+            foreach ($plan['rows'][$i]['groups'] as $key=>$group) {
+                $assert(!in_array(9,$group['site_ids'],true),'Protected Site never in a selectable group');
+                if (in_array($i+1,$group['site_ids'],true)) $choices[$i]['groups']=[$key];
+            }
+        } else $choices[$i]['matched']='1';
+    }
+    $run=str_repeat('b',32);
+    $batch=llama_research_screenshot_rate_batch($doc,$rows,$plan,range(0,6),$choices,$run);
+    $after=$batch['document'];$after['_season_id']=27;
+    foreach ([23.0,25.0,36.0,38.0,16.0,25.0,50.0] as $i=>$amount) {
+        $unit=$i===6?'day':'night';
+        $assert(llama_pricing_for_site($after,$sites[$i],'2027-06-01',$unit)['amount']===$amount,'Reviewed group amount through canonical resolver');
+    }
+    $assert(llama_pricing_for_site($after,$sites[9],'2027-06-01')['amount']===23.0,'All Sites in approved group saved');
+    $assert(llama_pricing_for_site($after,$sites[6],'2027-06-01','night')['amount']===null,'Shelter never gets an overnight price');
+    $assert(llama_pricing_for_site($after,$sites[8],'2027-06-01')['amount']===24.0,'Existing Site price unchanged');
+    $overlap=$choices;$overlap[1]['groups']=$choices[0]['groups'];
+    $tampered=$choices;$tampered[0]['groups']=['nonexistent'];
+    foreach ([ [[0,1],$overlap], [[0],$tampered], [[7],$choices] ] as [$selected,$input]) {
+        $rejected=false;try {llama_research_screenshot_rate_batch($doc,$rows,$plan,$selected,$input,$run);} catch(InvalidArgumentException) {$rejected=true;}
+        $assert($rejected,'Reject overlapping, invalid or duplicate group assignments');
+    }
 });
 
 $check('Screenshot batch publishes only approved Site-season rates and preserves existing pricing', static function () use ($assert):void {
