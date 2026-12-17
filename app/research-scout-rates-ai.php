@@ -1176,6 +1176,21 @@ function llama_research_screenshot_rate_batch(array $doc,array $rows,array $plan
     return ['document'=>llama_pricing_validate($doc),'added_rows'=>count($groups),'applied'=>$applied];
 }
 
+/** Both review screens accept the same native HTML form. Separate the
+ * controls' validation from the write so an empty/truncated request can
+ * never silently fall through to a paid research action. */
+function llama_research_screenshot_rate_submission(PDO $db,int $placeId,string $runId,int $actor,array $post,bool $csrfValid): array
+{
+    if (!$csrfValid) throw new InvalidArgumentException('Session expired. Refresh matches and try again.');
+    if (($post['action']??'')!=='apply_screenshot_rates'||($post['form_complete']??'')!=='1')
+        throw new InvalidArgumentException('Incomplete rate form. Refresh matches and try again.');
+    if (($post['confirm_apply']??'')!=='1') throw new InvalidArgumentException('Check Verified rates & Site groups before saving.');
+    if (!is_array($post['selected']??null)||!$post['selected']) throw new InvalidArgumentException('No price rows selected. Check Save beside at least one rate.');
+    if (!is_array($post['choices']??null)||!is_string($post['match_version']??null))
+        throw new InvalidArgumentException('Rate selections were incomplete. Refresh matches and try again.');
+    return llama_research_screenshot_apply($db,$placeId,$runId,$actor,$post['match_version'],$post['selected'],$post['choices']);
+}
+
 function llama_research_screenshot_apply(PDO $db,int $placeId,string $runId,int $actor,string $version,array $selected,array $choices): array
 {
     if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{32}$/D',$runId)||!preg_match('/^[a-f0-9]{64}$/D',$version)||$db->inTransaction())
