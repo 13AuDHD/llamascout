@@ -24,6 +24,9 @@ $unsuggested=array_values(array_diff($matchPlan['unmatched']??[],$matchPlan['sug
 $inventoryCount=$matchPlan['inventory_count']??null;
 $saveable=$matchPlan!==null&&array_filter($matchPlan['rows'],static fn($r)=>$r['saveable']);
 $pendingSeasons=array_filter($setupPlan['seasons']??[],static fn($r)=>$r['status']==='available');
+$rateFeedback=$rateFeedback??[];
+$initialSelected=0;
+foreach ($matchPlan['rows']??[] as $m) if (!empty($m['saveable'])&&(!empty($m['ready'])||!empty($m['suggestion']))) $initialSelected++;
 $money=static fn($amount)=>$amount===null||$amount===''?'N/A':'$'.number_format((float)$amount,2);
 $siteNames=static fn(array $ids)=>implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id]??'Site #'.$id,$ids));
 $showUtility=static function(string $kind,mixed $state,string $amps=''):void {
@@ -157,15 +160,17 @@ $shortStatus=static function(?array $m):array {
             </form>
         </section>
     <?php endif; ?>
-    <section class="research-rate-section">
+    <section class="research-rate-section" id="site-rate-review">
         <header class="research-rate-heading"><h3>Site rates</h3>
             <?php if ($suggestedCount): ?><span class="research-warn"><?= $suggestedCount ?> suggested Sites</span><?php endif; ?>
             <?php if ($unsuggested): ?><details class="research-unmatched"><summary title="Sites without a definite or suggested rate match"><?= count($unsuggested) ?> unmatched Sites</summary><p><?= moderation_e($siteNames($unsuggested)) ?></p></details><?php endif; ?>
         </header>
-        <?php if ($suggestedCount): ?><p class="research-secondary">Suggested groups are preselected. Check Save for the rates you verify.</p><?php endif; ?>
+        <?php if (!empty($rateFeedback['error'])): ?><div class="admin-notice is-error" role="alert"><strong>No rates saved.</strong> <?= moderation_e((string)$rateFeedback['error']) ?></div><?php endif; ?>
+        <?php if (!empty($rateFeedback['notice'])): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e((string)$rateFeedback['notice']) ?></div><?php endif; ?>
+        <?php if ($suggestedCount): ?><p class="research-secondary">Suggested prices and Site groups are selected. Uncheck any you don't approve; confirm and save below.</p><?php endif; ?>
         <?php if (!$rateRows): ?><p class="research-secondary">Rates: N/A</p><?php endif; ?>
         <?php if ($matchPlan!==null): ?>
-            <form method="post" action="<?= moderation_e($rateReviewAction) ?>" data-research-rate-form>
+            <form method="post" action="<?= moderation_e($rateReviewAction.'&review=site-rates#site-rate-review') ?>" data-research-rate-form>
                 <input type="hidden" name="action" value="apply_screenshot_rates">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="match_version" value="<?= moderation_e($matchPlan['version']) ?>">
@@ -205,7 +210,7 @@ $shortStatus=static function(?array $m):array {
                     }
                 ?>
                     <tr class="research-rate-row" data-research-rate-row>
-                        <td><?php if ($editable): ?><input type="checkbox" name="selected[]" value="<?= $index ?>" aria-label="Save <?= moderation_e($match['review_target']) ?> <?= moderation_e($money($row['weekday_total'])) ?>" <?= $match['ready']?'checked':'' ?> data-research-rate-selected><?php else: ?><span class="research-secondary">·</span><?php endif; ?></td>
+                        <td><?php if ($editable): ?><input type="checkbox" name="selected[]" value="<?= $index ?>" aria-label="Save <?= moderation_e($match['review_target']) ?> <?= moderation_e($money($row['weekday_total'])) ?>" <?= ($match['ready']||$suggestion!==null)?'checked':'' ?> data-research-rate-selected><?php else: ?><span class="research-secondary">·</span><?php endif; ?></td>
                         <th scope="row" class="research-rate-type"><?= moderation_e($shortType) ?></th>
                         <td><?= moderation_e($capacity) ?></td>
                         <td><?php $showHooks($facts); ?></td>
@@ -284,9 +289,9 @@ $shortStatus=static function(?array $m):array {
         <?php if ($matchPlan!==null): ?>
             <?php if ($saveable): ?>
                 <div class="research-rate-actions">
-                    <div class="research-rate-checks"><label class="research-check"><input type="checkbox" name="confirm_apply" value="1" required> Verified rates &amp; Site groups</label><small class="research-secondary">Existing prices protected. Blank totals use pricing fallback.</small></div>
+                    <div class="research-rate-checks"><label class="research-check"><input type="checkbox" name="confirm_apply" value="1" required> Verified rates &amp; Site groups</label><small class="research-secondary">Existing prices protected. Blank totals use pricing fallback.</small><p data-research-rate-summary role="status"><?= $initialSelected ?> price rows selected</p><p data-research-rate-error class="research-warn" role="alert" hidden></p></div>
                     <input type="hidden" name="form_complete" value="1">
-                    <button type="submit" class="admin-button">Save selected rates</button>
+                    <button type="submit" class="admin-button" data-research-rate-submit>Save selected rates</button>
                 </div>
             <?php endif; ?>
             </form>
