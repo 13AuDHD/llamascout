@@ -32,6 +32,10 @@ jobs:
           node --check js/admin/research-results.js
       - name: Render and verify selection contract
         run: php tools/tests/research-results-contract.php /tmp/research-results.html
+      - name: Verify grouped choices and native POST fields in Chrome
+        run: |
+          google-chrome --headless --disable-gpu --dump-dom file:///tmp/research-results.html.picker.html > /tmp/picker-dom.html
+          grep -q '<body data-picker-test="passed"' /tmp/picker-dom.html
   rate-save:
     runs-on: ubuntu-latest
     services:
