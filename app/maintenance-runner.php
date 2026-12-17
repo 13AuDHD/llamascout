@@ -119,6 +119,27 @@ function llama_run_maintenance_workers(PDO $db): array
         );
         
         
+        $inventoryWorker = static function () use ($runMaintenance, $db): void {
+            $runMaintenance(
+            'recreation_inventory',
+            static function () use ($db): void {
+                require_once __DIR__ . '/recreation-refresh.php';
+                foreach (llama_rec_refresh($db, PHP_SAPI === 'cli' ? 8 : 1) as $job=>$result) {
+                    if (!is_int($result)) throw new RuntimeException($job.' '.$result);
+                }
+            }
+            );
+        };
+        if (PHP_SAPI !== 'cli' && function_exists('fastcgi_finish_request')) {
+            register_shutdown_function(static function () use ($inventoryWorker): void {
+                if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+                fastcgi_finish_request();
+                $inventoryWorker();
+            });
+        } else {
+            $inventoryWorker();
+        }
+
         return ['ran'=>true,'failed'=>$failed];
     } finally {
         try { $db->query("SELECT RELEASE_LOCK('llamascout_maintenance_dispatch')"); }

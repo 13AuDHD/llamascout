@@ -1831,6 +1831,21 @@
     // browser below receives either the narrow public catalog or the Complete
     // Access catalog from the server and renders the same structure for both.
 
+    function recreationNight(site, item, day, fresh) {
+        const prices = new Set(item.rates.filter(([from,to]) => from <= day && day <= to).map(r => r[2]));
+        const cents = [...prices][0];
+        const price = prices.size === 1
+            ? (cents / 100).toLocaleString('en-US', {style:'currency',currency:'USD',minimumFractionDigits:0}) + '/' + item.unit
+            : 'N/A';
+        let status = fresh ? (item.calendar[day] || 'N/A') : 'N/A';
+        if (item.unavailable && status !== 'Closed') status = 'Unavailable';
+        if (day === item.today) {
+            if (site.is_closed || site.place_verified_closed) status = 'Closed';
+            else if (site.occupancy_status === 'possibly_occupied') status = 'Checked in';
+        }
+        return {price, status};
+    }
+
     const renderBrowser = (
         payload
     ) => {
@@ -2209,6 +2224,103 @@
                     }
                 );
         };
+
+        // This date controls only the provider preview, never the report or price estimator.
+        const inventory = payload.recreation || {};
+        const first = Object.values(inventory)[0];
+        if (first) {
+            const panel = document.createElement('details');
+            panel.className = 'place-campsites-inventory';
+            panel.innerHTML = '<summary>Recreation.gov · Rates & availability</summary>'
+                + '<label>Date <input type="date"></label> <button type="button">Refresh</button>'
+                + '<p role="status"></p><div style="max-height:20rem;overflow:auto">'
+                + '<table style="width:100%;text-align:left"><thead><tr><th>Site</th><th>Base</th>'
+                + '<th>Availability</th></tr></thead><tbody></tbody></table></div>';
+            list.before(panel);
+            const picker = panel.querySelector('input');
+            const message = panel.querySelector('p');
+            const refresh = panel.querySelector('button');
+            picker.min = picker.value = first.today;
+            const last = new Date(first.today + 'T00:00:00Z');
+            last.setUTCMonth(last.getUTCMonth() + 13, 0);
+            picker.max = last.toISOString().slice(0, 10);
+            let sequence = 0;
+            let current = payload;
+            const draw = () => {
+                const date = picker.value;
+                const body = panel.querySelector('tbody');
+                body.replaceChildren();
+                if (!date || !picker.validity.valid) {
+                    message.textContent = 'Choose a date in range.';
+                    return;
+                }
+                const stamps = [];
+                let available = 0;
+                let unknown = 0;
+                for (const site of current.sites) {
+                    const item = current.recreation?.[site.id];
+                    if (!item) continue;
+                    const stamp = item.checked[date.slice(0,7)];
+                    const fresh = stamp && Math.abs(Date.now()/1000 - stamp) < 1800;
+                    if (fresh) stamps.push(stamp);
+                    const view = recreationNight(site, item, date, fresh);
+                    if (view.status === 'Available') available++;
+                    if (view.status === 'N/A') unknown++;
+                    const row = body.insertRow();
+                    const link = document.createElement('a');
+                    link.href = 'https://www.recreation.gov/camping/campsites/' + encodeURIComponent(item.source);
+                    link.textContent = site.display_name || site.site_code || site.site_name || 'View Site';
+                    row.insertCell().append(link);
+                    row.insertCell().textContent = view.price;
+                    row.insertCell().textContent = view.status;
+                }
+                const updated = stamps.length
+                    ? 'Checked ' + new Date(Math.min(...stamps)*1000).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
+                    : 'Calendar pending or unavailable';
+                message.textContent = (stamps.length ? available + ' available · ' : '')
+                    + unknown + ' unknown · ' + updated + ' · Base rates as of '
+                    + new Date((Object.values(current.recreation || {})[0]?.rates_at || first.rates_at)*1000).toLocaleDateString() + ' · Select a Site to verify.';
+            };
+            const sync = async () => {
+                const request = ++sequence;
+                draw();
+                refresh.disabled = false;
+                if (!picker.value || !picker.validity.valid) return;
+                refresh.disabled = true;
+                try {
+                    const response = await fetch('/api/place-campsites.php?mode=catalog&slug='
+                        + encodeURIComponent(slug) + seasonQuery + '&inventory_month=' + picker.value.slice(0,7),
+                        {cache:'no-store',credentials:'same-origin'});
+                    if (!response.ok) throw new Error();
+                    const next = await response.json();
+                    if (!next.ok || !Array.isArray(next.sites)) throw new Error();
+                    if (request === sequence) {
+                        current = next;
+                        draw();
+                    }
+                } catch {
+                    if (request === sequence) {
+                        panel.querySelector('tbody').replaceChildren();
+                        message.textContent = 'Refresh failed. Try again.';
+                    }
+                } finally {
+                    if (request === sequence) refresh.disabled = false;
+                }
+            };
+            picker.addEventListener('change', sync);
+            refresh.addEventListener('click', sync);
+            let timer;
+            panel.addEventListener('toggle', () => {
+                clearInterval(timer);
+                if (panel.open) {
+                    sync();
+                    timer = setInterval(() => {
+                        if (!panel.isConnected) clearInterval(timer);
+                        else if (!document.hidden) sync();
+                    }, 90000);
+                } else sequence++;
+            });
+        }
 
         const renderList = () => {
             const query =

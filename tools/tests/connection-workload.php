@@ -11,7 +11,8 @@ workload_check(llama_maintenance_runner_mode([])==='dashboard','Dashboard defaul
 workload_check(llama_maintenance_runner_mode(['maintenance_runner'=>'cron'])==='cron','Cron switch');
 $root=dirname(__DIR__,2);
 $runner=file_get_contents($root.'/app/maintenance-runner.php');
-workload_check(substr_count($runner,'$runMaintenance(')===10,'Ten workers in one runner');
+workload_check(substr_count($runner,'$runMaintenance(')===11,'Eleven workers in one runner');
+workload_check(str_contains($runner,"'recreation_inventory'"),'Recreation inventory dispatched by shared runner');
 workload_check(!str_contains(file_get_contents($root.'/app/bootstrap.php'),'llama_run_maintenance_workers('),'No opportunistic work in bootstrap');
 $dashboard=file_get_contents($root.'/admin/index.php');
 workload_check(str_contains($dashboard,'llama_run_maintenance_workers('),'Dashboard dispatch');
