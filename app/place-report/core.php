@@ -175,7 +175,7 @@ function llama_place_report_rating_metadata(array $field, ?int $minimum = null):
             default => $field['low'] ?? 'Extremely poor',
         };
         if ($key === 'connectivity_overall') {
-            $field['help'] = 'Calculated from reported AT&T, T-Mobile and Verizon ratings on this Site. A result of 1/5 or below displays Limited Cell Service.';
+            $field['help'] = 'Calculated from reported AT&T, T-Mobile and Verizon ratings on this Site. A result of 0/5 displays NO cell service; a positive result of 1/5 or below displays Limited Cell Service.';
         } elseif ($key === 'site_wifi_rating') {
             $field['help'] = 'Rate WiFi at this specific Site. 0 means no signal; 1 means very poor or intermittent service.';
         } elseif (in_array($key, ['facility_condition','facility_cleanliness'], true)) {
