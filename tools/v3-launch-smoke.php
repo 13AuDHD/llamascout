@@ -2357,7 +2357,7 @@ $check('Screenshot drafts match existing listed Site capacity and provider categ
     $assert(!$uncertain['rows'][1]['matched'] && $uncertain['rows'][1]['uncertain'],'Higher ambiguous rate cannot inherit the single classification');
     $page=file_get_contents(dirname(__DIR__).'/admin/research-rates-ai.php');
     $page.=file_get_contents(dirname(__DIR__).'/admin/partials/research-rate-draft-results.php');
-    $assert(str_contains($page,'llama_research_screenshot_match_preview(')&&str_contains($page,'Sites without a definite rate match'),'Saved drafts show current inventory review');
+    $assert(str_contains($page,'llama_research_screenshot_match_preview(')&&str_contains($page,'Sites without a definite or suggested rate match')&&str_contains($page,'Saved matches')&&str_contains($page,'Protected / verify'),'Saved drafts show current inventory review');
 });
 
 $check('Screenshot rate review groups conflicting electric prices, deduplicates RV rates and preserves day-use pricing', static function () use ($assert):void {
