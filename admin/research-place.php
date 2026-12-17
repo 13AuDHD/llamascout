@@ -311,7 +311,7 @@ require __DIR__ . '/_header.php';
         <?php if ($error !== ''): ?><div class="admin-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
         <div class="research-overview">
             <div class="research-stat"><span>Available research budget</span>
-                <strong><?= $budget !== null ? moderation_e('$'.number_format($budget['available']/1000000,2)) : 'Unavailable' ?></strong>
+                <strong><?= $budget !== null ? moderation_e('$'.number_format($budget['available']/1000000,2)) : 'N/A' ?></strong>
                 <a href="/research-scout.php">Budget &amp; usage</a>
             </div>
             <?php if ($context !== null): ?>
@@ -319,34 +319,35 @@ require __DIR__ . '/_header.php';
                 <div class="research-stat"><span>Existing Sites</span><strong><?= (int)$context['site_count'] ?></strong><span><?= $placeCount ?> unanswered Place questions</span></div>
             <?php endif; ?>
             <?php if (is_array($result)): ?>
-                <div class="research-stat"><span>Last research cost (estimated)</span><strong><?= moderation_e('$'.number_format((int)($result['estimated_microusd'] ?? 0)/1000000,4)) ?></strong><a href="#research-results">View findings</a></div>
+                <div class="research-stat"><span>Last research cost (est.)</span><strong><?= moderation_e('$'.number_format((int)($result['estimated_microusd'] ?? 0)/1000000,4)) ?></strong><a href="<?= !empty($result['rate_screenshot_draft'])?'#screenshot-rate-review':'#research-results' ?>">View results</a></div>
             <?php endif; ?>
         </div>
         <?php if ($context !== null): ?>
         <?php if ($storageReady && $unifiedNonce!==''): ?>
             <?php require_once dirname(__DIR__).'/app/research-scout-unified.php'; ?>
-            <div class="research-action research-action-primary">
-                <h3>Import missing information</h3>
-                <p>Paste text or upload screenshots for this Place. Existing descriptions and records are included automatically.</p>
+            <details class="research-action research-action-primary research-import" <?= !is_array($result)?'open':'' ?>>
+                <summary>Import missing information</summary>
                 <form method="post" enctype="multipart/form-data" action="/research-place.php?id=<?= $placeId ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="unified_nonce" value="<?= moderation_e($unifiedNonce) ?>">
                     <input type="hidden" name="research_action" value="unified_import">
-                    <p><label for="research-source-text">Paste information (optional)</label><textarea id="research-source-text" name="source_text" rows="7" maxlength="60000" placeholder="Campground details, rules, rates, seasons, cellular coverage, Site details..."></textarea></p>
-                    <p><label>Text source (optional) <select name="source_url"><option value="">Not specified / mixed sources</option>
-                    <?php foreach (llama_research_free_source_pages($context) as $url=>$label): ?><option value="<?= moderation_e($url) ?>"><?= moderation_e($label) ?></option><?php endforeach; ?>
-                    </select></label></p>
-                    <p><label>Screenshots (optional) <input type="file" name="screenshots[]" accept="image/png,image/jpeg" multiple></label></p>
-                    <p class="research-secondary">Up to 4 PNG/JPEG images · 3 MB each · 6 MB total. Images are sent to the AI provider, not retained in history.</p>
-                    <fieldset><legend>Research method</legend>
-                        <p><label><input type="radio" name="import_mode" value="free" checked> Free scan only</label> · Existing data and pasted facts. No charge.</p>
-                        <p><label><input type="radio" name="import_mode" value="ai"> Free scan + AI extraction</label> · One paid request, no web search. Temporary hold $<?= number_format(llama_research_pilot_reservation(false)/1000000,2) ?>.</p>
-                        <p><label><input type="radio" name="import_mode" value="web"> Free scan + AI extraction and web research</label> · One paid request + up to 3 web calls. Temporary hold $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>.</p>
+                    <label class="research-field" for="research-source-text">Paste information<textarea id="research-source-text" name="source_text" rows="4" maxlength="60000" placeholder="Details, rules, rates, seasons…"></textarea></label>
+                    <div class="research-input-grid">
+                        <label class="research-field">Text source <select name="source_url"><option value="">Mixed / N/A</option>
+                        <?php foreach (llama_research_free_source_pages($context) as $url=>$label): ?><option value="<?= moderation_e($url) ?>"><?= moderation_e($label) ?></option><?php endforeach; ?>
+                        </select></label>
+                        <label class="research-field">Screenshots <input type="file" name="screenshots[]" accept="image/png,image/jpeg" multiple></label>
+                    </div>
+                    <p class="research-secondary">4 PNG/JPEG max · 3 MB each · 6 MB total. Sent to AI; not retained.</p>
+                    <fieldset class="research-method-grid"><legend>Research method</legend>
+                        <label><input type="radio" name="import_mode" value="free" checked><span><strong>Free scan</strong><small>$0 · Existing data + text</small></span></label>
+                        <label><input type="radio" name="import_mode" value="ai"><span><strong>AI extraction</strong><small>Free scan + AI · $<?= number_format(llama_research_pilot_reservation(false)/1000000,2) ?> hold</small></span></label>
+                        <label><input type="radio" name="import_mode" value="web"><span><strong>AI + web</strong><small>Free scan + AI + ≤3 web calls · $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?> hold</small></span></label>
                     </fieldset>
-                    <p class="research-secondary">Free facts save first. Review AI findings and rates below. Existing answers are protected; unused holds are released.</p>
+                    <p class="research-secondary">Existing answers protected. Unused holds released.</p>
                     <button type="submit" class="admin-button">Import missing information</button>
                 </form>
-            </div>
+            </details>
         <?php else: ?><p>Import unavailable. Reload the page and check saved research storage.</p><?php endif; ?>
         <?php endif; ?>
     </div>

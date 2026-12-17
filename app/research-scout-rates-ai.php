@@ -595,15 +595,20 @@ function llama_research_screenshot_candidate_groups(array $inventory,array $ids)
         preg_match_all('/(?<![0-9])(?:15|20|30|50)(?![0-9])/',$service,$amps);
         $amps=array_unique($amps[0]);sort($amps,SORT_NUMERIC);
         $electric=$power===false?'No electric':($power===true?($amps?implode('/',$amps).'A electric':'Electric (amps not reported)'):'Electric not reported');
-        $water=match(llama_pricing_utility_bool($site['water_hookup']??null)) {
+        $waterState=llama_pricing_utility_bool($site['water_hookup']??null);
+        $sewerState=llama_pricing_utility_bool($site['sewer_hookup']??null);
+        $water=match($waterState) {
             true=>'Water hookup',false=>'No water hookup',default=>'Water not reported',
         };
-        $sewer=match(llama_pricing_utility_bool($site['sewer_hookup']??null)) {
+        $sewer=match($sewerState) {
             true=>'Sewer hookup',false=>'No sewer hookup',default=>'Sewer not reported',
         };
         $label=implode(' · ',[$capacity,$electric,$water,$sewer]);
         $key=substr(hash('sha256',$label),0,20);
-        if (!isset($groups[$key])) $groups[$key]=['label'=>$label,'site_ids'=>[]];
+        if (!isset($groups[$key])) $groups[$key]=['label'=>$label,'site_ids'=>[],
+            'capacity'=>$capacity==='Capacity not reported'?null:$capacity,
+            'electric'=>$power,'amps'=>$power===true&&$amps?implode('/',$amps).'A':'',
+            'water'=>$waterState,'sewer'=>$sewerState];
         $groups[$key]['site_ids'][]=$id;
     }
     uasort($groups,static fn($a,$b)=>strnatcasecmp($a['label'],$b['label']));
@@ -806,6 +811,23 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $plan['eligible_uncertain']=array_values(array_diff($plan['uncertain'],$plan['existing']));
         $groupIds=$plan['overlap']?array_merge($plan['eligible_matched'],$plan['eligible_uncertain']):$plan['eligible_uncertain'];
         $plan['groups']=llama_research_screenshot_candidate_groups($inventory,array_values(array_unique($groupIds)));
+        // Display inventory facts, not guessed amenities. Mixed and unreported
+        // values are distinct, and the quoted utility condition takes priority.
+        $candidateIds=array_values(array_unique(array_merge($plan['matched'],$plan['uncertain'])));
+        $facts=llama_research_screenshot_candidate_groups($inventory,$candidateIds);
+        $summary=[];
+        foreach (['capacity','electric','water','sewer','amps'] as $field) {
+            // PHP's regular comparison equates null and false; preserve unknown.
+            $values=[];foreach ($facts as $fact) if (!in_array($fact[$field],$values,true)) $values[]=$fact[$field];
+            $summary[$field]=count($values)===1?$values[0]:(count($values)>1?'mixed':null);
+        }
+        $row=$work[$i];
+        $target=llama_research_screenshot_category($row['target']);
+        if (str_ends_with($target,' nonelectric')) $summary['electric']=false;
+        elseif (str_ends_with($target,' electric')) $summary['electric']=true;
+        foreach (['_water'=>'water','_sewer'=>'sewer'] as $field=>$utility) if (($row[$field]??null)!==null) $summary[$utility]=$row[$field];
+        if (in_array($plan['capacity'],['single','double','group'],true)) $summary['capacity']=ucfirst($plan['capacity']);
+        $plan['summary']=$summary;
         $plan['saveable']=empty($doc['invalid'])&&($doc['profile']['mode']??'')==='detailed'
             &&($doc['profile']['fee_status']??null)!=='unknown'&&$plan['reason']===''
             &&($plan['eligible_matched']||$plan['eligible_uncertain']);

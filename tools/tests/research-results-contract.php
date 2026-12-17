@@ -54,6 +54,57 @@ if (isset($argv[1])) {
     $html = preg_replace('/<script defer[^>]*><\\/script>/','',$html);
     file_put_contents($argv[1],'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--background:#141714;--surface:#202320;--text:#f3f4f3;--text-muted:#b8bcb8;--border:#494d49;--place-accent:#70a77b}body{font:16px system-ui;background:var(--background);color:var(--text);margin:16px}a{color:var(--text)}.admin-button{display:inline-flex;align-items:center;padding:8px 12px;background:#355d3b;color:white;border:1px solid #657967;border-radius:8px;box-sizing:border-box;font:inherit;cursor:pointer}.admin-button.is-muted{background:var(--surface)}'.$css.'</style></head><body><main class="research-workspace">'.$html.'</main><script>'.$js.'</script></body></html>');
 }
+// Render the actual compact rate review both before and after the operating
+// season is saved. The fixture includes supplied descriptions plus provider
+// rows, duplicate evidence, and an unreported water hookup.
+require_once dirname(__DIR__,2).'/app/research-scout-rates-ai.php';
+$baseRate=['kind'=>'rate','target'=>'Standard Electric','capacity'=>'unspecified','capacity_source'=>'unresolved',
+    'capacity_reason'=>'No explicit capacity','season_name'=>'Peak Season','date_kind'=>'dated','start'=>'2027-05-01','end'=>'2027-09-14',
+    'unit'=>'night','weekday_total'=>'23.00','weekend_total'=>null,'holiday_total'=>null,'weekend'=>'','weekend_mode'=>'unspecified',
+    'holiday'=>'','holiday_mode'=>'unspecified','effective_from'=>'','effective_through'=>'','source_label'=>'Provider table',
+    'evidence'=>'Standard Electric $23','notes'=>'','maximum_nights'=>null,'maximum_reservations'=>null,'weekdays'=>[],
+    'holiday_events'=>[],'holiday_block'=>'unspecified'];
+$secondRate=array_replace($baseRate,['weekday_total'=>'25.00','evidence'=>'Standard Electric $25']);
+$rateDraft=[$baseRate,$secondRate,array_replace($baseRate,['target'=>'Single, electric','capacity'=>'single','capacity_source'=>'published',
+    'date_kind'=>'unspecified','start'=>'','end'=>'','season_name'=>'','source_label'=>'Explanation','evidence'=>'Single, electric $23']),
+    array_replace($secondRate,['target'=>'Single, electric + water','capacity'=>'single','capacity_source'=>'published',
+    'date_kind'=>'unspecified','start'=>'','end'=>'','season_name'=>'','source_label'=>'Explanation','evidence'=>'Single, electric + water $25'])];
+$rateSites=[
+    ['id'=>1,'site_code'=>'01','raw_site_type'=>'STANDARD ELECTRIC','pricing_category'=>'single','electric_hookup'=>true,'water_hookup'=>false,'electric_service'=>'30a'],
+    ['id'=>2,'site_code'=>'02','raw_site_type'=>'STANDARD ELECTRIC','pricing_category'=>'single','electric_hookup'=>true,'water_hookup'=>true,'electric_service'=>'30a'],
+    ['id'=>3,'site_code'=>'03','raw_site_type'=>'STANDARD ELECTRIC','pricing_category'=>'single','electric_hookup'=>true,'water_hookup'=>null,'electric_service'=>'30a'],
+];
+$rateDoc=llama_pricing_empty();
+$rateSeason=[['id'=>27,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-01','ends_on'=>'2027-09-14']];
+$renderRates=static function(array $seasons) use ($rateDraft,$rateSites,$rateDoc,$placeId):array {
+    $saved=['result'=>['rate_screenshot_draft'=>$rateDraft,'estimated_microusd'=>5446]];
+    $matchPlan=llama_research_screenshot_match_plan($rateDraft,$rateSites,$seasons,$rateDoc);
+    $matchPlan['version']=str_repeat('a',64);
+    $setupPlan=llama_research_screenshot_setup_plan($rateDraft,$seasons,$rateDoc);
+    $setupPlan['version']=str_repeat('b',64);
+    $matchError='';$rateReviewAction='/research-place.php?id='.$placeId.'&run='.str_repeat('a',32);
+    $label=static fn(string $v):string=>ucfirst(str_replace('_',' ',$v));
+    ob_start();require dirname(__DIR__,2).'/admin/partials/research-rate-draft-results.php';
+    return [ob_get_clean(),$matchPlan];
+};
+[$beforeRates,$beforePlan]=$renderRates([]);
+$assert(str_contains($beforeRates,'Save season first.')&&str_contains($beforeRates,'Refresh matches · Free'),'Explicit season prerequisite and no-cost refresh.');
+$assert(substr_count($beforeRates,'data-research-rate-row')===2,'Two prices appear once each, not four separate evidence cards.');
+$assert(!str_contains($beforeRates,'name="choices[0][weekday]"')&&str_contains($beforeRates,'name="confirm_setup"'),'Unsaved season prevents rates from being posted.');
+[$rateHtml,$ratePlan]=$renderRates($rateSeason);
+$assert(!str_contains($rateHtml,'Save season first.')&&str_contains($rateHtml,'Save selected rates'),'Saved season enables selected rates.');
+$assert(substr_count($rateHtml,'data-research-rate-row')===2&&substr_count($rateHtml,'data-research-rate-selected')===2,'One editable row per reconciled rate.');
+$assert(str_contains($rateHtml,'name="choices[0][groups][]"')&&str_contains($rateHtml,'name="choices[0][matched]"')&&str_contains($rateHtml,'name="choices[0][include][]"'),'Bulk and individual assignment controls remain in the same rate form.');
+$assert(str_contains($rateHtml,'is-electric is-available')&&str_contains($rateHtml,'is-water is-unavailable')&&str_contains($rateHtml,'is-water is-available')&&str_contains($rateHtml,'is-water is-unknown'),'Hookup icons distinguish known yes, known no and unknown.');
+$assert(str_contains($rateHtml,'placeholder="N/A"')&&!str_contains($rateHtml,'$Not reported'),'Blank totals compact and not misrepresented as zero.');
+$assert(substr_count($rateHtml,'Source evidence')===2&&str_contains($rateHtml,'Single, electric + water $25'),'Supplemental evidence retained in closed disclosures.');
+$assert($ratePlan['rows'][0]['summary']['water']===false&&$ratePlan['rows'][1]['summary']['water']===true&&$ratePlan['unmatched']===[3],'Hookup summaries use rate conditions and unknown Sites remain reviewable.');
+if (isset($argv[1])) {
+    $fixture=file_get_contents($argv[1]);
+    file_put_contents($argv[1],str_replace('</main>',$rateHtml.'</main>',$fixture));
+}
+echo "PASS: compact season and price tables, saved-run refresh, hookup states, and protected rate review forms.\n";
+
 require_once dirname(__DIR__,2).'/app/research-scout-visitor.php';
 require_once dirname(__DIR__,2).'/app/research-scout-broad.php';
 require_once dirname(__DIR__,2).'/app/research-scout-batch.php';

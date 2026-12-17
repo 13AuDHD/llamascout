@@ -21,3 +21,37 @@
         update();
     });
 })();
+
+/* Progressively enhance the native per-rate disclosure rows. With JS off
+ * every review and its form controls remain accessible below the rate. */
+(function () {
+    'use strict';
+    document.querySelectorAll('[data-research-rate-toggle]').forEach(function (button) {
+        const detail = document.getElementById(button.getAttribute('aria-controls'));
+        if (!detail) return;
+        if (button.dataset.rateBound) return;
+        button.dataset.rateBound = '1';
+        const disclosure = detail.querySelector('details');
+        if (!disclosure) return;
+        detail.hidden = true;
+        button.hidden = false;
+        button.addEventListener('click', function () {
+            const open = detail.hidden;
+            detail.hidden = !open;
+            disclosure.open = open;
+            button.setAttribute('aria-expanded', String(open));
+        });
+        disclosure.addEventListener('toggle', function () {
+            if (!disclosure.open) {
+                detail.hidden = true;
+                button.setAttribute('aria-expanded', 'false');
+            }
+        });
+        detail.addEventListener('change', function (event) {
+            const control = event.target;
+            if (!control.checked || !control.name || !/\[(?:groups|include)\]\[\]$/.test(control.name)) return;
+            const select = detail.previousElementSibling?.querySelector('[data-research-rate-selected]');
+            if (select) select.checked = true;
+        });
+    });
+})();
