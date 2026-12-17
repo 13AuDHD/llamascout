@@ -9,10 +9,24 @@
         try {
             const body = new FormData(form);
             if (retry) body.set('retry', '1');
-            const response = await fetch(form.action, {method:'POST', body, credentials:'same-origin'});
-            const result = await response.json();
-            if (!result.message) throw new Error();
-            status.textContent = 'Recreation.gov: ' + result.message;
+            const batch = form.dataset.recreationSync === 'batch';
+            const review = form.querySelector('[data-review]');
+            if (batch) review.replaceChildren();
+            do {
+                const response = await fetch(form.action, {method:'POST', body, credentials:'same-origin'});
+                const result = await response.json();
+                if (!result.message) throw new Error();
+                status.textContent = 'Recreation.gov: ' + result.message;
+                if (batch && result.review) {
+                    const link = document.createElement('a');
+                    link.href = '/ridb-facility.php?id=' + encodeURIComponent(result.review);
+                    link.textContent = 'Review facility ' + result.review;
+                    review.append(link, document.createElement('br'));
+                }
+                if (!batch || !result.more) break;
+                body.set('batch', 'next');
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            } while (true);
         } catch {
             status.textContent = 'Could not confirm Recreation.gov sync. Check Seasons & Rates before retrying.';
         } finally {

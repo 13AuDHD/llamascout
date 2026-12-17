@@ -223,3 +223,38 @@ $assert(llama_place_report_with_campsite_baseline(['inherited'=>['campfire_allow
 $assert(llama_place_report_with_campsite_baseline(['direct'=>['amenity_fire_ring'=>'1']],[])['values']['campfire_allowed']==='1','Manual metal ring also implies normal permission');
 $ringSite['features'][]=['feature_key'=>'campfire_allowed','qualifier'=>'Fires Allowed','feature_value'=>'No','source_provider'=>'ridb'];
 $assert(llama_place_report_campsite_answers($ringSite)['campfire_allowed']==='0','Explicit Site prohibition wins');
+
+// Recreate the old import format, including a linked price. An unchanged
+// provider-owned year may be retired, but an edited Site rule blocks it.
+$db->exec("INSERT INTO places VALUES(26,'developed-campground','Previous import')");
+$db->exec("INSERT INTO place_external_sources VALUES(26,'ridb','facility','789')");
+$db->exec("INSERT INTO place_campsites(id,place_id,is_active,source_provider,source_external_id) VALUES (701,26,1,'ridb','7001')");
+$yearStart=$year.'-01-01';
+$yearEnd=$year.'-12-31';
+$origin='https://www.recreation.gov/camping/campgrounds/789';
+$oldId=llama_season_save($db,26,1,['name'=>'Peak Season','is_recurring'=>0,'starts_on'=>$yearStart,'ends_on'=>$yearEnd,
+    'source_url'=>$origin,'notes'=>'Recreation.gov: Peak']);
+$oldDoc=llama_pricing_empty();
+$oldDoc['rows'][]=['id'=>'rec-'.str_repeat('a',24),'name'=>'Recreation.gov night rate','source_url'=>$origin,
+    'match'=>['site_ids'=>[701],'site_selection'=>true],'unit'=>'night','seasons'=>[['season_id'=>$oldId,'price'=>12]]];
+$db->beginTransaction();
+admin_cpr_insert_research_document($db,26,$oldDoc);
+$db->commit();
+$provider=['sites'=>[7001=>['unit'=>'night','rates'=>[[$yearStart,$yearEnd,1500]]]],
+    'periods'=>[['start'=>$yearStart,'end'=>$yearEnd,'type'=>'Peak','name'=>'Peak Season']]];
+$db->exec("INSERT INTO place_season_site_status VALUES(26,$oldId)");
+$held=llama_rec_apply($db,26,1,'789',$provider,$yearStart);
+$assert(!$held['annual'] && !$held['prices'] && !llama_seasons_for_place($db,26)[0]['is_recurring'],'Site exceptions prevent automatic conversion');
+$db->exec("DELETE FROM place_season_site_status WHERE place_id=26");
+$converted=llama_rec_apply($db,26,1,'789',$provider,$yearStart);
+$oldRates=llama_pricing_document($db,['id'=>26]);
+$assert($converted['annual'] && !$converted['prices'] && count(llama_seasons_for_place($db,26))===1 &&
+    llama_seasons_for_place($db,26)[0]['is_recurring'] && llama_pricing_for_site($oldRates,['id'=>701],$yearStart)['amount']===12.0
+    && (llama_pricing_for_site($oldRates,['id'=>701],($year+1).'-01-01')['amount']??null)===null,'Preserve prior amounts and original dates');
+$assert(llama_rec_enqueue_linked($db,1)===3,'Bulk queue for all eligible linked Places');
+llama_rec_enqueue_linked($db,1);
+$assert((int)$db->query("SELECT COUNT(*) FROM recreation_inventory WHERE part='setup'")->fetchColumn()===3,'Bulk queue deduplicates');
+$bulkReceipt=null;
+$jobs=llama_rec_refresh($db,1,'456',$bulkReceipt,$annualFetch,true);
+$assert(($bulkReceipt['annual']??false) && $bulkReceipt['seasons']===0 && $bulkReceipt['prices']===0,'Consume bulk job '.json_encode($jobs));
+echo "PASS: Prior year conversion, Site protection and linked bulk queue.\n";

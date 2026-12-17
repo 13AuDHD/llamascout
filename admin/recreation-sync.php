@@ -12,7 +12,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($_POST['csrf_tok
     exit;
 }
 $facility = $_POST['facility'] ?? '';
-if (!is_string($facility) || !preg_match('/^[1-9][0-9]{0,18}$/D',$facility)) {
+$batch=$_POST['batch']??'';
+if (!in_array($batch,['queue','next'],true) && (!is_string($facility) || !preg_match('/^[1-9][0-9]{0,18}$/D',$facility))) {
     http_response_code(400);
     echo json_encode(['message'=>'Invalid campground ID.']);
     exit;
@@ -20,6 +21,39 @@ if (!is_string($facility) || !preg_match('/^[1-9][0-9]{0,18}$/D',$facility)) {
 if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
 try {
     $db = db();
+    if (in_array($batch,['queue','next'],true)) {
+        $report=null;
+        $message='';
+        $advance=true;
+        $review='';
+        if ($batch==='queue') {
+            $queued=llama_rec_enqueue_linked($db,(int)$admin['id']);
+            $message=$queued.' newly queued. ';
+        } else {
+            $jobs=llama_rec_refresh($db,1,null,$report,'llama_rec_fetch',true);
+            $advance=(bool)$jobs;
+            $id=explode('/',(string)array_key_first($jobs))[0];
+            if ($report!==null) {
+                $message=sprintf('Facility %s · %d Sites matched, %d seasons, %d prices, %d fields added. ',
+                    $id,$report['matched'],$report['seasons'],$report['prices'],$report['answers']??0);
+                if ($report['held'] || $report['invalid'] || !$report['matched'] || !empty($report['answer_error']))
+                {
+                    $message.='Check this facility. ';
+                    $review=$id;
+                }
+                if (!isset($report['calendar'])) $message.='Calendar pending. ';
+            } elseif ($jobs) {
+                $message='Facility '.$id.' will retry later. ';
+                $review=$id;
+            }
+        }
+        $remaining=(int)$db->query("SELECT COUNT(*) FROM recreation_inventory WHERE part='setup'")->fetchColumn();
+        $message.=$remaining.' remaining.';
+        if (!$advance && $remaining) $message.=' Dashboard maintenance will resume pending jobs.';
+        echo json_encode(['message'=>$message,'more'=>$advance && $remaining>0,
+            'review'=>$review]);
+        exit;
+    }
     if (($_POST['retry'] ?? '')==='1' && !llama_rec_enqueue($db,$facility,(int)$admin['id'])) {
         echo json_encode(['message'=>'No linked campsites found.']);
         exit;
