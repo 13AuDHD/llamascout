@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/ridb.php';
 require_once __DIR__ . '/ridb-site-answers.php';
 require_once __DIR__ . '/ridb-site-identity.php';
+require_once __DIR__ . '/ridb-place-amenities.php';
 
 function llama_ridb_canonical_bool(mixed $value): ?bool
 {
@@ -151,10 +152,11 @@ function llama_ridb_canonical_evidence(
     PDO $ridbDb,
     string $facilityId,
     ?array $allowedIds = null,
-    array $sourceRecords = []
+    array $sourceRecords = [],
+    ?array $attributeRows = null
 ): array {
     $bySite = [];
-    foreach (llama_ridb_canonical_attribute_rows($ridbDb,$facilityId) as $row) {
+    foreach (($attributeRows ?? llama_ridb_canonical_attribute_rows($ridbDb,$facilityId)) as $row) {
         $key='site:'.(string)$row['ridb_campsite_id'];
         if ($allowedIds!==null && !isset($allowedIds[$key])) continue;
         $bySite[$key][]=$row;
@@ -503,7 +505,8 @@ function llama_ridb_canonical_upsert_values(
     PDO $db,
     string $table,
     int $placeId,
-    array $values
+    array $values,
+    bool $blankOnly = false
 ): void {
     $allowedTables = [
         'place_amenities',
@@ -609,7 +612,8 @@ function llama_ridb_canonical_upsert_values(
             || $current === null
             || $current === ''
             || (
-                $table === 'place_amenities'
+                !$blankOnly
+                && $table === 'place_amenities'
                 && (int) $current === 0
                 && (int) $value === 1
             )
@@ -641,11 +645,93 @@ function llama_ridb_canonical_upsert_values(
     }
 }
 
+/** Pool explicit campground amenity records independently of Site identity
+ * review. Private lodging attributes are not shared campground facilities.
+ * Read the cached attributes once for both this and the existing Site mapper.
+ */
+function llama_ridb_canonical_shared_values(array $facility,array $records,array $attributeRows): array
+{
+    $facilityRows=llama_ridb_site_attribute_rows($facility,[]);
+    foreach (['FACILITYATTRIBUTES','FacilityAttributes','AMENITIES','Amenities'] as $key) {
+        $list=$facility[$key]??null;
+        if (!is_array($list)) continue;
+        if (isset($list['AttributeName']) || isset($list['AttributeKey'])) $list=[$list];
+        foreach ($list as $item) {
+            if (is_string($item)) $facilityRows[]=['attribute_name'=>$item,'attribute_value'=>$item];
+            elseif (is_array($item)) array_push($facilityRows,...llama_ridb_site_attribute_rows([],[$item]));
+        }
+    }
+    $siteRows=[];
+    foreach ($attributeRows as $row) $siteRows['site:'.(string)$row['ridb_campsite_id']][]=$row;
+    $listed=[];
+    foreach ($records as $id=>$record) {
+        $type=(string)($record['CampsiteType']??$record['campsiteType']??$record['campsite_type']??'');
+        if (!preg_match('/(?:standard|tent|rv|group|equestrian|camp|walk.to|hike.to|primitive)/i',$type)
+            || preg_match('/(?:cabin|cottage|yurt|lodge|room|lookout|shelter|house|apartment)/i',$type)) continue;
+        array_push($listed,...llama_ridb_site_attribute_rows($record,$siteRows[$id]??[]));
+    }
+    $structured=llama_ridb_place_amenity_attribute_columns(array_merge($facilityRows,$listed));
+    $description=llama_ridb_place_amenity_columns((string)llama_ridb_record_value(
+        $facility,['FacilityDescription','facilityDescription'],''
+    ));
+    // The structured attribute listing is authoritative for qualifiers.
+    // An explicitly described type can refine generic restroom presence.
+    if (($structured['toilet_type']??null)==='present_unknown_type' && isset($description['toilet_type']))
+        $structured['toilet_type']=$description['toilet_type'];
+    return $structured+$description;
+}
+
+/** Imported source baselines fill unanswered compatibility columns only.
+ * A current canonical answer (including manual No) always wins, even if
+ * its legacy projection is absent. Use the normal Place lock while filling.
+ */
+function llama_ridb_canonical_fill_shared_amenities(PDO $db,int $placeId,array $values): int
+{
+    if (!$values) return 0;
+    require_once __DIR__ . '/place-report.php';
+    $ownsTransaction=!$db->inTransaction();
+    if ($ownsTransaction) $db->beginTransaction();
+    try {
+        $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+        $lock->execute([$placeId]);
+        if (!$lock->fetchColumn()) throw new RuntimeException('Place not found.');
+        $stmt=$db->prepare('SELECT * FROM place_amenities WHERE place_id=? LIMIT 1');
+        $stmt->execute([$placeId]);
+        $existing=$stmt->fetch(PDO::FETCH_ASSOC)?:[];
+        $stored=llama_report_current_store_available($db)
+            ? llama_report_current_store_load($db,$placeId,'place','place',$placeId) : [];
+        $values=llama_ridb_canonical_shared_missing($values,$existing,$stored);
+        llama_ridb_canonical_upsert_values($db,'place_amenities',$placeId,$values,true);
+        if ($ownsTransaction) $db->commit();
+        return count($values);
+    } catch (Throwable $e) {
+        if ($ownsTransaction && $db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
+
+function llama_ridb_canonical_shared_missing(array $values,array $existing,array $stored): array
+{
+    $toiletNo=($existing['toilet_type']??null)==='no'
+        || (isset($existing['toilets']) && (string)$existing['toilets']==='0')
+        || ($stored['amenity_toilets']['value']??null)==='no';
+    if ($toiletNo) unset($values['toilets'],$values['toilet_type'],$values['accessible_restrooms']);
+    foreach ($values as $column=>$value) {
+        $key=in_array($column,['toilets','toilet_type'],true)?'amenity_toilets':'amenity_'.$column;
+        $old=$existing[$column]??null;
+        if (isset($stored[$key]) || ($old!==null && $old!==''
+            && !($column==='toilet_type' && $old==='present_unknown_type'
+                && in_array($value,['flush','pit','portable'],true)))) unset($values[$column]);
+    }
+    return $values;
+}
+
 function llama_ridb_canonical_sync_place(
     PDO $mainDb,
     PDO $ridbDb,
     int $placeId,
-    string $facilityId
+    string $facilityId,
+    bool $deferSharedAmenities = false
 ): array {
     $facilityId = trim($facilityId);
 
@@ -689,8 +775,10 @@ function llama_ridb_canonical_sync_place(
     $sites=$inventory['sites'];
     $allowed=[];
     foreach ($inventory['groups'] as $keys) $allowed+=$keys;
+    $attributeRows=llama_ridb_canonical_attribute_rows($ridbDb,$facilityId);
+    $sharedAmenities=llama_ridb_canonical_shared_values($facility,$sourceRecords,$attributeRows);
     $evidence=$allowed ? llama_ridb_canonical_group_evidence(
-        llama_ridb_canonical_evidence($ridbDb,$facilityId,$allowed,$sourceRecords),$inventory['groups']) : [];
+        llama_ridb_canonical_evidence($ridbDb,$facilityId,$allowed,$sourceRecords,$attributeRows),$inventory['groups']) : [];
 
     $amenities = [];
     $details = [];
@@ -1106,6 +1194,11 @@ function llama_ridb_canonical_sync_place(
         $rules['reservation_url'] = $reservationUrl;
     }
 
+    // The explicit shared-source values have their own blank-only writer.
+    // Do not let the older generic Site aggregate overwrite an existing No
+    // or hide more specific amenity information first.
+    foreach ($sharedAmenities as $column=>$_) unset($amenities[$column]);
+
     /*
      * Write directly into the same canonical tables used by the Place Report.
      * Existing human-entered answers are preserved. Positive imported
@@ -1132,14 +1225,16 @@ function llama_ridb_canonical_sync_place(
         $rules
     );
 
+    $sharedCount=$deferSharedAmenities ? 0 : llama_ridb_canonical_fill_shared_amenities($mainDb,$placeId,$sharedAmenities);
     return [
+        'shared_amenity_values' => $sharedAmenities,
         'inventory_status' => $inventory['reason'] ?? 'verified',
         'physical_site_count' => count($sites),
-        'amenities' => array_keys($amenities),
+        'amenities' => array_values(array_unique(array_merge(array_keys($amenities),array_keys($sharedAmenities)))),
         'details' => array_keys($details),
         'rules' => array_keys($rules),
         'answer_count' =>
-            count($amenities)
+            count($amenities) + $sharedCount
             + count($details)
             + count($rules),
     ];

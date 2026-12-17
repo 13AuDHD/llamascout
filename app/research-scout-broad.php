@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/research-scout-apply-sites.php';
 require_once __DIR__ . '/research-scout-external-baselines.php';
+require_once __DIR__ . '/ridb-place-amenities.php';
 
 /** Source URLs are attribution only; we never fetch these directly from PHP. */
 function llama_research_broad_source_url(mixed $url): bool
@@ -144,6 +145,9 @@ function llama_research_broad_cached_rows(array $ctx): array
     $out=[];
     foreach ($ctx['cached_sources'] ?? [] as $source) {
         if (!preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/D',(string)($source['label'] ?? ''))) continue;
+        foreach (llama_ridb_place_amenity_rows((string)($source['text'] ?? '')) as $row) {
+            if (isset($ctx['place_fields'][$row['key']])) $out[]=$row+['target_id'=>0,'reference'=>'','source_url'=>''];
+        }
         $sentences=preg_split('/(?<=[.!?])\s+|\n+/u',(string)($source['text'] ?? '')) ?: [];
         foreach ($sentences as $sentence) {
             $sentence=trim($sentence);

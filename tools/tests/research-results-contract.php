@@ -57,6 +57,78 @@ if (isset($argv[1])) {
 require_once dirname(__DIR__,2).'/app/research-scout-visitor.php';
 require_once dirname(__DIR__,2).'/app/research-scout-broad.php';
 require_once dirname(__DIR__,2).'/app/research-scout-batch.php';
+
+require_once dirname(__DIR__,2).'/app/research-scout-free.php';
+require_once dirname(__DIR__,2).'/app/ridb-canonical.php';
+
+// The imported description is already visible on the Place. Deduplication
+// must retain its official provenance for a free scan of the same passage.
+$bluffHtml='<p>The campground offers 77 sites with electric and water hookups. Amenities include flush toilets, showers, drinking water, a dump station and fish cleaning station. A group picnic shelter is available on a first come, first served basis.</p><h2>Natural Features</h2><p>Walter F. George Lake is nearby.</p>';
+$structuredAmenities=llama_ridb_canonical_shared_values(
+    ['ATTRIBUTES'=>[
+        ['AttributeName'=>'Accessible Restrooms','AttributeValue'=>'Accessible Restrooms'],
+        ['AttributeName'=>'Showers','AttributeValue'=>'Yes'],
+        ['AttributeName'=>'Drinking Water (Peak Season)','AttributeValue'=>'Drinking Water (Peak Season)'],
+    ],'FacilityDescription'=>$bluffHtml],
+    ['site:10'=>['CampsiteType'=>'STANDARD ELECTRIC','ATTRIBUTES'=>[
+        ['AttributeName'=>'DUMP STATIONS','AttributeValue'=>'Dump Station'],
+        ['AttributeName'=>'PICNIC SHELTERS','AttributeValue'=>'Picnic Shelters'],
+        ['AttributeName'=>'POTABLE WATER','AttributeValue'=>'Potable Water'],
+        ['AttributeName'=>'Playground','AttributeValue'=>'No'],
+        ['AttributeName'=>'Water Hookup','AttributeValue'=>'Yes'],
+    ]],'site:11'=>['CampsiteType'=>'CABIN ELECTRIC','ATTRIBUTES'=>[
+        ['AttributeName'=>'Laundry','AttributeValue'=>'Yes'],
+    ]]],
+    [['ridb_campsite_id'=>'10','attribute_name'=>'TRASH COLLECTION','attribute_value'=>'Trash Collection']]
+);
+$assert($structuredAmenities['accessible_restrooms']===1 && $structuredAmenities['toilet_type']==='flush'
+    && $structuredAmenities['showers']===1 && $structuredAmenities['potable_water']===2
+    && $structuredAmenities['dump_station']===1 && $structuredAmenities['picnic_shelter']===1
+    && $structuredAmenities['trash']===1 && !isset($structuredAmenities['playground'],$structuredAmenities['laundry'],$structuredAmenities['water_hookup']),
+    'Facility and repeated campground attributes fill shared fields automatically; preserve qualifiers, exclude private lodging, negative Site entries and individual hookups.');
+$assert(llama_ridb_canonical_shared_missing(['showers'=>1,'dump_station'=>1,'accessible_restrooms'=>1],
+    ['showers'=>0],['amenity_accessible_restrooms'=>['state'=>'answered','value'=>0]])===['dump_station'=>1],
+    'Repeat imports preserve both legacy and current canonical explicit No answers and fill only unanswered values.');
+$assert(llama_ridb_canonical_shared_missing(['toilets'=>1,'toilet_type'=>'flush','accessible_restrooms'=>1],
+    ['toilets'=>0,'toilet_type'=>'no'],[])===[],
+    'An existing No toilets answer also protects the shared accessibility dependency.');
+$expectedAmenities=['amenity_toilets'=>'flush','amenity_showers'=>'1','amenity_potable_water'=>'1',
+    'amenity_dump_station'=>'1','amenity_picnic_shelter'=>'1'];
+$assert(llama_ridb_place_amenity_columns($bluffHtml)===['toilets'=>1,'toilet_type'=>'flush','showers'=>1,
+    'potable_water'=>1,'dump_station'=>1,'picnic_shelter'=>1],
+    'New RIDB Place imports persist explicit shared amenities from their official description.');
+$linkedSources=llama_research_pilot_linked_sources(['description'=>$bluffHtml],
+    ['source_provider'=>'Recreation.gov / RIDB','source_external_id'=>'12345'],
+    ['12345'=>['cached'=>['FacilityDescription'=>$bluffHtml]]]);
+$assert(count($linkedSources['sources'])===1
+    && str_starts_with($linkedSources['sources'][0]['label'],'Cached RIDB ')
+    && str_contains($linkedSources['sources'][0]['label'],'Existing Place description'),
+    'An identical Place description and official source retain both labels, with official provenance first.');
+$amenityBase=['name'=>'Bluff Creek','type'=>'developed-campground','_answer_state'=>[]];
+$amenityFields=llama_research_pilot_fields($amenityBase,[],true);
+$amenityCtx=['ridb_ids'=>['12345'],'cached_sources'=>$linkedSources['sources'],
+    'place_fields'=>$amenityFields,'site_fields'=>[],'targets'=>[]];
+$freeAmenities=llama_research_free_result($amenityCtx);
+$assert(array_column($freeAmenities['proposals'],'value','key')===$expectedAmenities,
+    'The free Research Scout extracts and validates all five documented Place amenities, not inferred Site hookups.');
+$assert(array_column(llama_research_broad_cached_rows($amenityCtx),'value','key')===$expectedAmenities,
+    'The deterministic cached-facility enrichment uses the same parser.');
+$assert($freeAmenities['estimated_microusd']===0,'The extraction does not spend AI credits.');
+$amenityPlan=llama_research_apply_place_plan($amenityBase,
+    ['amenity_showers'=>['recorded'=>true,'state'=>'answered','value'=>0]],
+    ['showers'=>$freeAmenities['proposals'][1]], ['showers'=>['decision'=>'approved']]);
+$assert($amenityPlan['rows']['showers']['status']==='already_recorded' && !$amenityPlan['input'],
+    'An explicitly recorded No is not overwritten by a sourced Yes.');
+$assert(llama_ridb_place_amenity_columns('<p>Nearby attractions include showers, playgrounds and a picnic pavilion.</p><p>Each campsite has water hookups and a picnic table.</p><p>Fish cleaning station available. No drinking water is available. Showers may be available.</p>')===[],
+    'Do not equate individual hookups with potable water, fish cleaning with dishwashing, or nearby/conditional amenities with shared facilities.');
+$assert(llama_ridb_place_amenity_columns('<p>Amenities include showers and drinking water.</p><p>Showers are closed. Drinking water is seasonal.</p>')===[],
+    'Explicit contradictory or seasonal text prevents unconditional positives.');
+$assert(llama_ridb_place_amenity_columns('<p>Amenities include vault toilets and flush toilets.</p>')===[],
+    'Conflicting toilet types are not silently chosen.');
+$assert(llama_ridb_place_amenity_columns('<p>Flush toilets, hot showers and potable water are provided at the campground.</p><p>Amenities include trash bins, a covered picnic pavilion, Wi-Fi, a playground and laundry facilities.</p>')===
+    ['toilets'=>1,'toilet_type'=>'flush','showers'=>1,'potable_water'=>1,'trash'=>1,'picnic_shelter'=>1,'wifi'=>1,'playground'=>1,'laundry'=>1],
+    'Supported synonyms and explicit availability sentences map to canonical columns.');
+
 $url='https://www.recreation.gov/camping/campgrounds/233250';
 $assert(llama_research_visitor_source_url($url),'Old visitor history stays readable.');
 $blog='https://camping-guide.org/colorado/fixture-campground';

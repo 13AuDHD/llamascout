@@ -172,7 +172,17 @@ function llama_research_pilot_sources(array $place, array $official, array $raw 
         if ($text === '') return;
         if ($remaining <= 0) return;
         $text = mb_strcut($text,0,min(24000,$remaining),'UTF-8');
-        foreach ($sources as $existing) if ($existing['text'] === $text) return;
+        foreach ($sources as &$existing) {
+            if ($existing['text'] !== $text) continue;
+            // Identical imported and displayed text is still official
+            // evidence. Put official provenance first for deterministic scans.
+            if (preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/D',$label)
+                && !preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/D',$existing['label'])) {
+                $existing['label']=$label.'; '.$existing['label'];
+            }
+            return;
+        }
+        unset($existing);
         $sources[] = ['label'=>$label,'text'=>$text];
         $remaining -= strlen($text);
     };
@@ -288,7 +298,14 @@ function llama_research_pilot_linked_sources(array $place,array $official,array 
             if ($text === '') continue;
             $hash = hash('sha256',$text);
             if (isset($seen[$hash])) {
-                $sources[$seen[$hash]]['label'] .= '; '.$passage['label'];
+                $existing = &$sources[$seen[$hash]]['label'];
+                if (preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/D',$passage['label'])
+                    && !preg_match('/^(?:Cached RIDB |Fresh RIDB |RIDB )/D',$existing)) {
+                    $existing = $passage['label'].'; '.$existing;
+                } else {
+                    $existing .= '; '.$passage['label'];
+                }
+                unset($existing);
             } else {
                 $seen[$hash] = count($sources);
                 $sources[] = ['label'=>$passage['label'],'text'=>$text];

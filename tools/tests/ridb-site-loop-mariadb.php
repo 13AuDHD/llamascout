@@ -630,3 +630,25 @@ $db->exec("UPDATE place_facility_facts SET reservation_url='https://example.org/
 llama_ridb_import_facility_facts($db,3,'231860',[],[]);
 check($db->query("SELECT reservation_url FROM place_facility_facts WHERE place_id=3")->fetchColumn()==='https://example.org/reservations','Existing official reservation link not replaced');
 echo "PASS: RIDB reservation URL fallback and correction protection.\n";
+
+
+// The normal and safe RIDB import paths both use this blank-only writer.
+$db->exec("CREATE TABLE place_amenities (place_id BIGINT UNSIGNED PRIMARY KEY,
+    toilets TINYINT NULL, toilet_type VARCHAR(32) NULL, accessible_restrooms TINYINT NULL,
+    showers TINYINT NULL, potable_water TINYINT NULL, dump_station TINYINT NULL,
+    picnic_shelter TINYINT NULL, trash TINYINT NULL) ENGINE=InnoDB");
+$values=llama_ridb_canonical_shared_values(['FacilityDescription'=>'Amenities include flush toilets, showers, drinking water, a dump station and a picnic pavilion.',
+    'ATTRIBUTES'=>[['AttributeName'=>'Accessible Restrooms','AttributeValue'=>'Accessible Restrooms']]],
+    ['site:50'=>['CampsiteType'=>'STANDARD ELECTRIC','ATTRIBUTES'=>[
+        ['AttributeName'=>'TRASH COLLECTION','AttributeValue'=>'Trash Collection']]]],[]);
+check(llama_ridb_canonical_fill_shared_amenities($db,1,$values)===8,'Fresh import fills all supported shared columns');
+$stored=$db->query("SELECT * FROM place_amenities WHERE place_id=1")->fetch(PDO::FETCH_ASSOC);
+check((int)$stored['accessible_restrooms']===1 && (int)$stored['dump_station']===1 && (int)$stored['showers']===1
+    && $stored['toilet_type']==='flush' && (int)$stored['potable_water']===1,'These are the actual persisted Place amenity columns');
+$db->exec("INSERT INTO place_amenities(place_id,showers,accessible_restrooms) VALUES (2,0,0)");
+check(llama_ridb_canonical_fill_shared_amenities($db,2,$values)===6,'Safe repeat fills only the previously unanswered columns');
+$stored=$db->query("SELECT * FROM place_amenities WHERE place_id=2")->fetch(PDO::FETCH_ASSOC);
+check((int)$stored['showers']===0 && (int)$stored['accessible_restrooms']===0 && (int)$stored['dump_station']===1,
+    'Explicit No values survive while other amenities fill');
+check(llama_ridb_canonical_fill_shared_amenities($db,2,$values)===0,'Repeat import is idempotent');
+echo "PASS: Structured shared Place amenities are saved on import and unanswered-only sync.\n";
