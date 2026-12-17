@@ -5,6 +5,11 @@ on:
     paths:
       - 'admin/research-*.php'
       - 'admin/partials/research-answer-results.php'
+      - 'admin/partials/research-rate-draft-results.php'
+      - 'app/research-scout-rates-ai.php'
+      - 'app/admin-campsite-pricing.php'
+      - 'app/place-pricing.php'
+      - 'tools/tests/research-rate-save-integration.php'
       - 'app/research-scout-direct-save.php'
       - 'css/admin/pages/research-results.css'
       - 'js/admin/research-results.js'
@@ -27,3 +32,26 @@ jobs:
           node --check js/admin/research-results.js
       - name: Render and verify selection contract
         run: php tools/tests/research-results-contract.php /tmp/research-results.html
+  rate-save:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: research-fixture
+          MARIADB_DATABASE: research_rate_test
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP rate routes syntax
+        run: |
+          php -l admin/research-place.php
+          php -l admin/research-rates-ai.php
+          php -l admin/partials/research-rate-draft-results.php
+          php -l app/research-scout-rates-ai.php
+      - name: Native form and MariaDB save integration
+        env:
+          LLAMA_RESEARCH_RATE_TEST: '1'
+        run: php tools/tests/research-rate-save-integration.php
