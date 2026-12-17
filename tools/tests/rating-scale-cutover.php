@@ -46,19 +46,19 @@ foreach ($fields as $key => $field) {
 $assert(llama_place_report_submission_answer($fields['amenity_wifi'],'1')['value'] === true
     && llama_place_report_submission_answer($fields['amenity_wifi'],'0')['value'] === false,
     'Rating cutover must never change Yes or No.');
-foreach ([null,0,1,2,5] as $rating) {
+foreach ([null,0,0.01,0.5,1,1.01,2,5] as $rating) {
     $data = ['type'=>'developed-campground','connectivity'=>['overall'=>$rating,'satellite'=>5]];
     $assert(!isset(llama_place_report_quick_warnings($data)['warning_no_cell_service']), 'Legacy overall is not warning evidence.');
     $warnings = llama_place_report_quick_warnings($data, $rating === null ? null : (float) $rating);
     $warning = $warnings['warning_no_cell_service'] ?? null;
-    $assert(($warning !== null) === in_array($rating,[0,1],true), 'Only confirmed zero or one triggers cellular warning.');
+    $assert(($warning !== null) === ($rating !== null && $rating >= 0 && $rating <= 1), 'Only confirmed ratings from zero through one trigger cellular warning.');
     if ($warning) {
-        $assert($warning['label'] === 'Limited Cell Service',
-            'Warning wording describes limited coverage without implying every carrier is unavailable.');
+        $assert($warning['label'] === ($rating === 0 ? 'NO cell service' : 'Limited Cell Service'),
+            'Only an exact calculated zero displays NO cell service; positive low ratings remain limited.');
     }
 }
 $scoped=llama_scoped_report_quick_warnings(['type'=>'developed-campground'], null, 0.0);
-$assert(isset($scoped['warning_no_cell_service']), 'Scoped zero triggers warning.');
+$assert(($scoped['warning_no_cell_service']['label'] ?? null) === 'NO cell service', 'Scoped zero triggers explicit no-service warning.');
 $manifest=llama_resource_experience_manifest();
 $question=$manifest['shower']['general']['questions']['facility_cleanliness'];
 $assert($question['rating_min']===$min && array_keys(llama_place_report_rating_options($question)) === range($min,5),

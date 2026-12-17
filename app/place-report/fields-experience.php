@@ -23,7 +23,7 @@ function llama_place_report_add_experience_fields(
         $add($key, $label, 'connectivity', 'rating', $storage, [
             'allow_unknown' => true,
             'help' => $key === 'connectivity_overall'
-                ? 'Calculated from reported AT&T, T-Mobile and Verizon ratings on this Site. A result of 1/5 or below displays Limited Cell Service.'
+                ? 'Calculated from reported AT&T, T-Mobile and Verizon ratings on this Site. A result of 0/5 displays NO cell service; a positive result of 1/5 or below displays Limited Cell Service.'
                 : '',
             'low' => $low,
             'high' => $high,

@@ -80,7 +80,7 @@ function llama_place_report_quick_warnings(array $data, ?float $calculatedCellRa
     ) {
         $add(
             'warning_no_cell_service',
-            'Limited Cell Service',
+            $calculatedCellRating === 0.0 ? 'NO cell service' : 'Limited Cell Service',
             'warning_no_cell_service'
         );
     }
