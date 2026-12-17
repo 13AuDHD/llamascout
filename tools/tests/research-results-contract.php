@@ -285,3 +285,38 @@ $assert(!array_intersect_key($evidence['fields'],array_fill_keys(['max_people','
 $assert(llama_research_site_web_url('https://www.recreation.gov/camping/campsites/102',$identity)
     && !llama_research_site_web_url('https://www.recreation.gov/camping/campsites/103',$identity),'Only confirmed exact Site pages accepted.');
 echo "PASS: linked RIDB Site research evidence and conflict protection.\n";
+
+require_once dirname(__DIR__,2).'/app/research-scout-append.php';
+$rate=['kind'=>'rate','target'=>'Standard Electric','capacity'=>'unspecified','date_kind'=>'dated',
+    'start'=>'2027-05-01','end'=>'2027-09-14','unit'=>'night','weekday_total'=>'23.00','source_index'=>0,'evidence'=>'$23'];
+$weekend=['kind'=>'weekend_block','target'=>'All Sites','weekdays'=>[5,6],'source_index'=>0,'evidence'=>'Friday and Saturday together'];
+$holiday=['kind'=>'holiday_block','target'=>'All Sites','holiday_events'=>['memorial_day'],'holiday_block'=>'three_night_weekend','source_index'=>0,'evidence'=>'Memorial Day weekend'];
+$old=['proposals'=>[$sample('place','showers','Showers','Yes')],'rate_screenshot_draft'=>[$rate],
+    'unified_import'=>true,'diagnostics'=>['questions'=>[]]];
+$new=['proposals'=>[array_replace($old['proposals'][0],['evidence'=>'Another source'])],
+    'rate_screenshot_draft'=>[array_replace($rate,['evidence'=>'Duplicate rate','source_index'=>1]),$weekend,$holiday],
+    'diagnostics'=>['questions'=>[]],'estimated_microusd'=>5000];
+$merged=llama_research_append_result($old,$new);
+$assert(count($merged['rate_screenshot_draft'])===3,'Rates stay in the review when supplemental calendar evidence is uploaded.');
+$assert($merged['rate_screenshot_draft'][0]===$rate && $merged['rate_screenshot_draft'][1]['source_index']===1,
+    'Original rate untouched; each upload has unique source indices.');
+$assert($merged['proposals']===$old['proposals'],'Identical questionnaire answer retains original review hash.');
+$assert($merged['estimated_microusd']===5000,'Latest extraction cost is not cumulative.');
+$again=llama_research_append_result($merged,['proposals'=>[],'rate_screenshot_draft'=>[$weekend,$holiday],'diagnostics'=>['questions'=>[]]]);
+$assert(count($again['rate_screenshot_draft'])===3,'Repeat uploads deduplicate calendar rows.');
+$conflicting=llama_research_append_result($old,['proposals'=>[array_replace($old['proposals'][0],['value'=>'No'])],'diagnostics'=>['questions'=>[]]]);
+$assert(!$conflicting['proposals']&&count($conflicting['append_conflicts'])===2,'Conflicting evidence is retained outside auto-save.');
+$assert(llama_research_appendable(['status'=>'completed','result'=>$old])&&!llama_research_appendable(['status'=>'failed','result'=>$old]),'Only a reviewable unified run can be continued.');
+echo "PASS: cumulative Research Scout uploads preserve prices, keep exact answer decisions, deduplicate and withhold conflicts.\n";
+
+$fullOld=array_replace($old,['rate_screenshot_draft'=>$rateDraft]);
+$fullNew=['proposals'=>[],'diagnostics'=>['questions'=>[]],'rate_screenshot_draft'=>[
+    array_replace($baseRate,$weekend,['weekday_total'=>null,'weekend_total'=>null,'holiday_total'=>null]),
+    array_replace($baseRate,$holiday,['weekday_total'=>null,'weekend_total'=>null,'holiday_total'=>null]),
+]];
+$full=llama_research_append_result($fullOld,$fullNew);
+$setup=llama_research_screenshot_setup_plan($full['rate_screenshot_draft'],$rateSeason,$rateDoc);
+$matches=llama_research_screenshot_match_plan($full['rate_screenshot_draft'],$rateSites,$rateSeason,$rateDoc);
+$assert(count($setup['rules'])===2 && count($setup['seasons'])===1,'Supplemental weekend and holiday rules appear with the original season.');
+$assert($matches['rows'][0]['matched']===$ratePlan['rows'][0]['matched'] && $matches['rows'][1]['matched']===$ratePlan['rows'][1]['matched'],
+    'Adding rules does not disturb the original rate matches.');
