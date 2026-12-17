@@ -423,6 +423,7 @@ function llama_ridb_normalization_definitions(): array
                 'Water (Seasonal)',
                 'WATER (SEASONAL)',
                 'Potable Water',
+                'Potable Water (Seasonal)',
             ],
         ],
 
@@ -536,6 +537,9 @@ function llama_ridb_normalization_definitions(): array
                 'ACCESSIBLE PIT TOILETS',
                 'Vault Toilets',
                 'Flush Toilets',
+                'Toilets',
+                'Restrooms',
+                'Portable Toilets',
             ],
         ],
 
@@ -883,6 +887,9 @@ function llama_ridb_normalization_definitions(): array
             'standard_basis' => 'RIDB / agency amenity',
             'aliases' => [
                 'PICNIC SHELTERS',
+                'Picnic Shelter',
+                'Picnic Pavilion',
+                'Picnic Pavilions',
             ],
         ],
 
@@ -923,6 +930,8 @@ function llama_ridb_normalization_definitions(): array
             'treatment' => 'source_attributed',
             'standard_basis' => 'Federal Camping Data Standard: WATER TYPE / LOCATION / ACCESS',
             'aliases' => [
+                'Drinking Water',
+                'Drinking Water (Seasonal)',
                 'DRINKING WATER (HAND PUMP)',
                 'DRINKING WATER (PEAK SEASON)',
             ],
@@ -1016,6 +1025,65 @@ function llama_ridb_normalization_definitions(): array
             'aliases' => [
                 'Num of Rooms',
             ],
+        ],
+
+        // Shared campground amenity names (not private lodging attributes).
+        'accessible_restrooms' => [
+            'label' => 'Accessible restrooms',
+            'category' => 'Sanitation',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Accessible Restrooms','Accessible Restroom','Accessible Toilets','Accessible Toilet',
+                'Accessible Flush Toilets','ADA Accessible Restrooms'],
+        ],
+        'shared_showers' => [
+            'label' => 'Shared showers',
+            'category' => 'Facility amenity',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Showers','Shower','Hot Showers','Shower Facilities'],
+        ],
+        'shared_dump_station' => [
+            'label' => 'Dump station',
+            'category' => 'Sanitation',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Dump Station','Dump Stations','RV Dump Station','Sanitary Dump Station','Sewage Dump Station'],
+        ],
+        'shared_laundry' => [
+            'label' => 'Laundry',
+            'category' => 'Facility amenity',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Laundry','Laundry Facilities','Laundromat'],
+        ],
+        'shared_wifi' => [
+            'label' => 'WiFi',
+            'category' => 'Facility amenity',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['WiFi','Wi-Fi','Free WiFi'],
+        ],
+        'shared_dishwashing' => [
+            'label' => 'Dishwashing station',
+            'category' => 'Facility amenity',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Dishwashing Station','Dishwashing Stations','Dishwashing Sink'],
+        ],
+        'shared_dog_park' => [
+            'label' => 'Dog park',
+            'category' => 'Facility amenity',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Dog Park','Dog Parks'],
+        ],
+        'shared_camp_store' => [
+            'label' => 'Camp store',
+            'category' => 'Facility amenity',
+            'treatment' => 'source_attributed',
+            'standard_basis' => 'RIDB / agency amenity',
+            'aliases' => ['Camp Store','Campground Store'],
         ],
 
         'shower_bath_type' => [

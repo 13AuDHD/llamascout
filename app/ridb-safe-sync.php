@@ -538,13 +538,17 @@ function llama_ridb_safe_canonical_sync(
         $mainDb,
         $ridbDb,
         $placeId,
-        $facilityId
+        $facilityId,
+        true
     );
 
     if (
         !is_array($amenitySnapshot)
         || !$amenitySnapshot
     ) {
+        $result['answer_count'] += llama_ridb_canonical_fill_shared_amenities(
+            $mainDb,$placeId,$result['shared_amenity_values']??[]
+        );
         return $result;
     }
 
@@ -585,6 +589,9 @@ function llama_ridb_safe_canonical_sync(
         $restore->execute($values);
     }
 
+    $result['answer_count'] += llama_ridb_canonical_fill_shared_amenities(
+        $mainDb,$placeId,$result['shared_amenity_values']??[]
+    );
     return $result;
 }
 

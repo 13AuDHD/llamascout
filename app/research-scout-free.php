@@ -14,6 +14,7 @@ function llama_research_free_text_rows(array $ctx,string $text,string $url=''): 
         if ($target===-1 && !isset(llama_research_broad_universal_fields($ctx)[$key])) return;
         $rows[]=['target_id'=>$target,'reference'=>$reference,'key'=>$key,'value'=>$value,'evidence'=>$evidence,'source_url'=>$url];
     };
+    foreach (llama_ridb_place_amenity_rows($text) as $row) $add(0,$row['key'],$row['value'],$row['evidence']);
     $sentences=preg_split('/(?<=[.!?])\s+|\n+/u',$text)?:[];
     foreach ($sentences as $sentence) {
         $sentence=trim($sentence);
@@ -26,14 +27,6 @@ function llama_research_free_text_rows(array $ctx,string $text,string $url=''): 
         // Require explicit positive language. A mention or a generic rule
         // about another location is not evidence of a facility amenity.
         if (!preg_match('/\b(?:no|not|without|closed|except|unless|may|nearby|outside|seasonal|sometimes)\b/i',$sentence)) {
-            if (preg_match('/^(?:vault|pit) toilets?(?:\(s\))?(?:\s*[.!]?|\s+(?:are\s+)?(?:provided|available)[.!]?|\s*,.+\bare provided[.!]?)$/iD',$sentence))
-                $add(0,'amenity_toilets','pit',$sentence);
-            if (preg_match('/^(?:flush) toilets?(?:\(s\))?(?:\s*[.!]?|\s+(?:are\s+)?(?:provided|available)[.!]?)$/iD',$sentence))
-                $add(0,'amenity_toilets','flush',$sentence);
-            if (preg_match('/\b(?:potable|drinking) water (?:is )?(?:available|provided)\b/i',$sentence))
-                $add(0,'amenity_potable_water','1',$sentence);
-            if (preg_match('/\b(?:trash collection|trash service|trash bins|dumpsters) (?:is |are )?provided\b/i',$sentence))
-                $add(0,'amenity_trash','1',$sentence);
             if (preg_match('/^(?:dogs|pets) must be on (?:a )?(?:hand-held |handheld )?leash[.!]?$/iD',$sentence)) {
                 $add(0,'pets_allowed','1',$sentence);
                 $add(0,'dogs_required_to_be_leashed','1',$sentence);
