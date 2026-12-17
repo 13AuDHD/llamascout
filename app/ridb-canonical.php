@@ -580,7 +580,7 @@ function llama_ridb_canonical_upsert_values(
  * review. Private lodging attributes are not shared campground facilities.
  * Read the cached attributes once for both this and the existing Site mapper.
  */
-function llama_ridb_canonical_shared_values(array $facility,array $records,array $attributeRows): array
+function llama_ridb_canonical_shared_values(array $facility,array $records,array $attributeRows,bool $developed=true): array
 {
     $facilityRows=llama_ridb_site_attribute_rows($facility,[]);
     foreach (['FACILITYATTRIBUTES','FacilityAttributes','AMENITIES','Amenities'] as $key) {
@@ -604,7 +604,7 @@ function llama_ridb_canonical_shared_values(array $facility,array $records,array
     $structured=llama_ridb_place_amenity_attribute_columns(array_merge($facilityRows,$listed));
     $description=llama_ridb_place_amenity_columns((string)llama_ridb_record_value(
         $facility,['FacilityDescription','facilityDescription'],''
-    ));
+    ),$developed);
     // The structured attribute listing is authoritative for qualifiers.
     // An explicitly described type can refine generic restroom presence.
     if (($structured['toilet_type']??null)==='present_unknown_type' && isset($description['toilet_type']))
@@ -707,7 +707,10 @@ function llama_ridb_canonical_sync_place(
     $allowed=[];
     foreach ($inventory['groups'] as $keys) $allowed+=$keys;
     $attributeRows=llama_ridb_canonical_attribute_rows($ridbDb,$facilityId);
-    $sharedAmenities=llama_ridb_canonical_shared_values($facility,$sourceRecords,$attributeRows);
+    $typeQuery=$mainDb->prepare('SELECT type FROM places WHERE id=?');
+    $typeQuery->execute([$placeId]);
+    $developed=in_array($typeQuery->fetchColumn(),['developed-campground','campground'],true);
+    $sharedAmenities=llama_ridb_canonical_shared_values($facility,$sourceRecords,$attributeRows,$developed);
     $evidence=$allowed ? llama_ridb_canonical_group_evidence(
         llama_ridb_canonical_evidence($ridbDb,$facilityId,$allowed,$sourceRecords,$attributeRows),$inventory['groups']) : [];
 
@@ -1118,6 +1121,7 @@ function llama_ridb_canonical_sync_place(
     // The explicit shared-source values have their own blank-only writer.
     // Do not let the older generic Site aggregate overwrite an existing No
     // or hide more specific amenity information first.
+    if (!$developed) unset($amenities['fire_ring']);
     foreach ($sharedAmenities as $column=>$_) unset($amenities[$column]);
 
     /*

@@ -126,12 +126,13 @@ function llama_ridb_link_site_decision(array $existing,string $id,array $identit
 }
 
 /** Reads the cached input before the production transaction; no network requests. */
-function llama_ridb_link_cached_input(PDO $ridbDb,string $id): array
+function llama_ridb_link_cached_input(PDO $ridbDb,string $id,?PDO $main=null,int $place=0): array
 {
     $facility = llama_ridb_safe_cached_facility($ridbDb,$id);
     if (!$facility || (string)llama_ridb_record_value($facility,['FacilityID','facilityID'],'') !== $id) {
         throw new RuntimeException('The cached facility is missing or its identity does not match.');
     }
+    $camp=$main ? llama_ridb_import_camp_defaults($main,$place,$facility) : [];
     $sites = [];
     foreach (llama_ridb_safe_cached_campsites($ridbDb,$id) as $key=>$site) {
         $siteId = substr((string)$key,5);
@@ -140,7 +141,7 @@ function llama_ridb_link_cached_input(PDO $ridbDb,string $id): array
             throw new RuntimeException('A cached Site identity does not match. Refresh the RIDB record first.');
         }
         $attributes = llama_ridb_safe_cached_attributes($ridbDb,$siteId);
-        $sites[] = ['id'=>$siteId,'raw'=>$site,'payload'=>llama_ridb_import_site_payload($site,$attributes),'attributes'=>count($attributes)];
+        $sites[] = ['id'=>$siteId,'raw'=>$site,'payload'=>llama_ridb_import_site_payload($site,$attributes,$camp),'attributes'=>count($attributes)];
     }
     return ['facility'=>$facility,'sites'=>$sites];
 }
@@ -188,7 +189,7 @@ function llama_ridb_link_add_sites(PDO $db,int $placeId,int $userId,array $sites
 function llama_ridb_link_sync(PDO $db,PDO $ridbDb,int $userId,int $placeId,string $id,?array $plan = null): array
 {
     if ($userId < 1 || $placeId < 1) throw new InvalidArgumentException('Admin and Place required.');
-    $input = llama_ridb_link_cached_input($ridbDb,$id);
+    $input = llama_ridb_link_cached_input($ridbDb,$id,$db,$placeId);
     $db->beginTransaction();
     try {
         $lock = $db->prepare('SELECT id,name,slug,status FROM places WHERE id = ? FOR UPDATE');

@@ -129,7 +129,7 @@ function llama_research_unified_supplied(array $row,array $ctx,array $sources): 
     $q=$id===0?($ctx['place_fields'][$key]??null):($id===-1?(llama_research_broad_universal_fields($ctx)[$key]??null):($ctx['site_fields'][$key]??null));
     $field=$q?llama_report_question($key):null;
     if (!$q || !$field) return null;
-    if ($id===-1 && ($row['reference']!=='' || (llama_research_universal_values($evidence)[$key]??null)!==$value)) return null;
+    if ($id===-1 && ($row['reference']!=='' || (llama_research_universal_values($evidence,($ctx['place_type']??'developed-campground')==='developed-campground')[$key]??null)!==$value)) return null;
     if ($id===0 && $row['reference']!=='') return null;
     if ($id>0 && (!$target || $row['reference']!==$target['reference'] || !in_array($key,$target['missing'],true))) return null;
     if (in_array($q['type'],['tri','select'],true) && !array_key_exists($value,$q['options'])) return null;

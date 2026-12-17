@@ -402,6 +402,10 @@
         const amounts = ['weekday','weekend','holiday'].map(key => rates[key])
             .filter(value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)))
             .map(Number);
+        if (!amounts.length && rates.published) {
+            const [year,price] = Object.entries(rates.published)[0];
+            return {label:money(price) + '/' + site.rate_unit + ' (' + year + ')', min:price};
+        }
         if (!amounts.length) return {label:'', min:null};
         const min = Math.min(...amounts), max = Math.max(...amounts);
         return {label:money(min) + (max !== min ? '–' + money(max) : '') + '/' + site.rate_unit,min};
@@ -1346,6 +1350,11 @@
             input.value = enabled && draft[key] !== '' && draft[key] != null
                 ? Number(draft[key]).toFixed(2) : '';
         });
+        const published = enabled && state.site && state.sitePayload?.rates_by_season?.[String(season.id)]?.published;
+        $('published-rates').hidden = !published;
+        $('published-rates').textContent = published ? 'Recreation.gov · ' + Object.entries(published)
+            .map(([year,price]) => year + ' ' + money(price) + '/' + rateUnit()).join(' · ')
+            + '. Enter an annual rate below only to override these dated prices.' : '';
         updateSegments('[data-availability]', enabled ? draft.availability : '');
         syncProfile();
     };

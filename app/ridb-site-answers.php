@@ -370,7 +370,7 @@ function llama_ridb_site_feature_answers(array $site): array
     foreach ($site['features']??[] as $feature) {
         if ((int)($feature['is_active']??1)!==1) continue;
         $provider=strtolower(trim((string)($feature['source_provider']??'')));
-        if (!in_array($provider,['ridb','recreation.gov / ridb'],true)) continue;
+        if (!in_array($provider,['ridb','recreation.gov / ridb','recreation.gov'],true)) continue;
         $name=trim((string)($feature['qualifier']??''));
         $canonical=llama_ridb_normalization_match($name)['canonical']??null;
         $key=(string)($feature['feature_key']??'');
@@ -467,7 +467,7 @@ function llama_ridb_site_equipment_permissions(array $site): array
     foreach ($site['features']??[] as $feature) {
         if (($feature['feature_key']??'')!=='permitted_equipment' || (int)($feature['is_active']??1)!==1) continue;
         $provider=strtolower(trim((string)($feature['source_provider']??'')));
-        if (!in_array($provider,['ridb','recreation.gov / ridb'],true)) continue;
+        if (!in_array($provider,['ridb','recreation.gov / ridb','recreation.gov'],true)) continue;
         $setup=llama_ridb_site_equipment_setup((string)($feature['feature_value']??''));
         if ($setup!==null) $setups[$setup]=true;
     }

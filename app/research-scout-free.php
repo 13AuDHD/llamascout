@@ -14,12 +14,12 @@ function llama_research_free_text_rows(array $ctx,string $text,string $url=''): 
         if ($target===-1 && !isset(llama_research_broad_universal_fields($ctx)[$key])) return;
         $rows[]=['target_id'=>$target,'reference'=>$reference,'key'=>$key,'value'=>$value,'evidence'=>$evidence,'source_url'=>$url];
     };
-    foreach (llama_ridb_place_amenity_rows($text) as $row) $add(0,$row['key'],$row['value'],$row['evidence']);
+    foreach (llama_ridb_place_amenity_rows($text,($ctx['place_type']??'developed-campground')==='developed-campground') as $row) $add(0,$row['key'],$row['value'],$row['evidence']);
     $sentences=preg_split('/(?<=[.!?])\s+|\n+/u',$text)?:[];
     foreach ($sentences as $sentence) {
         $sentence=trim($sentence);
         if ($sentence==='' || strlen($sentence)>400) continue;
-        foreach (llama_research_universal_values($sentence) as $key=>$value) $add(-1,$key,$value,$sentence);
+        foreach (llama_research_universal_values($sentence,($ctx['place_type']??'developed-campground')==='developed-campground') as $key=>$value) $add(-1,$key,$value,$sentence);
         if (preg_match('/^(?:you may stay up to|maximum (?:consecutive )?stay(?: is| of|:)?|(?:camping|stay) limit(?: is|:)?|stays? (?:are|is) limited to)\s+([1-9][0-9]?)\s+nights?\b/i',$sentence,$m)) {
             $add(0,'overnight_camping_allowed','1',$sentence);
             $add(0,'stay_limit_days',$m[1].' nights',$sentence);

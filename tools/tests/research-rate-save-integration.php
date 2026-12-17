@@ -151,3 +151,75 @@ $again=null;
 $jobs=llama_rec_refresh($db,1,null,$again,$fetch);
 $assert(($again['prices']??-1)===0 && $again['seasons']===0 && llama_pricing_document($db,['id'=>24])===$doc,'Retry preserves prices '.json_encode($jobs));
 echo "PASS: Recreation.gov queue, dated seasons, free and paid prices, calendar, visibility and non-destructive retry.\n";
+
+$db->exec("CREATE TEMPORARY TABLE place_season_site_status(place_id BIGINT,season_id BIGINT)");
+$db->exec("CREATE TEMPORARY TABLE place_season_answers(place_id BIGINT,season_id BIGINT)");
+$db->exec("CREATE TEMPORARY TABLE place_amenities(place_id BIGINT PRIMARY KEY,toilets INT,toilet_type VARCHAR(50),
+    accessible_restrooms INT,potable_water INT,picnic_table INT,fire_ring INT)");
+$db->exec("INSERT INTO places VALUES(25,'developed-campground','Annual campground')");
+$db->exec("INSERT INTO place_external_sources VALUES(25,'ridb','facility','456')");
+$db->exec("INSERT INTO place_campsites(id,place_id,is_active,source_provider,source_external_id) VALUES
+    (601,25,1,'ridb','5001'),(602,25,1,'ridb','5002')");
+$db->exec("INSERT INTO place_report_current_answers VALUES (25,'site','campsite_record',602,'amenity_fire_ring','answered','0')");
+$year=(int)gmdate('Y');
+$years=[$year=>15,$year+1=>20];
+$annualFetch=static function(string $path) use (&$years,$stamp): array {
+    $periods=[];
+    foreach ($years as $y=>$amount) {
+        $periods[]=['facility_id'=>'456','season_type'=>'Peak','season_start'=>$y.'-01-01T00:00:00Z',
+            'season_end'=>$y.'-12-31T00:00:00Z','price_map'=>['tent'=>$amount],
+            'rate_map'=>['tent'=>['template_id'=>'tent','site_type'=>'TENT ONLY NONELECTRIC','per_night'=>$amount]]];
+    }
+    $row=['facility_id'=>'456','type_of_use'=>'Overnight','is_deactivated'=>false,'campsite_type'=>'TENT ONLY NONELECTRIC',
+        'attributes'=>[['attribute_name'=>'Max Num of People','attribute_value'=>'8']],'fee_templates'=>['Peak'=>'tent']];
+    return match($path) {
+        'campgrounds/456'=>['campground'=>['facility_id'=>'456','facility_time_zone'=>'UTC',
+            'facility_description_map'=>['Facilities'=>'<p>An accessible vault toilet and drinking water are provided.</p><p>Each site is equipped with a picnic table, campfire ring and tent pad.</p>']]],
+        'campgrounds/456/rates'=>['rates_list'=>array_reverse($periods)],
+        'campgrounds/456/campsites'=>['campsites'=>[['campsite_id'=>'5001']+$row,['campsite_id'=>'5002']+$row]],
+        'availability/campground/456/month?start_date='.rawurlencode(substr($stamp,0,19).'.000Z')=>
+            ['campsites'=>[5001=>['campsite_id'=>'5001','availabilities'=>[$stamp=>'Available'],'quantities'=>[$stamp=>1]]]],
+        default=>throw new RuntimeException('Unexpected route '.$path)
+    };
+};
+$assert(llama_rec_enqueue($db,'456',1),'Enqueue annual campground');
+$report=null;
+$jobs=llama_rec_refresh($db,1,'456',$report,$annualFetch,true);
+$assert(($report['annual']??false) && $report['seasons']===1 && $report['prices']===4 && $report['calendar']===1,json_encode([$report,$jobs]));
+$annual=llama_seasons_for_place($db,25);
+$assert(count($annual)===1 && $annual[0]['is_recurring'] && !$annual[0]['starts_on']
+    && llama_season_for_date($annual,'2032-02-29') && llama_season_for_date($annual,'2041-12-31')
+    && llama_season_for_date($annual,'2042-01-01'),'Annual operating calendar covers leap day and New Year');
+$rates=llama_pricing_document($db,['id'=>25]);
+$quoteFor=static fn(int $y)=>llama_pricing_for_site(llama_pricing_document($db,['id'=>25])+['_season_id'=>(int)$annual[0]['id']],['id'=>601],$y.'-04-17')['amount']??null;
+$assert($quoteFor($year)===15.0 && $quoteFor($year+1)===20.0 && $quoteFor($year+2)===null,'Repeat dates without extrapolating fees');
+[$picker]=admin_cpr_resolve_season_rates($rates,['id'=>601],'night',$annual);
+$assert(count((array)($picker[$annual[0]['id']]['published']??[]))===2,'Admin sees published annual prices');
+$assert(empty($report['answer_error']) && !empty($report['answers']),'Answer write failed '.json_encode($report));
+$details=$db->query('SELECT * FROM place_amenities WHERE place_id=25')->fetch(PDO::FETCH_ASSOC);
+$assert($details['toilet_type']==='pit' && $details['accessible_restrooms'] && $details['potable_water'],'Accessible vault toilet and drinking water');
+$features=$db->query('SELECT * FROM place_campsite_features WHERE campsite_id=601')->fetchAll(PDO::FETCH_ASSOC);
+$facts=llama_ridb_site_feature_answers(['features'=>$features])['facts'];
+$assert(isset($facts['amenity_fire_ring'],$facts['amenity_picnic_table'],$facts['tent_pad'],$facts['max_people'])
+    ,'Site fields from direct provider '.json_encode($facts));
+$assert(!$db->query("SELECT COUNT(*) FROM place_campsite_features WHERE campsite_id=602 AND feature_key='fire_ring'")->fetchColumn(),'Manual No protected');
+$years[$year+2]=25;
+$db->exec("UPDATE recreation_inventory SET due=0 WHERE facility='456' AND part='rates'");
+$maintenance=null;
+$jobs=llama_rec_refresh($db,1,'456',$maintenance,$annualFetch);
+$assert(count(llama_seasons_for_place($db,25))===1 && $quoteFor($year+2)===25.0 && $quoteFor($year)===15.0,'New fees via maintenance '.json_encode($jobs));
+$assert(llama_rec_enqueue($db,'456',1),'Retry annual sync');
+$retry=null;
+$jobs=llama_rec_refresh($db,1,'456',$retry,$annualFetch,true);
+$assert(($retry['prices']??-1)===0 && $retry['seasons']===0 && $retry['answers']===0,'Repeat sync stays idempotent '.json_encode([$jobs,$retry]));
+echo "PASS: Annual dates, dated prices, Place and Site answers, protected edits, subsequent years.\n";
+
+require_once dirname(__DIR__,2).'/app/place-report/target-model.php';
+$ringSite=['features'=>$features,'id'=>601,'source_provider'=>'ridb'];
+$assert(llama_place_report_campsite_answers($ringSite)['campfire_allowed']==='1','Metal ring implies normal fire permission');
+$assert(llama_place_report_campsite_answers($ringSite,['campfire_allowed'=>'0'])['campfire_allowed']==='0','Saved No wins');
+$assert(!isset(llama_place_report_campsite_answers($ringSite,['amenity_fire_ring'=>'0'])['campfire_allowed']),'Removing a ring removes the inference');
+$assert(llama_place_report_with_campsite_baseline(['inherited'=>['campfire_allowed'=>'0']],$ringSite)['values']['campfire_allowed']==='0','Place prohibition wins');
+$assert(llama_place_report_with_campsite_baseline(['direct'=>['amenity_fire_ring'=>'1']],[])['values']['campfire_allowed']==='1','Manual metal ring also implies normal permission');
+$ringSite['features'][]=['feature_key'=>'campfire_allowed','qualifier'=>'Fires Allowed','feature_value'=>'No','source_provider'=>'ridb'];
+$assert(llama_place_report_campsite_answers($ringSite)['campfire_allowed']==='0','Explicit Site prohibition wins');

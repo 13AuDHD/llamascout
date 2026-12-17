@@ -16,8 +16,18 @@ function llama_place_report_with_campsite_baseline(array $resolved, array $site)
 
     $resolved['baseline'] =
         llama_place_report_campsite_answers(
-            $site
+            $site,[],false
         );
+
+    // Infer ordinary use only after checking the actual ring and all
+    // inherited and direct rules. A ring does not override a fire ban.
+    $ring=$resolved['overrides']['amenity_fire_ring']??$resolved['baseline']['amenity_fire_ring']??null;
+    if ((string)$ring==='1' && !array_key_exists('campfire_allowed',$resolved['inherited']??[])
+        && !array_key_exists('campfire_allowed',$resolved['overrides'])
+        && !array_key_exists('campfire_allowed',$resolved['baseline'])
+        && !isset(llama_ridb_site_feature_answers($site)['blocked']['campfire_allowed'])) {
+        $resolved['baseline']['campfire_allowed']='1';
+    }
 
     $resolved['direct'] =
         array_replace(
