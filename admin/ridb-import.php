@@ -307,6 +307,18 @@ if (
             }
         }
 
+        // All Sites, including any paired facility, have committed at this point.
+        foreach ($results as $index=>$saved) {
+            if (empty($saved['ok'])) continue;
+            try {
+                require_once dirname(__DIR__).'/app/recreation-refresh.php';
+                $results[$index]['rec_sync']=llama_rec_enqueue(db(),(string)$saved['facility_id'],(int)$adminUser['id'])
+                    ? 'auto' : 'unlinked';
+            } catch (Throwable $e) {
+                llama_log_caught_exception($e,'recreation.import.queue');
+                $results[$index]['rec_sync']='failed';
+            }
+        }
         try {
             llama_ridb_status_reconcile(
                 ridb_db(),
@@ -416,6 +428,16 @@ require __DIR__ . '/_header.php';
         <?= !empty($result['created'])
             ? 'Imported'
             : 'Synchronized' ?>
+        <?php if (($result['rec_sync'] ?? '')==='unlinked'): ?>
+            <small>Recreation.gov: No linked campsites.</small>
+        <?php elseif (isset($result['rec_sync'])): ?>
+            <form method="post" action="/recreation-sync.php" data-recreation-sync="<?= moderation_e($result['rec_sync']) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="facility" value="<?= moderation_e((string)$result['facility_id']) ?>">
+                    <button class="admin-button is-secondary" type="submit">Sync Recreation.gov</button>
+                    <small role="status"><?= $result['rec_sync']==='auto' ? 'Recreation.gov queued.' : 'Could not queue Recreation.gov. See Admin Error Log.' ?></small>
+                </form>
+        <?php endif; ?>
         <?php if (!empty($result['osm_boundary'])): ?><small><?= moderation_e(llama_osm_boundary_message($result['osm_boundary'])) ?></small><?php endif; ?>
     <?php else: ?>
         Failed
@@ -592,4 +614,5 @@ require __DIR__ . '/_header.php';
 </section>
 <?php endif; ?>
 
+<script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
 <?php require __DIR__ . '/_footer.php'; ?>

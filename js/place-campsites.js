@@ -2228,7 +2228,7 @@
         // This date controls only the provider preview, never the report or price estimator.
         const inventory = payload.recreation || {};
         const first = Object.values(inventory)[0];
-        if (first) {
+        if (first || payload.recreation_linked) {
             const panel = document.createElement('details');
             panel.className = 'place-campsites-inventory';
             panel.innerHTML = '<summary>Recreation.gov · Rates & availability</summary>'
@@ -2240,16 +2240,26 @@
             const picker = panel.querySelector('input');
             const message = panel.querySelector('p');
             const refresh = panel.querySelector('button');
-            picker.min = picker.value = first.today;
-            const last = new Date(first.today + 'T00:00:00Z');
-            last.setUTCMonth(last.getUTCMonth() + 13, 0);
-            picker.max = last.toISOString().slice(0, 10);
+            const setDates = item => {
+                picker.disabled = !item;
+                if (!item) return;
+                picker.min = item.today;
+                if (!picker.value || picker.value < item.today) picker.value = item.today;
+                const last = new Date(item.today + 'T00:00:00Z');
+                last.setUTCMonth(last.getUTCMonth() + 13, 0);
+                picker.max = last.toISOString().slice(0, 10);
+            };
+            setDates(first);
             let sequence = 0;
             let current = payload;
             const draw = () => {
                 const date = picker.value;
                 const body = panel.querySelector('tbody');
                 body.replaceChildren();
+                if (picker.disabled) {
+                    message.textContent = 'Recreation.gov data is pending or unavailable. Check back later.';
+                    return;
+                }
                 if (!date || !picker.validity.valid) {
                     message.textContent = 'Choose a date in range.';
                     return;
@@ -2259,7 +2269,7 @@
                 let unknown = 0;
                 for (const site of current.sites) {
                     const item = current.recreation?.[site.id];
-                    if (!item) continue;
+                    if (!item) { unknown++; continue; }
                     const stamp = item.checked[date.slice(0,7)];
                     const fresh = stamp && Math.abs(Date.now()/1000 - stamp) < 1800;
                     if (fresh) stamps.push(stamp);
@@ -2285,7 +2295,7 @@
                 const request = ++sequence;
                 draw();
                 refresh.disabled = false;
-                if (!picker.value || !picker.validity.valid) return;
+                if (!picker.disabled && (!picker.value || !picker.validity.valid)) return;
                 refresh.disabled = true;
                 try {
                     const response = await fetch('/api/place-campsites.php?mode=catalog&slug='
@@ -2296,6 +2306,7 @@
                     if (!next.ok || !Array.isArray(next.sites)) throw new Error();
                     if (request === sequence) {
                         current = next;
+                        setDates(Object.values(next.recreation || {})[0]);
                         draw();
                     }
                 } catch {

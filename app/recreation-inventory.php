@@ -4,7 +4,7 @@ declare(strict_types=1);
 // Recreation.gov calendar keys are local camping dates serialized at UTC midnight.
 function llama_rec_day(string $stamp): ?string
 {
-    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})T00:00:00Z$/D', $stamp, $m)
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})T00:00:00(?:\.0+)?Z$/D', $stamp, $m)
         || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return null;
     return substr($stamp, 0, 10);
 }
@@ -69,8 +69,9 @@ function llama_rec_month(string $month, array $sites): array
 }
 
 // Project only local IDs from the visibility-filtered catalog. Never export the cached roster.
-function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $requested=''): array
+function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $requested='', ?bool &$linked=null): array
 {
+    $linked = false;
     if (!$ids) return [];
     $q = $db->prepare("SELECT DISTINCT c.id,c.source_external_id AS site_id,f.source_external_id AS facility
         FROM place_campsites c JOIN place_external_sources f ON f.place_id=c.place_id
@@ -83,9 +84,10 @@ function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $
         if (isset($allowed[$row['id']])) $links[$row['facility']][$row['site_id']] = (int)$row['id'];
     }
     if (!$links) return [];
+    $linked = true;
     try {
         $read = $db->prepare("SELECT part,updated,payload,requested FROM recreation_inventory
-        WHERE facility=? AND (updated>? OR part='rates' OR requested>?) ORDER BY part DESC");
+        WHERE facility=? AND part <> 'setup' AND (updated>? OR part='rates' OR requested>?) ORDER BY part DESC");
     } catch (PDOException $e) {
         // Native prepares before the first dashboard run on a new deployment.
         if ($e->getCode() === '42S02') return [];
@@ -95,7 +97,12 @@ function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $
         VALUES(?,?,?) ON DUPLICATE KEY UPDATE requested=IF(requested<VALUES(requested)-300,VALUES(requested),requested)");
     $out = [];
     foreach ($links as $facility=>$local) {
-        $read->execute([$facility,$now-172800,$now-300]);
+        try {
+            $read->execute([$facility,$now-172800,$now-300]);
+        } catch (PDOException $e) {
+            if ($e->getCode() === '42S02') return [];
+            throw $e;
+        }
         $data = [];
         $requests = [];
         foreach ($read as $row) {
@@ -121,7 +128,7 @@ function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $
                 }
             }
         }
-        if (!$data && isset($requests['rates']) && $requests['rates'] < $now-300) {
+        if (!$data && ($requests['rates'] ?? 0) < $now-300) {
             $queue->execute([$facility,'rates',$now]);
         }
         if ($data) {

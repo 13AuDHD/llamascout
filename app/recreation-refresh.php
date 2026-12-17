@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/recreation-inventory.php';
+require_once __DIR__.'/recreation-setup.php';
 
 function llama_rec_fetch(string $path): array
 {
@@ -35,7 +36,7 @@ function llama_rec_download(string $facility, string $part, callable $fetch): ar
         $seasons = $fetch("$root/rates")['rates_list'] ?? null;
         if (!is_array($seasons)) throw new UnexpectedValueException('Missing season data');
         $sites = llama_rec_rates($facility,$fetch("$root/campsites")['campsites'] ?? [],$seasons);
-        return ['zone'=>$zone->getName(),'sites'=>$sites];
+        return ['zone'=>$zone->getName(),'sites'=>$sites,'periods'=>llama_rec_periods($facility,$seasons)];
     }
     if (!llama_rec_day($part.'-01T00:00:00Z')) throw new InvalidArgumentException('Invalid month');
     $start = rawurlencode($part.'-01T00:00:00.000Z');
@@ -43,48 +44,106 @@ function llama_rec_download(string $facility, string $part, callable $fetch): ar
     return llama_rec_month($part,$response['campsites'] ?? []);
 }
 
-function llama_rec_refresh(PDO $db, int $limit=8, ?string $only=null): array
+function llama_rec_storage(PDO $db): void
 {
-    if (!$db->query("SELECT GET_LOCK('llama_rec_inventory',0)")->fetchColumn()) return [];
-    $result = [];
-    try {
-        $db->exec("CREATE TABLE IF NOT EXISTS recreation_inventory (
+    if ($db->inTransaction()) throw new LogicException('Run inventory after import commits.');
+    $db->exec("CREATE TABLE IF NOT EXISTS recreation_inventory (
             facility VARCHAR(32) NOT NULL, part VARCHAR(10) NOT NULL,
             updated BIGINT NOT NULL DEFAULT 0, due BIGINT NOT NULL DEFAULT 0,
             requested BIGINT NOT NULL DEFAULT 0, payload MEDIUMTEXT NULL,
             PRIMARY KEY (facility,part), KEY next_refresh (due)
         ) ENGINE=InnoDB");
+}
+
+// Persist the Admin request before returning the import page. Dashboard
+// maintenance can finish it even if the browser closes before the POST.
+function llama_rec_enqueue(PDO $db, string $facility, int $actor): bool
+{
+    if ($actor<1 || !preg_match('/^[1-9][0-9]{0,18}$/D',$facility)) return false;
+    $q=$db->prepare("SELECT f.place_id FROM place_external_sources f
+        WHERE f.source_provider='ridb' AND f.source_type='facility' AND f.source_external_id=?
+        AND EXISTS (SELECT 1 FROM place_campsites c WHERE c.place_id=f.place_id
+            AND c.source_provider='ridb' AND c.is_active=1) LIMIT 1");
+    $q->execute([$facility]);
+    $place=(int)$q->fetchColumn();
+    if (!$place) return false;
+    llama_rec_storage($db);
+    $q=$db->prepare("INSERT INTO recreation_inventory(facility,part,requested,payload,due)
+        VALUES(?,'setup',?,?,0)
+        ON DUPLICATE KEY UPDATE requested=VALUES(requested),payload=VALUES(payload),due=VALUES(due)");
+    $q->execute([$facility,time(),json_encode(compact('place','actor'),JSON_THROW_ON_ERROR)]);
+    return true;
+}
+
+function llama_rec_cache(PDO $db,string $f,string $part,array $data): void
+{
+    $now=time();
+    $db->prepare("INSERT INTO recreation_inventory(facility,part,updated,due,payload,requested)
+        VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE updated=VALUES(updated),due=VALUES(due),
+        payload=VALUES(payload)")
+        ->execute([$f,$part,$now,$now+($part==='rates'?86400:600),json_encode($data,JSON_THROW_ON_ERROR),$part==='rates'?0:$now]);
+}
+
+function llama_rec_refresh(PDO $db, int $limit=8, ?string $only=null, ?array &$receipt=null,
+    ?callable $fetch=null, bool $setupOnly=false): array
+{
+    if (!$db->query("SELECT GET_LOCK('llama_rec_inventory',0)")->fetchColumn()) return [];
+    $fetch ??= 'llama_rec_fetch';
+    $result = [];
+    try {
+        llama_rec_storage($db);
         $now = time();
-        $db->exec("DELETE FROM recreation_inventory WHERE part <> 'rates' AND requested < ".($now-86400));
-        $db->exec("INSERT IGNORE INTO recreation_inventory(facility,part)
+        $db->exec("DELETE FROM recreation_inventory WHERE part NOT IN ('rates','setup','pause') AND requested < ".($now-86400));
+        if ((int)$db->query("SELECT due FROM recreation_inventory WHERE facility='0' AND part='pause'")->fetchColumn()>$now) return [];
+        if ($only===null) $db->exec("INSERT IGNORE INTO recreation_inventory(facility,part)
             SELECT DISTINCT f.source_external_id,'rates' FROM place_external_sources f
             WHERE f.source_provider='ridb' AND f.source_type='facility'
             AND f.source_external_id REGEXP '^[1-9][0-9]{0,18}$'
             AND EXISTS (SELECT 1 FROM place_campsites c WHERE c.place_id=f.place_id
                 AND c.source_provider='ridb' AND c.is_active=1)");
-        $jobs = $db->prepare("SELECT i.facility,i.part FROM recreation_inventory i
-            WHERE due<=? AND (part='rates' OR requested>?)
+        $jobs = $db->prepare("SELECT i.facility,i.part,IF(i.part='setup',i.payload,NULL) AS setup_data FROM recreation_inventory i
+            WHERE due<=? AND (part IN ('rates','setup') OR requested>?)
             AND EXISTS (SELECT 1 FROM place_external_sources f WHERE f.source_provider='ridb'
                 AND f.source_type='facility' AND f.source_external_id=i.facility)
             ".($only===null?'':' AND facility=?')."
-            ORDER BY requested DESC,due,facility LIMIT ".max(1,min(20,$limit)));
+            ".($setupOnly?" AND part='setup'":"")." ORDER BY (part='setup') DESC,requested DESC,due,facility LIMIT ".max(1,min(20,$limit)));
         $jobs->execute($only===null?[$now,$now-3600]:[$now,$now-3600,$only]);
-        $save = $db->prepare('UPDATE recreation_inventory SET updated=?,due=?,payload=? WHERE facility=? AND part=?');
         $retry = $db->prepare('UPDATE recreation_inventory SET due=? WHERE facility=? AND part=?');
         $started = microtime(true);
+        $handled=[];
         foreach ($jobs->fetchAll(PDO::FETCH_ASSOC) as $job) {
             if (microtime(true)-$started>24) break;
             $f = (string)$job['facility'];
             $part = $job['part'];
+            if (isset($handled[$f][$part])) continue;
             try {
-                $data = llama_rec_download($f,$part,'llama_rec_fetch');
-                $at = time();
-                $save->execute([$at,$at+($part==='rates'?86400:600),json_encode($data,JSON_THROW_ON_ERROR),$f,$part]);
+                if ($part==='setup') {
+                    $request=json_decode($job['setup_data'],true,16,JSON_THROW_ON_ERROR);
+                    $data=llama_rec_download($f,'rates',$fetch);
+                    llama_rec_cache($db,$f,'rates',$data);
+                    $today=(new DateTimeImmutable('now',new DateTimeZone($data['zone'])))->format('Y-m-d');
+                    $handled[$f]['rates']=true;
+                    $month=substr($today,0,7);
+                    $db->prepare("INSERT INTO recreation_inventory(facility,part,requested) VALUES(?,?,?)
+                        ON DUPLICATE KEY UPDATE requested=VALUES(requested)")->execute([$f,$month,time()]);
+                    $receipt=llama_rec_apply($db,$request['place'],$request['actor'],$f,$data,$today);
+                    $db->prepare("DELETE FROM recreation_inventory WHERE facility=? AND part='setup' AND payload=?")
+                        ->execute([$f,$job['setup_data']]);
+                    $result["$f/setup"]=$receipt['prices'];
+                    $part=$month;
+                    $handled[$f][$part]=true;
+                }
+                $data = llama_rec_download($f,$part,$fetch);
+                llama_rec_cache($db,$f,$part,$data);
                 $result["$f/$part"] = count($data['sites'] ?? $data);
+                if ($receipt!==null && $part!=='rates') $receipt['calendar']=count($data);
             } catch (Throwable $e) {
+                if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'recreation.refresh',['facility'=>$f,'part'=>$part]);
                 $retry->execute([time()+1800,$f,$part]);
                 $result["$f/$part"] = 'Failed: '.$e->getMessage();
                 if (in_array($e->getCode(),[401,403,429],true)) {
+                    $db->prepare("INSERT INTO recreation_inventory(facility,part,due) VALUES('0','pause',?)
+                        ON DUPLICATE KEY UPDATE due=VALUES(due)")->execute([time()+1800]);
                     $db->exec('UPDATE recreation_inventory SET due=GREATEST(due,'.(time()+1800).')');
                     break;
                 }

@@ -550,6 +550,12 @@ require __DIR__ . '/_header.php';
             <?php endif; ?>
 
             <?php if (!empty($placeId)): ?>
+                <form method="post" action="/recreation-sync.php" data-recreation-sync="manual">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="facility" value="<?= moderation_e((string)$facilityId) ?>">
+                    <button class="admin-button is-secondary" type="submit">Sync Recreation.gov</button>
+                    <small role="status"></small>
+                </form>
                 <a class="admin-button is-secondary" href="/ridb-import.php?view=coverage&amp;id=<?= rawurlencode($facilityId) ?>">Extraction coverage</a>
             <?php endif; ?>
             <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicate Places</a>
@@ -1739,4 +1745,5 @@ require __DIR__ . '/_header.php';
 <script src="<?= moderation_e($siteUrl . '/js/admin/ridb-facility-map.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/ridb-facility-map.js') ?>" defer></script>
 <?php endif; ?>
 
+<script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
 <?php require __DIR__ . '/_footer.php'; ?>

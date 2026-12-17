@@ -4,6 +4,7 @@ declare(strict_types=1);
 // Isolated MariaDB fixture, never run against a deployed application database.
 if (getenv('LLAMA_RESEARCH_RATE_TEST')!=='1') throw new RuntimeException('Run only in the isolated CI database.');
 require __DIR__.'/research-results-contract.php';
+require_once dirname(__DIR__,2).'/app/recreation-refresh.php';
 require_once dirname(__DIR__,2).'/app/admin-places.php';
 require_once dirname(__DIR__,2).'/app/admin-campsite-pricing.php';
 require_once dirname(__DIR__,2).'/app/research-scout-runs.php';
@@ -101,3 +102,52 @@ foreach ($contexts as $site) {
     $assert($public['state']==='priced'&&$public['amount']===(float)$ambiguousRates[$i]['weekday_total'],'Persisted public price for Site '.$site['id']);
 }
 echo "PASS: native rate form to MariaDB, partial and complete save, invalid submission, rollback, stale replay and public prices.\n";
+
+// Recreation.gov uses the same editor document, but no Research Scout run.
+require dirname(__DIR__,2).'/tests/recreation-inventory.php';
+require_once dirname(__DIR__,2).'/app/recreation-refresh.php';
+$db->exec('ALTER TABLE place_seasons MODIFY id BIGINT AUTO_INCREMENT, ADD created_by BIGINT, ADD updated_by BIGINT');
+$db->exec('CREATE TEMPORARY TABLE place_external_sources (place_id BIGINT, source_provider VARCHAR(30), source_type VARCHAR(30), source_external_id VARCHAR(32))');
+$db->exec("INSERT INTO places VALUES (24,'campground','Provider test')");
+$db->exec("INSERT INTO place_external_sources VALUES (24,'ridb','facility','123')");
+$db->exec("INSERT INTO place_campsites(id,place_id,is_active,source_provider,source_external_id) VALUES
+    (501,24,1,'ridb','4001'),(502,24,1,'ridb','4002'),(503,24,1,'ridb','4003')");
+$stamp=gmdate('Y-m-01').'T00:00:00Z';
+$end=gmdate('Y-m-t').'T00:00:00Z';
+$period=['facility_id'=>'123','season_type'=>'Peak','season_start'=>$stamp,'season_end'=>$end,
+    'price_map'=>['a'=>0,'b'=>22.5],'rate_map'=>[]];
+$roster=[];
+foreach (['a'=>0,'b'=>22.5] as $key=>$price) {
+    $period['rate_map'][$key]=['template_id'=>$key,'site_type'=>'STANDARD','per_night'=>$price];
+    $roster[]=['facility_id'=>'123','campsite_id'=>$key==='a'?'4001':'4002','type_of_use'=>'Overnight',
+        'is_deactivated'=>false,'campsite_type'=>'STANDARD','fee_templates'=>['Peak'=>$key]];
+}
+$fetch=static function(string $path) use (&$period,$roster,$stamp): array {
+    return match($path) {
+        'campgrounds/123'=>['campground'=>['facility_id'=>123,'facility_time_zone'=>'UTC']],
+        'campgrounds/123/rates'=>['rates_list'=>[$period]],
+        'campgrounds/123/campsites'=>['campsites'=>$roster],
+        'availability/campground/123/month?start_date='.rawurlencode(gmdate('Y-m-01').'T00:00:00.000Z')=>
+            ['campsites'=>[4001=>['campsite_id'=>'4001','availabilities'=>[$stamp=>'Reserved']]]],
+        default=>throw new RuntimeException('Unexpected provider route '.$path),
+    };
+};
+$assert(llama_rec_enqueue($db,'123',1),'Queue linked import');
+$receipt=null;
+$jobs=llama_rec_refresh($db,1,'123',$receipt,$fetch,true);
+$assert(($receipt['prices']??0)===2 && $receipt['seasons']===1 && $receipt['calendar']===1,json_encode($jobs));
+$calendar=llama_seasons_for_place($db,24);
+$assert(count($calendar)===1 && $calendar[0]['name']==='Peak Season' && !$calendar[0]['is_recurring'],'Dated season readback');
+$doc=llama_pricing_document($db,['id'=>24]);
+foreach ([501=>0.0,502=>22.5,503=>null] as $id=>$expected) {
+    $quote=llama_pricing_for_site($doc+['_season_id'=>(int)$calendar[0]['id']],['id'=>$id],gmdate('Y-m-d'));
+    $assert(($quote['amount']??null)===$expected,'Public seasonal price for '.$id.' '.json_encode($quote));
+}
+$catalog=llama_rec_catalog($db,24,[501],time(),'',$linked);
+$assert($linked && array_keys($catalog)===[501] && $catalog[501]['calendar'][gmdate('Y-m-01')]==='Reserved','Visible inventory only');
+$period['price_map']['b']=$period['rate_map']['b']['per_night']=49;
+llama_rec_enqueue($db,'123',1);
+$again=null;
+$jobs=llama_rec_refresh($db,1,null,$again,$fetch);
+$assert(($again['prices']??-1)===0 && $again['seasons']===0 && llama_pricing_document($db,['id'=>24])===$doc,'Retry preserves prices '.json_encode($jobs));
+echo "PASS: Recreation.gov queue, dated seasons, free and paid prices, calendar, visibility and non-destructive retry.\n";
