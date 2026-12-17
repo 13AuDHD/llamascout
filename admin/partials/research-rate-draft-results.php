@@ -53,9 +53,10 @@
                                 <p>Other extracted restrictions are available in the detailed review below.</p></details>
                                 <p><label><input type="checkbox" name="confirm_setup" value="1" required> I verified the selected dates, holidays and Place-wide rules.</label></p>
                                 <?php if ($matchPlan!==null&&$matchPlan['rows']): ?>
-                                    <h4>Nightly prices</h4>
+                                    <h4>Site rates</h4>
                                     <?php foreach ($matchPlan['rows'] as $index=>$match): $rate=$draft[$index]; ?>
-                                        <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: $<?= moderation_e($rate['weekday_total']??'Not reported') ?> / $<?= moderation_e($rate['weekend_total']??'Not reported') ?> / $<?= moderation_e($rate['holiday_total']??'Not reported') ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)</p>
+                                        <?php if ($match['duplicate_of']!==null) continue; ?>
+                                        <p><?= moderation_e($rate['target'].' · '.$match['capacity']) ?>: <?= moderation_e(implode(' / ',array_map(static fn($amount)=>$amount===null?'Not reported':'$'.$amount,[$rate['weekday_total']??null,$rate['weekend_total']??null,$rate['holiday_total']??null]))) ?> / <?= moderation_e($match['unit']) ?> · <?= count($match['matched']) ?> confirmed Sites (weekday / weekend / holiday)<?= $match['uncertain']?' · '.count($match['uncertain']).' need group review':'' ?></p>
                                     <?php endforeach; ?>
                                     <input type="hidden" name="setup_rate_version" value="<?= moderation_e($matchPlan['version']) ?>">
                                     <p><label><input type="checkbox" name="confirm_rates_with_setup" value="1"> Also save prices for confirmed Sites. Existing rates are protected; uncertain or overlapping matches are skipped. Blank totals use the pricing fallback.</label></p>
@@ -66,10 +67,10 @@
                         </section>
                     <?php endif; ?>
                     <details class="research-disclosure" id="screenshot-rate-review" <?= ($setupPlan===null||$setupPlan['blocked']||!empty($matchPlan['invalid_pricing'])||!empty($matchPlan['unmatched']))?'open':'' ?>><summary>Detailed pricing &amp; Site review<?= !empty($matchPlan['unmatched'])?' · '.count($matchPlan['unmatched']).' unmatched Sites':'' ?></summary>
-                    <p>Adjust rates or Site matches here. No new AI request is needed.</p>
+                    <p>For rates with multiple possible Site groups, select the groups that belong to each price and check Save this rate. Existing pricing is protected. No new AI request is needed.</p>
                     <?php if (!array_filter($draft,static fn($r)=>($r['kind']??'')==='rate')): ?><p role="alert">No rate rows were extracted from the supplied evidence. Check the saved draft before submitting another image.</p><?php endif; ?>
                     <?php if ($matchPlan!==null): ?>
-                        <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows with confirmed matches ready to save</strong> · <?= $matchPlan['inventory_count'] ?> listed overnight Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
+                        <p><strong><?= count($matchPlan['ready_rows']) ?> rate rows with confirmed matches ready to save</strong> · <?= $matchPlan['inventory_count'] ?> listed Sites · <?= count($matchPlan['unmatched']) ?> Sites without a definite rate match.</p>
                         <?php if ($matchPlan['invalid_pricing']): ?><p>Existing pricing must be reviewed or changed to Detailed before applying rates. <a href="/campsite-pricing.php?place_id=<?= $placeId ?>" target="_blank" rel="noopener">Open Rates &amp; Closures</a></p><?php endif; ?>
                         <?php if ($matchPlan['rows']&&!array_filter($matchPlan['rows'],static fn($r)=>$r['saveable'])): ?><p role="alert">No price rows can be saved yet. See the reason beneath each extracted rate. <a href="/campsite-pricing.php?place_id=<?= $placeId ?>" target="_blank" rel="noopener">Open Rates &amp; Closures</a>, then reload this saved review.</p><?php endif; ?>
                         <?php if ($matchPlan['unmatched']): ?><details><summary>Sites without a definite rate match</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$matchPlan['unmatched']))) ?></p></details><?php endif; ?>
@@ -84,7 +85,7 @@
                         <article class="admin-panel">
                             <h3><?= moderation_e($label($row['kind'])) ?><?= $row['target']!==''?' · '.moderation_e($row['target']):'' ?></h3>
                             <?php if ($row['kind']==='rate'): ?>
-                                <p>Base: <?= moderation_e($row['weekday_total']??'Not reported') ?> · Weekend: <?= moderation_e($row['weekend_total']??'Not reported') ?> · Holiday: <?= moderation_e($row['holiday_total']??'Not reported') ?> USD / <?= moderation_e($row['unit']) ?></p>
+                                <p>Base: <?= moderation_e($row['weekday_total']??'Not reported') ?> · Weekend: <?= moderation_e($row['weekend_total']??'Not reported') ?> · Holiday: <?= moderation_e($row['holiday_total']??'Not reported') ?> USD / <?= moderation_e($matchPlan['rows'][$index]['unit']??$row['unit']) ?></p>
                                 <p>Weekend source amount: <?= moderation_e($row['weekend']!==''?$row['weekend']:'Not reported') ?> (<?= moderation_e($row['weekend_mode']) ?>); holiday source amount: <?= moderation_e($row['holiday']!==''?$row['holiday']:'Not reported') ?> (<?= moderation_e($row['holiday_mode']) ?>). Capacity: <strong><?= moderation_e(ucfirst($row['capacity']==='unspecified'?'Needs review':$row['capacity'])) ?></strong><?= ($row['capacity_source']??'')==='inferred_rate_pair'?' (inferred from rates)':'' ?>.</p>
                                 <?php if (!empty($row['capacity_reason'])): ?><p><?= moderation_e($row['capacity_reason']) ?></p><?php endif; ?>
                                 <?php if (isset($matchPlan['rows'][$index])): $match=$matchPlan['rows'][$index]; ?>
@@ -93,16 +94,24 @@
                                     <?php if ($match['reason']!==''): ?><p><?= moderation_e($match['reason']) ?></p><?php endif; ?>
                                     <?php if ($match['saveable']): ?>
                                         <p><label><input type="checkbox" name="selected[]" value="<?= $index ?>" <?= $match['ready']?'checked':'' ?>> <strong>Save this rate</strong></label></p>
-                                        <fieldset><legend>Nightly totals (USD)</legend>
+                                        <fieldset><legend><?= $match['unit']==='day'?'Daily':'Nightly' ?> totals (USD)</legend>
                                             <?php foreach (['weekday'=>'Weekday','weekend'=>'Weekend','holiday'=>'Holiday'] as $key=>$heading): ?>
                                                 <label><?= moderation_e($heading) ?> <input type="number" inputmode="decimal" min="0" max="999999.99" step="0.01" name="choices[<?= $index ?>][<?= $key ?>]" value="<?= moderation_e((string)($row[$key.'_total']??'')) ?>"></label>
                                             <?php endforeach; ?>
                                         </fieldset>
                                         <?php if ($match['eligible_matched']): ?>
-                                            <p><label><input type="checkbox" name="choices[<?= $index ?>][matched]" value="1" checked> Include <?= count($match['eligible_matched']) ?> confirmed matches</label></p>
+                                            <p><label><input type="checkbox" name="choices[<?= $index ?>][matched]" value="1" <?= $match['overlap']?'':'checked' ?>> Include <?= count($match['eligible_matched']) ?> confirmed matches</label></p>
                                             <details><summary>Exclude individual matched Sites</summary>
                                                 <?php foreach ($match['eligible_matched'] as $id): ?><label><input type="checkbox" name="choices[<?= $index ?>][exclude][]" value="<?= $id ?>"> <?= moderation_e($matchPlan['labels'][$id]) ?></label> <?php endforeach; ?>
                                             </details>
+                                        <?php endif; ?>
+                                        <?php if ($match['groups']): ?>
+                                            <fieldset><legend>Assign Site groups</legend>
+                                                <?php foreach ($match['groups'] as $key=>$group): ?>
+                                                    <p><label><input type="checkbox" name="choices[<?= $index ?>][groups][]" value="<?= moderation_e($key) ?>"> <?= moderation_e($group['label']) ?> · <strong><?= count($group['site_ids']) ?> Sites</strong></label></p>
+                                                    <details><summary>View Sites</summary><p><?= moderation_e(implode(', ',array_map(static fn($id)=>$matchPlan['labels'][$id],$group['site_ids']))) ?></p></details>
+                                                <?php endforeach; ?>
+                                            </fieldset>
                                         <?php endif; ?>
                                         <?php if ($match['eligible_uncertain']): ?>
                                             <details><summary>Manually include uncertain Sites (<?= count($match['eligible_uncertain']) ?>)</summary>
@@ -128,7 +137,7 @@
                     <?php if ($matchPlan!==null): ?>
                         <?php if (array_filter($matchPlan['rows'],static fn($r)=>$r['saveable'])): ?>
                             <p>Only selected rates and eligible Sites are saved. Holiday prices use the saved holiday calendar.</p>
-                            <p><label><input type="checkbox" name="confirm_apply" value="1" required> I reviewed the selected Site groups, season dates and nightly totals.</label></p>
+                            <p><label><input type="checkbox" name="confirm_apply" value="1" required> I reviewed the selected Site groups, season dates and prices.</label></p>
                             <input type="hidden" name="form_complete" value="1">
                             <button type="submit" class="admin-button">Save selected rates</button>
                         <?php endif; ?>
