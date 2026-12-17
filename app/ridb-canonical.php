@@ -9,42 +9,7 @@ require_once __DIR__ . '/ridb-place-amenities.php';
 
 function llama_ridb_canonical_bool(mixed $value): ?bool
 {
-    if (is_bool($value)) {
-        return $value;
-    }
-
-    if (is_int($value) || is_float($value)) {
-        return (float) $value !== 0.0;
-    }
-
-    $key = llama_ridb_normalization_key((string) $value);
-
-    if (in_array($key, [
-        'Y',
-        'YES',
-        'TRUE',
-        '1',
-        'AVAILABLE',
-        'ALLOWED',
-        'PRESENT',
-    ], true)) {
-        return true;
-    }
-
-    if (in_array($key, [
-        'N',
-        'NO',
-        'FALSE',
-        '0',
-        'NONE',
-        'NOT AVAILABLE',
-        'NOT ALLOWED',
-        'NOT PRESENT',
-    ], true)) {
-        return false;
-    }
-
-    return null;
+    return llama_ridb_exact_bool($value);
 }
 
 function llama_ridb_canonical_presence(mixed $value): ?bool
@@ -341,30 +306,18 @@ function llama_ridb_canonical_number(
     return (float) $match[0];
 }
 
-function llama_ridb_canonical_consistent_number(
-    array $rows
-): ?float {
-    $values = [];
-
+function llama_ridb_canonical_consistent_number(array $rows,string $kind='feet'): ?float
+{
+    // Place promotion requires the same exact value and units as Site import.
+    $values=[];
     foreach ($rows as $row) {
-        $number = llama_ridb_canonical_number(
-            $row['value']
-            ?? null
-        );
-
-        if ($number === null) {
-            continue;
-        }
-
-        $key = number_format($number, 4, '.', '');
-        $values[$key] = $number;
+        $raw=trim((string)($row['value']??''));
+        if ($raw==='') return null;
+        $number=llama_ridb_site_answer_value($kind,$raw);
+        if ($number===null) return null;
+        $values[$number]=(float)$number;
     }
-
-    if (count($values) !== 1) {
-        return null;
-    }
-
-    return (float) array_values($values)[0];
+    return count($values)===1?array_values($values)[0]:null;
 }
 
 function llama_ridb_canonical_consistent_text(
@@ -408,40 +361,14 @@ function llama_ridb_canonical_consistent_text(
     return (string) array_values($values)[0];
 }
 
-function llama_ridb_canonical_surface_value(
-    ?string $value
-): ?string {
-    $key = llama_ridb_normalization_key((string) $value);
-
-    return match ($key) {
-        'PAVED', 'ASPHALT', 'PAVED ASPHALT' => 'paved',
-        'CONCRETE' => 'concrete',
-        'GRAVEL', 'GRADED GRAVEL' => 'graded-gravel',
-        'LOOSE GRAVEL' => 'loose-gravel',
-        'HARD PACKED DIRT', 'HARDPACK', 'HARD PACK' => 'hard-packed-dirt',
-        'DIRT', 'EARTH' => 'dirt',
-        'SAND', 'SANDY' => 'sand',
-        'ROCK', 'ROCKY', 'BEDROCK' => 'rock',
-        'GRASS', 'GRASSY' => 'grass',
-        'MIXED', 'MIXED SURFACE' => 'mixed',
-        default => null,
-    };
+function llama_ridb_canonical_surface_value(?string $value): ?string
+{
+    return llama_ridb_site_answer_value('surface',(string)$value);
 }
 
-function llama_ridb_canonical_grade_value(
-    ?string $value
-): ?string {
-    $key = llama_ridb_normalization_key((string) $value);
-
-    return match ($key) {
-        'LEVEL', 'FLAT' => 'level',
-        'SLIGHT', 'SLIGHT GRADE' => 'slight',
-        'MODERATE', 'MODERATE GRADE' => 'moderate',
-        'STEEP', 'STEEP GRADE' => 'steep',
-        'VERY STEEP', 'VERY STEEP GRADE' => 'very-steep',
-        'VARIES', 'VARIABLE' => 'varies',
-        default => null,
-    };
+function llama_ridb_canonical_grade_value(?string $value): ?string
+{
+    return llama_ridb_site_answer_value('grade',(string)$value);
 }
 
 function llama_ridb_canonical_consistent_time(
@@ -1017,8 +944,8 @@ function llama_ridb_canonical_sync_place(
 
     foreach ($numericMappings as $canonical => $column) {
         $number = llama_ridb_canonical_consistent_number(
-            $evidence[$canonical]
-            ?? []
+            $evidence[$canonical]??[],
+            $canonical==='max_people'?'count':'feet'
         );
 
         if ($number !== null) {
@@ -1044,23 +971,13 @@ function llama_ridb_canonical_sync_place(
         $details['double_driveway'] = $doubleDriveway ? 1 : 0;
     }
 
-    $surface = llama_ridb_canonical_surface_value(
-        llama_ridb_canonical_consistent_text(
-            $evidence['parking_surface']
-            ?? []
-        )
-    );
+    $surface=llama_ridb_site_consensus($evidence['parking_surface']??[],'surface');
 
     if ($surface !== null) {
         $details['parking_surface'] = $surface;
     }
 
-    $grade = llama_ridb_canonical_grade_value(
-        llama_ridb_canonical_consistent_text(
-            $evidence['parking_grade']
-            ?? []
-        )
-    );
+    $grade=llama_ridb_site_consensus($evidence['parking_grade']??[],'grade');
 
     if ($grade !== null) {
         $details['parking_grade'] = $grade;

@@ -64,6 +64,7 @@ function llama_place_report_campsite_surface_form_value(mixed $value): ?string
         str_contains($text, 'concrete') => 'concrete',
         str_contains($text, 'paved'),
         str_contains($text, 'asphalt') => 'paved',
+        str_contains($text, 'loose gravel'), str_contains($text, 'loose-gravel') => 'loose-gravel',
         str_contains($text, 'gravel') => 'graded-gravel',
         str_contains($text, 'packed') && str_contains($text, 'dirt') => 'hard-packed-dirt',
         str_contains($text, 'dirt') => 'dirt',

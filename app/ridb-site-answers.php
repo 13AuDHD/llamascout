@@ -103,15 +103,26 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
             'SLIGHT','SLIGHT GRADE'=>'slight',
             'MODERATE','MODERATE GRADE'=>'moderate',
             'STEEP','STEEP GRADE'=>'steep',
-            'VERY STEEP'=>'very-steep',
+            'VERY STEEP','VERY STEEP GRADE'=>'very-steep',
             'VARIES','VARIABLE'=>'varies',
             default=>null,
         };
     }
     if ($kind === 'surface') {
-        // Do not collapse mixed or qualified surface descriptions to the first match.
-        return in_array($value,['concrete','paved','asphalt','gravel','graded gravel','packed dirt','hard packed dirt',
-            'dirt','sand','rock','grass','mixed'],true) ? llama_place_report_campsite_surface_form_value($raw) : null;
+        // Exact aliases only; loose gravel is distinct from graded gravel.
+        return match (llama_ridb_normalization_key($raw)) {
+            'PAVED','ASPHALT','PAVED ASPHALT'=>'paved',
+            'CONCRETE'=>'concrete',
+            'GRAVEL','GRADED GRAVEL'=>'graded-gravel',
+            'LOOSE GRAVEL'=>'loose-gravel',
+            'PACKED DIRT','HARD PACKED DIRT','HARDPACK','HARD PACK'=>'hard-packed-dirt',
+            'DIRT','EARTH'=>'dirt',
+            'SAND','SANDY'=>'sand',
+            'ROCK','ROCKY','BEDROCK'=>'rock',
+            'GRASS','GRASSY'=>'grass',
+            'MIXED','MIXED SURFACE'=>'mixed',
+            default=>null,
+        };
     }
     if ($kind === 'electric') {
         if (llama_ridb_site_answer_value('bool',$raw)==='0') return 'none';

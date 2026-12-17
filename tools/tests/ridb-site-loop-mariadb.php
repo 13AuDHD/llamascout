@@ -710,3 +710,13 @@ check($partial['count']===3 && $partial['truncated'],'RIDB cap correctly reports
 check(llama_ridb_response_records(['data'=>[['CampsiteID'=>'1']]])===[['CampsiteID'=>'1']],'Direct list response survives');
 check(llama_ridb_response_records(['data'=>['METADATA'=>[]]])===[],'Metadata is not a Site');
 echo "PASS: RIDB pagination and payload shape.\n";
+
+check(llama_ridb_canonical_consistent_number([['value'=>'20 ft'],['value'=>'20']])===20.0,'Uniform exact Place dimensions');
+check(llama_ridb_canonical_consistent_number([['value'=>'20-30 ft'],['value'=>'20']])===null,'Place aggregate must not flatten ranges');
+check(llama_ridb_canonical_consistent_number([['value'=>'20 m'],['value'=>'20']])===null,'Place aggregate must not reinterpret units');
+check(llama_ridb_canonical_consistent_number([['value'=>'6'],['value'=>'6']],'count')===6.0,'Exact Place capacity');
+check(llama_ridb_canonical_consistent_number([['value'=>'6 people'],['value'=>'6']],'count')===null,'Untranslatable capacity prevents uniform answer');
+check(llama_ridb_site_answer_entries('Driveway Surface','Loose Gravel')===['parking_surface'=>'loose-gravel'],'Loose gravel differs from graded gravel');
+check(llama_ridb_canonical_surface_value('Loose Gravel')==='loose-gravel','Site and Place surface use the same parser');
+check(llama_ridb_site_consensus([['value'=>'Flat'],['value'=>'Level']],'grade')==='level','Equivalent exact grades agree');
+echo "PASS: exact Place and Site dimension and surface parity.\n";
