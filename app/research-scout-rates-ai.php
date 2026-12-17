@@ -438,10 +438,141 @@ function llama_research_screenshot_day_family(string $target): bool
     return (bool)preg_match('/^(?:(?:group )?(?:picnic(?: shelter| pavilion| area)?|shelter|pavilion))(?: (?:electric|nonelectric))?$/D',$target);
 }
 
+/** Plain-language price labels are often supplied alongside the provider's
+ * rate table. Parse only bounded, explicit capacity/hookup descriptions. */
+function llama_research_screenshot_rate_qualifier(array $row): ?array
+{
+    $target=llama_pricing_token($row['target']??'');
+    if (preg_match('/^(single|double)(?: site)? (no hookups|electric(?: only| and water| water)?|electricity(?: only| and water| water)?)$/D',$target,$m)) {
+        $capacity=$m[1];$utility=$m[2];
+        if (in_array($row['capacity']??'unspecified',['single','double','group'],true)&&$row['capacity']!==$capacity) return null;
+        if (($row['capacity_source']??'')==='conflict') return null;
+        return ['target'=>$utility==='no hookups'?'standard nonelectric':'standard electric','capacity'=>$capacity,
+            'water'=>$utility==='no hookups'||str_ends_with($utility,' only')?false:(str_ends_with($utility,' water')?true:null),
+            'sewer'=>$utility==='no hookups'?false:null,'paired_electric'=>in_array($utility,['electric','electricity'],true)];
+    }
+    if (preg_match('/^group (?:picnic )?shelter(?: day use)$/D',$target)) {
+        return ['target'=>'group shelter','capacity'=>'group','water'=>null,'sewer'=>null,'paired_electric'=>false];
+    }
+    return null;
+}
+
+/** Match the same quoted rate, without silently transferring a qualifier to
+ * another season. An undated explanation may refine exactly one dated row. */
+function llama_research_screenshot_same_quote(array $source,array $reference): bool
+{
+    foreach (['weekday_total','weekend_total','holiday_total'] as $field) {
+        if (($source[$field]??null)!==($reference[$field]??null)) return false;
+    }
+    if (($source['weekday_total']??null)===null) return false;
+    foreach (['date_kind','start','end','effective_from','effective_through'] as $field) {
+        $value=$source[$field]??'';
+        if ($value!==''&&$value!=='unspecified'&&$value!==($reference[$field]??'')) return false;
+    }
+    $season=llama_pricing_token(llama_research_screenshot_season_label($source['season_name']??''));
+    if ($season!==''&&$season!==llama_pricing_token(llama_research_screenshot_season_label($reference['season_name']??''))) return false;
+    return true;
+}
+
+/** Use supplemental labels to refine the original dated provider rows. No
+ * AI call, no changes to Site attributes and no inference based on price size.
+ * Keep original row indexes so the save review and source evidence agree. */
+function llama_research_screenshot_reconcile_rates(array $rows): array
+{
+    $work=$rows;$held=[];$qualifiers=[];$provider=[];$seen=[];
+    foreach ($rows as $i=>$row) {
+        if (($row['kind']??'')!=='rate') continue;
+        $qualifier=llama_research_screenshot_rate_qualifier($row);
+        if ($qualifier!==null) {$qualifiers[$i]=$qualifier;continue;}
+        $target=llama_research_screenshot_category($row['target']);
+        if (!preg_match('/^(?:standard|tent only|rv|walk to|group|equestrian)(?: (?:electric|nonelectric))?$/D',$target)
+            &&!llama_research_screenshot_day_family($target)) continue;
+        $signature=[$target,llama_research_screenshot_rate_unit($row)];
+        foreach (['capacity','date_kind','start','end','season_name','weekday_total','weekend_total','holiday_total','effective_from','effective_through'] as $field) $signature[]=$row[$field]??null;
+        $key=hash('sha256',json_encode($signature,JSON_THROW_ON_ERROR));
+        if (isset($seen[$key])) {$held[$i]=$seen[$key];continue;}
+        $seen[$key]=$i;$provider[$i]=$row;
+    }
+    // Repeated undated quotes (e.g. an independently transcribed RV price)
+    // must not count as another capacity-specific alternative to the sole
+    // dated, identical quote.
+    foreach ($provider as $i=>$row) {
+        if (!empty($row['start'])||!empty($row['end'])) continue;
+        $candidates=[];
+        foreach ($provider as $j=>$other) {
+            if ($i===$j||empty($other['start'])||empty($other['end'])) continue;
+            if (llama_research_screenshot_category($row['target'])!==llama_research_screenshot_category($other['target'])
+                ||llama_research_screenshot_rate_unit($row)!==llama_research_screenshot_rate_unit($other)
+                ||($row['capacity']??'unspecified')!==($other['capacity']??'unspecified')
+                ||!llama_research_screenshot_same_quote($row,$other)) continue;
+            $candidates[]=$j;
+        }
+        if (count($candidates)===1) $held[$i]=$candidates[0];
+    }
+    $links=[];
+    foreach ($qualifiers as $i=>$q) {
+        $candidates=[];
+        foreach ($provider as $j=>$other) {
+            if (isset($held[$j])||!llama_research_screenshot_same_quote($rows[$i],$other)) continue;
+            $target=llama_research_screenshot_category($other['target']);
+            $sameTarget=$target===$q['target']||($q['target']==='group shelter'&&preg_match('/^group (?:picnic )?shelter(?: (?:electric|nonelectric))?$/D',$target));
+            if (!$sameTarget||llama_research_screenshot_rate_unit($rows[$i])!==llama_research_screenshot_rate_unit($other)) continue;
+            if (in_array($other['capacity']??'unspecified',['single','double','group'],true)&&$other['capacity']!==$q['capacity']
+                &&($other['capacity_source']??'')!=='inferred_rate_pair') continue;
+            if (($other['capacity_source']??'')==='conflict') continue;
+            $candidates[]=$j;
+        }
+        if (count($candidates)===1) $links[$candidates[0]][]=$i;
+    }
+    foreach ($links as $j=>$indexes) {
+        $q=$qualifiers[$indexes[0]];
+        // Contradictory supplemental descriptions never decide a price.
+        foreach ($indexes as $i) if ($qualifiers[$i]!==$q) continue 2;
+        $row=$work[$j];
+        $row['capacity']=$q['capacity'];$row['capacity_source']='supplied_qualifier';
+        // "Electric" alongside a separate electric + water price of the
+        // same capacity and season identifies the electric-only tier.
+        if ($q['paired_electric']) foreach ($links as $k=>$siblings) {
+            if ($j===$k) continue;
+            $other=$work[$k];$sq=$qualifiers[$siblings[0]];
+            foreach ($siblings as $si) if ($qualifiers[$si]!==$sq) continue 2;
+            if ($sq['target']==='standard electric'&&$sq['capacity']===$q['capacity']&&$sq['water']===true
+                &&($row['weekday_total']??null)!==($other['weekday_total']??null)
+                &&($row['start']??'')===($other['start']??'')&&($row['end']??'')===($other['end']??'')
+                &&($row['date_kind']??'')===($other['date_kind']??'')
+                &&($row['effective_from']??'')===($other['effective_from']??'')
+                &&($row['effective_through']??'')===($other['effective_through']??'')) {
+                $q['water']=false;break;
+            }
+        }
+        // One published nonelectric price already covers that exact provider
+        // category; do not require independent proof of missing water/sewer
+        // when they cannot distinguish that price.
+        $alternatives=0;
+        if ($q['target']==='standard nonelectric') foreach ($provider as $k=>$other) {
+            if ($k===$j||isset($held[$k])||llama_research_screenshot_category($other['target'])!=='standard nonelectric') continue;
+            if (!empty($row['start'])&&!empty($other['start'])&&($row['date_kind']??'')==='dated'&&($other['date_kind']??'')==='dated'
+                &&($row['end']<$other['start']||$other['end']<$row['start'])) continue;
+            $alternatives++;
+        }
+        if ($q['target']!=='standard nonelectric'||$alternatives) {
+            $row['_water']=$q['water'];$row['_sewer']=$q['sewer'];
+        }
+        $row['_review_target']=$rows[$indexes[0]]['target'];
+        $row['_qualifier_indices']=$indexes;
+        $work[$j]=$row;
+        foreach ($indexes as $i) $held[$i]=$j;
+    }
+    // Keep duplicate references pointing at the surviving row.
+    foreach ($held as $i=>$j) if (isset($held[$j])) $held[$i]=$held[$j];
+    return [$work,$held];
+}
+
 function llama_research_screenshot_rate_unit(array $row): string
 {
     $target=llama_research_screenshot_category((string)($row['target']??''));
-    if (llama_research_screenshot_day_family($target)&&in_array($row['unit']??'',['night','day','unspecified'],true)) return 'day';
+    $qualifier=llama_research_screenshot_rate_qualifier($row);
+    if ((llama_research_screenshot_day_family($target)||($qualifier['target']??'')==='group shelter')&&in_array($row['unit']??'',['night','day','unspecified'],true)) return 'day';
     return (string)($row['unit']??'');
 }
 
@@ -524,7 +655,9 @@ function llama_research_screenshot_site_match(array $row,array $site): string
         $uncertain=!($confirmedGroup&&in_array($knownFamily,['','group','standard'],true));
     }
     $capacity=$row['capacity']??'unspecified';
-    if (!in_array($capacity,['single','double','group'],true)) $uncertain=true;
+    if (!in_array($capacity,['single','double','group'],true)) {
+        if (empty($row['_all_capacities'])) $uncertain=true;
+    }
     elseif (!in_array($actualCapacity,['single','double','group'],true)) $uncertain=true;
     elseif ($capacity!==$actualCapacity) return 'no';
     if ($utility!=='') {
@@ -536,6 +669,12 @@ function llama_research_screenshot_site_match(array $row,array $site): string
         }
         if ($power===null) $uncertain=true;
         elseif ($power!==($utility==='electric')) return 'no';
+    }
+    foreach (['_water'=>'water_hookup','_sewer'=>'sewer_hookup'] as $filter=>$field) {
+        if (($row[$filter]??null)===null) continue;
+        $actualUtility=llama_pricing_utility_bool($site[$field]??null);
+        if ($actualUtility===null) $uncertain=true;
+        elseif ($actualUtility!==$row[$filter]) return 'no';
     }
     return $uncertain?'uncertain':'match';
 }
@@ -561,9 +700,10 @@ function llama_research_screenshot_season_ids(array $row,array $seasons): array
 function llama_research_screenshot_match_plan(array $rows,array $sites,array $seasons,array $doc): array
 {
     require_once __DIR__.'/research-scout-selected-rates.php';
-    $uniqueRows=[];$duplicates=[];$seenRates=[];$hasDay=false;
-    foreach ($rows as $index=>$row) {
-        if (($row['kind']??'')!=='rate') continue;
+    [$work,$reconciled]=llama_research_screenshot_reconcile_rates($rows);
+    $uniqueRows=[];$duplicates=$reconciled;$seenRates=[];$hasDay=false;
+    foreach ($work as $index=>$row) {
+        if (($row['kind']??'')!=='rate'||isset($duplicates[$index])) continue;
         $unit=llama_research_screenshot_rate_unit($row);
         if ($unit==='day'&&llama_research_screenshot_day_family(llama_research_screenshot_category($row['target']))) $hasDay=true;
         // Ignore repeated evidence only when all material rate fields agree.
@@ -582,9 +722,9 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
         $inventory[(int)$site['id']]=$site;
     }
     $plans=[];$owners=[];
-    foreach ($rows as $index=>$row) {
+    foreach ($work as $index=>$row) {
         if (($row['kind']??'')!=='rate') continue;
-        $plan=['matched'=>[],'uncertain'=>[],'existing'=>[],'overlap'=>[],'season_ids'=>llama_research_screenshot_season_ids($row,$seasons),'reason'=>'','capacity'=>$row['capacity']??'unspecified','capacity_source'=>$row['capacity_source']??'unresolved','unit'=>llama_research_screenshot_rate_unit($row),'duplicate_of'=>$duplicates[$index]??null];
+        $plan=['matched'=>[],'uncertain'=>[],'existing'=>[],'overlap'=>[],'season_ids'=>llama_research_screenshot_season_ids($row,$seasons),'reason'=>'','capacity'=>$row['capacity']??'unspecified','capacity_source'=>$row['capacity_source']??'unresolved','unit'=>llama_research_screenshot_rate_unit($row),'duplicate_of'=>$duplicates[$index]??null,'review_target'=>$row['_review_target']??$row['target'],'qualifier_indices'=>$row['_qualifier_indices']??[]];
         if ($plan['duplicate_of']!==null) {
             $plan['reason']='Repeated rate; review row '.($plan['duplicate_of']+1).' instead.';
             $plans[$index]=$plan;
@@ -620,6 +760,12 @@ function llama_research_screenshot_match_plan(array $rows,array $sites,array $se
                 if (!$unknown&&count($known)===1) {
                     $row['capacity']=$plan['capacity']=array_key_first($known);
                     $plan['capacity_source']='inventory';
+                } else {
+                    // A single exact provider-family price has no alternative
+                    // capacity rate to choose from. Capacity can remain
+                    // unspecified; raw family and utility still must match.
+                    $row['_all_capacities']=true;
+                    $plan['capacity_source']='rate_family';
                 }
             }
         }
@@ -764,12 +910,14 @@ function llama_research_screenshot_rate_batch(array $doc,array $rows,array $plan
         // canonical row; do not add one row for every individual Site.
         if (!isset($groups[$key])) {
             $groups[$key]=['id'=>'screenshot-'.substr(hash('sha256',$runId.':'.$index.':'.$key),0,48),
-                'name'=>mb_substr(trim(ucfirst($match['capacity']).' '.$row['target']),0,120),
+                'name'=>mb_substr($match['qualifier_indices']?$match['review_target']:trim(ucfirst($match['capacity']).' '.$row['target']),0,120),
                 'match'=>['site_ids'=>$ids,'site_selection'=>true],'unit'=>$unit,
                 'price'=>null,'weekend_price'=>null,'holiday_price'=>null,'seasons'=>[],'notes'=>''];
         }
         $groups[$key]['seasons'][]=['season_id'=>$season]+$rates;
-        $groups[$key]['notes']=mb_substr(trim($groups[$key]['notes']."\n".($row['source_label']??'Screenshot').': '.$row['evidence'].' (Admin reviewed rates)'),0,1000);
+        $evidence=($row['source_label']??'Screenshot').': '.$row['evidence'];
+        foreach ($match['qualifier_indices']??[] as $qi) $evidence.="\n".($rows[$qi]['source_label']??'Supplemental evidence').': '.$rows[$qi]['evidence'];
+        $groups[$key]['notes']=mb_substr(trim($groups[$key]['notes']."\n".$evidence.' (Admin reviewed rates)'),0,1000);
         $applied[]=['draft_index'=>$index,'season_id'=>$season,'site_ids'=>$ids,'rates'=>$rates];
     }
     $doc['rows']=array_merge($doc['rows'],array_values($groups));
@@ -796,7 +944,7 @@ function llama_research_screenshot_apply(PDO $db,int $placeId,string $runId,int 
         $doc=llama_pricing_document($db,['id'=>$placeId]);
         $batch=llama_research_screenshot_rate_batch($doc,$rows,$plan,$selected,$choices,$runId);
         admin_cpr_insert_research_document($db,$placeId,$batch['document'],$batch['added_rows']);
-        admin_users_audit($db,$actor,null,'research_scout.screenshot_rates_applied','Published reviewed screenshot nightly rates.',
+        admin_users_audit($db,$actor,null,'research_scout.screenshot_rates_applied','Published reviewed screenshot Site rates.',
             ['place_id'=>$placeId,'run_id'=>$runId,'rows'=>$batch['applied']]);
         $db->commit();
         return ['rows'=>count($batch['applied']),'assignments'=>array_sum(array_map(static fn($r)=>count($r['site_ids']),$batch['applied']))];
