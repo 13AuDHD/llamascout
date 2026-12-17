@@ -652,3 +652,77 @@ check((int)$stored['showers']===0 && (int)$stored['accessible_restrooms']===0 &&
     'Explicit No values survive while other amenities fill');
 check(llama_ridb_canonical_fill_shared_amenities($db,2,$values)===0,'Repeat import is idempotent');
 echo "PASS: Structured shared Place amenities are saved on import and unanswered-only sync.\n";
+
+   
+// RIDB reports midnight with a redundant AM suffix. Verify the same value
+// survives the import payload, persisted features, read model and audit.
+$midnightAttrs=[
+    ['AttributeName'=>'Checkin Time','AttributeValue'=>'0:00 AM'],
+    ['AttributeName'=>'Checkout Time','AttributeValue'=>'6:00 PM'],
+    ['AttributeName'=>'Shade','AttributeValue'=>'Full'],
+    ['AttributeName'=>'Max Num of People','AttributeValue'=>'8'],
+    ['AttributeName'=>'Driveway Grade','AttributeValue'=>'Slight'],
+    ['AttributeName'=>'Accessible Picnic Table','AttributeValue'=>'Accessible Picnic Table'],
+];
+$midnightRaw=['CampsiteName'=>'Clock fixture','CampsiteType'=>'STANDARD NONELECTRIC','CampsiteAccessible'=>'No'];
+$midnight=llama_ridb_import_site_payload($midnightRaw,$midnightAttrs);
+check($midnight['facts']['checkin_time']==='00:00:00' && $midnight['facts']['checkout_time']==='18:00:00','Normalize redundant AM without changing PM');
+check($midnight['identity']['accessible_status']==='no','Text No remains false');
+$id=llama_ridb_import_upsert_site($db,9,'1006026398',$midnight);
+llama_ridb_import_upsert_site_facts($db,$id,'1006026398',$midnight['facts']);
+llama_ridb_import_replace_site_features($db,$id,'1006026398',$midnight['features']);
+$site=llama_place_campsite($db,9,$id);
+$answers=admin_place_campsite_imported_form_values($site);
+$extracted=llama_ridb_site_answer_extract([['raw'=>$midnightRaw,'attrs'=>$midnightAttrs]]);
+foreach (['check_in_begins'=>'00:00','checkout_ends'=>'18:00','environment_shade'=>'5','max_people'=>'8','parking_grade'=>'slight','accessible_picnic_table'=>'1'] as $key=>$value) {
+    check(($answers[$key]??null)===$value,'Stored source value: '.$key);
+    check(llama_ridb_coverage_compare(llama_report_question($key),$extracted['facts'],$extracted['blocked'],$answers,[],$key)==='matched','Coverage matches active destination: '.$key);
+}
+check(llama_ridb_exact_bool('false')===false && llama_ridb_exact_bool('unknown')===null,'Strict mirror flags');
+check(llama_ridb_site_answer_entries('Shade','Yes')===['environment_shade'=>null],'Generic shade is not a measured rating');
+// Refreshing previously imported structured facts uses new source evidence,
+// even if a legacy fill-only summary is still present.
+$updatedAttrs=[['AttributeName'=>'Max Num of People','AttributeValue'=>'6']];
+$updated=llama_ridb_import_site_payload($midnightRaw,$updatedAttrs);
+llama_ridb_import_upsert_site_facts($db,$id,'1006026398',$updated['facts']);
+llama_ridb_import_replace_site_features($db,$id,'1006026398',$updated['features']);
+$site=llama_place_campsite($db,9,$id);
+check(llama_place_report_campsite_answers($site)['max_people']==='6','New exact evidence wins over stale summary');
+check(llama_place_report_campsite_answers($site,['max_people'=>'10'])['max_people']==='10','Scout overrides still win');
+$conflict=llama_ridb_import_site_payload($midnightRaw,array_merge($updatedAttrs,[['AttributeName'=>'Max Num of People','AttributeValue'=>'8']]));
+llama_ridb_import_replace_site_features($db,$id,'1006026398',$conflict['features']);
+check(!isset(llama_place_report_campsite_answers(llama_place_campsite($db,9,$id))['max_people']),'Conflicting source does not revive stale summary');
+echo "PASS: RIDB midnight, active shade, typed amenities and repeat-import source consistency.\n";
+
+// No network requests: a short source page with an advertised larger total
+// must not be treated as complete; an exact cap is not a truncated result.
+$pages=[];
+$fetch=static function(string $path,array $query) use (&$pages):array {
+    $pages[]=$query['offset'];
+    $records=array_map(static fn($n)=>['CampsiteID'=>(string)$n],range(1,5));
+    return ['data'=>['RECDATA'=>array_slice($records,$query['offset'],min(2,$query['limit'])),
+        'METADATA'=>['RESULTS'=>['TOTAL_COUNT'=>5]]]];
+};
+$all=llama_ridb_fetch_all('/fixture',[],5,$fetch);
+check($pages===[0,2,4] && $all['count']===5 && !$all['truncated'],'RIDB pagination follows total across short pages');
+$partial=llama_ridb_fetch_all('/fixture',[],3,$fetch);
+check($partial['count']===3 && $partial['truncated'],'RIDB cap correctly reports incomplete inventory');
+check(llama_ridb_response_records(['data'=>[['CampsiteID'=>'1']]])===[['CampsiteID'=>'1']],'Direct list response survives');
+check(llama_ridb_response_records(['data'=>['METADATA'=>[]]])===[],'Metadata is not a Site');
+echo "PASS: RIDB pagination and payload shape.\n";
+
+check(llama_ridb_canonical_consistent_number([['value'=>'20 ft'],['value'=>'20']])===20.0,'Uniform exact Place dimensions');
+check(llama_ridb_canonical_consistent_number([['value'=>'20-30 ft'],['value'=>'20']])===null,'Place aggregate must not flatten ranges');
+check(llama_ridb_canonical_consistent_number([['value'=>'20 m'],['value'=>'20']])===null,'Place aggregate must not reinterpret units');
+check(llama_ridb_canonical_consistent_number([['value'=>'6'],['value'=>'6']],'count')===6.0,'Exact Place capacity');
+check(llama_ridb_canonical_consistent_number([['value'=>'6 people'],['value'=>'6']],'count')===null,'Untranslatable capacity prevents uniform answer');
+check(llama_ridb_site_answer_entries('Driveway Surface','Loose Gravel')===['parking_surface'=>'loose-gravel'],'Loose gravel differs from graded gravel');
+check(llama_ridb_canonical_surface_value('Loose Gravel')==='loose-gravel','Site and Place surface use the same parser');
+check(llama_ridb_site_consensus([['value'=>'Flat'],['value'=>'Level']],'grade')==='level','Equivalent exact grades agree');
+echo "PASS: exact Place and Site dimension and surface parity.\n";
+
+check(llama_ridb_canonical_presence('Grills','GRILLS')===true,'Named grill is affirmative Place evidence');
+check(llama_ridb_canonical_presence('unknown','Accessible Restrooms')===null,'Unknown accessibility is not a positive fact');
+check(!llama_ridb_canonical_name_contains([['name'=>'Accessible Toilets','value'=>'Unknown']],['accessible toilets']),'Never publish an unknown accessible toilet as present');
+check(llama_ridb_canonical_presence('Not working','Water Hookup')===null,'Unrecognized nonempty text is not a positive hookup');
+echo "PASS: Place amenity promotion requires affirmative source evidence.\n";

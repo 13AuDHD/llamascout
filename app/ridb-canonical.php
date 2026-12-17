@@ -9,68 +9,36 @@ require_once __DIR__ . '/ridb-place-amenities.php';
 
 function llama_ridb_canonical_bool(mixed $value): ?bool
 {
-    if (is_bool($value)) {
-        return $value;
-    }
-
-    if (is_int($value) || is_float($value)) {
-        return (float) $value !== 0.0;
-    }
-
-    $key = llama_ridb_normalization_key((string) $value);
-
-    if (in_array($key, [
-        'Y',
-        'YES',
-        'TRUE',
-        '1',
-        'AVAILABLE',
-        'ALLOWED',
-        'PRESENT',
-    ], true)) {
-        return true;
-    }
-
-    if (in_array($key, [
-        'N',
-        'NO',
-        'FALSE',
-        '0',
-        'NONE',
-        'NOT AVAILABLE',
-        'NOT ALLOWED',
-        'NOT PRESENT',
-    ], true)) {
-        return false;
-    }
-
-    return null;
+    return llama_ridb_exact_bool($value);
 }
 
-function llama_ridb_canonical_presence(mixed $value): ?bool
+/** A positive source must name the same amenity, supply an explicit flag,
+ * or report an exact equipment count/service. Other nonempty text is unknown. */
+function llama_ridb_canonical_presence(mixed $value,string $name='',string $canonical=''): ?bool
 {
-    $bool = llama_ridb_canonical_bool($value);
-
-    if ($bool !== null) {
-        return $bool;
+    $bool=llama_ridb_exact_bool($value);
+    if ($bool!==null) return $bool;
+    if (!is_scalar($value)) return null;
+    $raw=trim((string)$value);
+    if ($raw==='') return null;
+    $canonical=$canonical!==''?$canonical:(llama_ridb_normalization_match($name)['canonical']??'');
+    $label=llama_ridb_normalization_match($raw)['canonical']??'';
+    if (in_array($canonical,['electric_hookup','electricity_available','electric_amperage'],true)) {
+        $service=llama_ridb_site_answer_value('electric',$raw);
+        if ($service!==null) return $service!=='none';
+        if (in_array($label,['electric_hookup','electricity_available'],true)) return true;
     }
-
-    $key = llama_ridb_normalization_key((string) $value);
-
-    if ($key === '') {
-        return null;
+    if (in_array($canonical,['picnic_table','grill','food_storage','lantern_post','fire_ring'],true)) {
+        $present=llama_ridb_site_presence_value($canonical,$raw,'amenity');
+        if ($present!==null) return $present==='1';
     }
-
-    if (in_array($key, [
-        'UNKNOWN',
-        'N A',
-        'NA',
-        'NOT APPLICABLE',
-    ], true)) {
-        return null;
-    }
-
-    return true;
+    $key=llama_ridb_normalization_key($raw);
+    if (in_array($key,['UNKNOWN','N A','NA','NOT APPLICABLE'],true)) return null;
+    if ($canonical!=='' && $label===$canonical) return true;
+    if ($name!=='' && $key===llama_ridb_normalization_key($name)) return true;
+    if (in_array($canonical,['toilet','flush_toilet'],true)
+        && in_array($label,['toilet','flush_toilet'],true)) return true;
+    return null;
 }
 
 function llama_ridb_canonical_time(mixed $value): ?string
@@ -250,13 +218,14 @@ function llama_ridb_canonical_group_evidence(array $evidence,array $groups): arr
             } else {
                 $signs=[];
                 foreach ($siteRows as $row) {
-                    $presence=llama_ridb_canonical_presence($row['value']);
+                    $presence=llama_ridb_canonical_presence($row['value'],(string)($row['name']??''),$canonical);
+                    if ($presence===null && trim((string)$row['value'])!=='') $signs['unknown']=true;
                     if ($presence!==null) $signs[(int)$presence]=true;
                 }
                 if (count($signs)>1) continue;
                 if (isset($signs[1])) {
                     foreach ($siteRows as $row)
-                        if (llama_ridb_canonical_presence($row['value'])===true) $accepted[]=$row;
+                        if (llama_ridb_canonical_presence($row['value'],(string)($row['name']??''),$canonical)===true) $accepted[]=$row;
                 }
             }
         }
@@ -271,8 +240,8 @@ function llama_ridb_canonical_any_positive(
     foreach ($rows as $row) {
         if (
             llama_ridb_canonical_presence(
-                $row['value']
-                ?? null
+                $row['value']??null,
+                (string)($row['name']??'')
             ) === true
         ) {
             return true;
@@ -341,30 +310,18 @@ function llama_ridb_canonical_number(
     return (float) $match[0];
 }
 
-function llama_ridb_canonical_consistent_number(
-    array $rows
-): ?float {
-    $values = [];
-
+function llama_ridb_canonical_consistent_number(array $rows,string $kind='feet'): ?float
+{
+    // Place promotion requires the same exact value and units as Site import.
+    $values=[];
     foreach ($rows as $row) {
-        $number = llama_ridb_canonical_number(
-            $row['value']
-            ?? null
-        );
-
-        if ($number === null) {
-            continue;
-        }
-
-        $key = number_format($number, 4, '.', '');
-        $values[$key] = $number;
+        $raw=trim((string)($row['value']??''));
+        if ($raw==='') return null;
+        $number=llama_ridb_site_answer_value($kind,$raw);
+        if ($number===null) return null;
+        $values[$number]=(float)$number;
     }
-
-    if (count($values) !== 1) {
-        return null;
-    }
-
-    return (float) array_values($values)[0];
+    return count($values)===1?array_values($values)[0]:null;
 }
 
 function llama_ridb_canonical_consistent_text(
@@ -408,40 +365,14 @@ function llama_ridb_canonical_consistent_text(
     return (string) array_values($values)[0];
 }
 
-function llama_ridb_canonical_surface_value(
-    ?string $value
-): ?string {
-    $key = llama_ridb_normalization_key((string) $value);
-
-    return match ($key) {
-        'PAVED', 'ASPHALT', 'PAVED ASPHALT' => 'paved',
-        'CONCRETE' => 'concrete',
-        'GRAVEL', 'GRADED GRAVEL' => 'graded-gravel',
-        'LOOSE GRAVEL' => 'loose-gravel',
-        'HARD PACKED DIRT', 'HARDPACK', 'HARD PACK' => 'hard-packed-dirt',
-        'DIRT', 'EARTH' => 'dirt',
-        'SAND', 'SANDY' => 'sand',
-        'ROCK', 'ROCKY', 'BEDROCK' => 'rock',
-        'GRASS', 'GRASSY' => 'grass',
-        'MIXED', 'MIXED SURFACE' => 'mixed',
-        default => null,
-    };
+function llama_ridb_canonical_surface_value(?string $value): ?string
+{
+    return llama_ridb_site_answer_value('surface',(string)$value);
 }
 
-function llama_ridb_canonical_grade_value(
-    ?string $value
-): ?string {
-    $key = llama_ridb_normalization_key((string) $value);
-
-    return match ($key) {
-        'LEVEL', 'FLAT' => 'level',
-        'SLIGHT', 'SLIGHT GRADE' => 'slight',
-        'MODERATE', 'MODERATE GRADE' => 'moderate',
-        'STEEP', 'STEEP GRADE' => 'steep',
-        'VERY STEEP', 'VERY STEEP GRADE' => 'very-steep',
-        'VARIES', 'VARIABLE' => 'varies',
-        default => null,
-    };
+function llama_ridb_canonical_grade_value(?string $value): ?string
+{
+    return llama_ridb_site_answer_value('grade',(string)$value);
 }
 
 function llama_ridb_canonical_consistent_time(
@@ -489,9 +420,9 @@ function llama_ridb_canonical_name_contains(
                     )
                 )
                 && llama_ridb_canonical_presence(
-                    $row['value']
-                    ?? null
-                ) !== false
+                    $row['value']??null,
+                    (string)($row['name']??'')
+                ) === true
             ) {
                 return true;
             }
@@ -1017,8 +948,8 @@ function llama_ridb_canonical_sync_place(
 
     foreach ($numericMappings as $canonical => $column) {
         $number = llama_ridb_canonical_consistent_number(
-            $evidence[$canonical]
-            ?? []
+            $evidence[$canonical]??[],
+            $canonical==='max_people'?'count':'feet'
         );
 
         if ($number !== null) {
@@ -1044,23 +975,13 @@ function llama_ridb_canonical_sync_place(
         $details['double_driveway'] = $doubleDriveway ? 1 : 0;
     }
 
-    $surface = llama_ridb_canonical_surface_value(
-        llama_ridb_canonical_consistent_text(
-            $evidence['parking_surface']
-            ?? []
-        )
-    );
+    $surface=llama_ridb_site_consensus($evidence['parking_surface']??[],'surface');
 
     if ($surface !== null) {
         $details['parking_surface'] = $surface;
     }
 
-    $grade = llama_ridb_canonical_grade_value(
-        llama_ridb_canonical_consistent_text(
-            $evidence['parking_grade']
-            ?? []
-        )
-    );
+    $grade=llama_ridb_site_consensus($evidence['parking_grade']??[],'grade');
 
     if ($grade !== null) {
         $details['parking_grade'] = $grade;

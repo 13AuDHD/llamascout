@@ -607,8 +607,12 @@ function llama_ridb_inspector_refresh_facility(
     $campsiteResponse =
         llama_ridb_facility_campsites(
             $facilityId,
-            500
+            5000
         );
+
+    if (!empty($campsiteResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned an incomplete campsite list. Existing campsite cache was retained.');
+    }
 
     $campsites =
         $campsiteResponse['records']
@@ -682,6 +686,10 @@ function llama_ridb_inspector_refresh_campsite(
         llama_ridb_campsite_attributes(
             $campsiteId
         );
+
+    if (!empty($attributeResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned an incomplete attribute list. Existing attribute cache was retained.');
+    }
 
     $attributes =
         $attributeResponse['records']

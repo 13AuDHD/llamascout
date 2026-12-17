@@ -61,12 +61,15 @@ function llama_ridb_coverage_raw_summary(array $records,array $attrs,array $owne
             $result['total']++;
             $result['counts'][$status]=($result['counts'][$status]??0)+1;
             $group=&$result['groups'][$category][$name];
-            if (!is_array($group)) $group=['counts'=>[],'examples'=>[],'destinations'=>[]];
+            if (!is_array($group)) $group=['counts'=>[],'examples'=>[],'examples_by_status'=>[],'destinations'=>[]];
             $group['counts'][$status]=($group['counts'][$status]??0)+1;
             foreach ($item['destinations'] as $destination=>$state) $group['destinations'][$destination]=true;
             $example=function_exists('mb_substr')?mb_substr($value,0,200):substr($value,0,200);
             if (count($group['examples'])<4 && !in_array($example,$group['examples'],true)) $group['examples'][]=$example;
-            unset($group);
+            $byStatus=&$group['examples_by_status'][$status];
+            if (!is_array($byStatus)) $byStatus=[];
+            if (count($byStatus)<4 && !in_array($example,$byStatus,true)) $byStatus[]=$example;
+            unset($byStatus,$group);
         }
     }
     ksort($result['groups'],SORT_NATURAL|SORT_FLAG_CASE);

@@ -64,6 +64,7 @@ function llama_place_report_campsite_surface_form_value(mixed $value): ?string
         str_contains($text, 'concrete') => 'concrete',
         str_contains($text, 'paved'),
         str_contains($text, 'asphalt') => 'paved',
+        str_contains($text, 'loose gravel'), str_contains($text, 'loose-gravel') => 'loose-gravel',
         str_contains($text, 'gravel') => 'graded-gravel',
         str_contains($text, 'packed') && str_contains($text, 'dirt') => 'hard-packed-dirt',
         str_contains($text, 'dirt') => 'dirt',
@@ -138,9 +139,7 @@ function llama_place_report_campsite_length_values(array $site): array
         // A conflicting or invalid source is not an answer.
         $values[$key][] = $length;
     };
-    if ($isRidb($site['source_provider'] ?? '') && isset($site['max_vehicle_length_ft'])) {
-        $add('max_combined_length_feet', $site['max_vehicle_length_ft']);
-    }
+    $legacyCombined=$isRidb($site['source_provider'] ?? '') ? ($site['max_vehicle_length_ft']??null) : null;
     foreach ((array)($site['features'] ?? []) as $feature) {
         if ((int)($feature['is_active'] ?? 1) !== 1 || !$isRidb($feature['source_provider'] ?? '')) continue;
         $type = (string)($feature['feature_key'] ?? '');
@@ -170,8 +169,13 @@ function llama_place_report_campsite_length_values(array $site): array
         };
         if ($key !== null) $add($key,$feature['feature_value'] ?? null);
     }
+    if (!isset($values['max_combined_length_feet']) && $legacyCombined!==null) {
+        $add('max_combined_length_feet',$legacyCombined);
+    }
     $result = [];
-    foreach ($values as $key => $amounts) {
+    foreach (['max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet'] as $key) {
+        if (!isset($values[$key])) continue;
+        $amounts=$values[$key];
         if (!in_array(null,$amounts,true) && count(array_unique($amounts,SORT_REGULAR)) === 1) {
             $result[$key] = (string)$amounts[0];
         }
@@ -429,9 +433,7 @@ function llama_place_report_campsite_imported_form_values(array $site): array
     // Existing and newly imported feature rows become target-local answers.
     // No additional report, research run, cache download or write is required.
     $extracted = llama_ridb_site_feature_answers($site);
-    foreach (['parking_size','capacity_size_rating','back_in','pull_through','parallel'] as $key) {
-        if (isset($extracted['blocked'][$key])) unset($values[$key]);
-    }
+    foreach ($extracted['blocked'] as $key=>$_) unset($values[$key]);
     foreach ($extracted['facts'] as $key=>$fact) {
         $values[$key] = $fact['value'];
     }

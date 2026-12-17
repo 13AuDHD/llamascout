@@ -43,6 +43,7 @@ function llama_ridb_site_answer_map(): array
         'water_hookup'=>['hookup_water','bool'],
         'sewer_hookup'=>['hookup_sewer','bool'],
         'parking_surface'=>['parking_surface','surface'],
+        'parking_grade'=>['parking_grade','grade'],
         'capacity_size_rating'=>['capacity_size_rating','capacity_size'],
         'parking_length'=>['parking_length_feet','feet'],
         'site_length'=>['site_length_feet','feet'],
@@ -62,9 +63,8 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
 {
     $value = strtolower(trim($raw));
     if ($kind === 'bool') {
-        if (in_array($value,['y','yes','true','1','present','available'],true)) return '1';
-        if (in_array($value,['n','no','false','0','none','not present','not available'],true)) return '0';
-        return null;
+        $bool=llama_ridb_exact_bool($raw);
+        return $bool===null?null:($bool?'1':'0');
     }
     if ($kind === 'amenity') {
         $bool=llama_ridb_site_answer_value('bool',$raw);
@@ -97,10 +97,32 @@ function llama_ridb_site_answer_value(string $kind,string $raw): ?string
     if ($kind === 'capacity_size') {
         return in_array($value,['single','double','triple','group'],true)?ucfirst($value):null;
     }
+    if ($kind === 'grade') {
+        return match (llama_ridb_normalization_key($raw)) {
+            'LEVEL','FLAT'=>'level',
+            'SLIGHT','SLIGHT GRADE'=>'slight',
+            'MODERATE','MODERATE GRADE'=>'moderate',
+            'STEEP','STEEP GRADE'=>'steep',
+            'VERY STEEP','VERY STEEP GRADE'=>'very-steep',
+            'VARIES','VARIABLE'=>'varies',
+            default=>null,
+        };
+    }
     if ($kind === 'surface') {
-        // Do not collapse mixed or qualified surface descriptions to the first match.
-        return in_array($value,['concrete','paved','asphalt','gravel','graded gravel','packed dirt','hard packed dirt',
-            'dirt','sand','rock','grass','mixed'],true) ? llama_place_report_campsite_surface_form_value($raw) : null;
+        // Exact aliases only; loose gravel is distinct from graded gravel.
+        return match (llama_ridb_normalization_key($raw)) {
+            'PAVED','ASPHALT','PAVED ASPHALT'=>'paved',
+            'CONCRETE'=>'concrete',
+            'GRAVEL','GRADED GRAVEL'=>'graded-gravel',
+            'LOOSE GRAVEL'=>'loose-gravel',
+            'PACKED DIRT','HARD PACKED DIRT','HARDPACK','HARD PACK'=>'hard-packed-dirt',
+            'DIRT','EARTH'=>'dirt',
+            'SAND','SANDY'=>'sand',
+            'ROCK','ROCKY','BEDROCK'=>'rock',
+            'GRASS','GRASSY'=>'grass',
+            'MIXED','MIXED SURFACE'=>'mixed',
+            default=>null,
+        };
     }
     if ($kind === 'electric') {
         if (llama_ridb_site_answer_value('bool',$raw)==='0') return 'none';
@@ -175,7 +197,7 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
             'FULL','FULL SHADE','HEAVY','HEAVY SHADE'=>'5',
             default=>null,
         };
-        return ['site_shade'=>$shade];
+        return ['environment_shade'=>$shade];
     }
     // Explicit physical details take precedence over designation-derived
     // defaults. Generic privacy and quiet-area descriptions are not ratings.
@@ -202,6 +224,8 @@ function llama_ridb_site_answer_entries(string $name, string $raw): array
     if ($nameKey==='CAMPSITERESERVABLE') return ['site_reservation_method'=>llama_ridb_site_answer_value('reservation',$raw)];
     if (in_array($nameKey,['ACCESSIBLE PICNIC TABLE','ACCESSIBLE PICNIC TABLES','ADA PICNIC TABLE','ADA PICNIC TABLES'],true)) {
         $present=llama_ridb_site_answer_value('amenity',$raw);
+        if ($present===null && in_array(llama_ridb_normalization_key($raw),
+            ['ACCESSIBLE PICNIC TABLE','ACCESSIBLE PICNIC TABLES','ADA PICNIC TABLE','ADA PICNIC TABLES'],true)) $present='1';
         return $present==='1' ? ['amenity_picnic_table'=>'1','accessible_picnic_table'=>'1']
             : ['accessible_picnic_table'=>$present];
     }
@@ -323,9 +347,8 @@ function llama_ridb_site_answer_extract(array $records): array
     return ['facts'=>$facts,'blocked'=>$blocked,'reasons'=>$reasons];
 }
 
-/** Only exact individual Site amenities are added to the existing baseline.
- * Existing structured dimensions and hookup facts still use their canonical
- * columns until the next migration-free parser audit. */
+/** Raw exact Site answers take precedence over legacy summary columns.
+ * Utilities and combined/individual vehicle lengths have separate resolvers. */
 function llama_ridb_site_feature_answer_keys(): array
 {
     return ['site_accessible','amenity_picnic_table','accessible_picnic_table','amenity_fire_ring',
@@ -333,9 +356,12 @@ function llama_ridb_site_feature_answer_keys(): array
         'site_lake_access','site_river_access','site_trail_access',
         'pets_allowed','campfire_allowed','food_storage_required','check_in_required','check_in_begins',
         'check_out_required','checkout_ends','site_reservation_method',
-        'site_shade','wheelchair_friendly','mobility_device_friendly','flat_walking_surface',
+        'environment_shade','wheelchair_friendly','mobility_device_friendly','flat_walking_surface',
         'step_free_access','accessible_toilet','walking_distance_from_vehicle',
-        'parking_size','capacity_size_rating','back_in','pull_through','parallel'];
+        'parking_size','capacity_size_rating','back_in','pull_through','parallel',
+        'site_length_feet','site_width_feet','parking_length_feet','overhead_clearance_feet',
+        'tent_pad_length_feet','tent_pad_width_feet','max_people','vehicle_capacity',
+        'tent_pad','parking_surface','parking_grade'];
 }
 
 function llama_ridb_site_feature_answers(array $site): array
@@ -493,9 +519,14 @@ function llama_ridb_site_hookup_evidence(array $mapped,string $rawType): array
         if ($bool!=='1') $services[]=$service;
     }
     foreach ($mapped['electric_amperage']??[] as $row) {
-        $service=llama_ridb_site_answer_value('electric',(string)($row['value']??''));
+        $raw=trim((string)($row['value']??''));
+        if ($raw==='') continue;
+        $service=llama_ridb_site_answer_value('electric',$raw);
         if ($service!==null && $service!=='none') {
             $services[]=$service;$evidence['electric'][]='1';
+        } elseif ($service===null) {
+            // An explicitly unsupported rating is not the same as an absent rating.
+            $services[]=null;$evidence['electric'][]=null;
         }
     }
     foreach (['water','sewer'] as $key) foreach ($mapped[$key.'_hookup']??[] as $row) {
