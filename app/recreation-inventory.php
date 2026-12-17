@@ -20,7 +20,7 @@ function llama_rec_rates(string $facility, array $sites, array $seasons): array
             || !in_array($site['type_of_use'] ?? '', ['Overnight','Day'], true)
             || strtoupper($site['campsite_type'] ?? 'MANAGEMENT') === 'MANAGEMENT') continue;
         if (isset($out[$id])) throw new UnexpectedValueException('Duplicate campsite');
-        $out[$id] = ['unit'=>$site['type_of_use'] === 'Day' ? 'day' : 'night', 'rates'=>[]];
+        $out[$id] = ['unavailable'=>($site['campsite_status'] ?? '') === 'Not Available', 'unit'=>$site['type_of_use'] === 'Day' ? 'day' : 'night', 'rates'=>[]];
         foreach ($seasons as $season) {
             if ((string)($season['facility_id'] ?? '') !== $facility) continue;
             $key = $site['fee_templates'][$season['season_type'] ?? ''] ?? null;
@@ -72,9 +72,6 @@ function llama_rec_month(string $month, array $sites): array
 function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $requested=''): array
 {
     if (!$ids) return [];
-    $ready = $db->query("SELECT 1 FROM information_schema.tables
-        WHERE table_schema=DATABASE() AND table_name='recreation_inventory'");
-    if (!$ready->fetchColumn()) return [];
     $q = $db->prepare("SELECT DISTINCT c.id,c.source_external_id AS site_id,f.source_external_id AS facility
         FROM place_campsites c JOIN place_external_sources f ON f.place_id=c.place_id
         WHERE c.place_id=? AND c.is_active=1 AND c.source_provider='ridb'
@@ -85,17 +82,26 @@ function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $
     foreach ($q as $row) {
         if (isset($allowed[$row['id']])) $links[$row['facility']][$row['site_id']] = (int)$row['id'];
     }
-    $read = $db->prepare("SELECT part,updated,payload FROM recreation_inventory
-        WHERE facility=? AND updated>? ORDER BY part DESC");
+    if (!$links) return [];
+    try {
+        $read = $db->prepare("SELECT part,updated,payload,requested FROM recreation_inventory
+        WHERE facility=? AND (updated>? OR part='rates' OR requested>?) ORDER BY part DESC");
+    } catch (PDOException $e) {
+        // Native prepares before the first dashboard run on a new deployment.
+        if ($e->getCode() === '42S02') return [];
+        throw $e;
+    }
     $queue = $db->prepare("INSERT INTO recreation_inventory(facility,part,requested)
         VALUES(?,?,?) ON DUPLICATE KEY UPDATE requested=IF(requested<VALUES(requested)-300,VALUES(requested),requested)");
     $out = [];
     foreach ($links as $facility=>$local) {
-        $read->execute([$facility,$now-172800]);
+        $read->execute([$facility,$now-172800,$now-300]);
         $data = [];
+        $requests = [];
         foreach ($read as $row) {
+            $requests[$row['part']] = (int)$row['requested'];
             $age = $now - (int)$row['updated'];
-            if ($age < 0 || ($row['part'] !== 'rates' && $age > 1800)) continue;
+            if (!$row['updated'] || $age > 172800 || $age < 0 || ($row['part'] !== 'rates' && $age > 1800)) continue;
             $part = json_decode($row['payload'],true,512,JSON_THROW_ON_ERROR);
             if ($row['part'] === 'rates') {
                 $today = (new DateTimeImmutable('@'.$now))->setTimezone(new DateTimeZone($part['zone']))->format('Y-m-d');
@@ -104,7 +110,7 @@ function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $
                     $info = $part['sites'][$key];
                     $data[$id] = ['source'=>(string)$key,'today'=>$today,'unit'=>$info['unit'],'rates_at'=>(int)$row['updated'],
                         'rates'=>array_values(array_filter($info['rates'],static fn($r)=>$r[1] >= $today)),
-                        'calendar'=>[], 'checked'=>[]];
+                        'unavailable'=>!empty($info['unavailable']), 'calendar'=>[], 'checked'=>[]];
                 }
             } else {
                 foreach ($local as $key=>$id) {
@@ -115,13 +121,16 @@ function llama_rec_catalog(PDO $db, int $placeId, array $ids, int $now, string $
                 }
             }
         }
+        if (!$data && isset($requests['rates']) && $requests['rates'] < $now-300) {
+            $queue->execute([$facility,'rates',$now]);
+        }
         if ($data) {
             $month = substr($today,0,7);
             if (llama_rec_day($requested.'-01T00:00:00Z') && $requested >= $month
                 && $requested <= (new DateTimeImmutable($month.'-01'))->modify('+12 months')->format('Y-m')) {
                 $month = $requested;
             }
-            $queue->execute([$facility,$month,$now]);
+            if (($requests[$month] ?? 0) < $now-300) $queue->execute([$facility,$month,$now]);
         }
         $out += $data;
     }

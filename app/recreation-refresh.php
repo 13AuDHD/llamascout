@@ -7,7 +7,7 @@ function llama_rec_fetch(string $path): array
     $ch = curl_init('https://www.recreation.gov/api/camps/'.$path);
     $body = '';
     curl_setopt_array($ch, [
-        CURLOPT_CONNECTTIMEOUT=>6, CURLOPT_TIMEOUT=>20, CURLOPT_ENCODING=>'',
+        CURLOPT_CONNECTTIMEOUT=>PHP_SAPI === 'cli' ? 6 : 2, CURLOPT_TIMEOUT=>PHP_SAPI === 'cli' ? 20 : 5, CURLOPT_ENCODING=>'',
         CURLOPT_USERAGENT=>'LlamaScout/1.0 (+https://llamascout.com)',
         CURLOPT_HTTPHEADER=>['Accept: application/json'],
         CURLOPT_WRITEFUNCTION=>static function ($handle,string $block) use (&$body): int {

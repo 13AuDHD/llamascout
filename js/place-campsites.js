@@ -1838,6 +1838,7 @@
             ? (cents / 100).toLocaleString('en-US', {style:'currency',currency:'USD',minimumFractionDigits:0}) + '/' + item.unit
             : 'N/A';
         let status = fresh ? (item.calendar[day] || 'N/A') : 'N/A';
+        if (item.unavailable && status !== 'Closed') status = 'Unavailable';
         if (day === item.today) {
             if (site.is_closed || site.place_verified_closed) status = 'Closed';
             else if (site.occupancy_status === 'possibly_occupied') status = 'Checked in';
