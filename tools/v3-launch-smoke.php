@@ -3799,6 +3799,11 @@ $check('RIDB length limits use distinct exact source measurements', static funct
     $assert(llama_place_report_campsite_length_values($site)===$expected,'Existing source facts project independently without rounding or driveway inference');
     $baseline=llama_place_report_campsite_imported_form_values($site);
     $assert(array_intersect_key($baseline,$expected)===$expected,'Imported baseline uses the three explicit limits');
+    $fresh=$site;
+    $fresh['features'][]=['feature_key'=>'max_vehicle_length','qualifier'=>'Max Vehicle Length','feature_value'=>'40 ft','source_provider'=>$ridb];
+    $assert(llama_place_report_campsite_length_values($fresh)['max_combined_length_feet']==='40','Current source length takes precedence over the legacy summary');
+    $fresh['features'][]=['feature_key'=>'max_vehicle_length','qualifier'=>'Max Vehicle Length','feature_value'=>'30-40 ft','source_provider'=>$ridb];
+    $assert(!isset(llama_place_report_campsite_length_values($fresh)['max_combined_length_feet']),'Untranslatable current length does not revive a stale summary');
     $assert(llama_place_report_campsite_answers($site,['max_motorhome_length_feet'=>28])['max_motorhome_length_feet']===28,'Curated answer overrides import');
     $site['features'][]=$equipment('Motorhome','29');
     $assert(!isset(llama_place_report_campsite_length_values($site)['max_motorhome_length_feet']),'Conflicting motorhome evidence omitted');

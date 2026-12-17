@@ -172,7 +172,9 @@ function llama_place_report_campsite_length_values(array $site): array
         $add('max_combined_length_feet',$legacyCombined);
     }
     $result = [];
-    foreach ($values as $key => $amounts) {
+    foreach (['max_combined_length_feet','max_motorhome_length_feet','max_trailer_length_feet'] as $key) {
+        if (!isset($values[$key])) continue;
+        $amounts=$values[$key];
         if (!in_array(null,$amounts,true) && count(array_unique($amounts,SORT_REGULAR)) === 1) {
             $result[$key] = (string)$amounts[0];
         }
