@@ -406,7 +406,8 @@ $renderSuggested=static function(array $suggestPlan,array $rateDoc) use ($ambigu
 };
 $suggestHtml=$renderSuggested($suggestPlan,$rateDoc);
 $assert(substr_count($suggestHtml,'checked data-research-suggested-group')===4&&str_contains($suggestHtml,'48 suggested Sites'),'Suggested groups preselected visibly.');
-$assert(!preg_match('/checked[^>]*data-research-rate-selected/',$suggestHtml),'Suggested rates are not pre-approved for publication.');
+$assert(preg_match_all('/checked[^>]*data-research-rate-selected/',$suggestHtml)===4,'Suggested price rows and groups are selected together.');
+$assert(!preg_match('/<input[^>]*name="confirm_apply"[^>]*checked[^>]*>/',$suggestHtml),'Explicit rate approval remains unchecked.');
 $assert(str_contains($suggestHtml,'Water hookup not reported.')&&str_contains($suggestHtml,'is-water is-unknown'),'Unknown water information remains visible.');
 $partialHtml=$renderSuggested($partialPlan,$partialDoc);
 $assert(str_contains($partialHtml,'30 suggested Sites')&&str_contains($partialHtml,'Saved match 18')
