@@ -1493,11 +1493,31 @@ function llama_ridb_exact_time(mixed $raw): ?string
 {
     if (!is_scalar($raw) || is_bool($raw)) return null;
     $text=strtoupper(trim((string)$raw));
-    if (preg_match('/^(1[0-2]|0?[1-9])(?::([0-5][0-9]))?\s*(AM|PM)$/D',$text,$m)) {
+    // RIDB sometimes appends AM to a zero-hour (24-hour) value.
+    // The redundant suffix is harmless only when it agrees with the hour.
+    if (preg_match('/^(0{1,2})(?::([0-5][0-9]))?(?::00)?\s*AM$/D',$text,$m)) {
+        return sprintf('00:%02d',(int)($m[2]??0));
+    }
+    if (preg_match('/^(1[3-9]|2[0-3]):([0-5][0-9])(?::00)?\s*PM$/D',$text,$m)) {
+        return sprintf('%02d:%02d',(int)$m[1],(int)$m[2]);
+    }
+    if (preg_match('/^(1[0-2]|0?[1-9])(?::([0-5][0-9]))?(?::00)?\s*(AM|PM)$/D',$text,$m)) {
         return sprintf('%02d:%02d', ((int)$m[1]%12)+($m[3]==='PM'?12:0),(int)($m[2]??0));
     }
     if (preg_match('/^([01]?[0-9]|2[0-3]):([0-5][0-9])(?::00)?$/D',$text,$m)) {
         return sprintf('%02d:%02d',(int)$m[1],(int)$m[2]);
     }
     return null;
+}
+
+/** Strict shared flags: a nonempty string such as "No" is not truthy evidence. */
+function llama_ridb_exact_bool(mixed $raw): ?bool
+{
+    if (is_bool($raw)) return $raw;
+    if (!is_scalar($raw)) return null;
+    return match (strtolower(trim((string)$raw))) {
+        '1','y','yes','true','present','available','allowed'=>true,
+        '0','n','no','false','none','not present','not available','not allowed'=>false,
+        default=>null,
+    };
 }

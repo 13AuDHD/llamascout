@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ridb-normalization.php';
+
 /** Facility IDs, not campsite IDs, address Recreation.gov campground pages.
  * A URL is not evidence that advance reservations are required or available. */
 function llama_ridb_campground_url(string $facilityId): ?string
@@ -203,31 +205,14 @@ function llama_ridb_response_records(
                 $data[$key]
             )
         ) {
-            return
-                array_values(
-                    $data[$key]
-                );
+            $records=$data[$key];
+            return array_is_list($records)?$records:[$records];
         }
     }
 
-    /*
-     * Some specific-record endpoints return the record directly.
-     * Treat an associative payload as one record while avoiding
-     * metadata-only responses.
-     */
-    if (
-        $data
-        && array_keys($data)
-            !== range(
-                0,
-                count($data) - 1
-            )
-        && !isset(
-            $data['METADATA'],
-            $data['Metadata'],
-            $data['metadata']
-        )
-    ) {
+    if (array_is_list($data)) return $data;
+    // Specific-record endpoints can return a record directly.
+    if ($data && !array_intersect(['METADATA','Metadata','metadata'],array_keys($data))) {
         return [$data];
     }
 
@@ -313,85 +298,49 @@ function llama_ridb_record_value(
 function llama_ridb_fetch_all(
     string $path,
     array $query = [],
-    int $maxRecords = 500
+    int $maxRecords = 500,
+    ?callable $request = null
 ): array {
-    $maxRecords =
-        max(
-            1,
-            min(
-                5000,
-                $maxRecords
-            )
-        );
+    $maxRecords=max(1,min(5000,$maxRecords));
+    $request??='llama_ridb_request';
+    $offset=0;
+    $records=[];
+    $lastMetadata=[];
+    $previousPage=null;
+    $complete=false;
 
-    $limit = 50;
-    $offset = 0;
-    $records = [];
-    $lastMetadata = [];
-
-    do {
-        $response =
-            llama_ridb_request(
-                $path,
-                array_merge(
-                    $query,
-                    [
-                        'limit' => $limit,
-                        'offset' => $offset,
-                    ]
-                )
-            );
-
-        $pageRecords =
-            llama_ridb_response_records(
-                $response
-            );
-
-        $lastMetadata =
-            llama_ridb_response_metadata(
-                $response
-            );
-
-        foreach ($pageRecords as $record) {
-            if (
-                is_array($record)
-                && count($records)
-                    < $maxRecords
-            ) {
-                $records[] =
-                    $record;
+    while (count($records)<$maxRecords) {
+        $limit=min(50,$maxRecords-count($records));
+        $response=$request($path,array_merge($query,['limit'=>$limit,'offset'=>$offset]));
+        $pageRecords=llama_ridb_response_records($response);
+        $lastMetadata=llama_ridb_response_metadata($response);
+        $results=$lastMetadata['RESULTS']??$lastMetadata['Results']??$lastMetadata['results']??[];
+        $rawTotal=$results['TOTAL_COUNT']??$results['TotalCount']??$results['total_count']??null;
+        $total=filter_var($rawTotal,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
+        $count=count($pageRecords);
+        if ($total!==false && $total<$offset+$count) $total=false;
+        if (!$count) {
+            if ($total!==false && $total>$offset) {
+                throw new RuntimeException('RIDB pagination ended before the advertised total.');
             }
-        }
-
-        $count =
-            count($pageRecords);
-
-        $offset +=
-            $count;
-
-        if (
-            $count < $limit
-            || count($records)
-                >= $maxRecords
-        ) {
+            $complete=true;
             break;
         }
-    } while ($offset < $maxRecords);
-
-    return [
-        'records' =>
-            $records,
-
-        'metadata' =>
-            $lastMetadata,
-
-        'truncated' =>
-            count($records)
-                >= $maxRecords,
-
-        'count' =>
-            count($records),
-    ];
+        $fingerprint=hash('sha256',serialize($pageRecords));
+        if ($previousPage===$fingerprint) throw new RuntimeException('RIDB returned a repeated page.');
+        $previousPage=$fingerprint;
+        foreach ($pageRecords as $record) {
+            if (!is_array($record)) throw new RuntimeException('RIDB returned an invalid record.');
+            if (count($records)<$maxRecords) $records[]=$record;
+        }
+        $offset+=$count;
+        if ($count>$limit) break;
+        if (($total!==false && $offset===$total) || ($total===false && $count<$limit)) {
+            $complete=true;
+            break;
+        }
+    }
+    return ['records'=>$records,'metadata'=>$lastMetadata,'truncated'=>!$complete,'count'=>count($records)];
 }
 
 function llama_ridb_facility_search(
@@ -997,13 +946,7 @@ function llama_ridb_store_campsites(
                 )
             ),
 
-            $accessible === null
-                ? null
-                : (
-                    !empty($accessible)
-                        ? 1
-                        : 0
-                ),
+            ($accessFlag=llama_ridb_exact_bool($accessible))===null?null:(int)$accessFlag,
 
             is_numeric(
                 llama_ridb_record_value(

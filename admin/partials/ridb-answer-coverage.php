@@ -24,7 +24,7 @@
                     'not_compared'=>'Not compared','recognized_not_compared'=>'Recognized / not compared','unmapped'=>'Unmapped attribute',
                     'metadata'=>'Map metadata','empty'=>'Empty value','non_site'=>'Non-Site record','retired'=>'Retired source','identity_held'=>'Identity review required']; ?>
                 <h3>Source attribute inventory</h3>
-                <p><?= number_format($rawAudit['total']) ?> distinct attribute name/value pairs per source record. Identical embedded and cached rows are counted once. These are attributes, not questionnaire answers.</p>
+                <p><?= number_format($rawAudit['total']) ?> distinct attribute name/value pairs per source record. Identical embedded and cached rows are counted once. These are attributes, not questionnaire answers or excluded Sites. A held attribute does not mean the Site was excluded.</p>
                 <div class="admin-integration-table-wrap"><table class="admin-integration-table"><thead><tr><th>Outcome</th><th>Attributes</th></tr></thead><tbody>
                 <?php foreach ($rawAudit['counts'] as $state=>$count): ?>
                     <tr><td><?= moderation_e($rawLabels[$state]??$state) ?></td><td><?= number_format($count) ?></td></tr>
@@ -37,7 +37,7 @@
                     <?php foreach ($attributes as $name=>$item): ?>
                         <tr><td><?= moderation_e((string)$name) ?></td><td><?= moderation_e(implode(' · ',array_map(static fn($v)=>$v===''?'(empty)':$v,$item['examples']))) ?></td>
                         <td><?php foreach ($item['destinations'] as $key=>$_): ?><div><?= moderation_e(llama_report_question($key)['label']??$key) ?></div><?php endforeach; ?></td>
-                        <td><?php foreach ($item['counts'] as $state=>$count): ?><div><?= moderation_e($rawLabels[$state]??$state) ?>: <?= number_format($count) ?></div><?php endforeach; ?></td></tr>
+                        <td><?php foreach ($item['counts'] as $state=>$count): ?><div><?= moderation_e($rawLabels[$state]??$state) ?>: <?= number_format($count) ?><?php if (in_array($state,['source_held','source_invalid','missing','different','no_destination'],true) && !empty($item['examples_by_status'][$state])): ?><small><?= moderation_e(' · '.implode(' · ',$item['examples_by_status'][$state])) ?></small><?php endif; ?></div><?php endforeach; ?></td></tr>
                     <?php endforeach; ?>
                     </tbody></table></div></details>
                 <?php endforeach; ?>

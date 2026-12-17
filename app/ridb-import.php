@@ -64,25 +64,7 @@ function llama_ridb_import_int(mixed $value): ?int {
 }
 
 function llama_ridb_import_bool(mixed $value): ?bool {
-    if (is_bool($value)) {
-        return $value;
-    }
-
-    if (is_int($value) || is_float($value)) {
-        return (float) $value !== 0.0;
-    }
-
-    $key = llama_ridb_normalization_key((string) $value);
-
-    if (in_array($key, ['Y', 'YES', 'TRUE', '1', 'AVAILABLE', 'ALLOWED'], true)) {
-        return true;
-    }
-
-    if (in_array($key, ['N', 'NO', 'FALSE', '0', 'NONE', 'NOT AVAILABLE', 'NOT ALLOWED'], true)) {
-        return false;
-    }
-
-    return null;
+    return llama_ridb_exact_bool($value);
 }
 
 function llama_ridb_import_presence_bool(mixed $value): ?bool {
@@ -697,16 +679,17 @@ function llama_ridb_import_site_features(
     $features = [];
 
     foreach ($mapped as $canonical => $rows) {
-        if (in_array((string) $canonical, $structuredCanonicals, true)) {
-            continue;
-        }
-
         foreach ((array) $rows as $row) {
             $value = trim((string) ($row['value'] ?? ''));
 
             if ($value === '') {
                 continue;
             }
+
+            // Keep original mapped answers even when a legacy summary column exists.
+            // The exact source parser can then detect conflicts and avoid stale facts.
+            if (in_array((string)$canonical,$structuredCanonicals,true)
+                && !llama_ridb_site_answer_entries((string)($row['name']??''),$value)) continue;
 
             $features[] = [
                 'feature_key' => (string) $canonical,
@@ -1162,7 +1145,10 @@ function llama_ridb_import_facility(
         'ActivityID'
     );
 
-    $campsiteResponse = llama_ridb_facility_campsites($facilityId, 500);
+    $campsiteResponse = llama_ridb_facility_campsites($facilityId, 5000);
+    if (!empty($campsiteResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned an incomplete campsite list. No Place or Site changes were saved.');
+    }
     $campsites = $campsiteResponse['records'] ?? [];
 
     llama_ridb_store_campsites(
@@ -1250,6 +1236,9 @@ function llama_ridb_import_facility(
             }
 
             $attributeResponse = llama_ridb_campsite_attributes($siteId);
+            if (!empty($attributeResponse['truncated'])) {
+                throw new RuntimeException('RIDB returned an incomplete attribute list for Site '.$siteId.'. Import was rolled back.');
+            }
             $attributes = $attributeResponse['records'] ?? [];
 
             llama_ridb_replace_campsite_attributes(

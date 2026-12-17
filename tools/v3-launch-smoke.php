@@ -3629,7 +3629,10 @@ $check('RIDB Site rules, exact times and reservation evidence reach normal answe
         ['raw'=>['CampsiteReservable'=>false]]]);
     $assert(isset($x['blocked']['check_in_begins'],$x['blocked']['site_reservation_method']) && !isset($x['facts']['check_in_required']),'Conflicting rules withheld');
     $assert(llama_ridb_exact_time('25:00')===null && llama_ridb_exact_time('12:75 PM')===null
-        && llama_ridb_exact_time('12 AM')==='00:00' && llama_ridb_exact_time('12 PM')==='12:00','Exact clock parsing');
+        && llama_ridb_exact_time('12 AM')==='00:00' && llama_ridb_exact_time('12 PM')==='12:00'
+        && llama_ridb_exact_time('0:00 AM')==='00:00' && llama_ridb_exact_time('00:30 AM')==='00:30'
+        && llama_ridb_exact_time('6:00 PM')==='18:00' && llama_ridb_exact_time('0:00 PM')===null
+        && llama_ridb_exact_time('18:00 AM')===null,'Exact clock parsing');
     $assert(llama_ridb_canonical_consistent_time([['value'=>'2 PM'],['value'=>'25:00']])===null,'Invalid Place source cannot be ignored');
     $assert(llama_ridb_site_consensus([['value'=>'Yes'],['value'=>'No']],'reservation')===null,'Conflicting booking flags held');
     $legacy=llama_place_report_campsite_imported_form_values(['source_provider'=>'ridb','checkin_time'=>'15:00:00']);
@@ -3651,7 +3654,7 @@ $check('RIDB environmental and accessibility facts retain source meaning without
         ['Outdoor Mobility Device Friendly','No'],['Accessible Toilet at Site','Yes'],
         ['Walking Distance from Vehicle','20 m']],['CampsiteAccessible'=>false]);
     $v=llama_place_report_campsite_imported_form_values($site);
-    foreach (['site_shade'=>'5','wheelchair_friendly'=>'1','step_free_access'=>'0','flat_walking_surface'=>'1',
+    foreach (['environment_shade'=>'5','wheelchair_friendly'=>'1','step_free_access'=>'0','flat_walking_surface'=>'1',
         'mobility_device_friendly'=>'0','accessible_toilet'=>'1','walking_distance_from_vehicle'=>'50-100-ft',
         'site_accessible'=>'0'] as $key=>$value) {
         $assert(($v[$key]??null)===$value,'Incorrect imported environmental/accessibility fact: '.$key);
@@ -3659,17 +3662,17 @@ $check('RIDB environmental and accessibility facts retain source meaning without
     foreach (['daytime_privacy','nighttime_privacy','daytime_noise','nighttime_noise','site_lake_access','site_river_access','tree_cover'] as $key)
         $assert(!isset($v[$key]),'Do not infer '.$key);
     $resolved=llama_place_report_with_campsite_baseline(['direct'=>[]],$site);
-    $assert(($resolved['provenance']['site_shade']['imported']??false)===true,'Shade remains provider-attributed baseline, not a Scout rating');
-    $assert(llama_place_report_campsite_answers($site,['site_shade'=>'2'])['site_shade']==='2','Direct Scout/Admin answer takes precedence');
+    $assert(($resolved['provenance']['environment_shade']['imported']??false)===true,'Shade remains provider-attributed baseline, not a Scout rating');
+    $assert(llama_place_report_campsite_answers($site,['environment_shade'=>'2'])['environment_shade']==='2','Direct Scout/Admin answer takes precedence');
     $v=llama_place_report_campsite_imported_form_values($make([['Shade','No'],['Accessibility','Yes'],['Hike In Distance to Site','75 ft']],['CampsiteAccessible'=>true]));
-    $assert($v['site_shade']==='0' && $v['site_accessible']==='1','Explicit no shade and official ADA preserved');
+    $assert($v['environment_shade']==='0' && $v['site_accessible']==='1','Explicit no shade and official ADA preserved');
     $assert($v['wheelchair_friendly']==='1' && $v['step_free_access']==='1' && !isset($v['walking_distance_from_vehicle']), 'Accessible designation supplies defaults; hike distance is not vehicle distance');
     $v=llama_place_report_campsite_imported_form_values($make([['Shade','Full'],['Shade','None'],['Step Free Access','Yes'],['Step Free Access','No']]));
-    $assert(!isset($v['site_shade'],$v['step_free_access']),'Contradictory environmental attributes withheld');
+    $assert(!isset($v['environment_shade'],$v['step_free_access']),'Contradictory environmental attributes withheld');
     foreach (['Yes','Partial','Unknown','Some'] as $shade)
-        $assert(!isset(llama_place_report_campsite_imported_form_values($make([['Shade',$shade]]))['site_shade']),'Ambiguous shade not assigned a score');
+        $assert(!isset(llama_place_report_campsite_imported_form_values($make([['Shade',$shade]]))['environment_shade']),'Ambiguous shade not assigned a score');
     $legacy=llama_place_report_campsite_imported_form_values(['source_provider'=>'ridb','shade_source_value'=>'Full']);
-    $assert(($legacy['site_shade']??null)==='5','Existing stored shade recovered without reimport');
+    $assert(($legacy['environment_shade']??null)==='5','Existing stored shade recovered without reimport');
     $assert(llama_ridb_site_walking_distance('50-100 ft')===null && llama_ridb_site_walking_distance('75')===null
         && llama_ridb_site_walking_distance('0 ft')==='at-vehicle','Walking distances require an exact unit');
 });
