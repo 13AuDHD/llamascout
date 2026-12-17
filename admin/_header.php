@@ -432,6 +432,10 @@ function admin_shell_nav_class(string $key, string $active): string
     <link rel="stylesheet" href="<?= moderation_e($siteUrl . '/css/site/features/resource-form.css') ?>">
 <?php endif; ?>
 
+<?php if ($adminScriptName === 'ridb-facility.php' && !empty($ridbFacilityMapReady)): ?>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<?php endif; ?>
+
 <?php foreach ($adminPageStyles as $adminStyle): ?>
         <?php
         $adminStyle = basename((string) $adminStyle);

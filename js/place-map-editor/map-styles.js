@@ -10,7 +10,8 @@
         ({
             editor,
             map,
-            leaflet
+            leaflet,
+            initialStyle = 'satellite'
         }) => {
             if (
                 !editor
@@ -78,7 +79,9 @@
 
             let activeTileLayer = null;
             let selectedMapStyle =
-                'satellite';
+                Object.hasOwn(tileSources, initialStyle)
+                    ? initialStyle
+                    : 'satellite';
 
             const applyTileLayer =
                 () => {
@@ -121,7 +124,7 @@
                         const status = editor.querySelector('[data-editor-status]');
                         if (!status) return;
                         status.textContent = selectedMapStyle === 'satellite'
-                            ? 'Satellite tiles are unavailable. Try Street or Terrain above.'
+                            ? 'Satellite tiles are unavailable. Try Street above.'
                             : 'Map tiles could not load. Check your connection or try another map style.';
                     });
                     currentLayer.on('tileload', () => {
@@ -149,6 +152,7 @@
                                         'is-active',
                                         active
                                     );
+                                button.setAttribute('aria-pressed', String(active));
                             }
                         );
                 };

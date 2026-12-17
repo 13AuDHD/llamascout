@@ -95,3 +95,69 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Compact, read-only inspection map. Keep the basemap controls visible on touch screens. */
+.ridb-facility-map-shell {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid var(--admin-border, #444);
+    border-radius: 12px;
+}
+
+.ridb-facility-map-canvas {
+    width: 100%;
+    height: clamp(200px, 26vh, 260px);
+    background: var(--surface, #242424);
+}
+
+.ridb-facility-map-styles {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 500;
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--border, #444);
+    border-radius: 10px;
+    background: var(--surface, #242424);
+}
+
+.ridb-facility-map-styles button {
+    appearance: none;
+    min-height: 40px;
+    padding: 6px 11px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text, #eee);
+    font: inherit;
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ridb-facility-map-styles button.is-active {
+    border-color: var(--border, #888);
+    background: color-mix(in srgb, var(--text, #eee) 14%, var(--surface, #242424));
+}
+
+.ridb-facility-map-styles button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+}
+
+.ridb-facility-map-styles button:disabled {
+    cursor: default;
+    opacity: .65;
+}
+
+.ridb-facility-map-status {
+    margin: 8px 0 0;
+    font-size: .85rem;
+}
+
+.ridb-facility-map-status:empty {
+    display: none;
+}
