@@ -6,6 +6,10 @@ on:
       - 'app/ridb-site-identity.php'
       - 'app/ridb-facility-inspector.php'
       - 'admin/ridb-facility.php'
+      - 'js/admin/ridb-facility-map.js'
+      - 'js/place-map-editor/map-styles.js'
+      - 'css/admin/pages/ridb-facility.css'
+      - 'tools/tests/ridb-facility-map.cjs'
       - 'tools/tests/ridb-inspector-mariadb.php'
       - 'tools/migrations/20261205_ridb_inspector_lookup_indexes.sql'
       - 'app/ridb-import.php'
@@ -49,6 +53,10 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y php-mysql
           fi
+      - name: Verify RIDB facility map
+        run: |
+          node --check js/admin/ridb-facility-map.js
+          node tools/tests/ridb-facility-map.cjs
       - name: Verify loop migration, exact ID, source groups and repeat imports
         env:
           LLAMA_RIDB_LOOP_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_ridb_loop_test;charset=utf8mb4

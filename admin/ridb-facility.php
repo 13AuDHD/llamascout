@@ -481,6 +481,10 @@ $longitude =
         ]
     );
 
+// Use the same coordinate validation as the import, including missing (0, 0).
+[$mapLatitude, $mapLongitude] = llama_ridb_import_coordinate_pair($latitude, $longitude);
+$ridbFacilityMapReady = $mapLatitude !== null && $mapLongitude !== null;
+
 require __DIR__ . '/_header.php';
 ?>
 
@@ -851,6 +855,29 @@ require __DIR__ . '/_header.php';
             </tbody>
         </table>
     </div>
+</section>
+<?php endif; ?>
+
+<?php if ($ridbFacilityMapReady): ?>
+<section class="admin-panel ridb-facility-map-panel" aria-label="RIDB facility map" data-ridb-facility-map>
+    <div class="ridb-facility-map-shell">
+        <div class="ridb-facility-map-canvas"
+            data-ridb-map-canvas
+            data-latitude="<?= moderation_e((string) $mapLatitude) ?>"
+            data-longitude="<?= moderation_e((string) $mapLongitude) ?>"
+            data-name="<?= moderation_e($facilityName) ?>"
+            aria-label="RIDB facility location"></div>
+        <div class="ridb-facility-map-styles" role="group" aria-label="Map style">
+            <button type="button" data-map-style="street" class="is-active" aria-pressed="true" disabled>Street</button>
+            <button type="button" data-map-style="satellite" aria-pressed="false" disabled>Satellite</button>
+        </div>
+    </div>
+    <p class="ridb-facility-map-status" data-editor-status role="status"></p>
+    <noscript>Enable JavaScript to view the facility map.</noscript>
+</section>
+<?php else: ?>
+<section class="admin-panel" aria-label="RIDB facility map">
+    <p>No valid RIDB facility coordinates available for the map.</p>
 </section>
 <?php endif; ?>
 
@@ -1705,5 +1732,11 @@ require __DIR__ . '/_header.php';
         ) ?></pre>
     </details>
 </section>
+
+<?php if ($ridbFacilityMapReady): ?>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script src="<?= moderation_e($siteUrl . '/js/place-map-editor/map-styles.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/place-map-editor/map-styles.js') ?>" defer></script>
+<script src="<?= moderation_e($siteUrl . '/js/admin/ridb-facility-map.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/ridb-facility-map.js') ?>" defer></script>
+<?php endif; ?>
 
 <?php require __DIR__ . '/_footer.php'; ?>
