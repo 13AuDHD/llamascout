@@ -32,9 +32,11 @@ require_once __DIR__ . '/ridb-facility-details.php';
 function llama_place_update_definitions(): array
 {
     $definitions = llama_place_report_published_definitions();
-    // Contact corrections belong to the current-answer ledger, never the
-    // imported official provider tables. Keep this adapter local to Update.
-    foreach (array_keys(llama_place_report_official_contact_baselines([])) as $key) {
+    // Explicit Place-only ledger fields share Update's canonical adapter.
+    // Official contact and route facts do not require new legacy SQL columns.
+    $ledgerFields=array_merge(array_keys(llama_place_report_official_contact_baselines([])),
+        ['dispersed_road_length','dispersed_road_seasonal_restrictions']);
+    foreach ($ledgerFields as $key) {
         $field = llama_report_question($key);
         if (!$field || empty($field['scoped_only_storage'])
             || !in_array('place', $field['report_scopes'], true)) continue;
@@ -170,7 +172,7 @@ function llama_place_update_prefill_fact(array $field): bool
         'approach_road_type', 'approach_permit_required', 'approach_fee_required',
         'approach_road_fee', 'road_surface', 'road_width', 'seasonal_closure',
         'season_begins', 'season_ends', 'approach_winter_maintenance',
-        'approach_snow_chains', 'fee', 'site_reservation_method',
+        'approach_snow_chains', 'dispersed_road_length', 'dispersed_road_seasonal_restrictions', 'fee', 'site_reservation_method',
     ], true)) {
         return true;
     }
@@ -970,7 +972,7 @@ function llama_place_update_submit(
     foreach ($proposed as $path => $_value) {
         if (!empty(llama_place_update_definitions()[$path]['ledger_only'])
             && !llama_report_current_store_available($db)) {
-            throw new RuntimeException('Contact corrections require the current-answer store.');
+            throw new RuntimeException('These Place corrections require the current-answer store.');
         }
     }
 
@@ -2158,7 +2160,7 @@ function llama_place_update_approve(
     ) {
         if (!empty($definitions[$path]['ledger_only'])) {
             if (!llama_report_current_store_available($db)) {
-                throw new RuntimeException('Contact corrections require the current-answer store.');
+                throw new RuntimeException('These Place corrections require the current-answer store.');
             }
             continue;
         }

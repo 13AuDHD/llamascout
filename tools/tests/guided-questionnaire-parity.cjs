@@ -312,6 +312,8 @@ async function boot(scope, mobile = true) {
         await p.settle();
         const dispersed=await p.compareWalk('Dispersed camping with sedan access');
         assert.ok(dispersed.includes('road_surface')&&!dispersed.includes('high_clearance_recommended'));
+        assert.ok(dispersed.includes('dispersed_road_length') && dispersed.includes('dispersed_road_seasonal_restrictions'));
+        assert.ok(!camp.includes('dispersed_road_length') && !retail.includes('dispersed_road_length'));
     } finally {p.dom.window.close();}
     // Actual shared PHP fields in the update presentation, not a second
     // question inventory. A section jump must work in both view modes.

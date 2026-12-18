@@ -1048,9 +1048,10 @@ function admin_cpr_save_season(
     }
     $db->beginTransaction();
     try {
-        $lock = $db->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE');
+        $lock = $db->prepare('SELECT type FROM places WHERE id = ? FOR UPDATE');
         $lock->execute([$placeId]);
-        if (!$lock->fetchColumn()) {
+        $placeType=$lock->fetchColumn();
+        if (!$placeType) {
             throw new InvalidArgumentException('Place not found.');
         }
         if (!hash_equals(admin_cpr_season_version($db, $placeId), $expectedVersion)) {
@@ -1061,7 +1062,7 @@ function admin_cpr_save_season(
         }
         $seasonId = llama_season_save($db, $placeId, $actorId, [
             'id' => (int) ($rawSeason['id'] ?? 0),
-            'name' => llama_season_editor_name($rawSeason['name'] ?? null),
+            'name' => llama_season_editor_name($rawSeason['name'] ?? null,$placeType==='dispersed-camping'),
             'is_recurring' => !empty($rawSeason['recurring']) ? 1 : 0,
             'start_mmdd' => !empty($rawSeason['recurring'])
                 ? (string) ($rawSeason['start'] ?? '') : '',
@@ -1850,3 +1851,4 @@ function admin_cpr_save_bulk_availability(PDO $db, int $placeId, int $seasonId, 
         throw $error;
     }
 }
+

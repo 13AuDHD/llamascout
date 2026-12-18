@@ -308,7 +308,7 @@ function llama_place_report_place_types(): array
     // This is the one canonical Place Type option list. Community forms
     // delegate here; calling them from here would recurse indefinitely.
     return [
-        'dispersed-camping' => 'Dispersed camping',
+        'dispersed-camping' => 'Dispersed Camping',
         'developed-campground' => 'Developed campground',
         'camping-area' => 'Camping area',
         'rv-park-resort' => 'RV park / resort',
@@ -599,4 +599,5 @@ function llama_place_report_field_icon(
         default => 'info-circle',
     };
 }
+
 
