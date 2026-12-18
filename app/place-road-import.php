@@ -43,10 +43,10 @@ function llama_road_import_distance(array $point,array $coords): float {
     }
     return $best;
 }
-function llama_road_import_query(array $params): ?array {
+function llama_road_import_query(array $params, bool $mvum=false): ?array {
     if (!function_exists('curl_init')) return null;
     $params+=['outFields'=>'rte_cn,id,name','outSR'=>'4326','returnGeometry'=>'true','resultRecordCount'=>'401','f'=>'geojson'];
-    $url='https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0/query';
+    $url=$mvum?'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer/1/query':'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0/query';
     $curl=curl_init($url);if($curl===false)return null;
     $body='';
     curl_setopt_array($curl,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>http_build_query($params,'','&',PHP_QUERY_RFC3986),CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>10,CURLOPT_ENCODING=>'',CURLOPT_HTTPHEADER=>['Content-Type: application/x-www-form-urlencoded','Accept: application/json','User-Agent: LlamaScout/1.0 (https://llamascout.com)'],
@@ -147,7 +147,15 @@ function llama_road_import_missing(PDO $db,int $placeId,int $actor,?callable $qu
         };
         require_once __DIR__.'/place-road-land.php';
         $sections=llama_road_land_apply($plan['sections'],$query!==null?static fn()=>null:null);
-        llama_dispersed_road_save($db,$placeId,$actor,$sections,$record['revision'],$guard);
+        require_once __DIR__.'/place-road-mvum.php';
+        $mvum=$query===null?llama_mvum_lookup($plan['sections']):[];
+        $db->beginTransaction();
+        try {
+            llama_dispersed_road_write_locked($db,$placeId,$actor,$sections,$record['revision'],$guard);
+            llama_mvum_apply($db,$placeId,$actor,$mvum);
+            $db->commit();
+        } catch(Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
         return ['state'=>'road_imported','section_count'=>count($sections),'route_key'=>$plan['route_key']];
     }catch(Throwable $e){if(function_exists('llama_log_caught_exception'))llama_log_caught_exception($e,'place.road.auto_import',['place_id'=>$placeId]);return ['state'=>'road_unavailable'];}
 }
+

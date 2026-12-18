@@ -761,7 +761,7 @@ require __DIR__ . '/_header.php';
             <span>Season type</span>
             <select id="cpr-season-name" required>
                 <option value="" disabled selected>Choose a season type</option>
-                <?php foreach (llama_season_type_names() as $seasonTypeName): ?>
+                <?php foreach (llama_season_type_names(true) as $seasonTypeName): ?>
                     <option value="<?= htmlspecialchars($seasonTypeName, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($seasonTypeName, ENT_QUOTES, 'UTF-8') ?></option>
                 <?php endforeach; ?>
             </select>
@@ -828,3 +828,4 @@ require __DIR__ . '/_header.php';
 </div>
 <script defer src="https://llamascout.com/js/admin/campsite-pricing.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/campsite-pricing.js') ?>"></script>
 <?php require __DIR__ . '/_footer.php'; ?>
+

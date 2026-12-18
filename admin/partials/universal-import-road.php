@@ -20,6 +20,12 @@
     <?php if ($roadReview): ?>
         <h3><?= moderation_e($roadReview['name']) ?></h3>
         <p><?= count($roadReview['sections']) ?> road sections · <?= count($roadReview['sites']) ?> camping point candidates within 150 m</p>
+        <?php if (!empty($roadReview['mvum'])): $mvum=$roadReview['mvum']; ?>
+            <p>USFS road details: <?= moderation_e((string)($mvum['answers']['dispersed_road_length']??'Unknown')) ?> mi.
+                <?php if ($mvum['season']): ?>Vehicle access <?= moderation_e($mvum['season']['start_mmdd']) ?> to <?= moderation_e($mvum['season']['end_mmdd']) ?> annually.
+                <?php else: ?>No consistent road-wide access dates; review vehicle restrictions.<?php endif; ?>
+                <a href="<?= moderation_e($mvum['source_url']) ?>" target="_blank" rel="noopener">Official MVUM record</a></p>
+        <?php else: ?><p>Official vehicle access dates unavailable; road access remains unverified.</p><?php endif; ?>
         <?php if ($roadReview['site_error']!==''): ?><p role="alert"><?= moderation_e($roadReview['site_error']) ?> You may review and import the road alone.</p><?php endif; ?>
         <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
         <div id="road-import-map" style="height:clamp(300px,48vh,560px);width:100%;border-radius:8px" aria-label="Road and campsite review map"></div>
@@ -49,7 +55,7 @@
                         </div>
                     <?php endforeach; ?>
                 <?php endif; ?>
-                <label><input type="checkbox" name="road_confirm" value="1" required> Confirm the road and selected Sites. Camping permission, access dates, and individual Site attributes remain unverified.</label>
+                <label><input type="checkbox" name="road_confirm" value="1" required> Confirm the road and selected Sites. Camping permission, actual road conditions and individual Site attributes remain unverified.</label>
                 <button class="admin-button" name="action" value="road_publish">Import reviewed road and Sites</button>
             </form>
         <?php endif; ?>
@@ -57,3 +63,4 @@
         <script src="<?= moderation_e(rtrim($siteUrl??'https://llamascout.com','/').'/js/road-import-review.js') ?>"></script>
     <?php endif; ?>
 </section>
+

@@ -110,7 +110,7 @@ function llama_place_report_add_basic_location_fields(
         'help' => 'Use the Place elevation rather than the elevation of the nearest town or approach road.',
     ]);
 
-    $add('road', 'Road / route', 'location', 'text', 'road', [
+    $add('road', 'Road Name / Number', 'location', 'text', 'road', [
         'location_field' => true,
         'placeholder' => 'Example Creek Rd. / FR 813',
         'help' => 'Enter the road, forest road, route, or access road that directly serves the Place when known.',
@@ -158,3 +158,4 @@ function llama_place_report_add_basic_location_fields(
         'help' => 'Enter the date you personally visited or field-checked this Place. This is not the date an external source was last updated.',
     ]);
 }
+

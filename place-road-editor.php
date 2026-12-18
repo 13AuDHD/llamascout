@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/app/bootstrap.php';
 require_once __DIR__.'/app/place-dispersed-roads.php';
+require_once __DIR__.'/app/place-road-mvum.php';
 require_verified_email();
 $user=current_user();$userId=(int)($user['id']??0);
 if ($userId<1||(!user_is_admin($userId)&&!user_is_owner($userId))) {http_response_code(403);exit('Admin or Owner access required.');}
@@ -31,6 +32,18 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
             $result=llama_road_import_missing($db,$placeId,$userId);
             if ($result['state']==='road_imported') {header('Location: '.$action.'&saved=1',true,303);exit;}
             throw new RuntimeException(llama_osm_boundary_message($result)?:'No reliable road match found.');
+        }
+        if (($_POST['action']??'')==='import_road_facts') {
+            $plan=llama_mvum_lookup($record['sections']);
+            if (!$plan) throw new RuntimeException('No complete matching USFS access record found. Existing answers and dates are unchanged.');
+            $db->beginTransaction();
+            try {
+                $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');$lock->execute([$placeId]);$lock->fetchColumn();
+                if (!hash_equals($record['revision'],llama_dispersed_road_read($db,$placeId)['revision'])) throw new RuntimeException('Road changed. Reload and try again.');
+                $result=llama_mvum_apply($db,$placeId,$userId,$plan);
+                $db->commit();
+            } catch(Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
+            header('Location: '.$action.'&road_facts='.$result['answers'].'&road_seasons='.$result['seasons'],true,303);exit;
         }
         if (($_POST['action']??'')==='number_imported_sites') {
             require_once __DIR__.'/app/site-creation-guard.php';
@@ -73,7 +86,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
         $error=$e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'Unable to save road. Reload and try again.';
         if (isset($sections)&&is_array($sections)) {try {$record['sections']=llama_dispersed_road_validate($sections);}catch(Throwable $ignored) {}}
         // Preserve submitted revision so a stale draft cannot silently overwrite.
-        if (!in_array($_POST['action']??'',['import_road','number_imported_sites'],true)) $record['revision']=(string)($_POST['revision']??'');
+        if (!in_array($_POST['action']??'',['import_road','import_road_facts','number_imported_sites'],true)) $record['revision']=(string)($_POST['revision']??'');
     }
 }
 $sites=[];
@@ -98,6 +111,13 @@ require __DIR__.'/partials/header.php';
     <form method="post" action="<?= $e($action) ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <button type="submit" name="action" value="import_road" data-auto-road-import>Import matching USFS road</button>
+    </form>
+    <?php endif; ?>
+    <?php if (isset($_GET['road_facts'])): ?><p role="status"><?= (int)$_GET['road_facts'] ?> missing road answers and <?= (int)($_GET['road_seasons']??0) ?> road access seasons imported. Existing answers and seasons were preserved.</p><?php endif; ?>
+    <?php if (llama_mvum_route_key($record['sections'])): ?>
+    <form method="post" action="<?= $e($action) ?>">
+        <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
+        <button type="submit" name="action" value="import_road_facts">Import USFS road details and access dates</button>
     </form>
     <?php endif; ?>
     <?php if(isset($_GET['numbered'])): ?><p role="status"><?= (int)$_GET['numbered'] ?> imported Sites numbered.</p><?php endif; ?>
@@ -151,3 +171,4 @@ require __DIR__.'/partials/header.php';
 <script src="/js/place-road-editor.js?v=<?= (int)filemtime(__DIR__.'/js/place-road-editor.js') ?>"></script>
 <?php endif; ?>
 <?php require __DIR__.'/partials/footer.php'; ?>
+

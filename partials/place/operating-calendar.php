@@ -22,6 +22,7 @@ try {
     return;
 }
 $placeManagedOperatingCalendar = llama_operating_calendar_has_dated_seasons($calendarSeasons);
+$roadAccessCalendar = (bool) array_filter($calendarSeasons, static fn($s)=>llama_season_operating_type($s)==='road_access');
 $calendarLabels = ['scheduled' => 'Scheduled season', 'reservable' => 'Reservable by default',
     'first_come' => 'FCFS by default', 'verified_closed' => 'Verified closure',
     'season_closed' => 'Closed', 'unreported' => 'No published season',
@@ -42,7 +43,7 @@ $calendarHref = static function (int $year) use ($place): string {
 ?>
 <section class="place-section operating-calendar" id="operating-calendar" aria-labelledby="operating-calendar-heading">
     <header class="oc-header">
-        <h2 id="operating-calendar-heading">Operating Calendar</h2>
+        <h2 id="operating-calendar-heading"><?= $roadAccessCalendar?'Road Access Calendar':'Operating Calendar' ?></h2>
         <nav class="oc-year" aria-label="Calendar year">
             <?php if ($calendarYear > 1900): ?><a href="<?= place_h($calendarHref($calendarYear - 1)) ?>" aria-label="Previous calendar year">&#8249;</a><?php endif; ?>
             <strong><?= $calendarYear ?></strong>
@@ -51,7 +52,7 @@ $calendarHref = static function (int $year) use ($place): string {
     </header>
     <div class="oc-summary">
         <?php if ($calendar['first'] !== null): ?>
-            <span>Scheduled operating period</span>
+            <span><?= $roadAccessCalendar?'Scheduled vehicle access':'Scheduled operating period' ?></span>
             <?php if ($calendar['scheduled_days'] === $calendar['days']): ?>
                 <strong>Scheduled year-round</strong>
             <?php else: ?>
@@ -96,5 +97,6 @@ $calendarHref = static function (int $year) use ($place): string {
             </div>
         <?php endforeach; ?>
     </div>
-    <p class="oc-note">Normal operating dates, not live booking availability. Individual Sites may have different rates, reservation methods or closures.</p>
+    <p class="oc-note"><?= $roadAccessCalendar?'Official vehicle access dates do not establish camping permission or actual road conditions. Check vehicle restrictions and current closures.':'Normal operating dates, not live booking availability. Individual Sites may have different rates, reservation methods or closures.' ?></p>
 </section>
+

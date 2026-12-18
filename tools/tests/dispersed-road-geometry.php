@@ -253,3 +253,34 @@ if (isset($db)) {
     check(llama_dispersed_road_read($db,3)===$before,'Road import rolls back with parent transaction');
 }
 echo "Dispersed road discovery passed\n";
+
+
+// Official MVUM facts: use the Mount Elbert route identifier and verified annual dates.
+require_once __DIR__.'/../../app/place-road-mvum.php';
+$elbertSections=llama_road_import_groups($collection([$elbert]))['6375010465']['sections'];
+$mvumRow=['rte_cn'=>'6375010465','bmp'=>0,'emp'=>1.8,'surfacetype'=>'NAT - NATIVE MATERIAL',
+    'operationalmaintlevel'=>'2 - HIGH CLEARANCE VEHICLES','seasonal'=>'yearlong'];
+foreach (llama_mvum_vehicle_classes() as $key=>$label) {
+    $mvumRow[$key]='open';$mvumRow[$key.'_datesopen']='01/01-12/31';
+}
+$mvumResponse=static fn($row)=>['features'=>[['attributes'=>$row]]];
+$mvum=llama_mvum_plan($elbertSections,$mvumResponse($mvumRow));
+check($mvum['answers']['road']==='MT. ELBERT (FR 125.B)' && $mvum['answers']['dispersed_road_length']==='1.8','Road number and official mileage are mapped');
+check($mvum['answers']['road_surface']==='dirt' && $mvum['answers']['high_clearance_recommended']==='1','Surface and maintenance level mapped to existing questions');
+check($mvum['season']['start_mmdd']==='01-01'&&$mvum['season']['end_mmdd']==='12-31'&&$mvum['season']['is_recurring']===1,'Year-round MVUM dates repeat every year');
+check(llama_season_applies_on($mvum['season'],'2032-02-29'),'Annual road access includes leap day');
+check(!llama_road_season_open($mvum['season'],false),'Vehicle access alone must not mark unverified camping green');
+$conflicting=$mvumRow;$conflicting['motorhome_datesopen']='06/01-09/30';
+check(llama_mvum_plan($elbertSections,$mvumResponse($conflicting))['season']===null,'Differing vehicle access dates do not create a misleading common season');
+$seasonal=$mvumRow;
+foreach(llama_mvum_vehicle_classes() as $key=>$label) $seasonal[$key.'_datesopen']='05/15-10/31';
+$period=llama_mvum_plan($elbertSections,$mvumResponse($seasonal))['season'];
+check(llama_season_applies_on($period,'2030-06-01')&&!llama_season_applies_on($period,'2030-12-01'),'Recurring seasonal access follows dates');
+check(llama_mvum_plan($elbertSections,$mvumResponse(array_replace($mvumRow,['bmp'=>.5])))===[],'Partial mileage is not generalized to a full route');
+check(llama_mvum_plan($elbertSections,$mvumResponse(array_replace($mvumRow,['rte_cn'=>'another'])))===[],'Wrong route identity rejected');
+check(llama_mvum_plan($elbertSections,['exceededTransferLimit'=>true,'features'=>[['attributes'=>$mvumRow]]])===[],'Truncated MVUM data rejected');
+foreach (['dispersed_road_length','dispersed_road_seasonal_restrictions'] as $key) {
+    $field=llama_report_question($key);
+    check($field!==null&&$field['report_scopes']===['place']&&llama_place_report_storage_definition($field)===null,'New route question uses the existing Place ledger: '.$key);
+}
+echo "MVUM route facts and annual calendar passed\n";

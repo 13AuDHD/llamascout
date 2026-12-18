@@ -13,16 +13,17 @@ require_once __DIR__ . '/season-calendar.php';
  */
 
 /** Fixed choices for the human-authored operating season editor. */
-function llama_season_type_names(): array
+function llama_season_type_names(bool $includeRoadAccess=false): array
 {
-    return ['peak' => 'Peak Season', 'off_peak' => 'Off-Peak Season', 'fcfs' => 'FCFS Season', 'closed' => 'Closed'];
+    return ['peak' => 'Peak Season', 'off_peak' => 'Off-Peak Season', 'fcfs' => 'FCFS Season', 'closed' => 'Closed']
+        + ($includeRoadAccess?['road_access'=>'Road Access']:[]);
 }
 
 /** Only explicit classifications can be saved through Manage Seasons. */
-function llama_season_editor_name(mixed $value): string
+function llama_season_editor_name(mixed $value, bool $includeRoadAccess=false): string
 {
-    if (!is_string($value) || !in_array($value, llama_season_type_names(), true)) {
-        throw new InvalidArgumentException('Choose Peak Season, Off-Peak Season, FCFS Season or Closed.');
+    if (!is_string($value) || !in_array($value, llama_season_type_names($includeRoadAccess), true)) {
+        throw new InvalidArgumentException('Choose a valid operating season type.');
     }
     return $value;
 }
@@ -36,6 +37,7 @@ function llama_season_operating_type(array $season): ?string
         'fcfs season' => 'fcfs',
         'off-peak season' => 'off_peak',
         'closed' => 'closed',
+        'road access' => 'road_access',
         default => null,
     };
 }
@@ -398,3 +400,4 @@ function llama_season_save(PDO $db, int $placeId, int $actorId, array $input): i
         throw $error;
     }
 }
+

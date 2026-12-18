@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/place-road-import.php';
+require_once __DIR__.'/place-road-mvum.php';
 require_once __DIR__.'/osm-place-boundary.php';
 require_once __DIR__.'/place-road-land.php';
 require_once __DIR__.'/universal-import-place.php';
@@ -32,7 +33,7 @@ function llama_road_discovery_sites(array $sections,?array $response): array {
     unset($site);
     return $sites;
 }
-function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?callable $roadQuery=null,?callable $osmQuery=null): array {
+function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?callable $roadQuery=null,?callable $osmQuery=null,?callable $mvumQuery=null): array {
     $road=trim($road);$name=trim($name);
     $point=llama_road_import_point($lat,$lon);
     if ($road==='' || mb_strlen($road)>100 || !$point || mb_strlen($name)>200)
@@ -46,6 +47,7 @@ function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?c
         'road_unavailable'=>'USFS road lookup unavailable. Try again later.',
         default=>'No unique USFS road within 1 km of this point. Check the official road number and coordinates.'});
     $sections=$match['sections'];$points=[];
+    $mvum=$roadQuery!==null&&$mvumQuery===null?[]:llama_mvum_lookup($sections,$mvumQuery);
     foreach ($sections as $s) foreach ($s['geometry']['coordinates'] as $p) $points[]=$p;
     $xs=array_column($points,0);$ys=array_column($points,1);
     $padX=.002/max(.1,cos(deg2rad($point[1])));$box=[min($ys)-.002,min($xs)-$padX,max($ys)+.002,max($xs)+$padX];
@@ -64,7 +66,7 @@ function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?c
         if ($d<$distance) {$distance=$d;$nearest=$p;}
     }
     return ['name'=>$name,'route_key'=>$match['route_key'],'sections'=>$sections,'sites'=>$sites,'site_error'=>$siteError,
-        'latitude'=>$nearest[1],'longitude'=>$nearest[0],'bounds'=>$box];
+        'latitude'=>$nearest[1],'longitude'=>$nearest[0],'bounds'=>$box,'mvum'=>$mvum];
 }
 function llama_road_discovery_source(array $plan): array {
     $key=$plan['route_key'];
@@ -140,6 +142,7 @@ function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys
             'source'=>llama_road_discovery_source($plan),'fields'=>['places'=>['description'=>null,'latitude'=>$lat,'longitude'=>$lon,
             'public_latitude'=>round($lat,1),'public_longitude'=>round($lon,1),'city'=>null,'state'=>null]]],$actor,'universal','USFS road');
         llama_dispersed_road_write_locked($db,$id,$actor,$sections,hash('sha256','[]'));
+        $mvum=llama_mvum_apply($db,$id,$actor,$plan['mvum']??[]);
         llama_site_creation_lock($db,$id);
         $added=0;$held=0;
         if ($sites) {
@@ -170,7 +173,8 @@ function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys
         admin_users_audit($db,$actor,null,'universal_import.road_created','Imported reviewed USFS route and selected mapped or manually pinned camping points.',
             ['place_id'=>$id,'route_key'=>$plan['route_key'],'sites'=>$added,'held'=>$held,'manual_pins'=>count(array_filter($sites,static fn($site)=>$site['url']===null))]);
         $db->commit();
-        return ['place_id'=>$id,'sites'=>$added,'held'=>$held];
+        return ['place_id'=>$id,'sites'=>$added,'held'=>$held,'mvum'=>$mvum];
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
     finally {$q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);}
 }
+
