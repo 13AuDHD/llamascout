@@ -614,7 +614,7 @@ $e =
 <?php else: ?>
 
 <?php if ($editing || $resourceSubmission): ?>
-<section class="admin-panel admin-resource-panel">
+<section class="admin-panel admin-resource-panel<?= $resourceSubmission ? ' admin-resource-review' : '' ?>">
     <header class="admin-panel-header">
         <div>
             <p><?= $resourceSubmission
@@ -648,7 +648,7 @@ $e =
             <?php if (isset($reviewDocument['_resource_observation'])): ?>
                 <details><summary>Contributor's explicit observations</summary>
                     <p>The complete editor below includes preserved existing information. Only the following fields were answered in this submission.</p>
-                    <pre><?= moderation_e(json_encode($reviewDocument['_resource_observation'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) ?></pre>
+                    <pre class="admin-resource-review-observations"><?= moderation_e(json_encode($reviewDocument['_resource_observation'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)) ?></pre>
                 </details>
             <?php endif; ?>
             · <a href="<?= $resourceSubmission['target_resource_id'] ? '/updates.php?tab=resources' : '/submissions.php?tab=resources' ?>">Back to moderation queue</a>
@@ -778,7 +778,7 @@ $e =
         }
         ?>
         <?php if ($resourceSubmission && $proposedPublishedPhotos): ?>
-            <section class="contribution-section">
+            <section class="contribution-section admin-resource-review-photos">
                 <h3>Proposed published-photo order</h3>
                 <p>Approving this submission will change the published Resource
                    gallery to this order. The first photo becomes Hero.</p>
@@ -800,7 +800,7 @@ $e =
         <?php endif; ?>
 
         <?php if ($resourceSubmission && $resourceReviewPhotos): ?>
-            <section class="contribution-section">
+            <section class="contribution-section admin-resource-review-photos">
                 <h3>Submitted Resource photos (<?= count($resourceReviewPhotos) ?>)</h3>
                 <p>Only approved pictures will be published. Uncheck any inappropriate
                    or irrelevant photos before approving this Resource.</p>
@@ -827,7 +827,7 @@ $e =
             </label>
         <?php endif; ?>
 
-        <div class="admin-user-form-actions">
+        <div class="admin-user-form-actions<?= $resourceSubmission ? ' admin-resource-review-actions' : '' ?>">
             <button
                 class="admin-button"
                 type="submit"

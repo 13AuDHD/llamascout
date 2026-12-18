@@ -146,3 +146,81 @@
 .contribution-resource-photos [data-photo-uploader] {
     min-width: 0;
 }
+
+/* Resource moderation is not a .place-report-form. Size its photo grid
+   explicitly so intrinsic image dimensions cannot widen the approval form. */
+.admin-resource-review {
+    overflow-wrap: anywhere;
+}
+.admin-resource-review > .admin-panel-header > *,
+.admin-resource-review > .admin-user-action-box,
+.admin-resource-review .admin-user-action-box > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.admin-resource-review > .admin-user-action-box {
+    grid-template-columns: minmax(0, 1fr);
+}
+.admin-resource-review .admin-resource-review-observations {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+}
+.admin-resource-review-photos {
+    min-width: 0;
+    padding: 12px;
+    box-sizing: border-box;
+}
+.admin-resource-review-photos .add-place-existing-photo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    align-items: start;
+    gap: 12px;
+    min-width: 0;
+}
+.admin-resource-review-photos .add-place-existing-photo {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.admin-resource-review-photos .admin-attached-photo-preview {
+    min-width: 0;
+    max-width: 100%;
+}
+.admin-resource-review-photos .add-place-existing-photo img {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+    border-radius: 8px;
+    background: var(--surface);
+}
+.admin-resource-review-photos label.add-place-existing-photo > span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.admin-resource-review-photos input[type="checkbox"] {
+    width: auto;
+    min-height: 0;
+    flex: none;
+    margin: 0;
+    padding: 0;
+}
+.admin-resource-review :is(textarea, select) {
+    min-width: 0;
+    max-width: 100%;
+}
+.admin-resource-review-actions {
+    justify-content: flex-start;
+}
+.admin-resource-review .admin-button {
+    max-width: 100%;
+    white-space: normal;
+    box-sizing: border-box;
+}
