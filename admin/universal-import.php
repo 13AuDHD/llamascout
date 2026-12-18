@@ -49,10 +49,10 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
                     throw new InvalidArgumentException('Road review expired. Search again.');
                 $roadReview=$savedRoad['plan'];
                 $roadResult=llama_road_discovery_publish(db(),$actor,$roadReview,(array)($_POST['road_sites']??[]),
-                    ($_POST['road_confirm']??'')==='1',($_POST['road_distinct']??'')==='1');
+                    ($_POST['road_confirm']??'')==='1',($_POST['road_distinct']??'')==='1',(string)($_POST['road_manual_sites']??'[]'));
                 unset($_SESSION['universal_road_review']);
                 $roadReview=null;
-                $notice='Dispersed road Place created with '.$roadResult['sites'].' mapped Sites; '.$roadResult['held'].' existing source points preserved.';
+                $notice='Dispersed road Place created with '.$roadResult['sites'].' Sites; '.$roadResult['held'].' existing source points preserved.';
             }
         } elseif ($action==='focus_publish') {
             $focusResult=llama_import_focus_publish(db(),$workspace,$actor,$focusName,$focusType,(int)$focusDestination,$focusUrl,
