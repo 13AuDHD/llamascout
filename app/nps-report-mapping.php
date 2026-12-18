@@ -149,7 +149,7 @@ function llama_nps_report_apply(PDO $db,int $placeId,int $actor,array $source,?a
     $candidates=$mapped ?? llama_nps_report_candidates($source['raw']);
     if (!$candidates) return ['applied'=>0,'skipped'=>0];
     if (!llama_report_current_store_available($db)) return ['applied'=>0,'skipped'=>count($candidates)];
-    $current=llama_place_report_current_place_answers($db,$placeId);
+    $current=llama_place_report_current_place_answers($db,$placeId,false);
     $form=[];
     foreach ($current as $key=>$answer) {
         $field=llama_report_question($key);
@@ -163,7 +163,7 @@ function llama_nps_report_apply(PDO $db,int $placeId,int $actor,array $source,?a
         llama_place_report_set_path($data,(string)$field['storage'],$item['value']);
     }
     llama_place_report_publish_data($db,$placeId,$data,array_keys($plan['ready']));
-    $after=llama_place_report_current_place_answers($db,$placeId);
+    $after=llama_place_report_current_place_answers($db,$placeId,false);
     foreach ($plan['ready'] as $key=>$item) {
         if (empty($after[$key]['recorded']) || ($after[$key]['state'] ?? '')!=='answered'
             || !llama_place_report_values_equal($after[$key]['value'],$item['value'],llama_report_question($key)))
