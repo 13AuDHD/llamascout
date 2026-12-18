@@ -176,19 +176,26 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
             if ($p['name']==='Closed' || !empty($doc['invalid'])) continue;
             foreach ($local as $id=>$info) {
                 $amounts = [];
-                foreach ($info['rates'] as [$from,$to,$cents]) {
-                    if ($from===$p['start'] && $to===$p['end']) $amounts[$cents]=true;
+                foreach ($info['rates'] as $quote) {
+                    [$from,$to,$cents]=$quote;
+                    if ($from!==$p['start'] || $to!==$p['end']) continue;
+                    $amount=['price'=>$cents/100];
+                    foreach ([3=>'weekend_price',4=>'holiday_price'] as $index=>$field) {
+                        if (isset($quote[$index])) $amount[$field]=$quote[$index]/100;
+                    }
+                    $amounts[json_encode($amount,JSON_THROW_ON_ERROR)]=$amount;
                 }
                 if (count($amounts)!==1) continue;
                 $unit = $info['unit'];
-                $price = array_key_first($amounts)/100;
+                $amount=reset($amounts);
+                $price=$amount['price'];
                 $status = $doc['profile']['fee_status'] ?? null;
                 if ($unit==='night' && (($status==='free' && $price>0) || ($status==='paid' && $price==0))) continue;
                 if (llama_rec_protected($doc,$id,$season,$unit,$p)) continue;
                 // The operating calendar repeats. A future price still requires a dated quote.
                 $groups[$unit][$id][] = $annual
-                    ? ['name'=>$p['name'],'start'=>$p['start'],'end'=>$p['end'],'recurring'=>false,'price'=>$price]
-                    : ['season_id'=>$season,'price'=>$price];
+                    ? ['name'=>$p['name'],'start'=>$p['start'],'end'=>$p['end'],'recurring'=>false]+$amount
+                    : ['season_id'=>$season]+$amount;
             }
         }
         // Group identical complete schedules, never infer a price from a Site type.
