@@ -4,6 +4,7 @@ require_once __DIR__.'/place-map-features.php';
 require_once __DIR__.'/research-scout-resource-matching.php';
 require_once __DIR__.'/osm-campground-catalog.php';
 require_once __DIR__.'/osm-boundary-baselines.php';
+require_once __DIR__.'/campground-boundary-fallback.php';
 
 /** Compare names without treating a different campground as an alias.
  * Only the explicit OSM name/official_name/alt_name tags are evidence. */
@@ -420,7 +421,7 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         $sites=llama_osm_boundary_site_points($db,$placeId);
         if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
         if (!llama_osm_boundary_baselines_ready($db)) return ['state'=>'unavailable','reason'=>'baseline_schema_missing'];
-        $target=$place+['site_points'=>$sites];$match=null;
+        $target=$place+['site_points'=>$sites];$match=null;$response=null;$deadline=microtime(true)+26;
         if ($lookup===null) {
             $local=llama_osm_campground_catalog_lookup($db,llama_osm_boundary_centers($target));
             if ($local!==null) {
@@ -447,11 +448,9 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
                 $failure=['state'=>'unavailable','reason'=>$offline?'offline_config':($lookup===null?'providers_unavailable':'lookup_failed'),'diagnostics'=>$diagnostics];
                 if ($lookup!==null) return $failure;
                 $cached=llama_osm_boundary_baseline_lookup($db,llama_osm_boundary_centers($target));
-                if ($cached===null) return $failure;
-                $candidate=llama_osm_boundary_match($target,$cached);
-                if ($candidate['state']!=='matched') return $failure;
-                $match=$candidate;
-                $lookupOrigin='stored_source';
+                $candidate=$cached===null?null:llama_osm_boundary_match($target,$cached);
+                $match=($candidate['state']??'')==='matched'?$candidate:$failure;
+                $lookupOrigin=($match['state']==='matched')?'stored_source':'live_osm';
             } else {
                 $match=llama_osm_boundary_match($target,$response);
                 // Only a complete live response can establish the candidate
@@ -461,6 +460,13 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
                 }
             }
         }
+        // Injected OSM fixtures and offline deployments must never contact external services.
+        if ($match['state']!=='matched' && $lookup===null
+            && !(defined('LLAMA_OSM_PLACE_LOOKUP_OFFLINE') && LLAMA_OSM_PLACE_LOOKUP_OFFLINE)) {
+            $agency=llama_boundary_agency_lookup($target,null,$deadline);
+            $match=llama_boundary_choose_fallback($target,$match,$agency,$response,static fn($p)=>llama_boundary_cpw_estimate($p,null,$deadline));
+            $lookupOrigin=$match['fallback_origin']??$lookupOrigin;
+        }
         if ($match['state']!=='matched') return $match;
         $db->beginTransaction();
         $locked=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=? FOR UPDATE');
@@ -469,6 +475,16 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         if (llama_osm_boundary_site_points($db,$placeId)!==$sites) {$db->rollBack();return ['state'=>'place_changed'];}
         $ids=[];$sources=[];
         foreach ($match['parts']??[$match] as $part) {
+            if (isset($part['boundary_source'])) {
+                $source=$part['boundary_source'];
+                $label=$part['label']??$place['name'];
+                $id=llama_place_map_feature_save($db,$placeId,$actor,'place_boundary',(string)mb_substr($label,0,120),
+                    $part['geometry'],0,'manual',null,['boundary_source'=>$source]);
+                $ids[]=$id;$sources[]=$source;
+                admin_users_audit($db,$actor,null,'place.campground_boundary_imported','Saved a campground outline, not a surveyed property boundary.',
+                    ['place_id'=>$placeId,'feature_id'=>$id,'source'=>$source,'lookup_origin'=>$lookupOrigin]);
+                continue;
+            }
             $source=['provider'=>'OpenStreetMap','identity'=>$part['identity'],'url'=>'https://www.openstreetmap.org/'.$part['identity']];
             if (!empty($part['catalog_snapshot_date'])) $source['snapshot_date']=$part['catalog_snapshot_date'];
             $source['baseline_hash']=llama_osm_boundary_baseline_store($db,$part['source_record']);
@@ -489,15 +505,15 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
 /** Short status for the existing import results, not a new tool. */
 function llama_osm_boundary_message(array $result): string {
     return match($result['state'] ?? '') {
-        'imported'=>'Campground boundary imported from OpenStreetMap.',
+        'imported'=>match($result['lookup_origin']??'') {'agency_gis'=>'Published agency campground boundary imported.','site_estimate'=>'Estimated campground boundary generated from Site GPS coordinates.',default=>'Campground boundary imported from OpenStreetMap.'},
         'existing_boundary'=>'Existing boundary preserved.',
         'deferred_pair'=>'Boundary lookup deferred until both RIDB records finish importing.',
         'road_imported'=>'Forest Service road imported and saved; camping restrictions not yet verified.',
         'road_existing'=>'Existing road preserved.',
         'road_schema_missing'=>'Place saved. Install dispersed roads SQL to import roads.',
         'road_no_match','road_ambiguous','road_unavailable'=>'Place saved. No reliable road imported; use the road editor if needed.',
-        'manual_required','ambiguous','place_changed'=>'No unambiguous supported OSM boundary; draw it manually if needed.',
-        'unavailable'=>($result['reason']??'')==='baseline_schema_missing'?'Run the OSM boundary source baseline SQL migration; Place saved.':'OSM boundary lookup unavailable; Place saved.',
+        'manual_required','ambiguous','place_changed'=>'No reliable campground boundary found; draw it manually if needed.',
+        'unavailable'=>($result['reason']??'')==='baseline_schema_missing'?'Run the OSM boundary source baseline SQL migration; Place saved.':'Boundary lookup unavailable or incomplete; Place saved.',
         default=>'',
     };
 }

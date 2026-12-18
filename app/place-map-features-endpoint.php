@@ -611,19 +611,24 @@ $action =
 try {
     if ($action === 'import_osm_boundary') {
         if (!user_is_admin($userId) && !user_is_owner($userId)) {
-            llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins and Owners may import OSM boundaries.'],403);
+            llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins and Owners may import campground boundaries.'],403);
         }
         require_once __DIR__.'/osm-place-boundary.php';
         $result=llama_osm_boundary_import_missing($db,$placeId,$userId);
         $message=match($result['state']) {
-            'imported'=>match($result['match_method']??'') {
+            'imported'=>match($result['lookup_origin']??'') {
+                'agency_gis'=>'Published campground boundary imported from '.$result['source']['provider'].'.',
+                'site_estimate'=>'Estimated boundary generated from distinct Site GPS coordinates. Edit it as needed.',
+                default=>match($result['match_method']??'') {
                 'named_loop_group'=>count($result['feature_ids']).' separate campground loop boundaries imported and saved.',
                 'unnamed_site_cluster'=>'OSM boundary matched using saved Site locations and saved.',
                 default=>'OSM boundary imported and saved.',
+                },
             },
             'existing_boundary'=>'A saved Place boundary already exists. It was not changed.',
             'unavailable'=>match($result['reason']??'') {
                 'internal_error'=>'Llama Scout could not complete the boundary import. Check the server error log or reload the editor to verify the saved boundary.',
+                'agency_unavailable'=>'An agency boundary search could not finish. No estimate was saved; try again later.',
                 'offline_config'=>'OSM boundary lookups are disabled by the server configuration.',
                 'baseline_schema_missing'=>'Run the OSM boundary source baseline SQL migration before importing new outlines.',
                 'providers_unavailable'=>'OSM boundary import failed. '.implode('; ',$result['diagnostics']??[]).'. No outline was imported.',
@@ -633,7 +638,8 @@ try {
             'not_applicable'=>'A camping Place with usable Place or Site coordinates is required.',
             'ambiguous'=>'Multiple matching OSM outlines were found. No boundary was saved.',
             'manual_required'=>match($result['reason']??'') {
-                'no_named_outline'=>'No named campground outline matching this Place was found within 3 km of the saved Place pin or Site cluster.',
+                'agency_conflict'=>'Published agency outlines could not be matched unambiguously; no estimate was saved.',
+                'no_named_outline'=>'No matching published outline or reliable Site cluster was found. Draw the boundary manually.',
                 'site_conflict'=>'An OSM outline matched the name, but too few saved Site pins fall inside it. No boundary was saved.',
                 'unsupported_geometry'=>match($result['recheck_status']??'') {
                     'unavailable'=>'A matching catalog outline is unsupported. Live OSM could not be reached to recheck it. No boundary was saved.',
@@ -1116,7 +1122,7 @@ try {
         $ratesInput = (array) ($existingFeature['rates'] ?? []);
         $siteClassesInput = (array) ($existingFeature['site_classes'] ?? []);
         $editorMetadata=(array)($input['metadata']??[]);
-        unset($editorMetadata['osm_source']);
+        unset($editorMetadata['osm_source'],$editorMetadata['boundary_source']);
 
         $featureId =
             llama_place_map_feature_save(

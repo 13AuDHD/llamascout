@@ -386,6 +386,39 @@ $ring=[[-107.01,37.0],[-106.99,37.0],[-106.99,37.02],[-107.01,37.02],[-107.01,37
 $geom=static fn($points)=>array_map(static fn($p)=>['lon'=>$p[0],'lat'=>$p[1]],$points);
 $element=['type'=>'way','id'=>12345,'tags'=>['tourism'=>'camp_site','name'=>'OSM Fixture Campground'],'geometry'=>$geom($ring)];
 $point=['name'=>'OSM Fixture Campground','latitude'=>37.01,'longitude'=>-107.0];
+
+$boundaryTarget=$point+['type'=>'developed-campground','site_points'=>[
+    ['latitude'=>37.01,'longitude'=>-107.0],['latitude'=>37.0106,'longitude'=>-107.0],
+    ['latitude'=>37.0103,'longitude'=>-106.9993]]];
+$agencyFeature=['type'=>'Feature','properties'=>['FET_NAME'=>'OSM Fixture Campground','FET_SUBTYPE'=>'Campground','OBJECTID'=>7],
+    'geometry'=>['type'=>'Polygon','coordinates'=>[$ring]]];
+$agency=llama_boundary_agency_lookup($boundaryTarget,static fn($url,$params)=>['type'=>'FeatureCollection',
+    'features'=>str_contains($url,'gis.blm.gov')?[$agencyFeature]:[]]);
+verify($agency['state']==='matched'&&$agency['boundary_source']['provider']==='BLM'&&$agency['geometry']['coordinates'][0]===$ring,'Exact federal camping polygon matched');
+$miss=['state'=>'manual_required','reason'=>'no_named_outline'];
+$noAgency=llama_boundary_agency_lookup($boundaryTarget,static fn()=>['type'=>'FeatureCollection','features'=>[]]);
+verify($noAgency['reason']==='no_agency_outline','All successful agency searches must miss');
+$estimate=llama_boundary_choose_fallback($boundaryTarget,$miss,$noAgency,['elements'=>[]]);
+verify($estimate['fallback_origin']==='site_estimate'&&$estimate['boundary_source']['site_count']===3,'Complete search miss creates an estimated boundary');
+foreach ($boundaryTarget['site_points'] as $site) verify(llama_research_resource_strict_interior($estimate['geometry']['coordinates'][0],$site['latitude'],$site['longitude']),'Buffered estimate includes every Site');
+$unavailable=llama_boundary_agency_lookup($boundaryTarget,static fn()=>null);
+verify(llama_boundary_choose_fallback($boundaryTarget,$miss,$unavailable,['elements'=>[]])['state']==='unavailable','Agency failure never authorizes estimate');
+verify(llama_boundary_choose_fallback($boundaryTarget,$miss,$noAgency,null)['state']!=='matched','OSM failure never authorizes estimate');
+verify(llama_boundary_choose_fallback($boundaryTarget,$miss,$agency,['elements'=>[]])['fallback_origin']==='agency_gis','Published geometry wins over estimate');
+verify(llama_boundary_estimate(array_replace($boundaryTarget,['site_points'=>array_fill(0,3,$boundaryTarget['site_points'][0])]))===null,'Duplicate pins cannot generate estimate');
+$outliers=$boundaryTarget;$outliers['site_points'][]=['latitude'=>37.02,'longitude'=>-107];
+verify(llama_boundary_estimate($outliers)===null,'Disconnected Site clusters cannot generate estimate');
+verify(llama_place_map_feature_validate_metadata(['boundary_source'=>$estimate['boundary_source']],5)['boundary_source']['provider']==='Site GPS estimate','Estimate provenance retained');
+
+$cpwFixtures=[];
+foreach ($boundaryTarget['site_points'] as $i=>$site) $cpwFixtures[]=[
+    'properties'=>['FAC_TYPE'=>1072,'FAC_NAME'=>'OSM Fixture Campground Site '.($i+1),'SOURCE'=>'GPS','PARK_ID'=>'test'],
+    'geometry'=>['type'=>'Point','coordinates'=>[$site['longitude'],$site['latitude']]]];
+$cpwTarget=array_replace($boundaryTarget,['site_points'=>[]]);
+$cpw=llama_boundary_cpw_estimate($cpwTarget,static fn()=>['type'=>'FeatureCollection','features'=>$cpwFixtures]);
+verify($cpw['boundary_source']['provider']==='CPW Site estimate','CPW explicitly named individual campsite points support an estimate');
+$cpwFixtures[0]['properties']['FAC_NAME']='Different Campground Site 1';
+verify(llama_boundary_cpw_estimate($cpwTarget,static fn()=>['type'=>'FeatureCollection','features'=>$cpwFixtures])===null,'CPW does not group different campground names');
 $matched=llama_osm_boundary_match($point,['elements'=>[$element]]);
 verify(llama_osm_boundary_endpoints($point)===['https://ovp.dresel.systems/api-na/interpreter','https://overpass.private.coffee/api/interpreter'],'US lookup uses commercial-permitted North America provider first');
 verify(llama_osm_boundary_endpoints(['latitude'=>48.85,'longitude'=>2.35])===['https://overpass.private.coffee/api/interpreter'],'Outside US coverage avoids regional false empty results');

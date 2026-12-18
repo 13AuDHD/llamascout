@@ -593,10 +593,10 @@
             :osmBoundaryBusy?'Searching for the mapped campground outline.'
             :dirty||placePinEditing?'Save or discard your current changes first.'
             :editorMode!=='place'?'Switch to the Place tab to import its boundary.'
-            :'Import the campground outline from OpenStreetMap, if available.';
+            :'Find a mapped campground outline first; generate an editable estimate only if none is found.';
         osmBoundaryButton.hidden=false;
         osmBoundaryButton.disabled=!osmBoundaryLoaded || existing || osmBoundaryBusy || dirty || placePinEditing || editorMode!=='place';
-        osmBoundaryButton.textContent=osmBoundaryBusy?'Importing OSM boundary…':'Import OSM Boundary';
+        osmBoundaryButton.textContent=osmBoundaryBusy?'Searching for boundary…':'Find Boundary';
         if (availability) availability.textContent=message;
         if (showBoundaryButton) showBoundaryButton.hidden=!osmBoundaryLoaded || !saved.length;
     };
@@ -3209,7 +3209,7 @@
         if (drawButton) drawButton.disabled=true;
         if (placePinEdit) placePinEdit.disabled=true;
         syncOsmBoundaryButton();
-        setOsmBoundaryStatus('Searching OpenStreetMap for the campground outline…');
+        setOsmBoundaryStatus('Checking published campground boundaries…');
         try {
             const data=await request({action:'import_osm_boundary'});
             applyApiState(data);
@@ -3229,7 +3229,7 @@
                 ? 'The server reported a saved boundary, but the editor did not receive it. Reload to verify.'
                 : (data.message || 'No boundary import result was returned.'), !success || !visibleBoundary);
         } catch(error) {
-            setOsmBoundaryStatus((error.message||'OSM lookup could not be completed.')+' Reload the editor to check whether a boundary was saved.',true);
+            setOsmBoundaryStatus((error.message||'Boundary lookup could not be completed.')+' Reload the editor to check whether a boundary was saved.',true);
         } finally {
             osmBoundaryBusy=false;
             if (drawButton && !features.some(f=>f.feature_type==='place_boundary')) drawButton.disabled=!!drawWasDisabled;

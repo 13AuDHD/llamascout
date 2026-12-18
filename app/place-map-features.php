@@ -819,6 +819,18 @@ function llama_place_map_feature_validate_metadata(
         if (!empty($osm['geometry_edited'])) $clean['osm_source']['geometry_edited']=true;
         if (is_string($osm['snapshot_date']??null) && preg_match('/^\d{4}-\d{2}-\d{2}$/D',$osm['snapshot_date'])) $clean['osm_source']['snapshot_date']=$osm['snapshot_date'];
     }
+    $boundary=$metadata['boundary_source']??null;
+    if (is_array($boundary)) {
+        require_once __DIR__.'/campground-boundary-fallback.php';
+        $provider=is_string($boundary['provider']??null)?$boundary['provider']:'';
+        if (in_array($provider,['Site GPS estimate','CPW Site estimate'],true) && ($boundary['site_count']??0)>=3 && ($boundary['site_count']??0)<=5000) {
+            $clean['boundary_source']=['provider'=>$provider,'site_count'=>(int)$boundary['site_count'],'buffer_m'=>15];
+            if ($provider==='CPW Site estimate') $clean['boundary_source']['url']=llama_boundary_cpw_url();
+        } elseif (isset(llama_boundary_agencies()[$provider]) && preg_match('/^[1-9][0-9]{0,18}$/D',(string)($boundary['identity']??''))) {
+            $clean['boundary_source']=['provider'=>$provider,'identity'=>(string)$boundary['identity'],'url'=>llama_boundary_agencies()[$provider]['url']];
+        }
+        if (isset($clean['boundary_source'])&&!empty($boundary['geometry_edited'])) $clean['boundary_source']['geometry_edited']=true;
+    }
     return $clean;
 }
 
@@ -1462,7 +1474,7 @@ function llama_place_map_feature_save(
         }
 
         // Imported geometry remains attributed even after a manual edit. Never accept a replacement source tag from the editor.
-        unset($metadata['osm_source']);
+        unset($metadata['osm_source'],$metadata['boundary_source']);
         $previousMetadata=json_decode((string)($existing['metadata_json']??''),true);
         $previousSource=$previousMetadata['osm_source']??null;
         if (is_array($previousSource)) {
@@ -1471,6 +1483,13 @@ function llama_place_map_feature_save(
             $oldGeometry=json_decode((string)($existing['geometry_json']??''),true);
             $oldKey=llama_osm_boundary_ring_key((array)$oldGeometry);
             if ($oldKey===null || $oldKey!==llama_osm_boundary_ring_key($geometry)) $metadata['osm_source']['geometry_edited']=true;
+        }
+        if (is_array($previousMetadata['boundary_source']??null)) {
+            require_once __DIR__.'/osm-boundary-baselines.php';
+            $metadata['boundary_source']=$previousMetadata['boundary_source'];
+            $oldGeometry=json_decode((string)($existing['geometry_json']??''),true);
+            $oldKey=llama_osm_boundary_ring_key((array)$oldGeometry);
+            if ($oldKey===null||$oldKey!==llama_osm_boundary_ring_key($geometry)) $metadata['boundary_source']['geometry_edited']=true;
         }
         $metadataJson=$metadata?json_encode($metadata,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR):null;
 
