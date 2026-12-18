@@ -208,3 +208,33 @@ if(isset($db)){
     check(llama_dispersed_road_read($db,3)['sections'][0]['reported_land']==='blm','Local land report round trip');
 }
 echo "Manual road land confirmation passed\n";
+
+require_once __DIR__.'/../../app/universal-import-road.php';
+$node=static fn($id,$lat,$lon,$tags)=>['type'=>'node','id'=>$id,'lat'=>$lat,'lon'=>$lon,'tags'=>$tags];
+$mapped=['elements'=>[
+    $node(123,37.005,-107.0003,['tourism'=>'camp_pitch','ref'=>'1']),
+    $node(456,37.006,-107.0002,['tourism'=>'camp_site','name'=>'Dispersed camping']),
+    $node(789,37.005,-107.003,['tourism'=>'camp_pitch']),
+    $node(111,37.005,-107,['tourism'=>'camp_site','access'=>'private']),
+    $node(222,37.005,-107,['tourism'=>'picnic_site']),
+]];
+$discovery=llama_road_discovery('FR 105','Lincoln Creek Dispersed Camping',37.005,-107,$query,static fn($q)=>$mapped);
+check(count($discovery['sections'])===2 && count($discovery['sites'])===2,'Discovery keeps official route and nearby mapped campsite points only');
+check($discovery['sites']['node-123']['url']==='https://www.openstreetmap.org/node/123','OSM source attribution preserved');
+check($discovery['sites']['node-123']['code']==='OSM 123','No invented official site number');
+check($discovery['sections'][0]['status']==='unknown','Mapped camping points never authorize camping along road');
+check(count(llama_road_discovery_selected($discovery,['node-123']))===1,'Only selected points passed to publication');
+$failed=false;try{llama_road_discovery_selected($discovery,['node-999']);}catch(InvalidArgumentException $e){$failed=true;}
+check($failed,'Unknown selection rejected');
+$incomplete=llama_road_discovery('FR 105','',37.005,-107,$query,static fn($q)=>['remark'=>'timeout','elements'=>[]]);
+check($incomplete['sites']===[] && $incomplete['site_error']!=='','Incomplete OSM response is visible, not an empty success');
+check(llama_road_discovery_source($discovery)===llama_road_discovery_source(array_replace($discovery,['name'=>'Renamed'])),'Route identity is independent of Place name');
+if (isset($db)) {
+    $db->beginTransaction();
+    $before=llama_dispersed_road_read($db,3);
+    llama_dispersed_road_write_locked($db,3,1,$discovery['sections'],$before['revision']);
+    check(llama_dispersed_road_read($db,3)['sections']===$discovery['sections'],'Transaction-owned writer preserves exact route');
+    $db->rollBack();
+    check(llama_dispersed_road_read($db,3)===$before,'Road import rolls back with parent transaction');
+}
+echo "Dispersed road discovery passed\n";
