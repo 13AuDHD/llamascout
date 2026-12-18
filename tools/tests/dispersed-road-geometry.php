@@ -284,3 +284,24 @@ foreach (['dispersed_road_length','dispersed_road_seasonal_restrictions'] as $ke
     check($field!==null&&$field['report_scopes']===['place']&&llama_place_report_storage_definition($field)===null,'New route question uses the existing Place ledger: '.$key);
 }
 echo "MVUM route facts and annual calendar passed\n";
+
+// Existing mixed edited roads must resolve the full source route, not count
+// short reference fragments plus manually mapped camping spurs as its mileage.
+$elbertPlace=['name'=>'Mt. Elbert Dispersed Camping','latitude'=>39.098581,'longitude'=>-106.381492];
+$fragment=$elbertSections[0];
+$fragment['geometry']['coordinates']=array_slice($fragment['geometry']['coordinates'],0,2);
+$manualSpur=llama_dispersed_road_validate([['status'=>'scouted','source'=>'manual',
+    'geometry'=>['type'=>'LineString','coordinates'=>[[-106.3814924,39.0985811],[-106.38149,39.099]]]]])[0];
+$edited=[$fragment,$manualSpur];
+$editedBefore=$edited;
+$mvumQuery=static fn($params)=>$mvumResponse($mvumRow);
+$recovered=llama_mvum_lookup_existing($elbertPlace,$edited,$elbertQuery,$mvumQuery);
+check($recovered===$mvum && $edited===$editedBefore,'Mixed road recovers full official route facts without editing saved geometry or statuses');
+$unkeyed=$fragment;unset($unkeyed['route_key']);
+check(llama_mvum_lookup_existing($elbertPlace,[$unkeyed,$manualSpur],$elbertQuery,$mvumQuery)===$mvum,'Older road without a route key recovers by exact name and proximity');
+check(llama_mvum_lookup_existing($elbertPlace,[$manualSpur],$elbertQuery,$mvumQuery)===$mvum,'Manually mapped road may resolve a unique nearby official road');
+$otherRef=llama_road_import_groups($collection([$nextBranch]))['6643010465']['sections'][0];
+check(llama_mvum_lookup_existing($elbertPlace,[$fragment,$otherRef,$manualSpur],$elbertQuery,$mvumQuery)===[],'Competing official route keys are not silently combined');
+$offRoad=$manualSpur;$offRoad['geometry']['coordinates']=[[-106,39],[-106.01,39.01]];
+check(llama_mvum_lookup_existing($elbertPlace,[$offRoad],$elbertQuery,$mvumQuery)===[],'Manual geometry far from matched road cannot import unrelated facts');
+echo "Existing edited road MVUM recovery passed\n";

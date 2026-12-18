@@ -115,6 +115,57 @@ function llama_mvum_lookup(array $sections,?callable $query=null): array {
     $params=['where'=>"rte_cn='".$key."'",'outFields'=>'*','returnGeometry'=>'false','f'=>'json','resultRecordCount'=>'101'];
     return llama_mvum_plan($sections,$query?$query($params):llama_road_import_query($params,true));
 }
+/** Resolve the official access road separately from the edited Place map.
+ * Manual spurs, split sections and their observations are not MVUM mileage.
+ * Never change geometry here or pick one of several competing official routes. */
+function llama_mvum_lookup_existing(array $place,array $sections,?callable $roadQuery=null,?callable $mvumQuery=null): array {
+    if (!$sections) return [];
+    $roadQuery??='llama_road_import_query';
+    $keys=[];$references=[];
+    foreach ($sections as $section) {
+        $source=$section['source']??'manual';
+        if ($source==='manual') continue;
+        if ($source!=='usfs_reference') return [];
+        $references[]=$section;
+        $key=(string)($section['route_key']??'');
+        if ($key==='') continue;
+        if (!preg_match('/^[A-Za-z0-9{}_.\\-]{1,80}$/D',$key)) return [];
+        $keys[$key]=true;
+    }
+    if (count($keys)>1) return [];
+    if ($keys) {
+        $key=(string)array_key_first($keys);
+        $groups=llama_road_import_groups($roadQuery(['where'=>"rte_cn = '".$key."'"]));
+        if ($groups===null||count($groups)!==1||!isset($groups[$key])||!empty($groups[$key]['invalid'])) return [];
+        try {$official=llama_dispersed_road_validate($groups[$key]['sections']??[]);}
+        catch (InvalidArgumentException $e) {return [];}
+    } else {
+        // Older geometry may have no saved source key. Reuse the same
+        // exact-name/number and proximity rules as the original importer.
+        $match=llama_road_import_plan($place,[],$roadQuery);
+        if (($match['state']??'')!=='road_matched') return [];
+        $official=$match['sections'];
+    }
+    if (!$official||!llama_mvum_route_key($official)) return [];
+    // Confirm the stored map still touches the source route. Sample a bounded
+    // number of vertices, prioritizing imported reference sections.
+    $anchors=$references?:$sections;
+    $work=0;$near=false;
+    $vertices=array_sum(array_map(static fn($s)=>count($s['geometry']['coordinates']),$official));
+    foreach ($anchors as $section) {
+        $points=$section['geometry']['coordinates'];
+        foreach (array_unique([0,(int)floor(count($points)/2),count($points)-1]) as $i) {
+            if (($work+=$vertices)>2000000) return [];
+            foreach ($official as $road) {
+                if (llama_road_import_distance($points[$i],$road['geometry']['coordinates'])<=250) {
+                    $near=true;break 3;
+                }
+            }
+        }
+    }
+    if (!$near) return [];
+    return llama_mvum_lookup($official,$mvumQuery);
+}
 /** The same canonical writer used by reviewed import; never replace recorded
  * answers or any existing (even archived) season. Caller owns transaction. */
 function llama_mvum_apply(PDO $db,int $placeId,int $actor,array $plan): array {

@@ -34,8 +34,8 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
             throw new RuntimeException(llama_osm_boundary_message($result)?:'No reliable road match found.');
         }
         if (($_POST['action']??'')==='import_road_facts') {
-            $plan=llama_mvum_lookup($record['sections']);
-            if (!$plan) throw new RuntimeException('No complete matching USFS access record found. Existing answers and dates are unchanged.');
+            $plan=llama_mvum_lookup_existing($place,$record['sections']);
+            if (!$plan) throw new RuntimeException('No unique, complete USFS access road could be verified for these sections. Existing roads, answers and dates are unchanged.');
             $db->beginTransaction();
             try {
                 $lock=$db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');$lock->execute([$placeId]);$lock->fetchColumn();
@@ -102,7 +102,7 @@ $selectedSection=$selectedSection===false?-1:$selectedSection-1;
 require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&($_POST['action']??'')!=='import_road'?'1':'0' ?>">
+<section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&!in_array($_POST['action']??'',['import_road','import_road_facts','number_imported_sites'],true)?'1':'0' ?>">
     <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: open Place season or reported open camping. Red: closed. Grey: do not camp here or camping unverified.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
     <?php if ($placeClosed): ?><p role="status" class="mapped-area-editor-status">This entire Place is currently marked closed in Rates &amp; Closures. All road sections are red while that closure is active.</p><?php endif; ?>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
@@ -114,7 +114,7 @@ require __DIR__.'/partials/header.php';
     </form>
     <?php endif; ?>
     <?php if (isset($_GET['road_facts'])): ?><p role="status"><?= (int)$_GET['road_facts'] ?> missing road answers and <?= (int)($_GET['road_seasons']??0) ?> road access seasons imported. Existing answers and seasons were preserved.</p><?php endif; ?>
-    <?php if (llama_mvum_route_key($record['sections'])): ?>
+    <?php if ($record['sections']): ?>
     <form method="post" action="<?= $e($action) ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <button type="submit" name="action" value="import_road_facts">Import USFS road details and access dates</button>
