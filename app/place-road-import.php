@@ -7,13 +7,24 @@ function llama_road_import_hint(string $name): ?array {
     $name=trim($name);
     if (!preg_match('/^(.+?)\s+dispersed\s+(?:camping|campgrounds?|campsites?|camp\s+sites?)\s*$/iu',$name,$m)) return null;
     $stem=trim($m[1]);
-    if (preg_match('/^(?:FR|FSR|NFSR|FS|Forest\s+(?:Service\s+)?Road)\s*[-# ]*([0-9]+[A-Z0-9.\-]*)$/i',$stem,$id))
-        return ['id'=>strtoupper($id[1]),'name'=>''];
+    // Accept the number alone or a prefixed number within the road name,
+    // e.g. Mount Elbert Road (FR 125.B). Never substitute a different branch.
+    $number='[0-9]+[A-Z0-9.\\-]*';
+    if (preg_match('/^('.$number.')$/iD',$stem,$id))
+        return ['id'=>llama_road_import_id($id[1]),'name'=>''];
+    if (preg_match_all('/(?:^|[\\s(])(?:FR|FSR|NFSR|FS|Forest\\s+(?:Service\\s+)?Road)\\s*[-# ]*('.$number.')(?=$|[\\s)])/i',$stem,$ids)===1)
+        return ['id'=>llama_road_import_id($ids[1][0]),'name'=>''];
     $normalized=llama_road_import_name($stem);
     return strlen($normalized)>=4?['id'=>'','name'=>$normalized]:null;
 }
+function llama_road_import_id(string $id): string {
+    // A dot/hyphen immediately before a letter suffix is presentation only.
+    // Keep numeric components such as 125.1B distinct from 125.B.
+    return preg_replace('/[.\\-](?=[A-Z])/', '', strtoupper(trim($id)))??'';
+}
 function llama_road_import_name(string $name): string {
     $name=preg_replace('/\s+(?:road|rd\.?|forest\s+road)\s*$/iu','',trim($name))??'';
+    $name=preg_replace('/^mt\.?\s+/iu','Mount ',$name)??$name;
     return preg_replace('/[^\p{L}\p{N}]+/u','',mb_strtolower($name))??'';
 }
 function llama_road_import_point($lat,$lon): ?array {
@@ -86,7 +97,7 @@ function llama_road_import_plan(array $place,array $sites,callable $query): arra
         if(!empty($group['invalid']))continue;
         $named=false;$near=0;
         foreach($group['sections']??[] as $s){
-            if($hint['id']!==''?strtoupper(trim($s['road_id']))===$hint['id']:llama_road_import_name($s['road_name'])===$hint['name'])$named=true;
+            if($hint['id']!==''?llama_road_import_id($s['road_id'])===$hint['id']:llama_road_import_name($s['road_name'])===$hint['name'])$named=true;
         }
         if(!$named)continue;
         foreach($group['sections']??[] as $s) $work+=count($s['geometry']['coordinates'])*max(1,count($points));
