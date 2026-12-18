@@ -148,6 +148,7 @@ $invalid=false;try{llama_road_season_ids(['42']);}catch(InvalidArgumentException
 check($invalid,'Non-integer season identity rejected');
 if(isset($db)){
     $db->exec("CREATE TABLE place_seasons(id INT PRIMARY KEY,place_id INT,name VARCHAR(100),start_mmdd VARCHAR(5),end_mmdd VARCHAR(5),is_default TINYINT DEFAULT 0,is_active TINYINT DEFAULT 1,sort_order INT DEFAULT 0,notes TEXT,source_url VARCHAR(255),is_recurring TINYINT DEFAULT 1,starts_on DATE,ends_on DATE)");
+    $db->exec("CREATE TABLE place_season_answers(place_id INT,season_id INT,target_scope VARCHAR(20),target_source VARCHAR(20),target_id INT,answer_state VARCHAR(20),question_key VARCHAR(100),value_json TEXT)");
     $db->exec("INSERT INTO place_seasons(id,place_id,name,start_mmdd,end_mmdd) VALUES(42,3,'Peak Season','11-01','05-14'),(43,3,'Off-Peak Season','05-15','10-31'),(44,4,'Peak Season','01-01','12-31')");
     check(llama_road_season_context($db,3,'2027-01-01')['current_id']===42,'Road uses the canonical recurring Place calendar across New Year');
     check(llama_road_season_context($db,3,'2027-05-15')['current_id']===43,'Road uses the canonical inclusive season boundary');
