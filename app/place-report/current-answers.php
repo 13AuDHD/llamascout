@@ -312,7 +312,8 @@ function llama_place_report_field_relevant_to_target(
  */
 function llama_place_report_current_place_answers(
     PDO $db,
-    int $placeId
+    int $placeId,
+    bool $attachedSiteCount = true
 ): array {
     if ($placeId < 1) {
         throw new InvalidArgumentException(
@@ -441,6 +442,15 @@ function llama_place_report_current_place_answers(
         }
     }
 
+    // Inventory is the live count, including unlisted but active Sites.
+    // Retain source-reported evidence separately for import reconciliation.
+    if ($attachedSiteCount && isset($answers['campsite_count'])) {
+        $q=$db->prepare('SELECT COUNT(*) FROM place_campsites WHERE place_id=? AND is_active=1');
+        $q->execute([$placeId]);
+        $answers['campsite_count']=llama_place_report_current_answer_envelope(
+            llama_report_question('campsite_count'),true,(string)$q->fetchColumn(),$target,
+            ['scope'=>'place','source'=>'place','id'=>$placeId,'origin_type'=>'derived_site_inventory']);
+    }
     // Normal-use default only. An explicit rule (including Unknown) wins,
     // and seasonal conditions are applied after the normal answer.
     if (empty($answers['campfire_allowed']['recorded']) && isset($answers['campfire_allowed'])
