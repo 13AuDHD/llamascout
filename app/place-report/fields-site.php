@@ -44,7 +44,7 @@ function llama_place_report_add_site_fields(
         'min' => '0',
         'max' => '10000',
         'allow_unknown' => true,
-        'help' => 'Enter the total number of Sites reported for this Place, including RV spaces, tent sites, cabins, yurts, and glamping accommodations. This is not the count of individual Site records currently mapped in Llama Scout.',
+        'help' => 'Automatically calculated from active Sites attached to this Place, including unlisted Sites. Add or archive Sites to change the count.',
         'points_categories' => ['site_vehicle'],
     ]);
 
