@@ -113,6 +113,10 @@ function admin_place_shared_report_data(
         true
     );
     $contactFields['campsite_count']=true;
+    // These route facts are stored only in the canonical ledger, not legacy columns.
+    $contactFields['dispersed_road_length']=true;
+    $contactFields['dispersed_road_seasonal_restrictions']=true;
+    if (($place['type']??'')==='dispersed-camping') $contactFields['activities']=true;
     $current = llama_place_report_current_place_answers($db, $placeId);
     $unknown = array_fill_keys(llama_place_report_unknown_fields($data), true);
     foreach ($contactFields as $key => $_) {

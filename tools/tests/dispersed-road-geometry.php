@@ -259,7 +259,8 @@ echo "Dispersed road discovery passed\n";
 require_once __DIR__.'/../../app/place-road-mvum.php';
 $elbertSections=llama_road_import_groups($collection([$elbert]))['6375010465']['sections'];
 $mvumRow=['rte_cn'=>'6375010465','bmp'=>0,'emp'=>1.8,'surfacetype'=>'NAT - NATIVE MATERIAL',
-    'operationalmaintlevel'=>'2 - HIGH CLEARANCE VEHICLES','seasonal'=>'yearlong'];
+    'operationalmaintlevel'=>'2 - HIGH CLEARANCE VEHICLES','seasonal'=>'yearlong',
+    'system'=>'NFSR - NATIONAL FOREST SYSTEM ROAD','jurisdiction'=>'FS - FOREST SERVICE'];
 foreach (llama_mvum_vehicle_classes() as $key=>$label) {
     $mvumRow[$key]='open';$mvumRow[$key.'_datesopen']='01/01-12/31';
 }
@@ -267,6 +268,13 @@ $mvumResponse=static fn($row)=>['features'=>[['attributes'=>$row]]];
 $mvum=llama_mvum_plan($elbertSections,$mvumResponse($mvumRow));
 check($mvum['answers']['road']==='MT. ELBERT (FR 125.B)' && $mvum['answers']['dispersed_road_length']==='1.8','Road number and official mileage are mapped');
 check($mvum['answers']['road_surface']==='dirt' && $mvum['answers']['high_clearance_recommended']==='1','Surface and maintenance level mapped to existing questions');
+check($mvum['answers']['approach_road_type']==='usfs','Official Forest Service road classification mapped');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Peak Season','start_mmdd'=>null,'end_mmdd'=>null]],[])==='ready','Undated placeholder does not block recurring Road Access');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Peak Season','start_mmdd'=>'06-01','end_mmdd'=>'08-31']],[])==='existing_schedule','Existing dated calendar preserved');
+check(llama_mvum_season_status($mvum['season'],[],['place_open_year_round'=>['state'=>'answered','value'=>'1']])==='ready','Compatible year-round answer does not block recurring dates');
+check(llama_mvum_season_status($mvum['season'],[],['place_open_year_round'=>['state'=>'answered','value'=>'0']])==='manual_conflict','Conflicting operating answer is preserved');
+check(llama_mvum_season_status($mvum['season'],[],['seasonal_closure'=>['state'=>'answered','value'=>false]])==='ready','No seasonal closure supports year-round dates');
+check(llama_mvum_season_status(null,[],[])==='source_uncertain','Missing official dates reported separately');
 check($mvum['season']['start_mmdd']==='01-01'&&$mvum['season']['end_mmdd']==='12-31'&&$mvum['season']['is_recurring']===1,'Year-round MVUM dates repeat every year');
 check(llama_season_applies_on($mvum['season'],'2032-02-29'),'Annual road access includes leap day');
 check(!llama_road_season_open($mvum['season'],false),'Vehicle access alone must not mark unverified camping green');

@@ -43,7 +43,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
                 $result=llama_mvum_apply($db,$placeId,$userId,$plan);
                 $db->commit();
             } catch(Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
-            header('Location: '.$action.'&road_facts='.$result['answers'].'&road_seasons='.$result['seasons'],true,303);exit;
+            header('Location: '.$action.'&road_facts='.$result['answers'].'&road_seasons='.$result['seasons'].'&season_status='.$result['season_status'],true,303);exit;
         }
         if (($_POST['action']??'')==='number_imported_sites') {
             require_once __DIR__.'/app/site-creation-guard.php';
@@ -113,7 +113,7 @@ require __DIR__.'/partials/header.php';
         <button type="submit" name="action" value="import_road" data-auto-road-import>Import matching USFS road</button>
     </form>
     <?php endif; ?>
-    <?php if (isset($_GET['road_facts'])): ?><p role="status"><?= (int)$_GET['road_facts'] ?> missing road answers and <?= (int)($_GET['road_seasons']??0) ?> road access seasons imported. Existing answers and seasons were preserved.</p><?php endif; ?>
+    <?php if (isset($_GET['road_facts'])): ?><p role="status"><?= (int)$_GET['road_facts'] ?> missing road answers and <?= (int)($_GET['road_seasons']??0) ?> road access seasons imported. Existing answers and seasons were preserved. <?= match ($_GET['season_status']??'') {'existing_schedule'=>'Existing dated schedule retained.','manual_conflict'=>'Existing operating dates or closure answers conflict with the road dates.','source_uncertain'=>'No uniform official vehicle access dates were verified.',default=>''} ?></p><?php endif; ?>
     <?php if ($record['sections']): ?>
     <form method="post" action="<?= $e($action) ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">

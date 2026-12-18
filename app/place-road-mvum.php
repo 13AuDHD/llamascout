@@ -64,8 +64,10 @@ function llama_mvum_plan(array $sections,?array $response): array {
         $name=reset($names);$id=reset($ids);
         if ($name!==''||$id!=='') $answers['road']=$id!==''?($name!==''?$name.' (FR '.$id.')':'FR '.$id):$name;
     }
-    $surfaces=[];$clearance=[];$allRanges=[];$descriptions=[];$complete=true;
+    $surfaces=[];$clearance=[];$forestRoads=[];$allRanges=[];$descriptions=[];$complete=true;
     foreach ($rows as $row) {
+        $forestRoads[]=str_starts_with(strtoupper(trim((string)($row['system']??''))),'NFSR')
+            && str_starts_with(strtoupper(trim((string)($row['jurisdiction']??''))),'FS -');
         $surface=strtoupper(trim((string)($row['surfacetype']??'')));
         $surfaces[]=match(true) {
             (bool)preg_match('/^(?:NAT(?:\s*-.*)?|NATIVE MATERIAL|NATURAL(?: MATERIAL)?|DIRT)$/D',$surface)=>'dirt',
@@ -91,6 +93,7 @@ function llama_mvum_plan(array $sections,?array $response): array {
         $allRanges=array_merge($allRanges,$ranges);
         $descriptions[]='Mile '.$row['bmp'].' to '.$row['emp'].': '.implode('; ',$parts).'.';
     }
+    if (!in_array(false,$forestRoads,true)) $answers['approach_road_type']='usfs';
     if (count(array_unique($surfaces,SORT_REGULAR))===1&&$surfaces[0]!==null) $answers['road_surface']=$surfaces[0];
     if (!in_array(false,$clearance,true)) {
         // Maintenance level 2 targets high-clearance vehicles, not sedans.
@@ -166,10 +169,30 @@ function llama_mvum_lookup_existing(array $place,array $sections,?callable $road
     if (!$near) return [];
     return llama_mvum_lookup($official,$mvumQuery);
 }
+/** An undated placeholder does not compete with official recurring dates.
+ * Keep dated and archived Road Access seasons, and conflicting manual facts. */
+function llama_mvum_season_status(?array $season,array $seasons,array $current): string {
+    if (!$season) return 'source_uncertain';
+    foreach ($seasons as $existing) {
+        if (($existing['name']??'')==='Road Access' || !empty($existing['start_mmdd'])
+            || !empty($existing['end_mmdd']) || !empty($existing['starts_on']) || !empty($existing['ends_on']))
+            return 'existing_schedule';
+    }
+    $yearlong=$season['start_mmdd']==='01-01'&&$season['end_mmdd']==='12-31';
+    foreach (['place_open_year_round'=>$yearlong,'seasonal_closure'=>!$yearlong] as $key=>$expected) {
+        $answer=$current[$key]??[];
+        if (($answer['state']??'')==='answered' && $answer['value']!==null
+            && !in_array($answer['value'],[$expected,(int)$expected,$expected?'1':'0'],true))
+            return 'manual_conflict';
+    }
+    foreach (['season_begins','season_ends'] as $key)
+        if (($current[$key]['state']??'')==='answered' && !empty($current[$key]['value'])) return 'manual_conflict';
+    return 'ready';
+}
 /** The same canonical writer used by reviewed import; never replace recorded
- * answers or any existing (even archived) season. Caller owns transaction. */
+ * answers or existing seasons. Caller owns transaction. */
 function llama_mvum_apply(PDO $db,int $placeId,int $actor,array $plan): array {
-    if (!$plan) return ['answers'=>0,'seasons'=>0];
+    if (!$plan) return ['answers'=>0,'seasons'=>0,'season_status'=>'source_uncertain'];
     if (!$db->inTransaction()||$actor<1) throw new InvalidArgumentException('Authorized Place transaction required.');
     require_once __DIR__.'/admin-place-report.php';
     $q=$db->prepare('SELECT type FROM places WHERE id=? FOR UPDATE');$q->execute([$placeId]);
@@ -193,13 +216,12 @@ function llama_mvum_apply(PDO $db,int $placeId,int $actor,array $plan): array {
         }
     }
     $seasonId=0;
-    if ($plan['season']&&!llama_seasons_for_place($db,$placeId,true)) {
-        $manual=false;
-        foreach (['place_open_year_round','seasonal_closure','season_begins','season_ends'] as $key)
-            if (!empty($current[$key]['recorded'])) $manual=true;
-        if (!$manual) $seasonId=llama_season_save($db,$placeId,$actor,$plan['season']);
+    $seasonStatus=llama_mvum_season_status($plan['season'],llama_seasons_for_place($db,$placeId,true),$current);
+    if ($seasonStatus==='ready') {
+        $seasonId=llama_season_save($db,$placeId,$actor,$plan['season']);
+        $seasonStatus='added';
     }
     if ($answers||$seasonId) admin_users_audit($db,$actor,null,'usfs.mvum_import','Imported official road facts and recurring vehicle access dates.',
         ['place_id'=>$placeId,'route_key'=>$plan['route_key'],'source_url'=>$plan['source_url'],'answers'=>$answers,'season_id'=>$seasonId]);
-    return ['answers'=>count($answers),'seasons'=>$seasonId?1:0];
+    return ['answers'=>count($answers),'seasons'=>$seasonId?1:0,'season_status'=>$seasonStatus];
 }
