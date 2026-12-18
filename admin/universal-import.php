@@ -26,12 +26,35 @@ $focusName=trim((string)($_POST['focus_name']??$_GET['focus_name']??$workspace['
 $focusType=(string)($_POST['focus_type']??$_GET['focus_type']??'');
 $focusDestination=filter_var($_POST['focus_destination']??$_GET['focus_destination']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
 $focusUrl=trim((string)($_POST['focus_url']??$_GET['focus_url']??''));
+$roadReview=null;$roadResult=null;
 $focusPlan=null;$focusResult=null;$focusError='';$focusNames=[];$focusMatches=[];
 $advanced=($_GET['advanced']??'')==='1' || in_array($action,['preview_pricing','publish_pricing','preview_resource','publish_resource','preview_place','publish_place','preview_bulk','publish_bulk','preview_answers','publish_answers','preview_sites','publish_sites','extract_saved_text'],true);
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload and try again.');
-        if ($action==='focus_publish') {
+        if (in_array($action,['road_discover','road_publish'],true)) {
+            require_once dirname(__DIR__).'/app/universal-import-road.php';
+            if ($action==='road_discover') {
+                unset($_SESSION['universal_road_review']);
+                $roadReview=llama_road_discovery((string)($_POST['road_search']??''),(string)($_POST['road_place_name']??''),
+                    $_POST['road_latitude']??null,$_POST['road_longitude']??null);
+                if (!llama_dispersed_road_ready(db())) throw new RuntimeException('Install the dispersed roads migration first.');
+                $roadReview['conflicts']=llama_road_discovery_conflicts(db(),$roadReview);
+                $roadReview['token']=bin2hex(random_bytes(16));
+                $_SESSION['universal_road_review']=['actor'=>$actor,'expires'=>time()+1800,'plan'=>$roadReview];
+            } else {
+                $savedRoad=$_SESSION['universal_road_review']??[];
+                if (($savedRoad['actor']??null)!==$actor || ($savedRoad['expires']??0)<time()
+                    || !hash_equals((string)($savedRoad['plan']['token']??''),(string)($_POST['road_token']??'')))
+                    throw new InvalidArgumentException('Road review expired. Search again.');
+                $roadReview=$savedRoad['plan'];
+                $roadResult=llama_road_discovery_publish(db(),$actor,$roadReview,(array)($_POST['road_sites']??[]),
+                    ($_POST['road_confirm']??'')==='1',($_POST['road_distinct']??'')==='1');
+                unset($_SESSION['universal_road_review']);
+                $roadReview=null;
+                $notice='Dispersed road Place created with '.$roadResult['sites'].' mapped Sites; '.$roadResult['held'].' existing source points preserved.';
+            }
+        } elseif ($action==='focus_publish') {
             $focusResult=llama_import_focus_publish(db(),$workspace,$actor,$focusName,$focusType,(int)$focusDestination,$focusUrl,
                 (string)($_POST['focus_version']??''),(array)($_POST['focus_place_keys']??[]),(array)($_POST['focus_site_codes']??[]),
                 (array)($_POST['focus_new_groups']??[]),(array)($_POST['focus_existing_groups']??[]),
@@ -46,7 +69,9 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
         }
-        if (in_array($action,['preview_pricing','publish_pricing'],true)) {
+        if (in_array($action,['road_discover','road_publish'],true)) {
+            // This reviewed source has its own bounded publication path.
+        } elseif (in_array($action,['preview_pricing','publish_pricing'],true)) {
             $placeId=filter_var($_POST['pricing_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             if (!$placeId) throw new InvalidArgumentException('Choose the destination Place.');
             $database=db();
@@ -272,6 +297,7 @@ require __DIR__.'/_header.php';
         <a class="admin-button is-secondary" href="/public-lands-import.php">USFS / BLM</a>
     </div>
 </section>
+<?php require __DIR__.'/partials/universal-import-road.php'; ?>
 <?php if ($workspace['sources']): require __DIR__.'/partials/universal-import-focus.php'; endif; ?>
 <?php if (!$advanced): ?>
 <section class="admin-panel"><a class="admin-button is-secondary" href="/universal-import.php?advanced=1<?= $sourceId!==''?'&amp;source='.moderation_e($sourceId):'' ?>">Advanced tools: pricing, Resources and raw source details</a></section>
