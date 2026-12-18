@@ -221,6 +221,9 @@ function llama_seasons_validate_schedule(array $seasons): void
     }
     for ($i = 0; $i < count($active); $i++) {
         for ($j = $i + 1; $j < count($active); $j++) {
+            // Vehicle access and camping operation are different schedules.
+            if ((llama_season_operating_type($active[$i])==='road_access') !==
+                (llama_season_operating_type($active[$j])==='road_access')) continue;
             if (llama_seasons_overlap($active[$i], $active[$j])) {
                 throw new InvalidArgumentException(
                     'Season date ranges overlap: ' . $active[$i]['name']
@@ -255,13 +258,34 @@ function llama_seasons_for_place(
 }
 
 /** Current-season choice is a VIEW preference, never an operating-status claim. */
+function llama_season_road_access_schedule(array $seasons): array
+{
+    return array_values(array_filter($seasons, static fn($s) =>
+        (int)($s['is_active']??1)===1 && llama_season_operating_type($s)==='road_access'));
+}
+
+/** Keep the existing camping operating calendar authoritative when it exists.
+ * Road-only Places still use their access dates as their calendar. */
+function llama_season_operating_schedule(array $seasons): array
+{
+    foreach ($seasons as $s) {
+        if ((int)($s['is_active']??1)!==1 || llama_season_operating_type($s)==='road_access') continue;
+        if (llama_season_calendar_repeats($s)
+            ? (!empty($s['start_mmdd']) && !empty($s['end_mmdd']))
+            : (!empty($s['starts_on']) && !empty($s['ends_on']))) {
+            return array_values(array_filter($seasons,static fn($row)=>llama_season_operating_type($row)!=='road_access'));
+        }
+    }
+    return $seasons;
+}
+
 function llama_season_for_date(array $seasons, string $date): ?array
 {
     $day = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
     if (!$day || $day->format('Y-m-d') !== $date) {
         throw new InvalidArgumentException('Use a valid YYYY-MM-DD date.');
     }
-    foreach ($seasons as $season) {
+    foreach (llama_season_operating_schedule($seasons) as $season) {
         if (llama_season_applies_on($season, $date)) {
             return $season;
         }

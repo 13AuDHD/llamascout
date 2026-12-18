@@ -156,7 +156,7 @@ check(llama_road_land_split([$linked],[$public,$private])[1]['closed_season_ids'
 $invalid=false;try{llama_road_season_ids(['42']);}catch(InvalidArgumentException $e){$invalid=true;}
 check($invalid,'Non-integer season identity rejected');
 if(isset($db)){
-    $db->exec("CREATE TABLE place_seasons(id INT PRIMARY KEY,place_id INT,name VARCHAR(100),start_mmdd VARCHAR(5),end_mmdd VARCHAR(5),is_default TINYINT DEFAULT 0,is_active TINYINT DEFAULT 1,sort_order INT DEFAULT 0,notes TEXT,source_url VARCHAR(255),is_recurring TINYINT DEFAULT 1,starts_on DATE,ends_on DATE)");
+    $db->exec("CREATE TABLE place_seasons(id INT AUTO_INCREMENT PRIMARY KEY,created_by INT,updated_by INT,place_id INT,name VARCHAR(100),start_mmdd VARCHAR(5),end_mmdd VARCHAR(5),is_default TINYINT DEFAULT 0,is_active TINYINT DEFAULT 1,sort_order INT DEFAULT 0,notes TEXT,source_url VARCHAR(255),is_recurring TINYINT DEFAULT 1,starts_on DATE,ends_on DATE)");
     $db->exec("CREATE TABLE place_season_answers(place_id INT,season_id INT,target_scope VARCHAR(20),target_source VARCHAR(20),target_id INT,answer_state VARCHAR(20),question_key VARCHAR(100),value_json TEXT)");
     $db->exec("INSERT INTO place_seasons(id,place_id,name,start_mmdd,end_mmdd) VALUES(42,3,'Peak Season','11-01','05-14'),(43,3,'Off-Peak Season','05-15','10-31'),(44,4,'Peak Season','01-01','12-31')");
     check(llama_road_season_context($db,3,'2027-01-01')['current_id']===42,'Road uses the canonical recurring Place calendar across New Year');
@@ -269,12 +269,39 @@ $mvum=llama_mvum_plan($elbertSections,$mvumResponse($mvumRow));
 check($mvum['answers']['road']==='MT. ELBERT (FR 125.B)' && $mvum['answers']['dispersed_road_length']==='1.8','Road number and official mileage are mapped');
 check($mvum['answers']['road_surface']==='dirt' && $mvum['answers']['high_clearance_recommended']==='1','Surface and maintenance level mapped to existing questions');
 check($mvum['answers']['approach_road_type']==='usfs','Official Forest Service road classification mapped');
-check(llama_mvum_season_status($mvum['season'],[['name'=>'Peak Season','start_mmdd'=>null,'end_mmdd'=>null]],[])==='ready','Undated placeholder does not block recurring Road Access');
-check(llama_mvum_season_status($mvum['season'],[['name'=>'Peak Season','start_mmdd'=>'06-01','end_mmdd'=>'08-31']],[])==='existing_schedule','Existing dated calendar preserved');
-check(llama_mvum_season_status($mvum['season'],[],['place_open_year_round'=>['state'=>'answered','value'=>'1']])==='ready','Compatible year-round answer does not block recurring dates');
-check(llama_mvum_season_status($mvum['season'],[],['place_open_year_round'=>['state'=>'answered','value'=>'0']])==='manual_conflict','Conflicting operating answer is preserved');
-check(llama_mvum_season_status($mvum['season'],[],['seasonal_closure'=>['state'=>'answered','value'=>false]])==='ready','No seasonal closure supports year-round dates');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Peak Season','start_mmdd'=>null,'end_mmdd'=>null]])==='ready','Undated placeholder does not block recurring Road Access');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Peak Season','start_mmdd'=>'06-01','end_mmdd'=>'08-31']])==='ready','Existing dated camping season does not block official road access');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Closed','start_mmdd'=>'01-01','end_mmdd'=>'12-31','is_active'=>0]])==='ready','Archived camping season does not block official road access');
+check(llama_mvum_season_status($mvum['season'],[],['place_open_year_round'=>['state'=>'answered','value'=>'0']])==='ready','Legacy camping operating answer does not veto separate legal access dates');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Road Access','start_mmdd'=>null,'end_mmdd'=>null]])==='fill_placeholder','Existing undated Road Access is filled, not duplicated');
+check(llama_mvum_season_status($mvum['season'],[['name'=>'Road Access','start_mmdd'=>'06-01','end_mmdd'=>'08-31']])==='road_schedule_preserved','Explicit road schedule preserved');
+check(llama_mvum_season_status($mvum['season'],[array_replace($mvum['season'],['is_active'=>0])])==='archived_schedule','Archived access schedule remains archived');
 check(llama_mvum_season_status(null,[],[])==='source_uncertain','Missing official dates reported separately');
+$camping=['id'=>100,'name'=>'Peak Season','start_mmdd'=>'06-01','end_mmdd'=>'08-31','is_recurring'=>1,'is_active'=>1];
+$access=array_replace($mvum['season'],['id'=>101]);
+llama_seasons_validate_schedule([$access,$camping]);
+check(llama_season_for_date([$access,$camping],'2027-07-01')['id']===100,'Camping season retains precedence over road access');
+check(llama_season_for_date([$access,$camping],'2027-01-01')===null,'Road access must not silently open the camping schedule');
+$roadCalendar=llama_operating_calendar_year([$access],[],null,2032,'2032-01-01');
+check($roadCalendar['scheduled_days']===366&&$roadCalendar['segments'][0]['name']==='Road Access','Official road access appears in its own year-round calendar');
+$campCalendar=llama_operating_calendar_year([$access,$camping],[],null,2032,'2032-01-01');
+check($campCalendar['scheduled_days']===92,'Camping calendar remains independent');
+if (isset($db)) {
+    $db->beginTransaction();
+    $first=llama_mvum_save_season($db,3,1,$mvum['season']);
+    check($first['id']>0&&$first['status']==='added','Official season persisted alongside existing camping schedule');
+    $savedSeasons=llama_seasons_for_place($db,3);
+    $savedAccess=llama_season_road_access_schedule($savedSeasons);
+    check(count($savedAccess)===1&&$savedAccess[0]['start_mmdd']==='01-01'&&$savedAccess[0]['end_mmdd']==='12-31'&&llama_season_calendar_repeats($savedAccess[0]),'Calendar reads saved annual dates');
+    $again=llama_mvum_save_season($db,3,1,$mvum['season']);
+    check($again['id']===0&&$again['status']==='already_imported'&&count(llama_season_road_access_schedule(llama_seasons_for_place($db,3)))===1,'Second import does not duplicate dates');
+    $db->rollBack();
+    $db->beginTransaction();
+    $placeholder=llama_season_save($db,3,1,['name'=>'Road Access','notes'=>'Keep my notes']);
+    $filled=llama_mvum_save_season($db,3,1,$mvum['season']);
+    check($filled['id']===$placeholder&&count(llama_season_road_access_schedule(llama_seasons_for_place($db,3)))===1,'Fill existing placeholder in place');
+    $db->rollBack();
+}
 check($mvum['season']['start_mmdd']==='01-01'&&$mvum['season']['end_mmdd']==='12-31'&&$mvum['season']['is_recurring']===1,'Year-round MVUM dates repeat every year');
 check(llama_season_applies_on($mvum['season'],'2032-02-29'),'Annual road access includes leap day');
 check(!llama_road_season_open($mvum['season'],false),'Vehicle access alone must not mark unverified camping green');
@@ -283,6 +310,7 @@ check(llama_mvum_plan($elbertSections,$mvumResponse($conflicting))['season']===n
 $seasonal=$mvumRow;
 foreach(llama_mvum_vehicle_classes() as $key=>$label) $seasonal[$key.'_datesopen']='05/15-10/31';
 $period=llama_mvum_plan($elbertSections,$mvumResponse($seasonal))['season'];
+check(llama_road_access_closed_on([$camping,$period],[],'2030-12-01')&&!llama_road_access_closed_on([$camping,$period],[],'2030-06-01'),'Official road access constrains road closures independently of camping dates');
 check(llama_season_applies_on($period,'2030-06-01')&&!llama_season_applies_on($period,'2030-12-01'),'Recurring seasonal access follows dates');
 check(llama_mvum_plan($elbertSections,$mvumResponse(array_replace($mvumRow,['bmp'=>.5])))===[],'Partial mileage is not generalized to a full route');
 check(llama_mvum_plan($elbertSections,$mvumResponse(array_replace($mvumRow,['rte_cn'=>'another'])))===[],'Wrong route identity rejected');
