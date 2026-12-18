@@ -12,12 +12,12 @@
     let draft=null,dirty=false,active=Number.isInteger(initial.selected_section)&&initial.selected_section>=0&&initial.selected_section<sections.length?initial.selected_section:-1,searching=false,splitIndex=-1;
     const roadUI=window.LlamaDispersedRoads;
     if(!roadUI)return;
-    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.current_season_id||0;
+    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.current_season_id||0,placeOpen=Boolean(initial.place_open);
     const placeSeasons=initial.seasons||[],questions=initial.questions||[];
     const $=s=>root.querySelector(s);
     const status=$('[data-road-status]');
     const labels={unknown:'Camping not verified',scouted:'Reported open camping',excluded:'Not a camping section'};
-     const displayStatus=s=>roadUI.status(s,today,placeClosed,seasonId);
+     const displayStatus=s=>roadUI.status(s,today,placeClosed,seasonId,placeOpen);
     const map=L.map('road-editor-map').setView([Number(root.dataset.latitude),Number(root.dataset.longitude)],14);
     const street=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(map);
     const satellite=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,attribution:'Tiles &copy; Esri and contributors'});
@@ -69,7 +69,7 @@
             const coords=latlngs(s.geometry.coordinates);
             const shown=displayStatus(s);
             const line=roadUI.addCorridor(L,map,lines,coords,shown,i===active);
-            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed,seasonId);line.bindTooltip(tooltip);
+            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed,seasonId,placeOpen);line.bindTooltip(tooltip);
             line.on('click',event=>{
                 if(draft!==null)return;
                 if(splitIndex!==-1){

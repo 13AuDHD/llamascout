@@ -54,7 +54,7 @@ function llama_place_report_add_summary_fields(
         'vehicle_capacity' =>
             'Estimate how many normal vehicles can fit without blocking the road, entrance, turnaround, or neighboring sites. Do not count sketchy edge parking just because a vehicle could technically squeeze there.',
         'campsite_count' =>
-            'Enter the total number of campsites or camping spaces at the campground or developed camping property. Choose ? when you could not determine the count.',
+            'Calculated automatically from the active Sites attached to this Place.',
         'site_number' =>
             'If this Scout report describes a specific numbered or named campsite, enter its site identifier here. Leave this blank for a campground-level report or an unnumbered site.',
         'site_hookups_available' =>

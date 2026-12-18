@@ -34,16 +34,16 @@
         if(effective==='unverified')return 'Land unverified';
         return effective==='blm'?'BLM':'USFS';
     }
-    function status(s,today,placeClosed=false,seasonId=0){
+    function status(s,today,placeClosed=false,seasonId=0,placeOpen=false){
         if(placeClosed||closureActive(s.closure,today)||seasonClosed(s,seasonId))return 'closed';
-        return s.status==='scouted'&&['usfs','blm'].includes(effectiveLand(s))?'scouted':'unknown';
+        return s.status!=='excluded'&&(s.status==='scouted'||placeOpen)&&['usfs','blm'].includes(effectiveLand(s))?'scouted':'unknown';
     }
-    function label(s,today,placeClosed=false,seasonId=0){
-        const shown=status(s,today,placeClosed,seasonId);
+    function label(s,today,placeClosed=false,seasonId=0,placeOpen=false){
+        const shown=status(s,today,placeClosed,seasonId,placeOpen);
         if(placeClosed)return 'Place closed';
         if(closureActive(s.closure,today))return 'Closed'+(s.closure?.reason?': '+s.closure.reason:'');
         if(seasonClosed(s,seasonId))return 'Closed during current Place season';
-        if(shown==='scouted')return 'Reported open camping · '+landLabel(s)+'; check current rules';
+        if(shown==='scouted')return (s.status==='scouted'?'Reported open camping':'Open Place season')+' · '+landLabel(s)+'; check current rules';
         if(effectiveLand(s)==='private_unknown')return 'Private or unsuitable land; do not camp here';
         if(s.status==='excluded')return 'Not a camping section';
         return 'Camping unverified; avoid camping here';
@@ -56,13 +56,13 @@
         const drive={two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'};
         return [clearance[s.clearance],drive[s.drive]].filter(Boolean);
     }
-    function description(s,index,today,placeClosed=false,seasonId=0){
-        return [name(s,index),label(s,today,placeClosed,seasonId),...access(s)].join(' · ');
+    function description(s,index,today,placeClosed=false,seasonId=0,placeOpen=false){
+        return [name(s,index),label(s,today,placeClosed,seasonId,placeOpen),...access(s)].join(' · ');
     }
     /** Shared compact map card content. Keep closure and access semantics
      * separate; all locally entered text is assigned as textContent. */
-    function popupCard(doc,s,index,today,placeClosed=false,seasonId=0,editLink=null){
-        const shown=status(s,today,placeClosed,seasonId);
+    function popupCard(doc,s,index,today,placeClosed=false,seasonId=0,editLink=null,placeOpen=false){
+        const shown=status(s,today,placeClosed,seasonId,placeOpen);
         const card=doc.createElement('div');card.className='road-map-popup-card';
         const add=(parent,tag,cls,value)=>{
             const node=doc.createElement(tag);node.className=cls;
@@ -71,9 +71,9 @@
         };
         add(card,'div','road-map-popup-eyebrow','Dispersed camping road');
         add(card,'strong','road-map-popup-title',name(s,index));
-        add(card,'span','road-map-popup-status is-'+shown,({scouted:'Reported open camping',closed:'Closed',unknown:'Avoid camping'})[shown]);
+        add(card,'span','road-map-popup-status is-'+shown,({scouted:s.status==='scouted'?'Reported open camping':'Open Place season',closed:'Closed',unknown:'Avoid camping'})[shown]);
         if(shown!=='scouted'){
-            const detail=label(s,today,placeClosed,seasonId);
+            const detail=label(s,today,placeClosed,seasonId,placeOpen);
             if(detail!=='Closed')add(card,'div','road-map-popup-detail',detail);
         }
         const facts=add(card,'dl','road-map-popup-facts');

@@ -21,30 +21,14 @@
         <h3><?= moderation_e($roadReview['name']) ?></h3>
         <p><?= count($roadReview['sections']) ?> road sections · <?= count($roadReview['sites']) ?> camping point candidates within 150 m</p>
         <?php if ($roadReview['site_error']!==''): ?><p role="alert"><?= moderation_e($roadReview['site_error']) ?> You may review and import the road alone.</p><?php endif; ?>
-        <?php
-        [$south,$west,$north,$east]=$roadReview['bounds'];
-        $cos=max(.1,cos(deg2rad($roadReview['latitude'])));
-        $scale=min(760/max(.000001,($east-$west)*$cos),360/max(.000001,$north-$south));
-        $project=static fn($x,$y)=>[round(20+($x-$west)*$cos*$scale,1),round(20+($north-$y)*$scale,1)];
-        ?>
-        <svg viewBox="0 0 800 400" role="img" aria-label="USFS road geometry and numbered OSM camping candidates" style="width:100%;max-height:400px;background:#202522;border-radius:8px">
-            <?php foreach ($roadReview['sections'] as $section):
-                $coords=$section['geometry']['coordinates'];
-                $stride=max(1,(int)ceil(count($coords)/1000));$draw=[];
-                foreach ($coords as $i=>$p) if ($i%$stride===0 || $i===count($coords)-1) $draw[]=implode(',',$project($p[0],$p[1]));
-            ?>
-                <polyline points="<?= moderation_e(implode(' ',$draw)) ?>" fill="none" stroke="#b5b5b5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-            <?php endforeach; ?>
-            <?php $number=0;foreach ($roadReview['sites'] as $site): ++$number;[$x,$y]=$project($site['longitude'],$site['latitude']); ?>
-                <circle cx="<?= $x ?>" cy="<?= $y ?>" r="7" fill="#db932c" stroke="#161616" stroke-width="1"/>
-                <text x="<?= $x+9 ?>" y="<?= $y-7 ?>" fill="white" font-size="12"><?= $number ?></text>
-            <?php endforeach; ?>
-        </svg>
-        <p><small>Grey: official road; orange: mapped camping point candidates. Preview only, not an authorization or a basemap. © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</small></p>
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+        <div id="road-import-map" style="height:clamp(300px,48vh,560px);width:100%;border-radius:8px" aria-label="Road and campsite review map"></div>
+        <p><small>Orange: camping candidates. Grey: USFS road. Review points before importing; imagery does not establish camping permission.</small></p>
+        <script type="application/json" id="road-import-map-data"><?= json_encode(['sections'=>$roadReview['sections'],'sites'=>$roadReview['sites'],'manual'=>json_decode((string)($_POST['road_manual_sites']??'[]'),true)],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
         <?php if ($roadReview['conflicts']['linked']): $linkedRoad=$roadReview['conflicts']['linked']; ?>
             <p>This route already belongs to <a href="/place.php?id=<?= (int)$linkedRoad['id'] ?>"><?= moderation_e($linkedRoad['name']) ?></a>. No duplicate Place will be created.</p>
         <?php else: ?>
-            <form method="post" action="/universal-import.php" class="admin-form">
+            <form method="post" action="/universal-import.php" class="admin-form" id="road-import-review">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="road_token" value="<?= moderation_e($roadReview['token']) ?>">
                 <?php if ($roadReview['conflicts']['near']): ?>
@@ -52,11 +36,15 @@
                     <ul><?php foreach ($roadReview['conflicts']['near'] as $near): ?><li><a href="/place.php?id=<?= (int)$near['id'] ?>"><?= moderation_e($near['name']) ?></a> (<?= moderation_e($near['status']) ?>)</li><?php endforeach; ?></ul>
                     <label><input type="checkbox" name="road_distinct" value="1" required> This is a distinct Place.</label>
                 <?php endif; ?>
+                <input type="hidden" name="road_manual_sites" value="[]" id="road-manual-sites">
+                <div class="admin-user-form-actions"><button type="button" class="admin-button" id="road-add-site" disabled>Add Site on map</button><button type="button" class="admin-button" id="road-undo-site" disabled>Remove last added Site</button></div>
+                <p id="road-map-status" role="status" aria-live="polite"></p>
+                <ul id="road-manual-list"></ul>
                 <?php if ($roadReview['sites']): ?>
-                    <p>Choose only points that represent individual dispersed campsites. Developed campground markers and unverified points should remain unchecked. Generated OSM identifiers are not official site numbers.</p>
+                    <p>Choose only points that represent individual dispersed campsites. Developed campground markers and unverified points should remain unchecked. Numbered labels are Llama Scout identifiers, not official site numbers.</p>
                     <?php $number=0; foreach ($roadReview['sites'] as $key=>$site): ?>
                         <div class="admin-user-form-actions">
-                            <label><input type="checkbox" name="road_sites[]" value="<?= moderation_e($key) ?>"> <?= ++$number ?>. <?= moderation_e($site['name']?:$site['code']) ?> · <?= moderation_e($site['kind']) ?> · <?= $site['distance'] ?> m from road</label>
+                            <label><input type="checkbox" name="road_sites[]" value="<?= moderation_e($key) ?>" <?= in_array($key,(array)($_POST['road_sites']??[]),true)?'checked':'' ?>> <?= moderation_e($site['code']) ?><?= $site['name']!==''?' · '.moderation_e($site['name']):'' ?> · <?= moderation_e($site['kind']) ?> · <?= $site['distance'] ?> m from road</label>
                             <a href="<?= moderation_e($site['url']) ?>" target="_blank" rel="noopener">View OSM point</a>
                         </div>
                     <?php endforeach; ?>
@@ -65,5 +53,7 @@
                 <button class="admin-button" name="action" value="road_publish">Import reviewed road and Sites</button>
             </form>
         <?php endif; ?>
+        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+        <script src="<?= moderation_e(rtrim($siteUrl??'https://llamascout.com','/').'/js/road-import-review.js') ?>"></script>
     <?php endif; ?>
 </section>

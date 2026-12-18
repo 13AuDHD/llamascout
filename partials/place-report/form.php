@@ -723,6 +723,17 @@ $renderField =
         }
 
 
+        if ($key==='campsite_count' && $placeReportMode==='moderator') {
+            ?>
+            <label class="contribution-field" data-report-field="campsite_count">
+                <span class="place-report-field-label"><span>Number of Sites</span></span>
+                <input type="number" value="<?= $e($current) ?>" readonly aria-label="Number of attached Sites">
+                <small>Automatically counted from active Sites.</small>
+            </label>
+            <?php
+            return;
+        }
+
         $class =
             'contribution-field'
             . (

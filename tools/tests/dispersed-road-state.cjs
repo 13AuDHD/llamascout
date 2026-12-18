@@ -20,6 +20,10 @@ assert.equal(road.status({...closed,land:'private_unknown'},date),'closed');
 assert.equal(road.status(s,date,true),'closed');
 assert.equal(road.status({...s,closure:{status:'permanent'}},date),'closed');
 assert.equal(road.status({...s,status:'unknown'},date),'unknown');
+assert.equal(road.status({...s,status:'unknown'},date,false,42,true),'scouted');
+assert.equal(road.status({...s,status:'excluded'},date,false,42,true),'unknown');
+assert.equal(road.status({...s,status:'unknown',land:'private_unknown'},date,false,42,true),'unknown');
+assert.equal(road.status({...s,status:'unknown'},date,true,42,true),'closed');
 console.log('Road split and three-color closure semantics passed');
 
 const annual={...s,closure:{status:'seasonal',repeat_annually:true,start_mmdd:'11-01',reopen_mmdd:'05-15'}};
