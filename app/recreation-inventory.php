@@ -29,13 +29,31 @@ function llama_rec_rates(string $facility, array $sites, array $seasons): array
             if (!$key || !$start || !$end || $end < $start) continue;
             $rate = $season['rate_map'][$key] ?? [];
             $price = $rate['per_night'] ?? null;
-            // Only publish a flat base amount. Zero is a value. Never infer from similar sites.
+            // Match the exact Site template, not the category's lowest price.
+            if (!is_numeric($season['price_map'][$key] ?? null) || $price != $season['price_map'][$key]) continue;
+            $future=$rate['future_fees']??null;
+            if (!empty($future)) {
+                $effective=llama_rec_day($future['effective_date']??'');
+                if (!$effective || ($effective>$start && $effective<=$end)) continue;
+                // A fee effective before this season governs its entire window.
+                // Never apply a new fee early or flatten a mid-season change.
+                if ($effective<=$start) {
+                    if (!empty($future['future_fees'])) continue;
+                    $rate=$future;
+                }
+            }
+            $price=$rate['per_night']??null;
             if (($rate['template_id'] ?? null) !== $key || ($rate['site_type'] ?? '') !== $site['campsite_type']
                 || (!is_int($price) && !is_float($price)) || $price < 0 || !is_finite($price)
-                || !is_numeric($season['price_map'][$key] ?? null) || $price != $season['price_map'][$key]
-                || !empty($rate['per_person']) || !empty($rate['group_fees']) || !empty($rate['increment_fees'])
-                || !empty($rate['future_fees']) || !empty($rate['weekend']) || !empty($rate['holiday'])) continue;
-            $out[$id]['rates'][] = [$start, $end, (int)round($price * 100)];
+                || !empty($rate['per_person']) || !empty($rate['group_fees']) || !empty($rate['increment_fees'])) continue;
+            $quote=[$start,$end,(int)round($price*100)];
+            foreach (['weekend','holiday'] as $field) {
+                $extra=$rate[$field]??0;
+                if ((!is_int($extra)&&!is_float($extra)) || !is_finite($extra) || $extra<0) continue 2;
+                // Provider fees are additions; canonical pricing expects totals.
+                $quote[]=$extra>0?(int)round(($price+$extra)*100):null;
+            }
+            $out[$id]['rates'][]=$quote[3]===null && $quote[4]===null ? array_slice($quote,0,3) : $quote;
         }
     }
     if (!$out) throw new UnexpectedValueException('No usable campsite records');

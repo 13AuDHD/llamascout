@@ -493,11 +493,35 @@ function llama_research_screenshot_reconcile_rates(array $rows): array
         if (isset($seen[$key])) {$held[$i]=$seen[$key];continue;}
         $seen[$key]=$i;$provider[$i]=$row;
     }
+    // The fallback table capture repeats detailed evidence from the same
+    // image. Prefer the dated, fully qualified row to a base-only transcription.
+    // Never discard a different amount or evidence from a different image.
+    foreach ($provider as $i=>$row) {
+        if (!str_starts_with($row['notes']??'','Transcribed nightly table;')
+            || ($row['weekday_total']??null)===null || isset($row['weekend_total']) || isset($row['holiday_total'])
+            || !empty($row['effective_from']) || !empty($row['effective_through'])) continue;
+        foreach ($provider as $j=>$other) {
+            if ($i===$j || isset($held[$j]) || str_starts_with($other['notes']??'','Transcribed nightly table;')
+                || !isset($row['source_index'],$other['source_index']) || $row['source_index']!==$other['source_index']
+                || empty($other['start']) || empty($other['end'])
+                || llama_research_screenshot_category($row['target'])!==llama_research_screenshot_category($other['target'])
+                || llama_research_screenshot_rate_unit($row)!==llama_research_screenshot_rate_unit($other)
+                || ($row['capacity']??'unspecified')!==($other['capacity']??'unspecified')
+                || $row['weekday_total']!==($other['weekday_total']??null)) continue;
+            $baseOnly=$row;
+            $baseOnly['weekend_total']=$other['weekend_total']??null;
+            $baseOnly['holiday_total']=$other['holiday_total']??null;
+            if (llama_research_screenshot_same_quote($baseOnly,$other)) {
+                $held[$i]=$j;
+                break;
+            }
+        }
+    }
     // Repeated undated quotes (e.g. an independently transcribed RV price)
     // must not count as another capacity-specific alternative to the sole
     // dated, identical quote.
     foreach ($provider as $i=>$row) {
-        if (!empty($row['start'])||!empty($row['end'])) continue;
+        if (isset($held[$i])||!empty($row['start'])||!empty($row['end'])) continue;
         $candidates=[];
         foreach ($provider as $j=>$other) {
             if ($i===$j||empty($other['start'])||empty($other['end'])) continue;

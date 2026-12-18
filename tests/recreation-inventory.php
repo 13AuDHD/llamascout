@@ -20,6 +20,21 @@ rec_expect(count($rates)===3 && $rates[11]['rates']===[['2027-04-01','2027-04-30
 rec_expect($rates[12]['rates'][0][2]===2000 && !$rates[13]['rates']);
 $season['rate_map']['south']['per_person']=10;
 rec_expect(!llama_rec_rates('1',$sites,[$season])[12]['rates']);
+// Allen Springs style: two templates, a $2 holiday increment and a
+// future fee that becomes effective between the two published periods.
+unset($season['rate_map']['south']['per_person']);
+$season['rate_map']['south']['holiday']=2;
+$season['rate_map']['south']['weekend']=3;
+$future=$season['rate_map']['south'];
+$future['per_night']=24;
+$future['effective_date']='2027-05-01T00:00:00Z';
+$season['rate_map']['south']['future_fees']=$future;
+$may=array_replace($season,['season_start'=>'2027-05-01T00:00:00Z','season_end'=>'2027-05-31T00:00:00Z']);
+$rates=llama_rec_rates('1',$sites,[$season,$may]);
+rec_expect($rates[12]['rates']===[['2027-04-01','2027-04-30',2000,2300,2200],['2027-05-01','2027-05-31',2400,2700,2600]]);
+rec_expect($rates[11]['rates'][0]===['2027-04-01','2027-04-30',0]);
+$may['rate_map']['south']['future_fees']['effective_date']='2027-05-15T00:00:00Z';
+rec_expect(!llama_rec_rates('1',$sites,[$may])[12]['rates']);
 $a='2027-04-01T00:00:00Z';
 $b='2027-04-02T00:00:00Z';
 $calendar = llama_rec_month('2027-04',[11=>['campsite_id'=>'11','availabilities'=>[$a=>'Available',$b=>'Not Reservable'],

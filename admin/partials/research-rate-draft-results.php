@@ -70,8 +70,18 @@ $shortStatus=static function(?array $m):array {
 <section class="research-rate-workspace" id="screenshot-rate-review">
     <header class="research-rate-heading">
         <h2>Rates &amp; calendar <span class="research-count"><?= $rateCount ?></span></h2>
+        <?php if (count($context['ridb_ids']??[])===1): ?>
+            <form method="post" action="<?= moderation_e($rateReviewAction) ?>">
+                <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="research_action" value="refresh_provider_rates">
+                <input type="hidden" name="facility" value="<?= moderation_e((string)array_values($context['ridb_ids'])[0]) ?>">
+                <button class="admin-button is-muted" type="submit">Sync Recreation.gov rates · Free</button>
+            </form>
+        <?php endif; ?>
         <a class="admin-button is-muted" href="<?= moderation_e($rateReviewAction.'#screenshot-rate-review') ?>">Refresh matches · Free</a>
     </header>
+        <?php if (!empty($rateFeedback['error'])): ?><div class="admin-notice is-error" role="alert"><strong>No rates saved.</strong> <?= moderation_e((string)$rateFeedback['error']) ?></div><?php endif; ?>
+        <?php if (!empty($rateFeedback['notice'])): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e((string)$rateFeedback['notice']) ?></div><?php endif; ?>
     <?php if ($matchError!==''): ?><p class="admin-notice is-error" role="alert"><?= moderation_e($matchError) ?></p><?php endif; ?>
     <?php if ($matchPlan!==null): ?>
         <div class="research-rate-stats">
@@ -165,8 +175,7 @@ $shortStatus=static function(?array $m):array {
             <?php if ($suggestedCount): ?><span class="research-warn"><?= $suggestedCount ?> suggested Sites</span><?php endif; ?>
             <?php if ($unsuggested): ?><details class="research-unmatched"><summary title="Sites without a definite or suggested rate match"><?= count($unsuggested) ?> unmatched Sites</summary><p><?= moderation_e($siteNames($unsuggested)) ?></p></details><?php endif; ?>
         </header>
-        <?php if (!empty($rateFeedback['error'])): ?><div class="admin-notice is-error" role="alert"><strong>No rates saved.</strong> <?= moderation_e((string)$rateFeedback['error']) ?></div><?php endif; ?>
-        <?php if (!empty($rateFeedback['notice'])): ?><div class="admin-user-notice is-success" role="status"><?= moderation_e((string)$rateFeedback['notice']) ?></div><?php endif; ?>
+
         <?php if ($suggestedCount): ?><p class="research-secondary">Suggested prices and Site groups are selected. Uncheck any you don't approve; confirm and save below.</p><?php endif; ?>
         <?php if (!$rateRows): ?><p class="research-secondary">Rates: N/A</p><?php endif; ?>
         <?php if ($matchPlan!==null): ?>

@@ -51,14 +51,14 @@ function llama_research_unified_table_rows(string $text,int $index): array
     $rows=[];$season='';$start='';$end='';$dateKind='unspecified';
     foreach (preg_split('/\R/u',$text)?:[] as $line) {
         $line=trim($line);
-        if (preg_match('/^([A-Za-z][A-Za-z0-9 \p{Pd}]{0,60} Season)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(\d{4}-\d{2}-\d{2})$/iuD',$line,$m)) {
+        if (preg_match('/^([A-Za-z][A-Za-z0-9 ,\p{Pd}]{0,60} Season)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(\d{4}-\d{2}-\d{2})$/iuD',$line,$m)) {
             $season=$m[1];$start=$m[2];$end=$m[3];$dateKind='dated';continue;
         }
-        if (preg_match('/^([A-Za-z][A-Za-z0-9 \p{Pd}]{0,60} Season)\s*\|\s*(\d{2}-\d{2})\s*\|\s*(\d{2}-\d{2})\s*\|\s*annual$/iuD',$line,$m)) {
+        if (preg_match('/^([A-Za-z][A-Za-z0-9 ,\p{Pd}]{0,60} Season)\s*\|\s*(\d{2}-\d{2})\s*\|\s*(\d{2}-\d{2})\s*\|\s*annual$/iuD',$line,$m)) {
             $season=$m[1];$start=$m[2];$end=$m[3];$dateKind='annual';continue;
         }
         if (preg_match('/^(?:Mobile Coverage|Booking Windows|Season\b)/i',$line)
-            ||preg_match('/^[A-Za-z][A-Za-z0-9 \p{Pd}]{0,60} Season\s*\|/iu',$line)) {
+            ||preg_match('/^[A-Za-z][A-Za-z0-9 ,\p{Pd}]{0,60} Season\s*\|/iu',$line)) {
             $season='';$start='';$end='';$dateKind='unspecified';
         }
         if (!preg_match('/^((?:(?:single|double) )?(?:standard|tent only|rv|walk to|group(?: standard)?|equestrian)(?: (?:electric|nonelectric))?)\s*\|\s*\$([0-9]{1,6}(?:\.[0-9]{1,2})?)$/iD',$line,$m)) continue;

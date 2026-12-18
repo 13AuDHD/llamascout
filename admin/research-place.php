@@ -103,6 +103,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         }
     }
 
+} elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['research_action']??'')==='refresh_provider_rates') {
+    $runId=is_string($_GET['run']??null)?$_GET['run']:'';
+    $facility=is_string($_POST['facility']??null)?$_POST['facility']:'';
+    $feedback=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'expires'=>time()+900];
+    try {
+        if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
+            || !in_array($facility,$context['ridb_ids']??[],true)
+            || !llama_research_run_get($db,$placeId,$runId)) throw new InvalidArgumentException('Reload the review and verify the linked campground.');
+        require_once dirname(__DIR__).'/app/recreation-refresh.php';
+        if (!llama_rec_enqueue($db,$facility,(int)$adminUser['id'])) throw new InvalidArgumentException('No uniquely linked campground with imported Sites.');
+        $receipt=null;
+        llama_rec_refresh($db,1,$facility,$receipt,'llama_rec_fetch',true);
+        $feedback['notice']=$receipt===null
+            ? 'Recreation.gov sync queued; maintenance will retry. Reload matches later. No AI credits used.'
+            : sprintf('Recreation.gov: %d Sites matched, %d seasons and %d Site-season prices added. %d periods or groups held. No AI credits used.',
+                $receipt['matched'],$receipt['seasons'],$receipt['prices'],$receipt['held']);
+    } catch (Throwable $e) {
+        llama_log_caught_exception($e,'research.provider_rates');
+        $feedback['error']=$e instanceof InvalidArgumentException?$e->getMessage():'Recreation.gov sync could not finish. Existing data is preserved.';
+    }
+    $_SESSION['research_rate_feedback']=$feedback;
+    header('Location: /research-place.php?id='.$placeId.'&run='.rawurlencode($runId).'#screenshot-rate-review',true,303);exit;
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && (in_array($_POST['action']??'', ['apply_screenshot_setup','apply_screenshot_rates'],true)||($_GET['review']??'')==='site-rates')) {
     $runId=is_string($_GET['run']??null)?$_GET['run']:'';
     $isRateReview=($_GET['review']??'')==='site-rates'||($_POST['action']??'')==='apply_screenshot_rates';

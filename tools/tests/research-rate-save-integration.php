@@ -122,6 +122,8 @@ foreach (['a'=>0,'b'=>22.5] as $key=>$price) {
     $roster[]=['facility_id'=>'123','campsite_id'=>$key==='a'?'4001':'4002','type_of_use'=>'Overnight',
         'is_deactivated'=>false,'campsite_type'=>'STANDARD','fee_templates'=>['Peak'=>$key]];
 }
+$period['rate_map']['b']['holiday']=2;
+$period['rate_map']['b']['weekend']=3;
 $fetch=static function(string $path) use (&$period,$roster,$stamp): array {
     return match($path) {
         'campgrounds/123'=>['campground'=>['facility_id'=>123,'facility_time_zone'=>'UTC']],
@@ -140,9 +142,12 @@ $calendar=llama_seasons_for_place($db,24);
 $assert(count($calendar)===1 && $calendar[0]['name']==='Peak Season' && !$calendar[0]['is_recurring'],'Dated season readback');
 $doc=llama_pricing_document($db,['id'=>24]);
 foreach ([501=>0.0,502=>22.5,503=>null] as $id=>$expected) {
-    $quote=llama_pricing_for_site($doc+['_season_id'=>(int)$calendar[0]['id']],['id'=>$id],gmdate('Y-m-d'));
+    $weekday=(new DateTimeImmutable(gmdate('Y-m-01'),new DateTimeZone('UTC')))->modify('next Monday')->format('Y-m-d');
+    $quote=llama_pricing_for_site($doc+['_season_id'=>(int)$calendar[0]['id']],['id'=>$id],$weekday);
     $assert(($quote['amount']??null)===$expected,'Public seasonal price for '.$id.' '.json_encode($quote));
 }
+$paid=array_values(array_filter($doc['rows'],static fn($row)=>in_array(502,$row['match']['site_ids']??[],true)))[0];
+$assert($paid['seasons'][0]['holiday_price']===24.5 && $paid['seasons'][0]['weekend_price']===25.5,'Holiday and weekend surcharge totals persist');
 $catalog=llama_rec_catalog($db,24,[501],time(),'',$linked);
 $assert($linked && array_keys($catalog)===[501] && $catalog[501]['calendar'][gmdate('Y-m-01')]==='Reserved','Visible inventory only');
 $period['price_map']['b']=$period['rate_map']['b']['per_night']=49;
