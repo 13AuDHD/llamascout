@@ -112,6 +112,7 @@ function admin_place_shared_report_data(
         array_keys(llama_place_report_official_contact_baselines([])),
         true
     );
+    $contactFields['campsite_count']=true;
     $current = llama_place_report_current_place_answers($db, $placeId);
     $unknown = array_fill_keys(llama_place_report_unknown_fields($data), true);
     foreach ($contactFields as $key => $_) {
@@ -170,6 +171,7 @@ function admin_place_save_shared_report(PDO $db, int $actorUserId, int $placeId,
         $placeLevelInput = admin_place_without_campsite_fields(llama_place_report_expand_presence($input));
         $allowed = llama_place_report_fields_for_scope('place');
         $placeLevelInput = array_intersect_key($placeLevelInput, $allowed);
+        unset($placeLevelInput['campsite_count']); // Calculated from attached Sites.
         // Do not silently promote displayed RIDB facts into user-authored
         // answers when Admin saves an unrelated field. A changed value is
         // handled by the ordinary canonical current-answer publisher.
