@@ -1,0 +1,148 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/place-road-import.php';
+require_once __DIR__.'/osm-place-boundary.php';
+require_once __DIR__.'/place-road-land.php';
+require_once __DIR__.'/universal-import-place.php';
+require_once __DIR__.'/site-inventory-import.php';
+
+// One official USFS route, with nearby mapped OSM points for human review.
+function llama_road_discovery_sites(array $sections,?array $response): array {
+    if (!llama_osm_boundary_response_usable($response) || count($response['elements'])>250)
+        throw new RuntimeException('OSM campsite lookup failed or exceeded its limit. Try a shorter road.');
+    $sites=[];
+    foreach ($response['elements'] as $node) {
+        $tags=$node['tags']??[];
+        $id=(string)($node['id']??'');
+        if (($node['type']??'')!=='node' || !preg_match('/^[1-9][0-9]{0,18}$/D',$id)
+            || !in_array($tags['tourism']??'',['camp_pitch','camp_site'],true)
+            || in_array($tags['access']??'',['no','private'],true)) continue;
+        $point=llama_road_import_point($node['lat']??null,$node['lon']??null);
+        if ($point===null) continue;
+        $distance=INF;
+        foreach ($sections as $s) $distance=min($distance,llama_road_import_distance($point,$s['geometry']['coordinates']));
+        if ($distance>150) continue;
+        $sites['node-'.$id]=['id'=>$id,'code'=>'OSM '.$id,'name'=>mb_substr(trim((string)($tags['name']??$tags['ref']??'')),0,100),
+            'kind'=>$tags['tourism'],'latitude'=>$point[1],'longitude'=>$point[0],'distance'=>(int)round($distance),
+            'url'=>'https://www.openstreetmap.org/node/'.$id];
+    }
+    uasort($sites,static fn($a,$b)=>$a['distance']<=>$b['distance'] ?: strcmp($a['id'],$b['id']));
+    if (count($sites)>100) throw new RuntimeException('More than 100 nearby camping points. Review a smaller road manually.');
+    return $sites;
+}
+function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?callable $roadQuery=null,?callable $osmQuery=null): array {
+    $road=trim($road);$name=trim($name);
+    $point=llama_road_import_point($lat,$lon);
+    if ($road==='' || mb_strlen($road)>100 || !$point || mb_strlen($name)>200)
+        throw new InvalidArgumentException('Enter a road name or FR number and nearby latitude/longitude.');
+    $search=llama_road_import_hint($road)!==null?$road:$road.' Dispersed Camping';
+    if ($name==='') $name=$search;
+    $place=['name'=>$search,'latitude'=>$point[1],'longitude'=>$point[0]];
+    $match=llama_road_import_plan($place,[],$roadQuery??'llama_road_import_query');
+    if ($match['state']!=='road_matched') throw new RuntimeException(match($match['state']){
+        'road_ambiguous'=>'Multiple roads match. Enter the official FR number and a more precise nearby point.',
+        'road_unavailable'=>'USFS road lookup unavailable. Try again later.',
+        default=>'No unique USFS road within 1 km of this point. Check the official road number and coordinates.'});
+    $sections=$match['sections'];$points=[];
+    foreach ($sections as $s) foreach ($s['geometry']['coordinates'] as $p) $points[]=$p;
+    $xs=array_column($points,0);$ys=array_column($points,1);
+    $padX=.002/max(.1,cos(deg2rad($point[1])));$box=[min($ys)-.002,min($xs)-$padX,max($ys)+.002,max($xs)+$padX];
+    if ($box[1]<-180 || $box[3]>180 || $box[2]-$box[0]>.5 || $box[3]-$box[1]>.5) throw new RuntimeException('Road extent is too large for campsite discovery.');
+    $bbox=implode(',',array_map(static fn($n)=>number_format($n,7,'.',''),$box));
+    $query='[out:json][timeout:10];node["tourism"~"^(camp_pitch|camp_site)$"]('.$bbox.');out body 251;';
+    $diagnostics=[];
+    $response=$osmQuery?$osmQuery($query):llama_osm_boundary_lookup($place,null,$diagnostics,$query);
+    $siteError='';
+    try {$sites=llama_road_discovery_sites($sections,$response);}
+    catch (RuntimeException $e) {$sites=[];$siteError=$e->getMessage();}
+    // Use a real vertex nearest the supplied search point as the Place reference pin.
+    $nearest=null;$distance=INF;
+    foreach ($points as $p) {
+        $d=hypot(($p[0]-$point[0])*cos(deg2rad($point[1])),$p[1]-$point[1]);
+        if ($d<$distance) {$distance=$d;$nearest=$p;}
+    }
+    return ['name'=>$name,'route_key'=>$match['route_key'],'sections'=>$sections,'sites'=>$sites,'site_error'=>$siteError,
+        'latitude'=>$nearest[1],'longitude'=>$nearest[0],'bounds'=>$box];
+}
+function llama_road_discovery_source(array $plan): array {
+    $key=$plan['route_key'];
+    return ['record_id'=>hash('sha256','USFS road:'.$key),
+        'source_url'=>'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0'];
+}
+function llama_road_discovery_conflicts(PDO $db,array $plan): array {
+    $source=llama_road_discovery_source($plan);
+    $q=$db->prepare("SELECT p.id,p.name FROM place_external_sources s JOIN places p ON p.id=s.place_id
+        WHERE s.source_provider='universal' AND s.source_external_id=? LIMIT 1");
+    $q->execute([$source['record_id']]);$linked=$q->fetch(PDO::FETCH_ASSOC)?:null;
+    if (!$linked) {
+        $q=$db->prepare("SELECT p.id,p.name FROM place_dispersed_roads r JOIN places p ON p.id=r.place_id
+            WHERE JSON_CONTAINS(r.sections_json,JSON_OBJECT('route_key',?))=1 LIMIT 1");
+        $q->execute([$plan['route_key']]);$linked=$q->fetch(PDO::FETCH_ASSOC)?:null;
+    }
+    [$south,$west,$north,$east]=$plan['bounds'];
+    $q=$db->prepare("SELECT id,name,status FROM places WHERE name=? OR
+        (type='dispersed-camping' AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?) ORDER BY id LIMIT 51");
+    $q->execute([$plan['name'],$south,$north,$west,$east]);
+    $near=$q->fetchAll(PDO::FETCH_ASSOC);
+    if (count($near)>50) throw new RuntimeException('Too many nearby Places; reconcile manually.');
+    return ['linked'=>$linked,'near'=>$near];
+}
+function llama_road_discovery_selected(array $plan,array $keys): array {
+    if (count($keys)>100 || count(array_unique($keys,SORT_STRING))!==count($keys)) throw new InvalidArgumentException('Invalid Site selection.');
+    $out=[];
+    foreach ($keys as $key) {
+        if (!is_string($key)||!isset($plan['sites'][$key])) throw new InvalidArgumentException('Review the mapped Sites again.');
+        $out[]=$plan['sites'][$key];
+    }
+    return $out;
+}
+function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys,bool $confirmed,bool $distinct): array {
+    if (!$confirmed || $actor<1 || $db->inTransaction() || !llama_dispersed_road_ready($db))
+        throw new InvalidArgumentException('Confirm the road review and ensure the road migration is installed.');
+    $sites=llama_road_discovery_selected($plan,$keys);
+    // All new geometry remains unknown even when public land is mapped.
+    $sections=llama_road_land_apply($plan['sections']);
+    $lock=llama_nps_publication_lock($db,0);
+    try {
+        $db->beginTransaction();
+        $conflicts=llama_road_discovery_conflicts($db,$plan);
+        if ($conflicts['linked']) throw new InvalidArgumentException('This official route already belongs to Place #'.$conflicts['linked']['id'].'. Open its road editor instead.');
+        if (($plan['conflicts']??null)!==$conflicts) throw new InvalidArgumentException('Possible existing Places changed. Search again.');
+        if ($conflicts['near']&&!$distinct) throw new InvalidArgumentException('Review possible existing Places and confirm this road is distinct.');
+        $lat=$plan['latitude'];$lon=$plan['longitude'];
+        $id=llama_reviewed_external_place_insert($db,['name'=>$plan['name'],'placeType'=>'dispersed-camping',
+            'source'=>llama_road_discovery_source($plan),'fields'=>['places'=>['description'=>null,'latitude'=>$lat,'longitude'=>$lon,
+            'public_latitude'=>round($lat,1),'public_longitude'=>round($lon,1),'city'=>null,'state'=>null]]],$actor,'universal','USFS road');
+        llama_dispersed_road_write_locked($db,$id,$actor,$sections,hash('sha256','[]'));
+        llama_site_creation_lock($db,$id);
+        $added=0;$held=0;
+        if ($sites) {
+            $urls=array_column($sites,'url');
+            $check=$db->prepare('SELECT source_url FROM place_campsite_facts WHERE source_url IN ('.implode(',',array_fill(0,count($urls),'?')).')');
+            $check->execute($urls);$used=array_fill_keys($check->fetchAll(PDO::FETCH_COLUMN),true);
+            $new=[];
+            foreach ($sites as $site) {
+                if (isset($used[$site['url']])) {++$held;continue;}
+                $new[$site['code']]=$site;
+            }
+            if ($new) {
+                $inventory=llama_site_inventory_plan($db,$id,'','','https://www.openstreetmap.org/',implode("\n",array_keys($new)));
+                $result=llama_site_inventory_apply($db,$id,$actor,$inventory,'Universal Importer');
+                $update=$db->prepare('UPDATE place_campsites SET latitude=?,longitude=? WHERE id=? AND place_id=?');
+                $fact=$db->prepare('UPDATE place_campsite_facts SET source_url=? WHERE campsite_id=? AND source_provider=? AND source_external_id=?');
+                foreach ($result['added'] as $row) {
+                    $site=$new[$row['code']];
+                    $update->execute([$site['latitude'],$site['longitude'],$row['id'],$id]);
+                    $fact->execute([$site['url'],$row['id'],'Universal Importer',$row['source_external_id']]);
+                    ++$added;
+                }
+                $held+=count($result['held']);
+            }
+        }
+        admin_users_audit($db,$actor,null,'universal_import.road_created','Imported reviewed USFS route and selected OSM camping points.',
+            ['place_id'=>$id,'route_key'=>$plan['route_key'],'sites'=>$added,'held'=>$held]);
+        $db->commit();
+        return ['place_id'=>$id,'sites'=>$added,'held'=>$held];
+    } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
+    finally {$q=$db->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$lock]);}
+}
