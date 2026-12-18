@@ -16,10 +16,10 @@ $roadSeasons=['current_id'=>0,'place_open'=>false,'seasons'=>[]];
 try {$roadSeasons=llama_road_season_context($db,$placeId,$today);}
 catch(Throwable $seasonError){llama_log_caught_exception($seasonError,'place.road.seasons',['place_id'=>$placeId]);}
 $roadQuestions=llama_road_question_manifest();
-$placeClosed=false;
+$placeClosed=!empty($roadSeasons['place_closed']);
 try {
     require_once __DIR__.'/app/closure-map-status.php';
-    $placeClosed=!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
+    $placeClosed=$placeClosed||!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
 } catch (Throwable $e) {llama_log_caught_exception($e,'place.road.closure_context',['place_id'=>$placeId]);}
 $return='/place-map-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
 $action='/place-road-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
@@ -113,7 +113,7 @@ require __DIR__.'/partials/header.php';
         <button type="submit" name="action" value="import_road" data-auto-road-import>Import matching USFS road</button>
     </form>
     <?php endif; ?>
-    <?php if (isset($_GET['road_facts'])): ?><p role="status"><?= (int)$_GET['road_facts'] ?> missing road answers and <?= (int)($_GET['road_seasons']??0) ?> road access seasons imported. Existing answers and seasons were preserved. <?= match ($_GET['season_status']??'') {'existing_schedule'=>'Existing dated schedule retained.','manual_conflict'=>'Existing operating dates or closure answers conflict with the road dates.','source_uncertain'=>'No uniform official vehicle access dates were verified.',default=>''} ?></p><?php endif; ?>
+    <?php if (isset($_GET['road_facts'])): ?><p role="status"><?= (int)$_GET['road_facts'] ?> missing road answers and <?= (int)($_GET['road_seasons']??0) ?> road access seasons imported. Existing answers and seasons were preserved. <?= match ($_GET['season_status']??'') {'already_imported'=>'Official road access dates are already saved in Rates & Closures.','road_schedule_preserved'=>'Existing dated Road Access season retained.','archived_schedule'=>'Road Access was archived; restore it in Rates & Closures to use it.','added'=>'Annual road access dates saved in Rates & Closures.','source_uncertain'=>'No uniform official vehicle access dates were verified.',default=>''} ?></p><?php endif; ?>
     <?php if ($record['sections']): ?>
     <form method="post" action="<?= $e($action) ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">

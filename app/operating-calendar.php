@@ -43,6 +43,7 @@ function llama_operating_calendar_year(array $seasons, array $seasonFacts, ?arra
     if ($year < 1900 || $year > 2100) {
         throw new InvalidArgumentException('Calendar year is out of range.');
     }
+    $seasons = llama_season_operating_schedule($seasons);
     $start = new DateTimeImmutable(sprintf('%04d-01-01', $year));
     $end = $start->modify('+1 year');
     $days = (int) $start->diff($end)->days;

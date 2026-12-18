@@ -14,15 +14,20 @@ try {
     $calendarSeasons = llama_seasons_for_place($db, (int) $place['id']);
     $calendarClosure = llama_public_place_closure_record($db, (int) $place['id']);
     if (!$calendarSeasons && !$calendarClosure) return;
-    $calendar = llama_operating_calendar_year($calendarSeasons,
-        llama_operating_calendar_facts($db, (int) $place['id']),
-        $calendarClosure, $calendarYear, $calendarToday);
+    $calendarFacts=llama_operating_calendar_facts($db,(int)$place['id']);
+    $operatingSeasons=llama_season_operating_schedule($calendarSeasons);
+    $roadSeasons=llama_season_road_access_schedule($calendarSeasons);
+    $calendarViews=[['calendar'=>llama_operating_calendar_year($operatingSeasons,$calendarFacts,$calendarClosure,$calendarYear,$calendarToday),
+        'road'=>!empty(llama_season_road_access_schedule($operatingSeasons)),'id'=>'operating-calendar']];
+    if ($roadSeasons && !llama_season_road_access_schedule($operatingSeasons)) {
+        $calendarViews[]=['calendar'=>llama_operating_calendar_year($roadSeasons,$calendarFacts,$calendarClosure,$calendarYear,$calendarToday),
+            'road'=>true,'id'=>'road-access-calendar'];
+    }
 } catch (Throwable $exception) {
     llama_log_caught_exception($exception, 'place.operating-calendar');
     return;
 }
 $placeManagedOperatingCalendar = llama_operating_calendar_has_dated_seasons($calendarSeasons);
-$roadAccessCalendar = (bool) array_filter($calendarSeasons, static fn($s)=>llama_season_operating_type($s)==='road_access');
 $calendarLabels = ['scheduled' => 'Scheduled season', 'reservable' => 'Reservable by default',
     'first_come' => 'FCFS by default', 'verified_closed' => 'Verified closure',
     'season_closed' => 'Closed', 'unreported' => 'No published season',
@@ -40,10 +45,12 @@ $calendarHref = static function (int $year) use ($place): string {
     }
     return '/place.php?' . http_build_query($query) . '#operating-calendar';
 };
+foreach ($calendarViews as $view):
+    $calendar=$view['calendar'];$roadAccessCalendar=$view['road'];$calendarId=$view['id'];
 ?>
-<section class="place-section operating-calendar" id="operating-calendar" aria-labelledby="operating-calendar-heading">
+<section class="place-section operating-calendar" id="<?= place_h($calendarId) ?>" aria-labelledby="<?= place_h($calendarId) ?>-heading">
     <header class="oc-header">
-        <h2 id="operating-calendar-heading"><?= $roadAccessCalendar?'Road Access Calendar':'Operating Calendar' ?></h2>
+        <h2 id="<?= place_h($calendarId) ?>-heading"><?= $roadAccessCalendar?'Road Access Calendar':'Operating Calendar' ?></h2>
         <nav class="oc-year" aria-label="Calendar year">
             <?php if ($calendarYear > 1900): ?><a href="<?= place_h($calendarHref($calendarYear - 1)) ?>" aria-label="Previous calendar year">&#8249;</a><?php endif; ?>
             <strong><?= $calendarYear ?></strong>
@@ -65,8 +72,8 @@ $calendarHref = static function (int $year) use ($place): string {
             <strong>No scheduled opening dates published for <?= $calendarYear ?></strong>
         <?php endif; ?>
     </div>
-    <svg class="oc-timeline" viewBox="0 0 <?= $calendar['days'] ?> 62" role="img" aria-labelledby="oc-timeline-title">
-        <title id="oc-timeline-title">Annual operating timeline; dates and statuses are listed below.</title>
+    <svg class="oc-timeline" viewBox="0 0 <?= $calendar['days'] ?> 62" role="img" aria-labelledby="<?= place_h($calendarId) ?>-timeline-title">
+        <title id="<?= place_h($calendarId) ?>-timeline-title">Annual operating timeline; dates and statuses are listed below.</title>
         <rect class="oc-unreported" x="0" y="25" width="<?= $calendar['days'] ?>" height="20" rx="4"/>
         <?php for ($month = 1; $month <= 12; ++$month):
             $monthDate = new DateTimeImmutable(sprintf('%04d-%02d-01', $calendarYear, $month));
@@ -99,4 +106,5 @@ $calendarHref = static function (int $year) use ($place): string {
     </div>
     <p class="oc-note"><?= $roadAccessCalendar?'Official vehicle access dates do not establish camping permission or actual road conditions. Check vehicle restrictions and current closures.':'Normal operating dates, not live booking availability. Individual Sites may have different rates, reservation methods or closures.' ?></p>
 </section>
+<?php endforeach; ?>
 
