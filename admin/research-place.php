@@ -106,7 +106,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && ($_POST['research_action']??'')==='refresh_provider_rates') {
     $runId=is_string($_GET['run']??null)?$_GET['run']:'';
     $facility=is_string($_POST['facility']??null)?$_POST['facility']:'';
-    $feedback=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'expires'=>time()+900];
+    $feedback=['place'=>$placeId,'run'=>$runId,'actor'=>(int)$adminUser['id'],'expires'=>time()+900,'provider_sync'=>true];
     try {
         if (!is_string($_POST['csrf_token']??null)||!moderation_verify_csrf($_POST['csrf_token'])
             || !in_array($facility,$context['ridb_ids']??[],true)
