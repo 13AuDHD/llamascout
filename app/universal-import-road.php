@@ -22,12 +22,14 @@ function llama_road_discovery_sites(array $sections,?array $response): array {
         $distance=INF;
         foreach ($sections as $s) $distance=min($distance,llama_road_import_distance($point,$s['geometry']['coordinates']));
         if ($distance>150) continue;
-        $sites['node-'.$id]=['id'=>$id,'code'=>'OSM '.$id,'name'=>mb_substr(trim((string)($tags['name']??$tags['ref']??'')),0,100),
+        $sites['node-'.$id]=['id'=>$id,'code'=>'','name'=>mb_substr(trim((string)($tags['name']??$tags['ref']??'')),0,100),
             'kind'=>$tags['tourism'],'latitude'=>$point[1],'longitude'=>$point[0],'distance'=>(int)round($distance),
             'url'=>'https://www.openstreetmap.org/node/'.$id];
     }
     uasort($sites,static fn($a,$b)=>$a['distance']<=>$b['distance'] ?: strcmp($a['id'],$b['id']));
     if (count($sites)>100) throw new RuntimeException('More than 100 nearby camping points. Review a smaller road manually.');
+    $number=0;foreach ($sites as &$site) $site['code']=sprintf('%02d',++$number);
+    unset($site);
     return $sites;
 }
 function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?callable $roadQuery=null,?callable $osmQuery=null): array {
@@ -89,17 +91,41 @@ function llama_road_discovery_conflicts(PDO $db,array $plan): array {
 }
 function llama_road_discovery_selected(array $plan,array $keys): array {
     if (count($keys)>100 || count(array_unique($keys,SORT_STRING))!==count($keys)) throw new InvalidArgumentException('Invalid Site selection.');
-    $out=[];
+    $out=[];$number=0;
+    foreach ($plan['sites'] as &$site) $site['code']=sprintf('%02d',++$number);
+    unset($site);
     foreach ($keys as $key) {
         if (!is_string($key)||!isset($plan['sites'][$key])) throw new InvalidArgumentException('Review the mapped Sites again.');
         $out[]=$plan['sites'][$key];
     }
     return $out;
 }
-function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys,bool $confirmed,bool $distinct): array {
+/** Manual map pins are reviewed by Admin, never attributed to OSM. */
+function llama_road_discovery_manual(array $plan,mixed $raw): array {
+    if (!is_string($raw)||strlen($raw)>16000) throw new InvalidArgumentException('Invalid manual Site pins.');
+    $pins=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+    if (!is_array($pins)||!array_is_list($pins)||count($pins)+count($plan['sites'])>100)
+        throw new InvalidArgumentException('Review at most 100 mapped and manual Sites.');
+    $out=[];$number=count($plan['sites']);
+    foreach ($pins as $pin) {
+        if (!is_array($pin)) throw new InvalidArgumentException('Invalid manual Site pin.');
+        $point=llama_road_import_point($pin['latitude']??null,$pin['longitude']??null);
+        if (!$point) throw new InvalidArgumentException('Invalid manual Site coordinates.');
+        $distance=INF;
+        foreach ($plan['sections'] as $section) $distance=min($distance,llama_road_import_distance($point,$section['geometry']['coordinates']));
+        if ($distance>150) throw new InvalidArgumentException('Manual Sites must be within 150 m of the reviewed road.');
+        foreach (array_merge(array_values($plan['sites']),$out) as $other) {
+            if (hypot(($point[0]-$other['longitude'])*cos(deg2rad($point[1])), $point[1]-$other['latitude'])*111195<3)
+                throw new InvalidArgumentException('A manual pin overlaps another Site. Select the existing point instead.');
+        }
+        $out[]=['code'=>sprintf('%02d',++$number),'latitude'=>$point[1],'longitude'=>$point[0],'url'=>null];
+    }
+    return $out;
+}
+function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys,bool $confirmed,bool $distinct,string $manual='[]'): array {
     if (!$confirmed || $actor<1 || $db->inTransaction() || !llama_dispersed_road_ready($db))
         throw new InvalidArgumentException('Confirm the road review and ensure the road migration is installed.');
-    $sites=llama_road_discovery_selected($plan,$keys);
+    $sites=array_merge(llama_road_discovery_selected($plan,$keys),llama_road_discovery_manual($plan,$manual));
     // All new geometry remains unknown even when public land is mapped.
     $sections=llama_road_land_apply($plan['sections']);
     $lock=llama_nps_publication_lock($db,0);
@@ -117,12 +143,14 @@ function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys
         llama_site_creation_lock($db,$id);
         $added=0;$held=0;
         if ($sites) {
-            $urls=array_column($sites,'url');
-            $check=$db->prepare('SELECT source_url FROM place_campsite_facts WHERE source_url IN ('.implode(',',array_fill(0,count($urls),'?')).')');
-            $check->execute($urls);$used=array_fill_keys($check->fetchAll(PDO::FETCH_COLUMN),true);
+            $urls=array_values(array_filter(array_column($sites,'url')));$used=[];
+            if ($urls) {
+                $check=$db->prepare('SELECT source_url FROM place_campsite_facts WHERE source_url IN ('.implode(',',array_fill(0,count($urls),'?')).')');
+                $check->execute($urls);$used=array_fill_keys($check->fetchAll(PDO::FETCH_COLUMN),true);
+            }
             $new=[];
             foreach ($sites as $site) {
-                if (isset($used[$site['url']])) {++$held;continue;}
+                if ($site['url']!==null && isset($used[$site['url']])) {++$held;continue;}
                 $new[$site['code']]=$site;
             }
             if ($new) {
@@ -139,8 +167,8 @@ function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys
                 $held+=count($result['held']);
             }
         }
-        admin_users_audit($db,$actor,null,'universal_import.road_created','Imported reviewed USFS route and selected OSM camping points.',
-            ['place_id'=>$id,'route_key'=>$plan['route_key'],'sites'=>$added,'held'=>$held]);
+        admin_users_audit($db,$actor,null,'universal_import.road_created','Imported reviewed USFS route and selected mapped or manually pinned camping points.',
+            ['place_id'=>$id,'route_key'=>$plan['route_key'],'sites'=>$added,'held'=>$held,'manual_pins'=>count(array_filter($sites,static fn($site)=>$site['url']===null))]);
         $db->commit();
         return ['place_id'=>$id,'sites'=>$added,'held'=>$held];
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
