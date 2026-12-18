@@ -11,7 +11,7 @@ if (!$place||($place['type']??'')!=='dispersed-camping'||!is_numeric($place['lat
 $db=db();$placeId=(int)$place['id'];$ready=llama_dispersed_road_ready($db);
 $record=llama_dispersed_road_read($db,$placeId);$error='';
 $today=llama_closure_local_today((string)($place['state']??''));
-$roadSeasons=['current_id'=>0,'seasons'=>[]];
+$roadSeasons=['current_id'=>0,'place_open'=>false,'seasons'=>[]];
 try {$roadSeasons=llama_road_season_context($db,$placeId,$today);}
 catch(Throwable $seasonError){llama_log_caught_exception($seasonError,'place.road.seasons',['place_id'=>$placeId]);}
 $roadQuestions=llama_road_question_manifest();
@@ -32,6 +32,34 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
             if ($result['state']==='road_imported') {header('Location: '.$action.'&saved=1',true,303);exit;}
             throw new RuntimeException(llama_osm_boundary_message($result)?:'No reliable road match found.');
         }
+        if (($_POST['action']??'')==='number_imported_sites') {
+            require_once __DIR__.'/app/site-creation-guard.php';
+            require_once __DIR__.'/app/site-inventory-import.php';
+            $db->beginTransaction();
+            try {
+                llama_site_creation_lock($db,$placeId);
+                $q=$db->prepare('SELECT id,site_code,site_name,source_provider,is_active FROM place_campsites WHERE place_id=? ORDER BY id FOR UPDATE');
+                $q->execute([$placeId]);$rows=$q->fetchAll(PDO::FETCH_ASSOC);
+                $source=$db->prepare("SELECT 1 FROM place_campsite_facts WHERE campsite_id=? AND source_provider='Universal Importer' AND source_url=? LIMIT 1");
+                $update=$db->prepare('UPDATE place_campsites SET site_code=?,site_name=? WHERE id=? AND place_id=?');
+                $used=[];$legacy=[];
+                foreach ($rows as $row) {
+                    if ((int)$row['is_active']===1 && $row['source_provider']==='Universal Importer' && $row['site_code']===$row['site_name'] && preg_match('/^OSM ([1-9][0-9]{0,18})$/D',(string)$row['site_code'],$m)) {
+                        $source->execute([$row['id'],'https://www.openstreetmap.org/node/'.$m[1]]);
+                        if ($source->fetchColumn()) {$legacy[]=$row;continue;}
+                    }
+                    foreach ([$row['site_code'],$row['site_name']] as $label) $used[llama_site_inventory_label((string)$label)]=true;
+                }
+                $n=0;
+                foreach ($legacy as $row) {
+                    do {$code=sprintf('%02d',++$n);$key=llama_site_inventory_label($code);} while(isset($used[$key]));
+                    $update->execute([$code,$code,$row['id'],$placeId]);$used[$key]=true;
+                }
+                if ($legacy) admin_users_audit($db,$userId,null,'place.road_sites_numbered','Assigned local numbers to previously imported OSM Sites.',['place_id'=>$placeId,'count'=>count($legacy)]);
+                $db->commit();
+            } catch(Throwable $e) {if($db->inTransaction())$db->rollBack();throw $e;}
+            header('Location: '.$action.'&numbered='.count($legacy),true,303);exit;
+        }
         $raw=(string)($_POST['sections']??'');
         if (strlen($raw)>2000000) throw new InvalidArgumentException('Road data exceeds size limit.');
         $sections=json_decode($raw,true,64,JSON_THROW_ON_ERROR);
@@ -45,7 +73,7 @@ if (($_SERVER['REQUEST_METHOD']??'GET')==='POST') {
         $error=$e instanceof InvalidArgumentException||$e instanceof RuntimeException?$e->getMessage():'Unable to save road. Reload and try again.';
         if (isset($sections)&&is_array($sections)) {try {$record['sections']=llama_dispersed_road_validate($sections);}catch(Throwable $ignored) {}}
         // Preserve submitted revision so a stale draft cannot silently overwrite.
-        if (($_POST['action']??'')!=='import_road') $record['revision']=(string)($_POST['revision']??'');
+        if (!in_array($_POST['action']??'',['import_road','number_imported_sites'],true)) $record['revision']=(string)($_POST['revision']??'');
     }
 }
 $sites=[];
@@ -62,7 +90,7 @@ require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&($_POST['action']??'')!=='import_road'?'1':'0' ?>">
-    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: reported open camping. Red: closed. Grey: do not camp here or camping unverified.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
+    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: open Place season or reported open camping. Red: closed. Grey: do not camp here or camping unverified.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
     <?php if ($placeClosed): ?><p role="status" class="mapped-area-editor-status">This entire Place is currently marked closed in Rates &amp; Closures. All road sections are red while that closure is active.</p><?php endif; ?>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
@@ -70,6 +98,13 @@ require __DIR__.'/partials/header.php';
     <form method="post" action="<?= $e($action) ?>">
         <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
         <button type="submit" name="action" value="import_road" data-auto-road-import>Import matching USFS road</button>
+    </form>
+    <?php endif; ?>
+    <?php if(isset($_GET['numbered'])): ?><p role="status"><?= (int)$_GET['numbered'] ?> imported Sites numbered.</p><?php endif; ?>
+    <?php if(array_filter($sites,static fn($s)=>preg_match('/^OSM [0-9]+$/D',(string)$s['site_code']))): ?>
+    <form method="post" action="<?= $e($action) ?>">
+        <input type="hidden" name="csrf_token" value="<?= $e(community_csrf_token()) ?>">
+        <button type="submit" name="action" value="number_imported_sites">Number imported Sites</button>
     </form>
     <?php endif; ?>
     <div class="dispersed-road-toolbar" role="group" aria-label="Road editing controls">
@@ -107,7 +142,7 @@ require __DIR__.'/partials/header.php';
         <p>New or changed road geometry is checked against surface-management boundaries. You can record land management manually if automatic lookup is unavailable. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped or locally reported USFS or BLM land, not a legal determination.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
-    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'place_open'=>$roadSeasons['place_open'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>
