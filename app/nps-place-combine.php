@@ -57,7 +57,7 @@ function llama_nps_combine_plan(PDO $cache,PDO $db,array $selection,int $actor):
         $q->execute([$targetId]);$ids=array_map('strval',$q->fetchAll(PDO::FETCH_COLUMN));
         if (array_diff($ids,$selectedIds)) $blockers[]='Include all existing NPS source records for this Place in the selection.';
         else {
-            $current=llama_place_report_current_place_answers($db,$targetId);
+            $current=llama_place_report_current_place_answers($db,$targetId,false);
             $count=$current['campsite_count']??[];
             $target['source_ids']=$ids;
             $target['site_total_recorded']=!empty($count['recorded']);
@@ -274,7 +274,7 @@ function llama_nps_combine_create(PDO $cache,PDO $db,array $selection,int $actor
                 $data=[];
                 llama_place_report_set_path($data,(string)$field['storage'],$count['value']);
                 llama_place_report_publish_data($db,$placeId,$data,['campsite_count']);
-                $after=llama_place_report_current_place_answers($db,$placeId);
+                $after=llama_place_report_current_place_answers($db,$placeId,false);
                 if (empty($after['campsite_count']['recorded']) || !llama_place_report_values_equal($after['campsite_count']['value'],$count['value'],$field))
                     throw new RuntimeException('Combined Site total could not be saved.');
                 $countUpdated=true;
