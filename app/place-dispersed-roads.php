@@ -194,19 +194,24 @@ function llama_dispersed_road_read(PDO $db,int $placeId): array {
     $json=$raw===false?'[]':(string)$raw;
     return ['sections'=>llama_dispersed_road_validate(json_decode($json,true,64,JSON_THROW_ON_ERROR)), 'revision'=>hash('sha256',$json)];
 }
-function llama_dispersed_road_save(PDO $db,int $placeId,int $actor,array $sections,string $revision,?callable $guard=null): void {
-    if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{64}$/D',$revision)||$db->inTransaction()) throw new InvalidArgumentException('Invalid road save.');
+/** Shared transaction-owned road writer for the editor and reviewed imports. */
+function llama_dispersed_road_write_locked(PDO $db,int $placeId,int $actor,array $sections,string $revision,?callable $guard=null): void {
+    if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{64}$/D',$revision)||!$db->inTransaction()) throw new InvalidArgumentException('Invalid road save.');
     if (!llama_dispersed_road_ready($db)) throw new RuntimeException('Run the dispersed roads migration first.');
     $clean=llama_dispersed_road_validate($sections);
     $json=json_encode($clean,JSON_THROW_ON_ERROR|JSON_PRESERVE_ZERO_FRACTION|JSON_UNESCAPED_SLASHES);
+    $q=$db->prepare('SELECT type,status FROM places WHERE id=? FOR UPDATE');$q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
+    if (!$place||$place['type']!=='dispersed-camping'||!in_array($place['status'],['active','featured'],true)) throw new RuntimeException('Only active dispersed camping Places can store roads.');
+    if (!hash_equals(llama_dispersed_road_read($db,$placeId)['revision'],$revision)) throw new RuntimeException('The road changed in another session. Reload before saving.');
+    if ($guard!==null) $guard();
+    llama_road_validate_season_ownership($db,$placeId,$clean);
+    $db->prepare('INSERT INTO place_dispersed_roads(place_id,sections_json,updated_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE sections_json=VALUES(sections_json),updated_by=VALUES(updated_by)')->execute([$placeId,$json,$actor]);
+}
+function llama_dispersed_road_save(PDO $db,int $placeId,int $actor,array $sections,string $revision,?callable $guard=null): void {
+    if ($db->inTransaction()) throw new InvalidArgumentException('Invalid road save.');
     $db->beginTransaction();
     try {
-        $q=$db->prepare('SELECT type,status FROM places WHERE id=? FOR UPDATE');$q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
-        if (!$place||$place['type']!=='dispersed-camping'||!in_array($place['status'],['active','featured'],true)) throw new RuntimeException('Only active dispersed camping Places can store roads.');
-        if (!hash_equals(llama_dispersed_road_read($db,$placeId)['revision'],$revision)) throw new RuntimeException('The road changed in another session. Reload before saving.');
-        if ($guard!==null) $guard();
-        llama_road_validate_season_ownership($db,$placeId,$clean);
-        $db->prepare('INSERT INTO place_dispersed_roads(place_id,sections_json,updated_by) VALUES (?,?,?) ON DUPLICATE KEY UPDATE sections_json=VALUES(sections_json),updated_by=VALUES(updated_by)')->execute([$placeId,$json,$actor]);
+        llama_dispersed_road_write_locked($db,$placeId,$actor,$sections,$revision,$guard);
         $db->commit();
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
 }
