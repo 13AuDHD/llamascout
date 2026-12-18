@@ -2729,6 +2729,18 @@ window.LlamaPlaceReportForm
                 const focused = document.activeElement;
                 selected = all.find(card => card.nodes.some(node => node.contains(focused))) || selected;
             }
+            // Returning from full mode after changing Place type can expose
+            // new questions before the final review. Start a normal walk,
+            // rather than creating a return-pass that skips all seen cards.
+            if (!active && isPlace && !isUpdate) {
+                refreshInventory();
+                const cards = visible();
+                if (selected?.nodes.some(node => node.dataset.scoutCardStep === 'Review and submit')
+                    && cards.some(card => card.nodes.some(node => isApplicable(node) && !seenNodes.has(node)))) {
+                    selected = cards[0];
+                    resumeNode = null;
+                }
+            }
             phoneCards = !active;
             savePreference(phoneCards);
             setMode(phoneCards);

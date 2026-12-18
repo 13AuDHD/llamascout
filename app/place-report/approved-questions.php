@@ -678,11 +678,11 @@ function llama_place_report_approved_registry_issues(): array
     // question, using its original key, as one additional approved Site slot.
     // The retired pricing JSON editor is not a Scout Report question.
     // Campsite Pricing persists rate_cards_json through its own Admin workflow.
-    if ($count !== 271) {
+    if ($count !== 273) {
         $issues[] =
             'Current approved-question projection contains '
             . $count
-            . ' slots; expected 271 after splitting the vehicle length limits.';
+            . ' slots; expected 273 including the two dispersed road facts.';
     }
 
     $assignedGroups = [];
