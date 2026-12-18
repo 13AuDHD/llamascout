@@ -181,6 +181,7 @@ echo "Canonical road question validation passed\n";
 $peak=['id'=>101,'name'=>'Peak Season','start_mmdd'=>'05-01','end_mmdd'=>'11-30','is_active'=>1];
 $winter=['id'=>102,'name'=>'Closed','start_mmdd'=>'12-01','end_mmdd'=>'04-30','is_active'=>1];
 $preview=llama_road_map_season_preview([$peak],[],'101','2026-12-14',true,false);
+check($preview['place_open']===true,'Explicit open season establishes road access');
 check($preview['season_id']===101&&!$preview['place_closed']&&$preview['preview_name']==='Peak Season','Durfield peak season preview removes only current calendar gap closure');
 check(llama_road_map_season_preview([$peak],[],'0','2026-12-14',true,false)['place_closed'],'Current conditions preserve winter gap closure');
 check(llama_road_map_season_preview([$peak],[],'999','2026-12-14',true,false)['place_closed'],'Unrelated season cannot open map');
@@ -221,7 +222,11 @@ $mapped=['elements'=>[
 $discovery=llama_road_discovery('FR 105','Lincoln Creek Dispersed Camping',37.005,-107,$query,static fn($q)=>$mapped);
 check(count($discovery['sections'])===2 && count($discovery['sites'])===2,'Discovery keeps official route and nearby mapped campsite points only');
 check($discovery['sites']['node-123']['url']==='https://www.openstreetmap.org/node/123','OSM source attribution preserved');
-check($discovery['sites']['node-123']['code']==='OSM 123','No invented official site number');
+check($discovery['sites']['node-456']['code']==='01' && $discovery['sites']['node-123']['code']==='02','Local Site number follows preview');
+$manual=llama_road_discovery_manual($discovery,'[{"latitude":37.004,"longitude":-107}]');
+check($manual[0]['code']==='03' && $manual[0]['url']===null,'Manual pin gets next preview number without OSM attribution');
+$failed=false;try{llama_road_discovery_manual($discovery,'[{"latitude":38,"longitude":-107}]');}catch(InvalidArgumentException $e){$failed=true;}
+check($failed,'Off-road manual pin rejected');
 check($discovery['sections'][0]['status']==='unknown','Mapped camping points never authorize camping along road');
 check(count(llama_road_discovery_selected($discovery,['node-123']))===1,'Only selected points passed to publication');
 $failed=false;try{llama_road_discovery_selected($discovery,['node-999']);}catch(InvalidArgumentException $e){$failed=true;}
