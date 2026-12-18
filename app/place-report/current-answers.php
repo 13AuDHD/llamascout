@@ -442,6 +442,18 @@ function llama_place_report_current_place_answers(
         }
     }
 
+    // Camping is inherent to a Dispersed Camping Place; preserve all other
+    // recorded activities. Derive on read so existing and future Places
+    // receive the same default without a migration or a synthetic report.
+    if (($data['type']??'')==='dispersed-camping' && isset($answers['activities'])) {
+        $activities=llama_place_report_multiselect_values($answers['activities']['value']??null);
+        if (!in_array('camping',$activities,true)) {
+            $activities[]='camping';
+            $answers['activities']=llama_place_report_current_answer_envelope(
+                llama_report_question('activities'),true,$activities,$target,
+                ['scope'=>'place','source'=>'place','id'=>$placeId,'origin_type'=>'derived_place_type']);
+        }
+    }
     // Inventory is the live count, including unlisted but active Sites.
     // Retain source-reported evidence separately for import reconciliation.
     if ($attachedSiteCount && isset($answers['campsite_count'])) {
