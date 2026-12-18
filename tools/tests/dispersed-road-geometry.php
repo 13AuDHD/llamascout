@@ -56,6 +56,15 @@ check(llama_road_import_plan($roadPlace,[],static fn($q)=>$collection([$other]))
 check(llama_road_import_plan($roadPlace,[],static fn($q)=>['type'=>'FeatureCollection','exceededTransferLimit'=>true,'features'=>[$first]])['state']==='road_unavailable','Truncated response rejected');
 $numbered=array_replace($roadPlace,['name'=>'FR-105 Dispersed Camping']);
 check(llama_road_import_plan($numbered,[],$query)['state']==='road_matched','Explicit forest road number matches exact route ID');
+// Official USFS road 125.B near Twin Lakes uses the abbreviated name MT. ELBERT.
+$elbert=$feature('6375010465','MT. ELBERT','125.B',[[-106.3672869,39.0995145],[-106.3814924,39.0985811],[-106.3942818,39.1038533]]);
+$nextBranch=$feature('6643010465','HOLLENBECK','125.C',[[-106.3942818,39.1038533],[-106.381,39.1]]);
+$elbertQuery=static fn($q)=>isset($q['geometry'])?$collection([$elbert,$nextBranch]):$collection([$elbert]);
+foreach(['Mount Elbert Road','Mt. Elbert','Mount Elbert Road (FR 125.B)','FR 125.B','125.B','125B','FR 125-B'] as $input){
+    $result=llama_road_import_plan(['name'=>$input.' Dispersed Camping','latitude'=>39.098581,'longitude'=>-106.381492],[],$elbertQuery);
+    check($result['state']==='road_matched' && $result['route_key']==='6375010465','Mount Elbert lookup accepts '.$input);
+}
+check(llama_road_import_id('125.1B')!==llama_road_import_id('125.B'),'Different numeric branches must not be conflated');
 $far=array_replace($roadPlace,['latitude'=>39.0,'longitude'=>-106.0]);
 check(llama_road_import_plan($far,[['latitude'=>37.005,'longitude'=>-107]],$query)['state']==='road_matched','Site coordinates take priority over misplaced Place pin');
 echo "Automatic dispersed road matching passed\n";
