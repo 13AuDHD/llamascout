@@ -1125,28 +1125,24 @@
     // Apply the exact same fill-unanswered/overwrite rule used by PHP to
     // the browser snapshot only AFTER the transaction succeeded. Recomputing
     // consensus immediately then matches what a fresh server load will show.
-    const rememberSavedBulkAnswers = (answers, overwrite, siteIds = null) => {
-        const sites = siteIds === null ? campsiteSites : campsiteSites.filter(site => siteIds.includes(String(site.id)));
-        sites.forEach(site => {
+    const rememberSavedBulkAnswers = (answers, receipt, siteIds) => {
+        // The server must acknowledge every intended Site and return actual
+        // stored overrides. Never paint the requested values as saved.
+        if (!receipt || !Array.isArray(receipt.site_results)
+            || receipt.site_results.length !== siteIds.length
+            || new Set(receipt.site_results.map(row => row.id)).size !== siteIds.length
+            || receipt.site_results.some(row => !siteIds.includes(row.id)
+                || !row.overrides || typeof row.overrides !== 'object')) {
+            throw new Error('Bulk Site save could not be verified. Reload before trying again.');
+        }
+        receipt.site_results.forEach(row => {
+            const site = campsiteSites.find(item => String(item.id) === row.id);
+            if (!site) return;
             const overrides = {...siteOverrideValues(site)};
-            const imported = site?.imported_values || {};
-            Object.entries(answers).forEach(([key, value]) => {
-                const hasImported = Object.prototype.hasOwnProperty.call(imported, key)
-                    && imported[key] !== null && imported[key] !== ''
-                    && imported[key] !== campsiteUnanswered && imported[key] !== campsiteUnknown;
-                if (!overwrite
-                    && (Object.prototype.hasOwnProperty.call(overrides, key)
-                        || hasImported)) {
-                    return;
-                }
-                if (Object.prototype.hasOwnProperty.call(overrides, key)
-                    && comparableSiteValue(overrides[key]) === comparableSiteValue(value)) {
-                    return;
-                }
-                overrides[key] = value;
-            });
-            site.override_values = overrides;
-            site.form_values = siteEffectiveValues(site);
+            Object.keys(answers).forEach(key => delete overrides[key]);
+            Object.entries(row.overrides).forEach(([key,value]) => { overrides[key]=value; });
+            site.override_values=overrides;
+            site.form_values=siteEffectiveValues(site);
         });
     };
 
@@ -1622,7 +1618,7 @@
                 return;
             }
             bulkPayload = JSON.stringify({answers, overwrite: Boolean(overwriteToggle?.checked),
-                ...(activeBulkMode === 'multiple-sites' ? {site_ids: sites.map(site => String(site.id))} : {})});
+                site_ids: sites.map(site => String(site.id))});
         }
         if (busy) {
             return;
@@ -1671,7 +1667,7 @@
             );
 
         try {
-            const saveData = new FormData(form);
+            let saveData = new FormData(form);
             // The Site selector can retain its previous value after changing
             // back to the Place tab. Do not save hidden Site answers or route
             // a Place-only save through that stale Site target.
@@ -1710,7 +1706,20 @@
             }
             if (bulkPayload) {
                 saveData.delete('selected_campsite_id');
-                saveData.set('admin_bulk_site_answers_json', bulkPayload);
+                // Send the actual bulk intent before the questionnaire's
+                // many controls, and omit unrelated answer inputs entirely.
+                const compact = new FormData();
+                compact.set('admin_report_mode', 'site');
+                compact.set('admin_bulk_site_answers_json', bulkPayload);
+                for (const [name,value] of saveData.entries()) {
+                    if (['csrf_token','place_id','place_admin_action','_rating_scale_version',
+                        'photo_stage_token','photos_json','admin_photo_owner','admin_photo_gallery_json',
+                        'remove_existing_photo_ids','remove_existing_photo_ids[]',
+                        'remove_existing_photos','remove_existing_photos[]'].includes(name)) {
+                        compact.append(name,value);
+                    }
+                }
+                saveData=compact;
             }
 
             // Site-only answers need an individual Site or the bulk payload.
@@ -1814,13 +1823,14 @@
                     payload.csrf_token;
             }
 
-            clearRecoveryCopies();
             if (bulkPayload) {
                 const applied = JSON.parse(bulkPayload);
-                rememberSavedBulkAnswers(applied.answers, applied.overwrite, applied.site_ids ?? null);
+                rememberSavedBulkAnswers(applied.answers, payload.bulk_receipt, applied.site_ids);
                 loadAllSitesSection();
-                window.alert(`Bulk update saved: ${Number(payload.bulk_sites_updated || 0)} Sites, ${Number(payload.bulk_answers_saved || 0)} answers.`);
+                const receipt=payload.bulk_receipt;
+                window.alert(`Bulk update: ${receipt.sites} Sites updated, ${receipt.answers} answers saved. ${receipt.already_matching} already matched; ${receipt.protected} protected answers left unchanged.`);
             }
+            clearRecoveryCopies();
 
             if (activeCampsiteId === '') {
                 if (!bulkPayload) rememberSavedPlaceSiteSection();

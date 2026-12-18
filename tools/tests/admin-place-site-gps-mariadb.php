@@ -188,6 +188,23 @@ foreach ([1,33,120] as $count) {
     $check($answers[100]['pets_allowed']===llama_place_report_answer_form_value(llama_report_question('pets_allowed'), false),
         'Legacy explicit No must remain recorded.');
 }
+// Explicit false and zero must be distinguished from missing answers.
+$db->beginTransaction();
+$receipt = admin_place_bulk_site_receipt($db, 1, [100=>[]],
+    ['connectivity_att'=>0, 'pets_allowed'=>false], true);
+$check($receipt['answers']===0 && $receipt['already_matching']===2
+    && $receipt['site_results'][0]['overrides']->pets_allowed==='0',
+    'Repeated explicit No and zero are verified as already matching.');
+$rejected = false;
+try {
+    admin_place_bulk_site_receipt($db, 1, [100=>['amenity_fire_ring'=>false]],
+        ['amenity_fire_ring'=>false], true);
+} catch (RuntimeException $exception) {
+    $rejected = str_contains($exception->getMessage(), 'amenity_fire_ring');
+}
+$check($rejected, 'Missing explicit No must never be reported as saved.');
+$db->rollBack();
+
 $before = $selects();
 $galleries = llama_place_campsite_images_for_place($db, 1);
 $check($selects()-$before===1, 'All Site photo galleries use one SELECT.');
