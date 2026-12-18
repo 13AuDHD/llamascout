@@ -24,16 +24,42 @@ function llama_rec_fetch(string $path): array
     return json_decode($body,true,512,JSON_THROW_ON_ERROR);
 }
 
+// Some valid Recreation.gov records omit the timezone. Use the published
+// state only where it identifies a single civil timezone; never assume the
+// server timezone (or guess for states such as Florida or Arizona).
+function llama_rec_facility_zone(array $info): DateTimeZone
+{
+    $zone = trim((string)($info['facility_time_zone'] ?? ''));
+    if ($zone !== '') return new DateTimeZone($zone);
+
+    $state = strtoupper(trim((string)($info['state'] ?? '')));
+    $states = [
+        'America/New_York'=>['CT','CONNECTICUT','DE','DELAWARE','DC','DISTRICT OF COLUMBIA',
+            'GA','GEORGIA','ME','MAINE','MD','MARYLAND','MA','MASSACHUSETTS','NH','NEW HAMPSHIRE',
+            'NJ','NEW JERSEY','NY','NEW YORK','NC','NORTH CAROLINA','OH','OHIO','PA','PENNSYLVANIA',
+            'RI','RHODE ISLAND','SC','SOUTH CAROLINA','VT','VERMONT','VA','VIRGINIA','WV','WEST VIRGINIA'],
+        'America/Chicago'=>['AL','ALABAMA','AR','ARKANSAS','IL','ILLINOIS','IA','IOWA',
+            'LA','LOUISIANA','MN','MINNESOTA','MS','MISSISSIPPI','MO','MISSOURI','OK','OKLAHOMA','WI','WISCONSIN'],
+        'America/Denver'=>['CO','COLORADO','MT','MONTANA','NM','NEW MEXICO','UT','UTAH','WY','WYOMING'],
+        'America/Los_Angeles'=>['CA','CALIFORNIA','WA','WASHINGTON'],
+        'Pacific/Honolulu'=>['HI','HAWAII'],
+    ];
+    foreach ($states as $name=>$members) {
+        if (in_array($state,$members,true)) return new DateTimeZone($name);
+    }
+    throw new UnexpectedValueException('Missing campground timezone; state does not identify a single timezone');
+}
+
 function llama_rec_download(string $facility, string $part, callable $fetch): array
 {
     if (!preg_match('/^[1-9][0-9]*$/D',$facility)) throw new InvalidArgumentException('Invalid facility');
     if ($part === 'rates') {
         $root = "campgrounds/$facility";
         $info = $fetch($root)['campground'] ?? [];
-        if ((string)($info['facility_id'] ?? '') !== $facility || empty($info['facility_time_zone'])) {
-            throw new UnexpectedValueException('Missing campground or timezone');
+        if ((string)($info['facility_id'] ?? '') !== $facility) {
+            throw new UnexpectedValueException('Missing or mismatched campground');
         }
-        $zone = new DateTimeZone($info['facility_time_zone']);
+        $zone = llama_rec_facility_zone($info);
         $seasons = $fetch("$root/rates")['rates_list'] ?? null;
         if (!is_array($seasons)) throw new UnexpectedValueException('Missing season data');
         $roster=$fetch("$root/campsites")['campsites'] ?? [];
