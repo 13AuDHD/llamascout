@@ -58,3 +58,31 @@ rec_expect(!llama_camp_site_defaults('Each site has a fire ring.',false));
 rec_expect(!llama_camp_site_defaults('Fires are allowed in fire rings.',true));
 rec_expect(llama_camp_site_defaults('Every campsite has a steel fire ring.',false)[0]['attribute_value']==='Yes');
 rec_expect(llama_camp_site_defaults('Each site has no fire ring.',true)[0]['attribute_value']==='No');
+
+// Brick House Campground's live metadata has a valid ID but a blank timezone.
+$brickHouse='10145499';
+$brickInfo=['facility_id'=>$brickHouse,'state'=>'South Carolina','facility_time_zone'=>''];
+$brickSite=array_replace($site,['facility_id'=>$brickHouse]);
+$brickSeason=array_replace($season,['facility_id'=>$brickHouse]);
+$brickFetch=static fn($path)=>match($path) {
+    "campgrounds/$brickHouse"=>['campground'=>$brickInfo],
+    "campgrounds/$brickHouse/rates"=>['rates_list'=>[$brickSeason]],
+    "campgrounds/$brickHouse/campsites"=>['campsites'=>[$brickSite]],
+};
+$brickData=llama_rec_download($brickHouse,'rates',$brickFetch);
+rec_expect($brickData['zone']==='America/New_York');
+rec_expect($brickData['sites'][11]['rates']===[['2027-04-01','2027-04-30',0]]);
+rec_expect(llama_rec_facility_zone(['state'=>'CO'])->getName()==='America/Denver');
+rec_expect(llama_rec_facility_zone(['state'=>'Florida','facility_time_zone'=>'America/Chicago'])->getName()==='America/Chicago');
+foreach (['Florida','Arizona',''] as $ambiguous) {
+    try {
+        llama_rec_facility_zone(['state'=>$ambiguous,'facility_time_zone'=>'']);
+        rec_expect(false);
+    } catch (UnexpectedValueException $expected) {}
+}
+try {
+    llama_rec_download($brickHouse,'rates',static fn($path)=>['campground'=>['facility_id'=>'999','state'=>'SC']]);
+    rec_expect(false);
+} catch (UnexpectedValueException $expected) {
+    rec_expect($expected->getMessage()==='Missing or mismatched campground');
+}
