@@ -1186,6 +1186,18 @@ $imported =
 <?php endif; ?>
 </section>
 
+<section class="admin-panel">
+    <h2>Recreation.gov</h2>
+    <form method="post" action="/recreation-sync.php" data-recreation-sync="batch">
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <input type="hidden" name="batch" value="queue">
+        <button class="admin-button is-secondary" type="submit">Sync all linked campgrounds</button>
+        <p role="status">Fill missing seasons, rates and amenities and refresh availability across all states. This includes campgrounds outside the current filters.</p>
+        <div data-review></div>
+    </form>
+</section>
+<script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
+
 <details class="admin-panel" id="ridb-maintenance" <?= $maintenanceOpen ? 'open' : '' ?>>
     <summary style="cursor:pointer"><strong>RIDB maintenance and source statistics</strong> · Source mirror, extraction, refresh and normalization</summary>
     <section class="admin-panel">
