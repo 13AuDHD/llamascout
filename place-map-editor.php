@@ -125,7 +125,7 @@ require __DIR__ . '/partials/header.php';
 
     <?php if ((user_is_admin($userId) || user_is_owner($userId)) && in_array($place['type'] ?? '', ['developed-campground','rv-park-resort','dispersed-camping','camping-area'], true)): ?>
         <div class="mapped-area-boundary-import" data-osm-boundary-controls>
-            <button type="button" class="is-primary" data-import-osm-boundary disabled>Import OSM Boundary</button>
+            <button type="button" class="is-primary" data-import-osm-boundary disabled>Find Boundary</button>
             <button type="button" data-show-saved-boundary hidden>Show saved boundary</button>
             <p class="mapped-area-editor-status" data-osm-boundary-availability>Loading saved boundaries…</p>
             <p class="mapped-area-editor-status" data-osm-boundary-status role="status" aria-live="polite" hidden></p>
@@ -530,7 +530,7 @@ require __DIR__ . '/partials/header.php';
     </section>
 </section>
 
-<p><small>Mapped outlines may include data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small></p>
+<p><small>Mapped outlines may include data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, BLM or USACE. Colorado Parks and Wildlife campsite locations may supplement estimates. Estimated outlines are generated from Site coordinates and are not property boundaries.</small></p>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="stylesheet" href="/css/map-markers.css?v=<?= (int) filemtime(__DIR__ . '/css/map-markers.css') ?>">
 <script src="/js/map-markers.js?v=<?= (int) filemtime(__DIR__ . '/js/map-markers.js') ?>"></script>
