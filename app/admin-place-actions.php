@@ -343,6 +343,9 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
             // This uses the same existing staging and publication functions.
             $photoOnly = $backgroundPlaceSave
                 && (string) ($_POST['admin_photo_only'] ?? '') === '1';
+            if ($photoOnly && trim((string)($_POST['admin_bulk_site_answers_json']??''))!=='') {
+                throw new InvalidArgumentException('A bulk Site save cannot be a photo-only request.');
+            }
             $saveTargets = llama_admin_report_save_targets($reportMode, $photoOnly);
             $photosAdded = 0;
             $bulkResult = ['sites' => 0, 'answers' => 0];
@@ -626,6 +629,7 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
                         . ':' . (int) ($photoTarget['id'] ?? 0),
                     'bulk_sites_updated' => $bulkResult['sites'],
                     'bulk_answers_saved' => $bulkResult['answers'],
+                    'bulk_receipt' => isset($bulkResult['site_results']) ? $bulkResult : null,
                     'photo_total' => $photoTargetTotal,
                     'csrf_token' => moderation_csrf_token(),
                 ]);

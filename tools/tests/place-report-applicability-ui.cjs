@@ -337,9 +337,25 @@ async function testAdminSiteEditing(overrides = null) {
         let saved;
         w.confirm = () => true;
         w.alert = () => {};
+        const persisted = {...(overrides || {})};
         w.fetch = async (_url, options) => {
             saved = options.body;
-            return {ok: true, text: async () => '{"success":true}'};
+            const bulk = JSON.parse(saved.get('admin_bulk_site_answers_json') || 'null');
+            if (!bulk) return {ok: true, text: async () => '{"success":true}'};
+            const receipt = {sites:0, answers:0, already_matching:0, protected:0, site_results:[]};
+            const direct = {};
+            for (const [key, value] of Object.entries(bulk.answers)) {
+                if (persisted[key] === value) receipt.already_matching++;
+                else if (!bulk.overwrite && (key in persisted || key in site.imported_values)) receipt.protected++;
+                else {
+                    persisted[key] = value;
+                    receipt.answers++;
+                    receipt.sites=1;
+                }
+                if (key in persisted) direct[key]=persisted[key];
+            }
+            receipt.site_results.push({id:site.id, overrides:direct});
+            return {ok: true, text: async () => JSON.stringify({success:true, bulk_receipt:receipt})};
         };
         w.eval(source);
         w.eval(fs.readFileSync(path.resolve(__dirname, '../../js/map-markers.js'), 'utf8'));
@@ -401,12 +417,12 @@ async function testAdminSiteEditing(overrides = null) {
         update(input('tent_pad'), '1');
         get('[data-place-report-admin-save]').click();
         assert.equal(saved.has('selected_campsite_id'), false, 'All Sites is not a Site ID');
-        assert.deepEqual(JSON.parse(saved.get('admin_bulk_site_answers_json')), {answers: {tent_pad: '1'}, overwrite: false});
+        assert.deepEqual(JSON.parse(saved.get('admin_bulk_site_answers_json')), {answers: {tent_pad: '1'}, overwrite: false, site_ids:[site.id]});
         await new Promise(resolve => setImmediate(resolve));
         overwrite.checked = true;
         update(input('tent_pad'), '0');
         get('[data-place-report-admin-save]').click();
-        assert.deepEqual(JSON.parse(saved.get('admin_bulk_site_answers_json')), {answers: {tent_pad: '0'}, overwrite: true});
+        assert.deepEqual(JSON.parse(saved.get('admin_bulk_site_answers_json')), {answers: {tent_pad: '0'}, overwrite: true, site_ids:[site.id]});
         await new Promise(resolve => setImmediate(resolve));
 
         pins[0].click();

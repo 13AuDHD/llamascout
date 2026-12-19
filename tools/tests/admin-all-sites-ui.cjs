@@ -104,7 +104,10 @@ const changeTarget = value => {
 };
 const settled = () => new Promise(resolve => setTimeout(resolve, 70));
 
-let requests = [];
+const serverSites = JSON.parse(JSON.stringify(sites));
+const allIds = sites.map(site => site.id);
+let requests = []; 
+let omitReceipt = false;
 let alerts = [];
 w.confirm = () => true;
 w.alert = message => alerts.push(String(message));
@@ -113,12 +116,37 @@ w.fetch = async (url, {body, method}) => {
     assert.ok(body instanceof w.FormData);
     const payload = JSON.parse(body.get('admin_bulk_site_answers_json') || '{}');
     requests.push({url, payload, siteTarget: body.get('selected_campsite_id')});
+    assert.equal(body.get('admin_report_mode'), 'site');
+    assert.equal(body.get('amenity_fire_ring'), null, 'Bulk body excludes raw questionnaire fields');
+    const receipt = {sites:0, answers:0, already_matching:0, protected:0, site_results:[]};
+    for (const id of payload.site_ids) {
+        const site = serverSites.find(row => row.id === id);
+        let changed = false;
+        const overrides = {};
+        for (const [key, value] of Object.entries(payload.answers)) {
+            const existing = site.override_values[key];
+            const imported = site.imported_values[key];
+            if (JSON.stringify(existing) === JSON.stringify(value)) {
+                receipt.already_matching++;
+            } else if (!payload.overwrite && (existing !== undefined || imported !== undefined)) {
+                receipt.protected++;
+            } else {
+                site.override_values[key] = value;
+                receipt.answers++;
+                changed = true;
+            }
+            if (Object.hasOwn(site.override_values, key)) overrides[key] = site.override_values[key];
+        }
+        if (changed) receipt.sites++;
+        receipt.site_results.push({id, overrides});
+    }
     return {
         ok: true,
         text: async () => JSON.stringify({
             success: true,
-            bulk_sites_updated: payload.overwrite ? 3 : 1,
-            bulk_answers_saved: payload.overwrite ? 3 : 1,
+            bulk_sites_updated: receipt.sites,
+            bulk_answers_saved: receipt.answers,
+            bulk_receipt: omitReceipt ? null : receipt,
             photo_total: 0,
         }),
     };
@@ -156,7 +184,7 @@ w.eval(script);
     assert.equal(requests.length, 1, 'Bulk editor should submit exactly once');
     assert.deepEqual(requests[0].payload, {
         answers: {amenity_fire_ring: '0'},
-        overwrite: true,
+        overwrite: true, site_ids: allIds,
     }, 'Untouched prefilled answers must never be included in bulk payload');
     assert.equal(requests[0].siteTarget, null, 'All Sites must not be sent as one Site ID');
     assert.equal(query('[data-admin-campsite-selector]').value, 'all-sites',
@@ -187,7 +215,7 @@ w.eval(script);
     assert.equal(requests.length, 3);
     assert.deepEqual(requests[2].payload, {
         answers: {site_potable_water: '1'},
-        overwrite: false,
+        overwrite: false, site_ids: allIds,
     });
     assert.equal(selected('site_potable_water'), '',
         'After fill-only save, genuine differences must still appear as mixed');
@@ -250,7 +278,7 @@ w.eval(script);
     assert.equal(requests.length,5);
     assert.deepEqual(requests[4].payload,{
         answers:{extra_vehicle_fee:'8.00',discounts_available:['senior','disability_access']},
-        overwrite:false
+        overwrite:false, site_ids: allIds
     },'Actual changed currency and discount controls must reach bulk save');
     changeTarget('campsite_record:2');
     assert.equal(Number(fee.value),8);
@@ -263,11 +291,31 @@ w.eval(script);
     await settled();
     assert.equal(requests.length,6);
     assert.deepEqual(requests[5].payload,{
-        answers:{membership_required:'0',parking_entrance_required:'0'},overwrite:false
+        answers:{membership_required:'0',parking_entrance_required:'0'},overwrite:false, site_ids: allIds
     },'Membership and parking No are explicit bulk answers');
     changeTarget('campsite_record:2');
     assert.equal(selected('membership_required'),'0');
     assert.equal(selected('parking_entrance_required'),'0');
+
+    changeTarget('all-sites');
+    // The browser and database can differ, e.g. after an earlier save.
+    for (const site of serverSites) site.override_values.amenity_grill = '0';
+    choose('amenity_grill','0');
+    query('[data-admin-overwrite-site-answers]').checked = true;
+    query('[data-place-report-admin-save]').click();
+    await settled();
+    assert.ok(alerts.some(x => x.includes('0 answers saved') && x.includes('3 already matched')));
+    assert.equal(selected('amenity_grill'),'0');
+    changeTarget('campsite_record:1');
+    assert.equal(selected('amenity_grill'),'0');
+    changeTarget('all-sites');
+    omitReceipt = true;
+    choose('amenity_grill','1');
+    query('[data-admin-overwrite-site-answers]').checked = true;
+    query('[data-place-report-admin-save]').click();
+    await settled();
+    changeTarget('campsite_record:1');
+    assert.equal(selected('amenity_grill'),'0', 'Missing receipt must not paint unverified values as saved');
 
     dom.window.close();
     console.log('PASS: All Sites common Yes/No prefill, mixed/Unknown, per-Site switching, '

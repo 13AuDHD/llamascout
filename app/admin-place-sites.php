@@ -778,6 +778,33 @@ function admin_place_bulk_selected_sites(array $sites, mixed $requested): array
     return array_values($selected);
 }
 
+/** Verify direct answers in the same reader used when reopening a Site.
+ * Counts distinguish actual changes from already-matching and protected facts.
+ * Caller still owns the transaction, so any missing intended write rolls back. */
+function admin_place_bulk_site_receipt(PDO $db,int $placeId,array $plans,array $parsed,bool $overwrite): array
+{
+    $stored=admin_place_campsite_override_catalog($db,$placeId,array_keys($plans));
+    $definitions=llama_place_report_fields();
+    $matches=0;$protected=0;$sites=[];$written=0;$changed=0;
+    foreach ($plans as $id=>$writes) {
+        $actual=array_intersect_key($stored[$id]??[],$parsed);
+        foreach ($parsed as $key=>$value) {
+            $same=array_key_exists($key,$actual)
+                && llama_place_report_values_equal($actual[$key],
+                    llama_place_report_answer_form_value($definitions[$key], $value), $definitions[$key]);
+            if (($overwrite||array_key_exists($key,$writes))&&!$same) {
+                throw new RuntimeException('Bulk Site answer verification failed for Site #'.$id.': '.$key.'. No changes were committed.');
+            }
+            if (array_key_exists($key,$writes)) ++$written;
+            elseif ($same) ++$matches;
+            else ++$protected;
+        }
+        if ($writes) ++$changed;
+        $sites[]=['id'=>'campsite_record:'.$id,'overrides'=>(object)$actual];
+    }
+    return ['sites'=>$changed,'answers'=>$written,'already_matching'=>$matches,'protected'=>$protected,'site_results'=>$sites];
+}
+
 /**
  * Explicit bulk Site answers. Never invoked by a normal Place save.
  * Each submitted key must be a writable Site field and a nonblank value.
@@ -860,8 +887,6 @@ function admin_place_bulk_save_site_answers(
         }
     }
     $resolved = llama_scoped_report_effective_answers_for_targets($db, $placeId, $placeValues, array_values($targets));
-    $siteCount = 0;
-    $savedCount = 0;
     $plans = [];
     foreach ($sites as $site) {
         $siteId = (int) ($site['id'] ?? 0);
@@ -885,10 +910,9 @@ function admin_place_bulk_save_site_answers(
         if (!$writes) { continue; }
         foreach ($writes as $key => $value) {
             llama_scoped_report_save($db, $placeId, 'site', $targetId, 'campsite_record', $key, $value);
-            ++$savedCount;
         }
-        ++$siteCount;
     }
+    $receipt=admin_place_bulk_site_receipt($db,$placeId,$plans,$parsed,$overwrite);
     admin_users_audit($db, $actorUserId, null,
         'place.site_report_bulk_updated',
         'Bulk updated Site report answers.',
@@ -896,11 +920,13 @@ function admin_place_bulk_save_site_answers(
             'place_id' => $placeId,
             'total_active_sites' => $totalActiveSites,
             'selected_site_ids' => array_keys($targets),
-            'sites_updated' => $siteCount,
-            'answers_saved' => $savedCount,
+            'sites_updated' => $receipt['sites'],
+            'answers_saved' => $receipt['answers'],
+            'already_matching'=>$receipt['already_matching'],
+            'protected'=>$receipt['protected'],
             'field_keys' => array_keys($parsed),
             'overwrite_existing' => $overwrite,
         ]
     );
-    return ['sites' => $siteCount, 'answers' => $savedCount];
+    return $receipt;
 }
