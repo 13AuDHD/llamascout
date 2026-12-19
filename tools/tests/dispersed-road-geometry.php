@@ -341,3 +341,33 @@ check(llama_mvum_lookup_existing($elbertPlace,[$fragment,$otherRef,$manualSpur],
 $offRoad=$manualSpur;$offRoad['geometry']['coordinates']=[[-106,39],[-106.01,39.01]];
 check(llama_mvum_lookup_existing($elbertPlace,[$offRoad],$elbertQuery,$mvumQuery)===[],'Manual geometry far from matched road cannot import unrelated facts');
 echo "Existing edited road MVUM recovery passed\n";
+
+// Reviewed new Site inventory receives editable hookup baselines only on dispersed Places.
+require_once __DIR__.'/../../app/place-report/campsite-baseline.php';
+if (isset($db)) {
+    $db->exec("ALTER TABLE place_campsites MODIFY id BIGINT AUTO_INCREMENT,
+        ADD site_code VARCHAR(100), ADD site_name VARCHAR(100), ADD raw_site_type VARCHAR(100),
+        ADD site_type VARCHAR(100), ADD source_provider VARCHAR(100), ADD source_external_id VARCHAR(255)");
+    $db->exec("CREATE TABLE place_campsite_facts(campsite_id BIGINT PRIMARY KEY,source_provider VARCHAR(100),
+        source_external_id VARCHAR(255),source_url VARCHAR(255),electric_hookup TINYINT NULL,
+        water_hookup TINYINT NULL,sewer_hookup TINYINT NULL)");
+    $db->exec("CREATE TABLE admin_audit_log(actor_user_id BIGINT,target_user_id BIGINT NULL,
+        action VARCHAR(100),summary TEXT,metadata TEXT,ip_address VARCHAR(64) NULL)");
+    $inventory=['url'=>'https://www.openstreetmap.org/','rows'=>[
+        ['code'=>'01','key'=>'1','type'=>'unknown','matches'=>[]]
+    ]];
+    $db->beginTransaction();
+    // Place #1 was deliberately deleted earlier to test cascading cleanup.
+    $dispersed=llama_site_inventory_apply($db,3,1,$inventory,'Universal Importer');
+    $developed=llama_site_inventory_apply($db,2,1,$inventory,'Official website');
+    $read=$db->prepare('SELECT electric_hookup,water_hookup,sewer_hookup FROM place_campsite_facts WHERE campsite_id=?');
+    $read->execute([$dispersed['added'][0]['id']]);
+    $values=llama_place_report_campsite_utility_values($read->fetch(PDO::FETCH_ASSOC));
+    check($values['hookup_electric_service']==='none' && $values['hookup_water']==='0'
+        && $values['hookup_sewer']==='0' && $values['site_hookups_available']==='0',
+        'Dispersed defaults reach the questionnaire as explicit No.');
+    $read->execute([$developed['added'][0]['id']]);
+    check(llama_place_report_campsite_utility_values($read->fetch(PDO::FETCH_ASSOC))===[],
+        'Developed Site hookups remain unanswered.');
+    $db->rollBack();
+}

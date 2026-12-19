@@ -109,7 +109,14 @@ function llama_site_inventory_apply(PDO $db,int $placeId,int $actor,array $plan,
     if (!$db->inTransaction() || $actor<1 || !in_array($provider,['Official website','Universal Importer'],true)) throw new InvalidArgumentException('Locked Site inventory transaction required.');
         $q=$db->prepare('INSERT INTO place_campsites (place_id,site_code,site_name,raw_site_type,site_type,latitude,longitude,source_provider,source_external_id,is_active)
             VALUES (?,?,?,?,?,NULL,NULL,?,?,1)');
-        $facts=$db->prepare('INSERT INTO place_campsite_facts (campsite_id,source_provider,source_external_id,source_url) VALUES (?,?,?,?)');
+        // New dispersed inventory has no installed hookups by default. Keep these
+        // as imported baseline facts, not authoritative Scout/Admin overrides.
+        $type=$db->prepare('SELECT type FROM places WHERE id=?');
+        $type->execute([$placeId]);
+        $dispersed=$type->fetchColumn()==='dispersed-camping';
+        $facts=$db->prepare($dispersed
+            ? "INSERT INTO place_campsite_facts (campsite_id,source_provider,source_external_id,source_url,electric_hookup,water_hookup,sewer_hookup) VALUES (?,?,?,?,0,0,0)"
+            : 'INSERT INTO place_campsite_facts (campsite_id,source_provider,source_external_id,source_url) VALUES (?,?,?,?)');
         $added=[];$held=[];
         foreach ($plan['rows'] as $row) {
             if ($row['matches']) {
