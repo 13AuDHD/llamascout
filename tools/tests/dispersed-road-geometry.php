@@ -357,7 +357,8 @@ if (isset($db)) {
         ['code'=>'01','key'=>'1','type'=>'unknown','matches'=>[]]
     ]];
     $db->beginTransaction();
-    $dispersed=llama_site_inventory_apply($db,1,1,$inventory,'Universal Importer');
+    // Place #1 was deliberately deleted earlier to test cascading cleanup.
+    $dispersed=llama_site_inventory_apply($db,3,1,$inventory,'Universal Importer');
     $developed=llama_site_inventory_apply($db,2,1,$inventory,'Official website');
     $read=$db->prepare('SELECT electric_hookup,water_hookup,sewer_hookup FROM place_campsite_facts WHERE campsite_id=?');
     $read->execute([$dispersed['added'][0]['id']]);
