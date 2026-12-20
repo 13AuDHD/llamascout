@@ -71,6 +71,25 @@ $brickFetch=static fn($path)=>match($path) {
 };
 $brickData=llama_rec_download($brickHouse,'rates',$brickFetch);
 rec_expect($brickData['zone']==='America/New_York');
+rec_expect(llama_rec_download($brickHouse,'rates',$brickFetch,static function (): never {
+    throw new LogicException('A provider state must not trigger a local lookup.');
+})['zone']==='America/New_York');
+
+// Tom Merrill has a verified Louisiana place link even if upstream blanks both fields.
+$tom='10052170';
+$tomFetch=static fn($path)=>match($path) {
+    "campgrounds/$tom"=>['campground'=>['facility_id'=>$tom,'state'=>'','facility_time_zone'=>'']],
+    "campgrounds/$tom/rates"=>['rates_list'=>[]],
+    "campgrounds/$tom/campsites"=>['campsites'=>[]],
+};
+rec_expect(llama_rec_download($tom,'rates',$tomFetch,static fn()=> 'Louisiana')['zone']==='America/Chicago');
+foreach (['','Florida'] as $linkedState) {
+    try {
+        llama_rec_download($tom,'rates',$tomFetch,static fn()=> $linkedState);
+        rec_expect(false);
+    } catch (UnexpectedValueException $expected) {}
+}
+
 rec_expect($brickData['sites'][11]['rates']===[['2027-04-01','2027-04-30',0]]);
 rec_expect(llama_rec_facility_zone(['state'=>'CO'])->getName()==='America/Denver');
 rec_expect(llama_rec_facility_zone(['state'=>'Florida','facility_time_zone'=>'America/Chicago'])->getName()==='America/Chicago');
