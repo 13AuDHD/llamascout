@@ -73,9 +73,15 @@ function llama_rec_download(string $facility, string $part, callable $fetch): ar
     return llama_rec_month($part,$response['campsites'] ?? []);
 }
 
-function llama_rec_storage(PDO $db): void
+function llama_rec_require_autocommit(PDO $db): void
 {
     if ($db->inTransaction()) throw new LogicException('Run inventory after import commits.');
+}
+
+/** Explicit schema setup for installers and tests, not runtime workers. */
+function llama_rec_storage(PDO $db): void
+{
+    llama_rec_require_autocommit($db);
     $db->exec("CREATE TABLE IF NOT EXISTS recreation_inventory (
             facility VARCHAR(32) NOT NULL, part VARCHAR(10) NOT NULL,
             updated BIGINT NOT NULL DEFAULT 0, due BIGINT NOT NULL DEFAULT 0,
@@ -97,7 +103,7 @@ function llama_rec_enqueue(PDO $db, string $facility, int $actor): bool
     $matches=$q->fetchAll(PDO::FETCH_COLUMN);
     $place=count($matches)===1 ? (int)$matches[0] : 0;
     if (!$place) return false;
-    llama_rec_storage($db);
+    llama_rec_require_autocommit($db);
     $q=$db->prepare("INSERT INTO recreation_inventory(facility,part,requested,payload,due)
         VALUES(?,'setup',?,?,0)
         ON DUPLICATE KEY UPDATE requested=VALUES(requested),payload=VALUES(payload),due=VALUES(due)");
@@ -111,7 +117,7 @@ function llama_rec_enqueue(PDO $db, string $facility, int $actor): bool
 function llama_rec_enqueue_linked(PDO $db,int $actor): int
 {
     if ($actor<1) throw new InvalidArgumentException('Admin required');
-    llama_rec_storage($db);
+    llama_rec_require_autocommit($db);
     $q=$db->prepare("INSERT INTO recreation_inventory(facility,part,requested,payload,due)
         SELECT f.source_external_id,'setup',?,JSON_OBJECT('place',CAST(MIN(f.place_id) AS UNSIGNED),
             'actor',CAST(? AS UNSIGNED),'token',?),0
@@ -142,7 +148,7 @@ function llama_rec_refresh(PDO $db, int $limit=8, ?string $only=null, ?array &$r
     $fetch ??= 'llama_rec_fetch';
     $result = [];
     try {
-        llama_rec_storage($db);
+        llama_rec_require_autocommit($db);
         $now = time();
         $db->exec("DELETE FROM recreation_inventory WHERE part NOT IN ('rates','setup','pause') AND requested < ".($now-86400));
         if ((int)$db->query("SELECT due FROM recreation_inventory WHERE facility='0' AND part='pause'")->fetchColumn()>$now) return [];
