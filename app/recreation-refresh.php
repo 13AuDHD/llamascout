@@ -50,7 +50,7 @@ function llama_rec_facility_zone(array $info): DateTimeZone
     throw new UnexpectedValueException('Missing campground timezone; state does not identify a single timezone');
 }
 
-function llama_rec_download(string $facility, string $part, callable $fetch): array
+function llama_rec_download(string $facility, string $part, callable $fetch, ?callable $linkedState=null): array
 {
     if (!preg_match('/^[1-9][0-9]*$/D',$facility)) throw new InvalidArgumentException('Invalid facility');
     if ($part === 'rates') {
@@ -58,6 +58,11 @@ function llama_rec_download(string $facility, string $part, callable $fetch): ar
         $info = $fetch($root)['campground'] ?? [];
         if ((string)($info['facility_id'] ?? '') !== $facility) {
             throw new UnexpectedValueException('Missing or mismatched campground');
+        }
+        if ($linkedState !== null
+            && trim((string)($info['facility_time_zone'] ?? '')) === ''
+            && trim((string)($info['state'] ?? '')) === '') {
+            $info['state'] = $linkedState();
         }
         $zone = llama_rec_facility_zone($info);
         $seasons = $fetch("$root/rates")['rates_list'] ?? null;
@@ -178,7 +183,16 @@ function llama_rec_refresh(PDO $db, int $limit=8, ?string $only=null, ?array &$r
                     if ($part==='setup') $handled[$f]['rates']=true;
                     $previous=json_decode($job['setup_data']??'{}',true,64,JSON_THROW_ON_ERROR);
                     $request=$part==='setup' ? $previous : ($previous['sync']??null);
-                    $data=llama_rec_download($f,'rates',$fetch);
+                    $data=llama_rec_download($f,'rates',$fetch,static function () use ($db,$f): string {
+                        // An exact, unique RIDB link can supply the state missing from the provider.
+                        $linked=$db->prepare("SELECT DISTINCT p.id,p.state FROM place_external_sources s
+                            JOIN places p ON p.id=s.place_id
+                            WHERE s.source_provider='ridb' AND s.source_type='facility'
+                            AND s.source_external_id=? LIMIT 2");
+                        $linked->execute([$f]);
+                        $states=$linked->fetchAll(PDO::FETCH_COLUMN,1);
+                        return count($states)===1 ? (string)$states[0] : '';
+                    });
                     $today=(new DateTimeImmutable('now',new DateTimeZone($data['zone'])))->format('Y-m-d');
                     $month=substr($today,0,7);
                     if ($request) {
