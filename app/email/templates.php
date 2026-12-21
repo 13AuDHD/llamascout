@@ -907,9 +907,9 @@ function llama_email_send_template_result(
     }
 
     $mailConfig = function_exists('llama_mail_config') ? llama_mail_config() : [];
-    $signupResend = llama_signup_resend_selected($templateKey, $mailConfig);
+    $accountResend = llama_account_resend_settings($templateKey, $mailConfig);
     if (
-        !$signupResend
+        $accountResend === null
         && function_exists('llama_mail_delivery_enabled')
         && !llama_mail_delivery_enabled($mailConfig)
     ) {
@@ -935,8 +935,11 @@ function llama_email_send_template_result(
             ? '[TEST] ' . $rendered['subject']
             : $rendered['subject'];
 
-    $success = $signupResend
-        ? llama_signup_resend_send($mailConfig, $recipient, $subject, $rendered['text'], $rendered['html'])
+    $success = $accountResend !== null
+        ? llama_signup_resend_send(
+            $accountResend, $recipient, $subject, $rendered['text'], $rendered['html'],
+            $templateKey === 'password_reset' ? 'password-reset' : 'signup-verification'
+        )
         : send_llama_mail(
             $recipient,
             $subject,
