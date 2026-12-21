@@ -8,6 +8,22 @@ function llama_signup_resend_selected(string $templateKey, array $config): bool
         && ($config['signup_resend_enabled'] ?? false) === true;
 }
 
+/** Both account emails share a sender and key, but each has its own opt-in and test lock. */
+function llama_account_resend_settings(string $templateKey, array $config): ?array
+{
+    if (llama_signup_resend_selected($templateKey, $config)) {
+        return $config;
+    }
+    if ($templateKey !== 'password_reset' || ($config['password_reset_resend_enabled'] ?? false) !== true) {
+        return null;
+    }
+    return [
+        'signup_resend_api_key' => $config['signup_resend_api_key'] ?? '',
+        'signup_resend_live' => ($config['password_reset_resend_live'] ?? false) === true,
+        'signup_resend_test_recipient' => $config['password_reset_resend_test_recipient'] ?? '',
+    ];
+}
+
 function llama_signup_resend_payload(
     array $config,
     string $recipient,
@@ -40,7 +56,8 @@ function llama_signup_resend_send(
     string $recipient,
     string $subject,
     string $plain,
-    ?string $html
+    ?string $html,
+    string $event = 'signup-verification'
 ): bool {
     try {
         $payload = llama_signup_resend_payload($config, $recipient, $subject, $plain, $html);
@@ -63,7 +80,7 @@ function llama_signup_resend_send(
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $key,
-                'Idempotency-Key: signup-verification-' . hash('sha256', $body),
+                'Idempotency-Key: ' . ($event === 'password-reset' ? 'password-reset' : 'signup-verification') . '-' . hash('sha256', $body),
             ],
         ]);
         $response = curl_exec($ch);
@@ -72,10 +89,10 @@ function llama_signup_resend_send(
         if ($status >= 200 && $status < 300 && is_string($result['id'] ?? null) && $result['id'] !== '') {
             return true;
         }
-        error_log('Llama Scout signup verification was not accepted by Resend (HTTP ' . $status . ').');
+        error_log('Llama Scout account email was not accepted by Resend (HTTP ' . $status . ').');
     } catch (Throwable $error) {
         // Never log recipient, verification link, credentials, or provider response.
-        error_log('Llama Scout signup verification delivery failed before confirmation.');
+        error_log('Llama Scout account email delivery failed before confirmation.');
     }
 
     return false;
