@@ -23,11 +23,15 @@ $status =
 $state =
     trim((string) ($_GET['state'] ?? ''));
 
+$inventoryPagination = ['page' => $_GET['page'] ?? 1];
+$inventoryPath = '/places.php';
+$inventoryPageQuery = array_filter(['q' => $search, 'status' => $status, 'state' => $state], static fn (string $value): bool => $value !== '');
 $places = admin_places_list(
     $db,
     $search,
     $status,
-    $state
+    $state,
+    $inventoryPagination
 );
 
 // Reuse the exact same confirmed pricing, partner and Place closure data
