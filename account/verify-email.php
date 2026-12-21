@@ -444,8 +444,15 @@ if (
 
 $resendWait = 0;
 $resendCsrf = '';
+$verificationAddress = '';
+$verificationSent = null;
 if ($user && !$alreadyVerified && $success === '') {
     $resendWait = llama_verify_resend_wait(db(), (int) $user['id']);
+    $verificationAddress = (string) ($user['email'] ?? '');
+    $delivery = $_SESSION['verification_delivery'] ?? [];
+    if (($delivery['user_id'] ?? null) === (int) $user['id']) {
+        $verificationSent = $delivery['sent'] ?? null;
+    }
     $_SESSION['verification_resend_csrf'] ??= bin2hex(random_bytes(32));
     $resendCsrf = $_SESSION['verification_resend_csrf'];
     if (isset($_GET['resend_failed']) && $error === '') {
@@ -617,19 +624,24 @@ if ($user && !$alreadyVerified && $success === '') {
     ): ?>
 
 
-      <p class="account-auth-intro">
-        Check your inbox for the verification
-        link we sent you.
-      </p>
+      <?php if ($verificationSent === true): ?>
+        <p class="account-auth-intro">Check your inbox for your verification link.</p>
+      <?php elseif ($verificationSent === false): ?>
+        <p class="account-auth-intro" role="status">We couldn’t send your verification email. Check the address below before trying again.</p>
+      <?php else: ?>
+        <p class="account-auth-intro">Use your verification link to finish setting up your account.</p>
+      <?php endif; ?>
 
+      <?php if ($verificationSent !== false): ?>
       <p class="account-auth-intro">
         <strong>
           If you do not see the email within a few minutes,
           check your Spam, Junk, or Promotions folder.
         </strong>
         Verification emails can occasionally be filtered there
-        by your email provider. 
+        by your email provider.
       </p>
+      <?php endif; ?>
 
 
 
@@ -639,6 +651,12 @@ if ($user && !$alreadyVerified && $success === '') {
 
 
     <?php if ($resendCsrf !== ''): ?>
+      <?php if ($verificationAddress !== ''): ?>
+        <p class="account-auth-intro">
+          Verification email address:
+          <strong><?= htmlspecialchars($verificationAddress, ENT_QUOTES, 'UTF-8') ?></strong>
+        </p>
+      <?php endif; ?>
       <form action="resend-verification.php" method="post">
         <input type="hidden" name="csrf" value="<?= htmlspecialchars($resendCsrf, ENT_QUOTES, 'UTF-8') ?>">
         <button type="submit" class="primary-button"
