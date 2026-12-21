@@ -153,9 +153,9 @@ require __DIR__ . '/_header.php';
             <i aria-hidden="true"><?= llama_icon('headset') ?></i>
         </span>
         <div>
-            <span>Support Tickets</span>
-            <strong><?= (int) $stats['support'] ?></strong>
-            <small>Open or waiting</small>
+            <span>Support Queue</span>
+            <strong><?= (int) $stats['support_total'] ?></strong>
+            <small><?= (int) $stats['support'] ?> open or waiting &middot; <?= (int) $stats['support_review'] ?> to review</small>
         </div>
     </a>
 
