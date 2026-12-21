@@ -36,8 +36,8 @@ foreach ([['2026-02-30T12:00', ''], [$end, $start]] as [$from, $to]) {
 }
 
 $pins = array_keys(llama_header_pin_options());
-if (count($pins) !== 23 || !in_array('santa-hat', $pins, true)) {
-    throw new RuntimeException('Expected all 23 header pins, including Santa Hat.');
+if (count($pins) !== 24 || !in_array('santa-hat', $pins, true) || !in_array('memorial-day', $pins, true)) {
+    throw new RuntimeException('Expected all 24 header pins, including Santa Hat and Memorial Day.');
 }
 foreach ($pins as $pin) {
     $selection = json_encode(llama_header_pin_selection($pin, '', ''), JSON_THROW_ON_ERROR);

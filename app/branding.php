@@ -46,6 +46,7 @@ function llama_header_pin_options(): array
         'independence-day' => 'Independence Day',
         'indigenous-peoples-day' => 'Indigenous Peoples’ Day',
         'juneteenth-freedom' => 'Juneteenth Freedom',
+        'memorial-day' => 'Memorial Day',
         'national-llama-day' => 'National Llama Day',
         'national-park-week' => 'National Park Week',
         'national-trails' => 'National Trails Day',
