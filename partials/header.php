@@ -41,6 +41,13 @@ if ($pageSocialType === '') {
     $pageSocialType = 'website';
 }
 
+$activeHeaderPin = 'original';
+try {
+    $activeHeaderPin = llama_active_header_pin(llama_site_setting(db(), LLAMA_HEADER_PIN_SETTING));
+} catch (Throwable) {
+    // Branding is optional. The original must render if settings are unavailable.
+}
+
 $requestScript = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
 
 $pageStylesheets = llama_merge_page_styles(
@@ -338,16 +345,11 @@ $promotionBannerEndsAt = $activeWebsitePromotion
             href="<?= htmlspecialchars($siteUrl . '/', ENT_QUOTES, 'UTF-8') ?>"
             aria-label="Llama Scout home"
         >
-            <img
-                class="llama-brand-logo--light"
-                src="<?= htmlspecialchars(llama_brand_logo_dark_url(), ENT_QUOTES, 'UTF-8') ?>"
-                alt="Llama Scout"
-            >
-            <img
-                class="llama-brand-logo--dark"
-                src="<?= htmlspecialchars(llama_brand_logo_light_url(), ENT_QUOTES, 'UTF-8') ?>"
-                alt="Llama Scout"
-            >
+            <span class="site-header-pin" aria-hidden="true">
+                <img class="site-header-pin-icon" alt="" src="/images/header-pins/<?= htmlspecialchars($activeHeaderPin, ENT_QUOTES, 'UTF-8') ?>.webp">
+                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="/images/header-pins/wordmark-green.svg">
+                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="/images/header-pins/wordmark-white.svg">
+            </span>
         </a>
 
 

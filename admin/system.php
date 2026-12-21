@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/app/admin-maintenance-console.php';
 require_once dirname(__DIR__) . '/app/printful-webhook-security.php';
 require_once dirname(__DIR__) . '/app/admin-testing.php';
 require_once dirname(__DIR__) . '/app/place-report/diagnostics.php';
+require_once dirname(__DIR__) . '/app/branding.php';
 require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
@@ -108,7 +109,18 @@ if (
                 )
             );
 
-            if ($action === 'prune_invalid_report_answers') {
+            if ($action === 'save_header_pin') {
+                if (!$actorIsOwner) {
+                    throw new RuntimeException('Only the Owner may change the public header pin.');
+                }
+                $selection = llama_header_pin_selection(
+                    (string) ($_POST['header_pin'] ?? ''),
+                    (string) ($_POST['header_pin_start'] ?? ''),
+                    (string) ($_POST['header_pin_end'] ?? '')
+                );
+                llama_set_site_setting($db, LLAMA_HEADER_PIN_SETTING, json_encode($selection, JSON_THROW_ON_ERROR));
+                $notice = 'Public header pin saved.';
+            } elseif ($action === 'prune_invalid_report_answers') {
                 if (!$actorIsOwner) {
                     throw new RuntimeException('Only the Owner may remove obsolete current answers.');
                 }
@@ -466,6 +478,10 @@ $adminFeatureStyles = [
     'maintenance-console.css',
 ];
 
+$headerPinState = llama_site_setting($db, LLAMA_HEADER_PIN_SETTING);
+$headerPinSelection = llama_header_pin_decode($headerPinState);
+$headerPinOptions = llama_header_pin_options();
+
 require __DIR__ . '/_header.php';
 ?>
 
@@ -617,6 +633,38 @@ require __DIR__ . '/_header.php';
 
 </section>
 
+
+<section class="admin-panel">
+    <header class="admin-panel-header">
+        <div><p>Branding</p><h2>Public Header Pin</h2></div>
+        <span>Showing: <?= moderation_e($headerPinOptions[llama_active_header_pin($headerPinState)]) ?></span>
+    </header>
+    <?php if ($actorIsOwner): ?>
+    <form class="admin-system-maintenance-form" method="post">
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <input type="hidden" name="action" value="save_header_pin">
+        <label>Pin
+            <select name="header_pin">
+                <?php foreach ($headerPinOptions as $key => $label): ?>
+                <option value="<?= moderation_e($key) ?>" <?= $key === $headerPinSelection['pin'] ? 'selected' : '' ?>>
+                    <?= moderation_e($label) ?>
+                </option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <label>Start (UTC, optional)
+            <input type="datetime-local" name="header_pin_start" value="<?= moderation_e($headerPinSelection['start']) ?>">
+        </label>
+        <label>End (UTC, optional)
+            <input type="datetime-local" name="header_pin_end" value="<?= moderation_e($headerPinSelection['end']) ?>">
+        </label>
+        <p>A blank start uses the pin immediately. A blank end leaves it in place. Outside the window, the original pin appears beside the same wordmark. This does not change map markers.</p>
+        <button class="admin-button" type="submit">Save header pin</button>
+    </form>
+    <?php else: ?>
+        <p>Only the Owner can change the public header pin.</p>
+    <?php endif; ?>
+</section>
 
 <section class="admin-panel admin-system-maintenance-panel">
 
