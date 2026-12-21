@@ -35,7 +35,18 @@ foreach ([['2026-02-30T12:00', ''], [$end, $start]] as [$from, $to]) {
     }
 }
 
-foreach (['original.webp', 'celebration.webp', 'launch-day.webp', 'wordmark-green.svg', 'wordmark-white.svg'] as $asset) {
+$pins = array_keys(llama_header_pin_options());
+if (count($pins) !== 23 || !in_array('santa-hat', $pins, true)) {
+    throw new RuntimeException('Expected all 23 header pins, including Santa Hat.');
+}
+foreach ($pins as $pin) {
+    $selection = json_encode(llama_header_pin_selection($pin, '', ''), JSON_THROW_ON_ERROR);
+    expect_pin($pin, $selection, $startAt);
+}
+$assets = array_merge(array_map(static fn (string $pin): string => $pin . '.webp', $pins), [
+    'wordmark-green.svg', 'wordmark-white.svg',
+]);
+foreach ($assets as $asset) {
     if (!is_file(dirname(__DIR__, 2) . '/images/header-pins/' . $asset)) {
         throw new RuntimeException("Missing header asset $asset.");
     }
