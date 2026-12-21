@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/branding.php';
 require_once dirname(__DIR__) . '/app/auth.php';
 require_once dirname(__DIR__) . '/app/mail.php';
+require_once dirname(__DIR__) . '/app/email/verification-resend.php';
 require_once dirname(__DIR__) . '/app/membership-invitations.php';
 
 start_llama_session();
@@ -440,6 +441,18 @@ if (
     }
 }
 
+
+$resendWait = 0;
+$resendCsrf = '';
+if ($user && !$alreadyVerified) {
+    $resendWait = llama_verify_resend_wait(db(), (int) $user['id']);
+    $_SESSION['verification_resend_csrf'] ??= bin2hex(random_bytes(32));
+    $resendCsrf = $_SESSION['verification_resend_csrf'];
+    if (isset($_GET['resend_failed']) && $error === '') {
+        $error = 'We could not send another verification email. Please try again shortly.';
+    }
+}
+
 ?>
 
 <!doctype html>
@@ -478,6 +491,7 @@ if (
     src="https://llamascout.com/js/accessibility.js"
   ></script>
 
+  <script src="https://llamascout.com/js/account/verification-resend.js" defer></script>
 </head>
 
 
@@ -625,34 +639,28 @@ if (
           &nbsp;
       </p>
 
-      <a
-        class="primary-button"
-        href="resend-verification.php"
-      >
-        Resend Verification Email
-      </a>
 
 
     <?php endif; ?>
 
 
-    <?php if (
-        $error
-    ): ?>
 
-
-      <p class="account-auth-footer">
-
-        <a
-          href="resend-verification.php"
-        >
-          Send a new verification link
-        </a>
-
-      </p>
-
-
+    <?php if ($resendCsrf !== ''): ?>
+      <form action="resend-verification.php" method="post">
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($resendCsrf, ENT_QUOTES, 'UTF-8') ?>">
+        <button type="submit" class="primary-button"
+          data-verification-resend-wait="<?= $resendWait ?>"
+          <?= $resendWait > 0 ? 'disabled style="opacity: .5; cursor: not-allowed"' : '' ?>>
+          Resend Verification Email<?= $resendWait > 0 ? ' (' . $resendWait . 's)' : '' ?>
+        </button>
+        <?php if ($resendWait > 0): ?>
+          <noscript><p>Wait briefly and reload to resend.</p></noscript>
+        <?php endif; ?>
+      </form>
+    <?php elseif ($error): ?>
+      <p class="account-auth-footer"><a href="/login.php">Sign in to request a new verification link</a></p>
     <?php endif; ?>
+
 
 
   </section>
