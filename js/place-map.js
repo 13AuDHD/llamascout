@@ -264,7 +264,14 @@
         }
     };
 
-    let selectedLayer = 'auto';
+    const preferences = window.LlamaMapPreferences;
+    let styleStorage = null;
+    try { styleStorage = window.localStorage; } catch (_) { /* browser blocked storage */ }
+    const availableStyles = Array.from(
+        mapCard?.querySelectorAll('[data-map-layer]') ?? [], button => button.dataset.mapLayer
+    );
+    const readMapStyle = () => preferences.readLayer(styleStorage, availableStyles);
+    let selectedLayer = readMapStyle();
     let activeTileLayer = null;
 
     const getStoredTheme = () => {
@@ -441,10 +448,20 @@
                             .mapLayer
                         || 'auto';
 
+                    preferences.saveLayer(styleStorage, selectedLayer);
                     applyTileLayer();
                 }
             );
         });
+
+    window.addEventListener('pageshow', (event) => {
+        if (!event.persisted) return;
+        const rememberedLayer = readMapStyle();
+        if (rememberedLayer !== selectedLayer) {
+            selectedLayer = rememberedLayer;
+            applyTileLayer();
+        }
+    });
 
     const themeObserver =
         new MutationObserver(

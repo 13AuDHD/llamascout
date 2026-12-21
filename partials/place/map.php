@@ -598,6 +598,7 @@ $placeMapEditorUrl =
 <?php if ($dispersedRoadSections): ?>
 <script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>$dispersedRoadToday,'place_closed'=>$dispersedRoadView['place_closed'],'current_season_id'=>$dispersedRoadView['season_id'],'place_open'=>$dispersedRoadView['place_open']],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
 <?php endif; ?>
+<script src="/js/map-preferences.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-preferences.js') ?>"></script>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
 <script src="/js/dispersed-road-state.js?v=<?= (int)filemtime(dirname(__DIR__,2).'/js/dispersed-road-state.js') ?>"></script>

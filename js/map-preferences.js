@@ -1,6 +1,8 @@
 /* Browser-local map preferences. No location requests or network storage. */
 (() => {
     'use strict';
+    const layerKey = 'llama-map-layer-v1';
+    const layers = new Set(['auto', 'street', 'terrain', 'topo', 'light', 'dark', 'satellite']);
     const viewKey = 'llama-map-view-v1';
     const filtersKey = 'llama-map-resource-filters-v1';
     const groups = Object.freeze({
@@ -111,6 +113,14 @@
         savePlaceFilters(storage,value) { write(storage,placeKey,cleanSelection(value,placeGroups)); },
         readStatusFilters(storage) { return cleanSelection(read(storage,statusKey),statusGroups); },
         saveStatusFilters(storage,value) { write(storage,statusKey,cleanSelection(value,statusGroups)); },
+        readLayer(storage, available, fallback = 'auto') {
+            const layer = read(storage, layerKey);
+            return layers.has(layer) && (!available || available.includes(layer))
+                ? layer : fallback;
+        },
+        saveLayer(storage, layer) {
+            if (layers.has(layer)) write(storage, layerKey, layer);
+        },
         readView(storage) {
             const view = read(storage, viewKey);
             return validView(view) ? view : null;
