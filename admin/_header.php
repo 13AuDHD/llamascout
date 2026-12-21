@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/branding.php';
 require_once dirname(__DIR__) . '/app/icons.php';
+require_once __DIR__ . '/_support-counts.php';
 
 if (!isset($adminUser) || !is_array($adminUser)) {
     $adminUser = moderation_require_admin();
@@ -51,24 +52,7 @@ if ($adminDisplayName === '') {
         : 'Admin';
 }
 
-/*
- * Support is a global Admin queue, so calculate its active count
- * here instead of requiring every Admin page to remember to add
- * another entry to $adminNavCounts.
- */
-$adminSupportCount = 0;
-
-try {
-    $adminSupportCount = (int) db()
-        ->query(
-            "SELECT COUNT(*)
-             FROM support_requests
-             WHERE status IN ('open','waiting')"
-        )
-        ->fetchColumn();
-} catch (Throwable $exception) {
-    $adminSupportCount = 0;
-}
+$adminSupportCount = admin_support_queue_counts(db())['total'];
 
 /*
  * Badge review is a global Admin queue. Match the Badges page
