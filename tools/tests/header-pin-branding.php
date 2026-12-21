@@ -60,4 +60,44 @@ if (substr_count($header, 'class="site-header-pin"') !== 1
     throw new RuntimeException('The public header must use the same split wordmark for every pin.');
 }
 
-echo "PASS: header pin window, defaults, validation and assets.\n";
+$santa = llama_header_pin_selection('santa-hat', '2026-12-21T22:57', '2026-12-28T07:00');
+$legacyJson = json_encode($santa, JSON_THROW_ON_ERROR);
+$boundary = llama_header_pin_utc('2026-12-28T07:00');
+expect_pin('santa-hat', $legacyJson, $boundary - 1);
+if (llama_header_pin_decode($legacyJson) !== [$santa]
+    || llama_header_pin_as_local($santa['start']) !== '2026-12-21T15:57'
+    || llama_header_pin_as_local($santa['end']) !== '2026-12-28T00:00'
+    || llama_header_pin_local_as_utc('2026-12-28T00:00') !== '2026-12-28T07:00'
+    || llama_header_pin_local_as_utc('2027-07-01T00:00') !== '2027-07-01T06:00') {
+    throw new RuntimeException('The legacy Santa window, or its Mountain display, shifted.');
+}
+$newYear = llama_header_pin_selection('2027-festive', llama_header_pin_local_as_utc('2026-12-28T00:00'), llama_header_pin_local_as_utc('2027-01-01T00:00'));
+$queue = llama_header_pin_normalize_windows([$newYear, ...llama_header_pin_decode($legacyJson)]);
+if ($queue !== [$santa, $newYear]) {
+    throw new RuntimeException('The queue did not preserve and sort the two windows.');
+}
+$queueJson = json_encode(['windows' => $queue], JSON_THROW_ON_ERROR);
+expect_pin('santa-hat', $queueJson, $boundary - 1);
+expect_pin('2027-festive', $queueJson, $boundary);
+expect_pin('original', $queueJson, llama_header_pin_utc('2027-01-01T07:00'));
+
+foreach (['2026-03-08T02:30', '2026-11-01T01:30'] as $dst) {
+    try {
+        llama_header_pin_local_as_utc($dst);
+        throw new RuntimeException('An ambiguous or skipped local time was accepted.');
+    } catch (InvalidArgumentException) {
+        // Expected.
+    }
+}
+if (llama_header_pin_local_as_utc('2026-11-01T01:30', '2026-11-01T08:30') !== '2026-11-01T08:30') {
+    throw new RuntimeException('A stored UTC time in the repeated hour moved.');
+}
+
+try {
+    llama_header_pin_normalize_windows([$santa, llama_header_pin_selection('2027-festive', '2026-12-28T06:59', '')]);
+    throw new RuntimeException('Overlapping schedule windows were accepted.');
+} catch (InvalidArgumentException) {
+    // Expected.
+}
+
+echo "PASS: header pins, legacy window, Mountain time, schedule handoff and assets.\n";

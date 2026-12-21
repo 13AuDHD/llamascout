@@ -27,6 +27,8 @@ function llama_brand_logo_light_url(): string
 }
 
 const LLAMA_HEADER_PIN_SETTING = 'public_header_pin_schedule';
+const LLAMA_HEADER_PIN_TIMEZONE = 'America/Denver';
+const LLAMA_HEADER_PIN_MAX_WINDOWS = 24;
 
 function llama_header_pin_options(): array
 {
@@ -92,29 +94,101 @@ function llama_header_pin_selection(string $pin, string $start, string $end): ar
     return ['pin' => $pin, 'start' => $start, 'end' => $end];
 }
 
+function llama_header_pin_normalize_windows(array $rows): array
+{
+    if (!array_is_list($rows) || count($rows) > LLAMA_HEADER_PIN_MAX_WINDOWS) {
+        throw new InvalidArgumentException('Save no more than 24 header pin windows.');
+    }
+    $windows = [];
+    foreach ($rows as $row) {
+        if (!is_array($row) || !is_string($row['pin'] ?? null)
+            || !is_string($row['start'] ?? null) || !is_string($row['end'] ?? null)) {
+            throw new InvalidArgumentException('A saved header pin window is invalid.');
+        }
+        $window = llama_header_pin_selection($row['pin'], $row['start'], $row['end']);
+        if ($window['pin'] !== 'original') {
+            $windows[] = $window;
+        }
+    }
+
+    usort($windows, static fn (array $a, array $b): int => strcmp($a['start'], $b['start']));
+    $previous = null;
+    foreach ($windows as $window) {
+        if ($previous !== null && ($previous['end'] === ''
+            || $window['start'] === '' || $window['start'] < $previous['end'])) {
+            throw new InvalidArgumentException(
+                'Pin windows cannot overlap. An ending time can match the next starting time.'
+            );
+        }
+        $previous = $window;
+    }
+
+    return $windows;
+}
+
 function llama_header_pin_decode(?string $state): array
 {
-    $original = ['pin' => 'original', 'start' => '', 'end' => ''];
     $decoded = json_decode($state ?? '', true);
-    if (!is_array($decoded) || !is_string($decoded['pin'] ?? null)
-        || !is_string($decoded['start'] ?? null) || !is_string($decoded['end'] ?? null)) {
-        return $original;
+    if (!is_array($decoded)) {
+        return [];
     }
 
     try {
-        return llama_header_pin_selection($decoded['pin'], $decoded['start'], $decoded['end']);
+        // Read the live single-window setting as one UTC window without modifying it.
+        $rows = array_key_exists('windows', $decoded) ? $decoded['windows'] : [$decoded];
+        return is_array($rows) ? llama_header_pin_normalize_windows($rows) : [];
     } catch (InvalidArgumentException) {
-        return $original;
+        return [];
     }
+}
+
+function llama_header_pin_as_local(string $utc): string
+{
+    $timestamp = llama_header_pin_utc($utc);
+    return $timestamp === null ? '' : (new DateTimeImmutable('@' . $timestamp))
+        ->setTimezone(new DateTimeZone(LLAMA_HEADER_PIN_TIMEZONE))
+        ->format('Y-m-d\TH:i');
+}
+
+function llama_header_pin_local_as_utc(string $local, string $unchangedUtc = ''): string
+{
+    $local = trim($local);
+    if ($local === '') {
+        return '';
+    }
+    if ($unchangedUtc !== '' && $local === llama_header_pin_as_local($unchangedUtc)) {
+        return $unchangedUtc;
+    }
+
+    try {
+        $naive = llama_header_pin_utc($local);
+    } catch (InvalidArgumentException) {
+        throw new InvalidArgumentException('Enter a valid Mountain date and time.');
+    }
+    $zone = new DateTimeZone(LLAMA_HEADER_PIN_TIMEZONE);
+    $matches = [];
+    foreach ($zone->getTransitions($naive - 86400, $naive + 86400) as $transition) {
+        $candidate = $naive - $transition['offset'];
+        if ((new DateTimeImmutable('@' . $candidate))->setTimezone($zone)->format('Y-m-d\TH:i') === $local) {
+            $matches[$candidate] = true;
+        }
+    }
+    if (count($matches) !== 1) {
+        throw new InvalidArgumentException('That Mountain time is skipped or repeated for daylight saving. Choose another time.');
+    }
+
+    return gmdate('Y-m-d\TH:i', array_key_first($matches));
 }
 
 function llama_active_header_pin(?string $state, ?int $now = null): string
 {
-    $selection = llama_header_pin_decode($state);
     $now ??= time();
-    $start = llama_header_pin_utc($selection['start']);
-    $end = llama_header_pin_utc($selection['end']);
-
-    return ($start === null || $now >= $start) && ($end === null || $now < $end)
-        ? $selection['pin'] : 'original';
+    foreach (llama_header_pin_decode($state) as $selection) {
+        $start = llama_header_pin_utc($selection['start']);
+        $end = llama_header_pin_utc($selection['end']);
+        if (($start === null || $now >= $start) && ($end === null || $now < $end)) {
+            return $selection['pin'];
+        }
+    }
+    return 'original';
 }
