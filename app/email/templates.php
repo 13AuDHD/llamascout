@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/branding.php';
 require_once __DIR__ . '/defaults.php';
+require_once __DIR__ . '/signup-resend.php';
 
 
 function llama_email_table_exists(
@@ -905,11 +906,12 @@ function llama_email_send_template_result(
         );
     }
 
+    $mailConfig = function_exists('llama_mail_config') ? llama_mail_config() : [];
+    $signupResend = llama_signup_resend_selected($templateKey, $mailConfig);
     if (
-        function_exists(
-            'llama_mail_delivery_enabled'
-        )
-        && !llama_mail_delivery_enabled()
+        !$signupResend
+        && function_exists('llama_mail_delivery_enabled')
+        && !llama_mail_delivery_enabled($mailConfig)
     ) {
         return llama_email_send_result(
             'delivery_disabled',
@@ -933,15 +935,15 @@ function llama_email_send_template_result(
             ? '[TEST] ' . $rendered['subject']
             : $rendered['subject'];
 
-    $success = send_llama_mail(
-        $recipient,
-        $subject,
-        $rendered['text'],
-        $rendered['html'],
-        str_starts_with($templateKey, 'support_')
-            ? 'support'
-            : 'default'
-    );
+    $success = $signupResend
+        ? llama_signup_resend_send($mailConfig, $recipient, $subject, $rendered['text'], $rendered['html'])
+        : send_llama_mail(
+            $recipient,
+            $subject,
+            $rendered['text'],
+            $rendered['html'],
+            str_starts_with($templateKey, 'support_') ? 'support' : 'default'
+        );
 
     $logRecorded = true;
 
