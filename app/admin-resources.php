@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/admin-inventory-pagination.php';
+
 require_once __DIR__ . '/resources.php';
 require_once __DIR__ . '/resource-report-current-read.php';
 require_once __DIR__ . '/photo-upload.php';
@@ -31,10 +33,15 @@ function admin_resources_tables_ready(PDO $db): bool
     }
 }
 
-function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false, ?bool $facilities = false): array
+function admin_resources_list(PDO $db, string $search = '', string $type = '', string $state = '', string $service = '', bool $archived = false, ?bool $facilities = false, ?array &$pagination = null): array
 {
     $parentReady = llama_resource_parent_place_ready($db);
-    if ($facilities === true && !$parentReady) return [];
+    if ($facilities === true && !$parentReady) {
+        if ($pagination !== null) {
+            $pagination = ['page' => 1, 'pages' => 1, 'size' => ADMIN_INVENTORY_PAGE_SIZE, 'offset' => 0, 'total' => 0];
+        }
+        return [];
+    }
     // null requests both ownership types; retain legacy standalone/linked callers.
     $joinParent = $parentReady && $facilities !== false;
     $where = [$archived ? 'r.is_active = 0' : 'r.is_active = 1'];
@@ -68,6 +75,15 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
         $params[] = $state;
     }
 
+    $filteredFrom = 'FROM resources r '
+        . ($joinParent ? 'LEFT JOIN places p ON p.id = r.parent_place_id' : '')
+        . ' WHERE ' . implode(' AND ', $where);
+    $sqlLimit = '';
+    if ($pagination !== null) {
+        $pagination = admin_inventory_page($db, $filteredFrom, $params, $pagination['page'] ?? 1);
+        $sqlLimit = ' LIMIT ' . $pagination['size'] . ' OFFSET ' . $pagination['offset'];
+    }
+
     $statement = $db->prepare(
         'SELECT r.id, r.name, r.slug, r.street_address, r.city, r.state_region,
                 r.resource_type, r.status, r.is_active, r.verified_at,
@@ -79,9 +95,8 @@ function admin_resources_list(PDO $db, string $search = '', string $type = '', s
                  ORDER BY rs.sort_order ASC, rs.service_type ASC, rs.id ASC LIMIT 1) AS first_service,
                 (SELECT rs.service_type FROM resource_services rs WHERE rs.resource_id = r.id AND rs.is_active = 1
                  ORDER BY rs.sort_order ASC, rs.service_type ASC, rs.id ASC LIMIT 1 OFFSET 1) AS second_service
-         FROM resources r ' . ($joinParent ? 'LEFT JOIN places p ON p.id = r.parent_place_id' : '') . '
-         WHERE ' . implode(' AND ', $where) . '
-         ORDER BY r.name ASC, r.id ASC'
+         ' . $filteredFrom . '
+         ORDER BY r.name ASC, r.id ASC' . $sqlLimit
     );
     $statement->execute($params);
 

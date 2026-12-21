@@ -27,7 +27,7 @@ $inventoryArchive = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     && ($_POST['resource_action'] ?? '') === 'deactivate'
     && ($_POST['inventory_archive'] ?? '') === '1';
 $inventoryReturnFilters = [];
-foreach (['q', 'service', 'state', 'relationship', 'facilities'] as $filterKey) {
+foreach (['q', 'service', 'state', 'relationship', 'facilities', 'page'] as $filterKey) {
     if (isset($_GET[$filterKey]) && is_string($_GET[$filterKey]) && $_GET[$filterKey] !== '') {
         $inventoryReturnFilters[$filterKey] = $_GET[$filterKey];
     }
@@ -475,7 +475,14 @@ if ($showInventory) {
     ]];
     $searchPlaceholder = 'Name, Parent Place, address, city, state, or ID';
     $ownership = match ($relationshipFilter) { 'linked' => true, 'standalone' => false, default => null };
-    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory, $ownership);
+    $inventoryPagination = ['page' => $_GET['page'] ?? 1];
+    $inventoryPath = '/resources.php';
+    $inventoryPageQuery = array_filter([
+        'q' => $search, 'service' => $filterValue, 'state' => $state,
+        'relationship' => $relationshipFilter, 'archived' => $archivedInventory ? '1' : '',
+    ], static fn (string $value): bool => $value !== '');
+    $resources = admin_resources_list($db, $search, '', $state, $filterValue, $archivedInventory, $ownership, $inventoryPagination);
+    $inventoryReturnFilters['page'] = (string) $inventoryPagination['page'];
     $stockImage = $resources ? llama_contribution_photo_url($db) : '';
     $statuses = array_replace(llama_resource_statuses(), ['closed' => 'Unavailable']);
 

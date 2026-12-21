@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/admin-inventory-pagination.php';
+
 function admin_places_list(
     PDO $db,
     string $search = '',
     string $status = '',
-    string $state = ''
+    string $state = '',
+    ?array &$pagination = null
 ): array {
     $where = ['1 = 1'];
     $params = [];
@@ -61,10 +64,19 @@ function admin_places_list(
         $params[] = $state;
     }
 
+    $filteredFrom = 'FROM places p WHERE ' . implode(' AND ', $where);
+    $sqlLimit = ' LIMIT 500';
+    if ($pagination !== null) {
+        $pagination = admin_inventory_page($db, $filteredFrom, $params, $pagination['page'] ?? 1);
+        $sqlLimit = ' LIMIT ' . $pagination['size'] . ' OFFSET ' . $pagination['offset'];
+    }
+
     $sql =
         'SELECT
             p.*,
-            pi.src AS featured_image,
+            (SELECT pi.src FROM place_images pi
+             WHERE pi.place_id = p.id AND pi.is_featured = 1
+             ORDER BY pi.sort_order ASC, pi.id ASC LIMIT 1) AS featured_image,
             (
                 SELECT COUNT(*)
                 FROM place_images pix
@@ -81,11 +93,7 @@ function admin_places_list(
                 FROM place_verifications pv
                 WHERE pv.place_id = p.id
             ) AS verification_count
-         FROM places p
-         LEFT JOIN place_images pi
-            ON pi.place_id = p.id
-           AND pi.is_featured = 1
-         WHERE ' . implode(' AND ', $where) . '
+         ' . $filteredFrom . '
          ORDER BY
             FIELD(
                 p.status,
@@ -97,8 +105,8 @@ function admin_places_list(
                 "removed"
             ),
             p.updated_at DESC,
-            p.name ASC
-         LIMIT 500';
+            p.name ASC,
+            p.id ASC' . $sqlLimit;
 
     $stmt = $db->prepare($sql);
     $stmt->execute($params);
