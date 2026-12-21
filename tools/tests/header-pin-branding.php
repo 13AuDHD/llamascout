@@ -35,10 +35,18 @@ foreach ([['2026-02-30T12:00', ''], [$end, $start]] as [$from, $to]) {
     }
 }
 
-foreach (['celebration.webp', 'launch-day.webp', 'wordmark-green.svg', 'wordmark-white.svg'] as $asset) {
+foreach (['original.webp', 'celebration.webp', 'launch-day.webp', 'wordmark-green.svg', 'wordmark-white.svg'] as $asset) {
     if (!is_file(dirname(__DIR__, 2) . '/images/header-pins/' . $asset)) {
         throw new RuntimeException("Missing header asset $asset.");
     }
+}
+
+$header = file_get_contents(dirname(__DIR__, 2) . '/partials/header.php');
+if (substr_count($header, 'class="site-header-pin"') !== 1
+    || !str_contains($header, '/images/header-pins/wordmark-green.svg')
+    || !str_contains($header, '/images/header-pins/wordmark-white.svg')
+    || str_contains($header, 'llama_brand_logo_dark_url()')) {
+    throw new RuntimeException('The public header must use the same split wordmark for every pin.');
 }
 
 echo "PASS: header pin window, defaults, validation and assets.\n";

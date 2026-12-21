@@ -658,7 +658,7 @@ require __DIR__ . '/_header.php';
         <label>End (UTC, optional)
             <input type="datetime-local" name="header_pin_end" value="<?= moderation_e($headerPinSelection['end']) ?>">
         </label>
-        <p>A blank start uses the pin immediately. A blank end leaves it in place. Outside the window, the original logo appears. This does not change map markers.</p>
+        <p>A blank start uses the pin immediately. A blank end leaves it in place. Outside the window, the original pin appears beside the same wordmark. This does not change map markers.</p>
         <button class="admin-button" type="submit">Save header pin</button>
     </form>
     <?php else: ?>
