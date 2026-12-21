@@ -31,4 +31,24 @@ try {
 expect_signup($blocked, 'Test mode must block all other recipients.');
 $live = llama_signup_resend_payload($config + ['signup_resend_live' => true], 'other@example.com', 'Verify', $link, null);
 expect_signup($live['to'] === ['other@example.com'], 'Only explicit live mode may permit other valid recipients.');
-echo "Signup Resend guard checks passed.\n";
+$signupLive = [
+    'signup_resend_enabled' => true,
+    'signup_resend_live' => true,
+    'signup_resend_api_key' => 're_test',
+];
+expect_signup(llama_account_resend_settings('password_reset', $signupLive) === null, 'Signup live must not enable resets.');
+$resetTest = $signupLive + [
+    'password_reset_resend_enabled' => true,
+    'password_reset_resend_test_recipient' => 'test@example.com',
+];
+$settings = llama_account_resend_settings('password_reset', $resetTest);
+expect_signup($settings !== null && $settings['signup_resend_live'] === false, 'Signup live must not remove the reset test lock.');
+expect_signup(llama_signup_resend_payload($settings, 'test@example.com', 'Reset', 'test link', null)['to'] === ['test@example.com'], 'Allow the controlled reset test inbox.');
+try {
+    llama_signup_resend_payload($settings, 'other@example.com', 'Reset', 'test link', null);
+    throw new LogicException('Reset test mode unexpectedly allowed a different address.');
+} catch (RuntimeException $e) {
+    // Expected.
+}
+expect_signup(llama_account_resend_settings('membership_renewal', $resetTest) === null, 'Membership mail must remain on the existing path.');
+echo "Account Resend guard checks passed.\n";
