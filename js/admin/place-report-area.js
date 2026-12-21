@@ -25,9 +25,19 @@
         String(value) === 'new' || /^resource:[1-9][0-9]*$/.test(String(value));
     const areaShell = form.closest('[data-contribution-tabs]');
     const areaPicker = areaShell?.querySelector('[data-admin-area-picker]');
-    const currentMode = () =>
-        areaShell?.querySelector('[data-contribution-mode="facility"]')
-            ?.getAttribute('aria-pressed') === 'true';
+    const resourceTab = areaShell?.querySelector('[data-contribution-mode="facility"]');
+    const currentMode = () => resourceTab?.getAttribute('aria-pressed') === 'true';
+    const openFacility = value => {
+        if (!currentMode() || !value) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set('mode', 'facility');
+        url.searchParams.set('facility', value);
+        for (const key of ['site_id', 'report_scope', 'report_source', 'report_target']) {
+            url.searchParams.delete(key);
+        }
+        url.hash = 'place-report';
+        window.location.assign(url.toString());
+    };
     let previouslyEditingArea = false;
     const areaDrafts = new Map();
     const syncAreaMode = () => {
@@ -110,13 +120,7 @@
         // A Place with no mapped Areas still has an Admin Facility picker.
         // New and resource-backed Facilities must remain selectable.
         selector.addEventListener('change', () => {
-            const next = String(selector.value || '');
-            if (next === '') return;
-            const url = new URL(window.location.href);
-            url.searchParams.set('mode', 'facility');
-            url.searchParams.set('facility', next);
-            url.hash = 'place-report';
-            window.location.assign(url.toString());
+            openFacility(String(selector.value || ''));
         });
         return;
     }
@@ -379,6 +383,9 @@
     selector.addEventListener(
         'change',
         () => {
+            // Browsers can report changes to a hidden picker while another
+            // control is used. It must never steal the current editing scope.
+            if (!currentMode()) return;
             if (saving) {
                 selector.value =
                     selected;
@@ -398,11 +405,7 @@
                     selector.value = selected;
                     return;
                 }
-                const url = new URL(window.location.href);
-                url.searchParams.set('mode', 'facility');
-                url.searchParams.set('facility', next);
-                url.hash = 'place-report';
-                window.location.assign(url.toString());
+                openFacility(next);
                 return;
             }
             if (
@@ -669,6 +672,9 @@
                 return;
             }
 
+            // An explicit Resource report link can switch scope. An
+            // incidental change event on the hidden Resource picker cannot.
+            if (!currentMode()) resourceTab?.click();
             selector.value =
                 String(
                     area.id

@@ -85,9 +85,6 @@ document.addEventListener('DOMContentLoaded', () => {
         adminSitePicker?.addEventListener('change', event => {
             if (event.target.value) select('site');
         });
-        adminAreaPicker?.addEventListener('change', event => {
-            if (event.target.value) select('facility');
-        });
         picker.hidden = false;
         select(shell.dataset.contributionInitial || 'place');
     }
