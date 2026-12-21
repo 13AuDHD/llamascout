@@ -444,7 +444,7 @@ if (
 
 $resendWait = 0;
 $resendCsrf = '';
-if ($user && !$alreadyVerified) {
+if ($user && !$alreadyVerified && $success === '') {
     $resendWait = llama_verify_resend_wait(db(), (int) $user['id']);
     $_SESSION['verification_resend_csrf'] ??= bin2hex(random_bytes(32));
     $resendCsrf = $_SESSION['verification_resend_csrf'];
@@ -533,7 +533,9 @@ if ($user && !$alreadyVerified) {
         class="
           account-status
           account-status--success
+          verification-confirmed
         "
+        role="status"
       >
 
         <?= htmlspecialchars(
@@ -570,14 +572,13 @@ if ($user && !$alreadyVerified) {
 
 
     <?php if (
-        $alreadyVerified
+        $alreadyVerified || $success !== ''
     ): ?>
 
 
-      <p class="account-auth-intro">
-        Your email address is verified.
-        You're officially part of the herd.
-      </p>
+      <?php if ($success === ''): ?>
+        <p class="account-auth-intro">Your email address is verified.</p>
+      <?php endif; ?>
 
 
       <?php if (
