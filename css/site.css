@@ -745,3 +745,36 @@ form {
 :root[data-theme="dark"] .llama-brand-logo--dark {
     display: block;
 }
+
+/* Special header pins stay inside the original logo's responsive footprint. */
+.site-header-pin {
+    display: grid;
+    grid-template-columns: 34% 64%;
+    gap: 2%;
+    align-items: center;
+    width: min(211px, 100%);
+    aspect-ratio: 2.3;
+}
+
+.site-brand .site-header-pin img {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+}
+
+.site-brand .site-header-pin .site-header-pin-icon {
+    aspect-ratio: 1;
+    object-fit: contain;
+}
+
+@media (min-width: 861px) and (max-width: 1400px) {
+    .site-header-pin {
+        width: min(175px, 100%);
+    }
+}
+
+@media (max-width: 860px) {
+    .site-header-pin {
+        width: min(142px, calc(100vw - 116px), 100%);
+    }
+}
