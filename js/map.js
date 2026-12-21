@@ -82,7 +82,6 @@
     let placeMode = 'pins';
     let markerByResource = new Map();
     let memberMapAccess = initialMemberAccess;
-    let selectedLayer = 'auto';
     let activeTileLayer = null;
     let searchRenderTimer = null;
     let userLocationMarker = null;
@@ -92,6 +91,7 @@
     const placeClusters = window.LlamaPlaceClusters;
     let storage = null;
     try { storage = window.localStorage; } catch (_) { /* browser blocked storage */ }
+    let selectedLayer = preferences.readLayer(storage);
     const savedView = preferences.readView(storage);
     let resourceFilters = preferences.readFilters(storage);
     let placeFilters = preferences.readPlaceFilters(storage);
@@ -463,10 +463,7 @@
             controls.layerControl.hidden = !memberMapAccess;
         }
 
-        if (!memberMapAccess) {
-            selectedLayer = 'auto';
-        }
-
+        // Public access uses the public tiles without discarding an explicit preference.
         applyTileLayer();
     };
 
@@ -483,10 +480,20 @@
                 }
 
                 selectedLayer = button.dataset.mapLayer || 'auto';
+                preferences.saveLayer(storage, selectedLayer);
                 applyTileLayer();
             });
         });
 
+
+    window.addEventListener('pageshow', (event) => {
+        if (!event.persisted) return;
+        const rememberedLayer = preferences.readLayer(storage);
+        if (rememberedLayer !== selectedLayer) {
+            selectedLayer = rememberedLayer;
+            applyTileLayer();
+        }
+    });
 
     const themeObserver = new MutationObserver(() => {
         if (memberMapAccess && selectedLayer === 'auto') {
