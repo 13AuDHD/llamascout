@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/support-resend.php';
+
 /*
  * Basecamp Support conversations. The original support_requests row remains
  * the canonical ticket; its initial message is rendered as the first item.
@@ -261,17 +263,32 @@ function llama_support_add_reply(
     if (!$internal && !filter_var((string) $ticket['email'], FILTER_VALIDATE_EMAIL)) {
         throw new InvalidArgumentException('Ticket has no valid recipient email.');
     }
+    $useResend = false;
+    $replyToMessageId = null;
     if (!$internal) {
         $config = llama_mail_config();
-        if (
-            empty($config['support_username'])
-            || empty($config['support_password'])
-            || strtolower((string) ($config['support_email'] ?? '')) !== 'support@llamascout.com'
-        ) {
-            throw new RuntimeException('Support SMTP credentials are not configured.');
-        }
-        if (!llama_mail_delivery_enabled($config)) {
-            throw new RuntimeException('Email delivery is currently disabled.');
+        $useResend = ($config['support_resend_enabled'] ?? false) === true;
+        if ($useResend) {
+            llama_support_resend_assert_ready($config, (string) $ticket['email']);
+            $parent = $db->prepare(
+                "SELECT external_message_id FROM support_ticket_messages
+                 WHERE support_request_id = ? AND author_role = 'customer'
+                   AND channel = 'email' AND external_message_id IS NOT NULL
+                 ORDER BY created_at DESC, id DESC LIMIT 1"
+            );
+            $parent->execute([$ticketId]);
+            $replyToMessageId = $parent->fetchColumn() ?: null;
+        } else {
+            if (
+                empty($config['support_username'])
+                || empty($config['support_password'])
+                || strtolower((string) ($config['support_email'] ?? '')) !== 'support@llamascout.com'
+            ) {
+                throw new RuntimeException('Support SMTP credentials are not configured.');
+            }
+            if (!llama_mail_delivery_enabled($config)) {
+                throw new RuntimeException('Email delivery is currently disabled.');
+            }
         }
     }
 
@@ -299,7 +316,7 @@ function llama_support_add_reply(
         $messageId = (int) $db->lastInsertId();
         $threadMessageId = '<ls-ticket-' . $ticketId . '-msg-'
             . $messageId . '@llamascout.com>';
-        if (!$internal) {
+        if (!$internal && !$useResend) {
             $reference = $db->prepare(
                 'UPDATE support_ticket_messages SET external_message_id = ? WHERE id = ?'
             );
@@ -340,10 +357,11 @@ function llama_support_add_reply(
     $body = $text . "\n\n"
         . 'Ticket #' . $ticketNumber . "\n"
         . "Llama Scout Support\n";
-    $sent = send_llama_mail(
-        (string) $ticket['email'], $subject, $body, null, 'support',
-        $attachments, $threadMessageId
-    );
+    $sent = $useResend
+        ? llama_support_resend_send($config, (string) $ticket['email'], $subject, $body,
+            $attachments, $replyToMessageId, 'llamascout-support/' . $ticketId . '/' . $messageId)
+        : send_llama_mail((string) $ticket['email'], $subject, $body, null, 'support',
+            $attachments, $threadMessageId);
     $status = $db->prepare(
         'UPDATE support_ticket_messages
          SET send_status = ?, sent_at = CASE WHEN ? = "sent" THEN UTC_TIMESTAMP() ELSE NULL END
