@@ -509,20 +509,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             db()->commit();
 
-            send_verification_email(
-                [
-                    'email' => $email,
-                    'username' => $username,
-                    'display_name' => $displayName,
-                ],
-                $verificationToken
-            );
+            try {
+                $verificationSent = send_verification_email(
+                    [
+                        'id' => (int) $userId,
+                        'email' => $email,
+                        'username' => $username,
+                        'display_name' => $displayName,
+                    ],
+                    $verificationToken
+                );
+            } catch (Throwable $error) {
+                // The account already exists. Continue to a usable retry screen.
+                $verificationSent = false;
+                error_log('Llama Scout could not send the signup verification email.');
+            }
 
             start_llama_session();
             session_regenerate_id(true);
 
             $_SESSION['user_id'] = $userId;
             $_SESSION['logged_in_at'] = time();
+            $_SESSION['verification_delivery'] = [
+                'user_id' => (int) $userId,
+                'sent' => $verificationSent,
+            ];
 
             if ($inviteToken !== '') {
                 $_SESSION['complimentary_invite_token'] =
