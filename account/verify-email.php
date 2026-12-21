@@ -630,15 +630,7 @@ if ($user && !$alreadyVerified && $success === '') {
         Verification emails can occasionally be filtered there
         by your email provider. 
       </p>
-      
-      <p class="account-auth-intro">
-        Add "hi@llamascout.com" to your
-        address book to help prevent future bounced messages.
-      </p>
 
-      <p class="account-auth-intro">
-          &nbsp;
-      </p>
 
 
 
