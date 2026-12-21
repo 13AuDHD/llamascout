@@ -634,3 +634,10 @@
 .account-auth .primary-button {
     transition: none;
 }
+
+/* Keep verification success readable in both account color schemes. */
+.account-auth .verification-confirmed {
+  background: #e9f8ee;
+  color: #14532d;
+  border: 1px solid #87b99a;
+}
