@@ -60,7 +60,14 @@
 <header class="admin-panel-header">
     <div>
         <p>Canonical <?= moderation_e($inventoryName) ?> Database</p>
-        <h2><?= number_format(count($inventoryRows)) ?> <?= moderation_e($inventoryName) ?>s shown</h2>
+        <h2>
+            <?php if ($inventoryRows && isset($inventoryPagination['total'])): ?>
+                <?= number_format($inventoryPagination['offset'] + 1) ?>–<?= number_format($inventoryPagination['offset'] + count($inventoryRows)) ?>
+                of <?= number_format($inventoryPagination['total']) ?> <?= moderation_e($inventoryName) ?>s
+            <?php else: ?>
+                <?= number_format(count($inventoryRows)) ?> <?= moderation_e($inventoryName) ?>s shown
+            <?php endif; ?>
+        </h2>
     </div>
 
     <a class="admin-button" href="<?= moderation_e($submissionsUrl) ?>">Review new submissions</a>
@@ -76,6 +83,7 @@
 
 <?php else: ?>
 
+<?php require __DIR__ . '/inventory-pagination.php'; ?>
 <div class="admin-place-list">
 <?php foreach ($inventoryRows as $row): ?>
     <?php
@@ -159,6 +167,7 @@
     </article>
 <?php endforeach; ?>
 </div>
+<?php require __DIR__ . '/inventory-pagination.php'; ?>
 
 <?php endif; ?>
 
