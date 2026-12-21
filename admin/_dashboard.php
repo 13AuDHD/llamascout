@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/resource-submissions.php';
+require_once __DIR__ . '/_support-counts.php';
 
 function admin_safe_count(
     PDO $db,
@@ -70,6 +71,7 @@ function admin_presence_count(
 
 function admin_dashboard_stats(PDO $db): array
 {
+    $supportQueue = admin_support_queue_counts($db);
     $utc =
         new DateTimeZone(
             'UTC'
@@ -161,12 +163,9 @@ function admin_dashboard_stats(PDO $db): array
              WHERE status IN ('open','investigating')"
         ),
 
-        'support' => admin_safe_count(
-            $db,
-            "SELECT COUNT(*)
-             FROM support_requests
-             WHERE status IN ('open','waiting')"
-        ),
+        'support' => $supportQueue['tickets'],
+        'support_review' => $supportQueue['review'],
+        'support_total' => $supportQueue['total'],
 
         'errors' => admin_safe_count(
             $db,
