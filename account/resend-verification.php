@@ -45,11 +45,13 @@ try {
     $db->commit();
 
     $sent = send_verification_email($user, $token);
+    $_SESSION['verification_delivery'] = ['user_id' => (int) $user['id'], 'sent' => $sent];
     header('Location: ' . $destination . ($sent ? '?sent=1' : '?resend_failed=1'), true, 303);
 } catch (Throwable $error) {
     if ($db->inTransaction()) {
         $db->rollBack();
     }
+    $_SESSION['verification_delivery'] = ['user_id' => (int) $user['id'], 'sent' => false];
     error_log('Llama Scout could not complete an email verification resend.');
     header('Location: ' . $destination . '?resend_failed=1', true, 303);
 }
