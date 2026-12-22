@@ -2652,8 +2652,8 @@ window.LlamaPlaceReportForm
             form.classList.toggle('is-scout-card-view', active);
             if (active) {
                 openStates = new Map(sections.map(section => [section, section.open]));
-                if (save) next.before(save);
-                if (visitSubmit) next.before(visitSubmit);
+                // Keep keyboard order aligned with the visible navigation/action rows.
+                next.after(...[save, visitSubmit].filter(Boolean));
                 if (saveStatus) controls.append(saveStatus);
                 render(focus);
             } else {
