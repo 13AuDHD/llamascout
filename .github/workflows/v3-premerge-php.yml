@@ -64,6 +64,8 @@ jobs:
           php tools/tests/picnic-site-type.php
           node --check js/place-campsites.js
           node --check js/place-map-editor/site-fields.js
+      - name: Verify public and Account theme preference
+        run: node tools/tests/shared-theme-preference.cjs
       - name: Verify scheduled header pins
         run: php tools/tests/header-pin-branding.php
       - name: Verify public Place map label and popup refinements

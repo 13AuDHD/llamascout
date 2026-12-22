@@ -94,7 +94,8 @@
         button.focus();
     }
 
-    const storedTheme = getPreference('llama-theme', 'system');
+    const themePreference = window.LlamaThemePreference;
+    const storedTheme = themePreference?.read() ?? getPreference('llama-theme', 'system');
     const storedFontSize = getPreference('llama-font-size', 'normal');
     const storedReducedMotion =
         getPreference('llama-reduced-motion', 'false') === 'true';
@@ -116,6 +117,12 @@
     applyReducedMotion(storedReducedMotion);
     applyFocusIndicators(storedFocusIndicators);
     
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted || !themePreference) return;
+        themeSelect.value = themePreference.read();
+        applyTheme(themeSelect.value);
+    });
+
     button.addEventListener('click', () => {
         if (panel.hidden) {
             openPanel();
@@ -129,7 +136,8 @@
     themeSelect.addEventListener('change', () => {
         const value = themeSelect.value;
 
-        setPreference('llama-theme', value);
+        if (themePreference) themePreference.set(value);
+        else setPreference('llama-theme', value);
         applyTheme(value);
     });
 
@@ -166,7 +174,8 @@
     });
 
     resetButton?.addEventListener('click', () => {
-        removePreference('llama-theme');
+        if (themePreference) themePreference.set('system');
+        else removePreference('llama-theme');
         removePreference('llama-font-size');
         removePreference('llama-reduced-motion');
         removePreference('llama-focus-indicators');
