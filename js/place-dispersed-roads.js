@@ -3,7 +3,8 @@
     const data=document.getElementById('place-dispersed-road-data');
     const map=window.LlamaScoutMap?.map;
     if(!data||!map||typeof L==='undefined')return;
-    const {sections,today,place_closed:placeClosed,current_season_id:seasonId,place_open:placeOpen}=JSON.parse(data.textContent);
+    const {sections,today,place_closed:placeClosed,current_season_id,active_season_ids,place_open:placeOpen}=JSON.parse(data.textContent);
+    const seasonId=active_season_ids??[current_season_id];
     const roadUI=window.LlamaDispersedRoads;
     if(!roadUI)return;
      const bounds=L.latLngBounds([]);

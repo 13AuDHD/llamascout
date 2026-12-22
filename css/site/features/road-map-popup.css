@@ -69,8 +69,8 @@
     background: #aeb6bf;
     flex: none;
 }
-.road-map-popup-status.is-scouted { color: #b7f3cd; background: #213e2e; }
-.road-map-popup-status.is-scouted::before { background: #6add91; }
+.road-map-popup-status.is-open { color: #b7f3cd; background: #213e2e; }
+.road-map-popup-status.is-open::before { background: #6add91; }
 .road-map-popup-status.is-closed { color: #ffd6d2; background: #502c29; }
 .road-map-popup-status.is-closed::before { background: #ff827a; }
 .road-map-popup-detail { color: #e3e8e5; font-size: .78rem; }

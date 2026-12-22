@@ -12,7 +12,7 @@
     let draft=null,dirty=false,active=Number.isInteger(initial.selected_section)&&initial.selected_section>=0&&initial.selected_section<sections.length?initial.selected_section:-1,searching=false,splitIndex=-1;
     const roadUI=window.LlamaDispersedRoads;
     if(!roadUI)return;
-    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.current_season_id||0,placeOpen=Boolean(initial.place_open);
+    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.active_season_ids??[initial.current_season_id||0],placeOpen=Boolean(initial.place_open);
     const placeSeasons=initial.seasons||[],questions=initial.questions||[];
     const $=s=>root.querySelector(s);
     const status=$('[data-road-status]');
@@ -158,7 +158,7 @@
                 for(const season of placeSeasons){
                     const label=document.createElement('label');label.className='dispersed-road-season-choice';
                     const box=document.createElement('input');box.type='checkbox';box.checked=season.closed||selectedIds.has(season.id);box.disabled=season.closed||splitIndex!==-1||draft!==null;
-                    const text=document.createElement('span');text.textContent=season.name+' · '+season.range+(season.closed?' (entire Place closed)':'')+(season.id===seasonId?' · Current':'');
+                    const text=document.createElement('span');text.textContent=season.name+' · '+season.range+(season.closed?' (entire Place closed)':'')+(seasonId.includes(season.id)?' · Current':'');
                     box.onchange=()=>{const ids=new Set(s.closed_season_ids||[]);if(box.checked)ids.add(season.id);else ids.delete(season.id);s.closed_season_ids=[...ids];changed();render();};
                     label.append(box,text);settings.append(label);
                 }

@@ -34,15 +34,15 @@ foreach ((array) ($adminPlaceFacilities ?? []) as $facility) {
     ];
 }
 
-$mapRoadSections=[];$mapRoadToday='';$mapRoadClosed=false;$mapRoadSeasonId=0;$mapRoadOpen=false;
+$mapRoadSections=[];$mapRoadToday='';$mapRoadClosed=false;$mapRoadSeasonId=0;$mapRoadSeasonIds=[];$mapRoadOpen=false;
 if (($place['type']??'')==='dispersed-camping') {
     require_once dirname(__DIR__,2).'/app/place-dispersed-roads.php';
     try {
         $mapRoadSections=llama_dispersed_road_read($db,(int)$placeId)['sections'];
         $mapRoadToday=llama_closure_local_today((string)($place['state']??''));
-        if($mapRoadSections){$ctx=llama_road_season_context($db,(int)$placeId,$mapRoadToday);$mapRoadSeasonId=$ctx['current_id'];$mapRoadOpen=$ctx['place_open'];}
-        require_once dirname(__DIR__,2).'/app/closure-map-status.php';
-        $mapRoadClosed=!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
+        if($mapRoadSections){$ctx=llama_road_season_context($db,(int)$placeId,$mapRoadToday);$mapRoadSeasonId=$ctx['current_id'];$mapRoadSeasonIds=$ctx['active_ids'];$mapRoadOpen=$ctx['place_open'];$mapRoadClosed=$ctx['place_closed'];}
+        require_once dirname(__DIR__,2).'/app/place-report/season-public.php';
+        $mapRoadClosed=$mapRoadClosed||llama_public_place_verified_closed($db,(int)$placeId);
     } catch (Throwable $roadError) {
         llama_log_caught_exception($roadError,'admin.place.map.roads',['place_id'=>(int)$placeId]);
     }
@@ -155,6 +155,7 @@ $mapLongitude =
             'roads' => $mapRoadSections,
             'road_today' => $mapRoadToday,
             'road_current_season_id' => $mapRoadSeasonId,
+            'road_active_season_ids' => $mapRoadSeasonIds,
             'road_place_closed' => $mapRoadClosed,
             'road_place_open' => $mapRoadOpen,
             'sites' => $mapSites,

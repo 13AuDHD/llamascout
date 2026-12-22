@@ -304,7 +304,14 @@ if (isset($db)) {
 }
 check($mvum['season']['start_mmdd']==='01-01'&&$mvum['season']['end_mmdd']==='12-31'&&$mvum['season']['is_recurring']===1,'Year-round MVUM dates repeat every year');
 check(llama_season_applies_on($mvum['season'],'2032-02-29'),'Annual road access includes leap day');
-check(!llama_road_season_open($mvum['season'],false),'Vehicle access alone must not mark unverified camping green');
+check(llama_road_season_open($mvum['season'],false),'Year-round road access establishes scheduled road opening, not camping permission');
+$roadOnly=array_replace($mvum['season'],['id'=>301,'is_active'=>1]);
+$view=llama_road_map_season_preview([$roadOnly],[],0,'2026-12-22',false,false);
+check($view['place_open']&&!$view['place_closed'],'Road-only year-round access is open in December');
+check(llama_road_map_season_preview([$roadOnly],[],'301','2026-12-22',false,false)['place_open'],'Selecting Road Access in the map previews open road status');
+$mixed=llama_road_map_season_preview([$roadOnly,$winter],[],0,'2026-12-22',true,false);
+check($mixed['place_open']&&!$mixed['place_closed']&&$mixed['season_ids']===[102,301],'Explicit road access is distinct from a camping seasonal closure while both season IDs retain section closure links');
+check(llama_road_map_season_preview([$roadOnly,$winter],[],0,'2026-12-22',true,true)['place_closed'],'Verified closure overrides road access');
 $conflicting=$mvumRow;$conflicting['motorhome_datesopen']='06/01-09/30';
 check(llama_mvum_plan($elbertSections,$mvumResponse($conflicting))['season']===null,'Differing vehicle access dates do not create a misleading common season');
 $seasonal=$mvumRow;
