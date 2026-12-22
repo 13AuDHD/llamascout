@@ -136,25 +136,26 @@ function popupElement(tag){
 const popupDoc={createElement:popupElement};
 const cardText=node=>[node.textContent,...node.children.flatMap(cardText)].filter(Boolean);
 const roadCard=road.popupCard(popupDoc,{label:'Mount Elbert FR 125.B',status:'unknown',land:'unverified'},0,'2026-12-22',false,101,null,true);
-assert.deepEqual(cardText(roadCard),['Dispersed camping road','Mount Elbert FR 125.B','Road scheduled open','Land management','Land unverified','Camping','Camping permission unverified','Vehicle access','Not recorded','Road schedule does not guarantee passability or camping permission. Check current conditions and rules.']);
-assert.equal(roadCard.children[2].className,'road-map-popup-status is-open');
+assert.deepEqual(cardText(roadCard),['Mount Elbert FR 125.B','Road scheduled open','Land manager','Land unverified','Camping','Unverified','Vehicle access','Not recorded','Check current conditions and rules.']);
+assert.equal(roadCard.children[1].className,'road-map-popup-status is-open');
 const placeFacts={land_manager:'U.S. Forest Service',clearance:'required',drive:'recommended'};
 const inheritedCard=road.popupCard(popupDoc,{status:'unknown',land:'unverified',label:'Mount Elbert'},0,date,false,101,null,true,placeFacts);
-assert.ok(cardText(inheritedCard).includes('U.S. Forest Service (Place manager; segment unverified)'));
-assert.ok(cardText(inheritedCard).includes('High clearance required (Place report)'));
-assert.ok(cardText(inheritedCard).includes('4WD recommended (Place report)'));
-assert.ok(cardText(inheritedCard).includes('Camping permission unverified'));
+assert.ok(cardText(inheritedCard).includes('U.S. Forest Service*'));
+assert.ok(cardText(inheritedCard).includes('Required*'));
+assert.ok(cardText(inheritedCard).includes('Recommended*'));
+assert.ok(cardText(inheritedCard).includes('Unverified'));
 assert.ok(!cardText(inheritedCard).includes('Not recorded'));
+assert.equal(cardText(inheritedCard).filter(t=>t==='* Place report; verify locally.').length,1);
 const overrideCard=road.popupCard(popupDoc,{status:'excluded',land:'private_unknown',clearance:'standard',drive:'required'},0,date,false,101,null,true,placeFacts);
 assert.ok(cardText(overrideCard).includes('Private or unsuitable land; do not camp here'));
-assert.ok(cardText(overrideCard).includes('Standard clearance'));
-assert.ok(cardText(overrideCard).includes('4WD required'));
+assert.ok(cardText(overrideCard).includes('Not required'));
+assert.ok(cardText(overrideCard).includes('Required'));
 assert.ok(!cardText(overrideCard).some(t=>t.includes('(Place report)')||t.includes('(Place manager')));
 assert.equal(road.landLabel({land:'usfs',reported_land:'blm'},placeFacts),'Conflicting land information');
 assert.equal(road.landLabel({land:'blm'},placeFacts),'BLM');
 assert.deepEqual(road.accessRows({clearance:'required'},placeFacts),[
-    {title:'Clearance',value:'High clearance required',restricted:true},
-    {title:'Drive type',value:'4WD recommended (Place report)',restricted:true}
+    {title:'Clearance',value:'High clearance required',restricted:true,inherited:false,compact:'High clearance required',compactTitle:'High clearance',compactAdvice:'Required'},
+    {title:'Drive type',value:'4WD recommended (Place report)',restricted:true,inherited:true,compact:'4WD recommended',compactTitle:'4WD',compactAdvice:'Recommended'}
 ]);
 
 const privateCard=road.popupCard(popupDoc,{...local,land:'private_unknown'},0,date,false,101,null,true);
@@ -162,13 +163,15 @@ assert.ok(cardText(privateCard).includes('Road scheduled open'));
 assert.ok(cardText(privateCard).includes('Private or unsuitable land; do not camp here'));
 const unknownCard=road.popupCard(popupDoc,local,0,date);
 assert.ok(cardText(unknownCard).includes('Road status unknown'));
-assert.ok(cardText(unknownCard).includes('Reported open camping; verify current rules'));
+assert.ok(cardText(unknownCard).includes('Reported open'));
 const closedCard=road.popupCard(popupDoc,{...local,label:'<b>Road</b>',closure:{status:'permanent',reason:'<img src=x>'},clearance:'required'},0,'2026-07-01',false,101,null,true);
-assert.equal(closedCard.children[2].className,'road-map-popup-status is-closed');
+assert.equal(closedCard.children[1].className,'road-map-popup-status is-closed');
 assert.ok(cardText(closedCard).includes('Closed: <img src=x>'));
 assert.ok(cardText(closedCard).includes('<b>Road</b>'));
-assert.ok(cardText(closedCard).includes('High clearance required'));
+assert.ok(cardText(closedCard).includes('Required'));
 assert.equal(road.popupOptions(true).className,'road-map-popup-shell');
+assert.equal(road.popupOptions(true,{getSize:()=>({x:280,y:300})}).maxWidth,244);
+assert.equal(road.popupOptions(true,{getSize:()=>({x:340,y:300})}).maxWidth,300);
 assert.ok(road.popupOptions(true).autoPanPaddingTopLeft[1]>road.popupOptions().autoPanPaddingTopLeft[1]);
 for(const file of ['js/place-dispersed-roads.js','js/admin/place-map.js'])assert.match(fs.readFileSync(path.join(root,file),'utf8'),/roadUI\.popupCard\(/);
 console.log('Road popup cards use structured, safely rendered status and access details');
