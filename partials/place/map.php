@@ -88,7 +88,7 @@ $placeMapMaxZoom = 20;
 $dispersedRoadSections=[];
 $dispersedRoadToday=llama_closure_local_today((string)($place['state']??''));
 $dispersedRoadView=['season_id'=>0,'place_closed'=>!empty($placeMarker['is_closed']),'place_open'=>false,'preview_name'=>null,'preview_id'=>0];
-$dispersedRoadSeasons=[];
+$dispersedRoadSeasons=[];$dispersedRoadPlaceFacts=[];
 if ($placeMapHasLayerAccess && ($place['type']??'')==='dispersed-camping') {
     require_once dirname(__DIR__,2).'/app/place-dispersed-roads.php';
     try {
@@ -102,6 +102,7 @@ if ($placeMapHasLayerAccess && ($place['type']??'')==='dispersed-camping') {
             $dispersedRoadView['season_id']=(int)(llama_season_for_date($roadSeasons,$dispersedRoadToday)['id']??0);
             $dispersedRoadSeasons=array_values(array_filter($roadSeasons,static fn($s)=>llama_operating_calendar_has_dated_seasons([$s])));
             $dispersedRoadView=llama_road_map_season_preview($roadSeasons,llama_operating_calendar_facts(db(),$roadPlaceId),$_GET['season']??null,$dispersedRoadToday,!empty($placeMarker['is_closed']),llama_public_place_verified_closed(db(),$roadPlaceId));
+            $dispersedRoadPlaceFacts=llama_road_place_popup_facts(db(),$roadPlaceId,(int)$dispersedRoadView['season_id']);
         }
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception,'place.map.dispersed_road',['place_id'=>(int)$place['id']]);
@@ -599,7 +600,7 @@ $placeMapEditorUrl =
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
-<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>$dispersedRoadToday,'place_closed'=>$dispersedRoadView['place_closed'],'current_season_id'=>$dispersedRoadView['season_id'],'active_season_ids'=>$dispersedRoadView['season_ids']??[],'place_open'=>$dispersedRoadView['place_open']],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>$dispersedRoadToday,'place_closed'=>$dispersedRoadView['place_closed'],'current_season_id'=>$dispersedRoadView['season_id'],'active_season_ids'=>$dispersedRoadView['season_ids']??[],'place_open'=>$dispersedRoadView['place_open'],'place_facts'=>$dispersedRoadPlaceFacts],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
 <?php endif; ?>
 <script src="/js/map-preferences.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-preferences.js') ?>"></script>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>

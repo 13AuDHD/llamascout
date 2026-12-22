@@ -201,6 +201,15 @@ check(llama_road_map_season_preview([$peak,$winter],[],'102','2026-07-14',false,
 $undated=['id'=>103,'name'=>'Peak Season','is_active'=>1];
 check(llama_road_map_season_preview([$peak,$undated],[],'103','2026-12-14',true,false)['preview_id']===0,'Undated report does not open a road');
 echo "Road season preview projection passed\n";
+$popupFacts=llama_road_place_popup_facts_from_answers([
+    'land_manager'=>['state'=>'answered','value'=>'U.S. Forest Service'],
+    'high_clearance_recommended'=>['state'=>'answered','value'=>'2'],
+    'four_wheel_drive_recommended'=>['state'=>'answered','value'=>true],
+]);
+check($popupFacts===['land_manager'=>'U.S. Forest Service','clearance'=>'required','drive'=>'recommended'],'Popup uses actual Place manager and three-state vehicle answers');
+check(llama_road_place_popup_facts_from_answers(['high_clearance_recommended'=>['state'=>'answered','value'=>false],'four_wheel_drive_recommended'=>['state'=>'answered','value'=>'0']])===['clearance'=>'standard','drive'=>'two_wheel'],'Explicit No stays distinct from missing answers');
+check(llama_road_place_popup_facts_from_answers(['land_manager'=>['state'=>'unknown','value'=>'USFS'],'high_clearance_recommended'=>['state'=>'unanswered','value'=>'2'],'four_wheel_drive_recommended'=>['state'=>'answered','value'=>3]])===[],'Unknown and invalid Place answers do not invent restrictions or permissions');
+
 
 $manual=$road;$manual['reported_land']='blm';$manual['land']='unverified';
 $manual=llama_dispersed_road_validate([$manual])[0];
