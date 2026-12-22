@@ -8,42 +8,47 @@ assert.equal(road.split(coords,coords[0]),null);
 assert.equal(road.split(coords,coords[2]),null);
 const s={status:'scouted',land:'usfs'};
 const date='2027-01-10';
-assert.equal(road.status(s,date),'scouted');
-assert.equal(road.status({...s,land:'private_unknown'},date),'unknown');
+const shown=(section,today=date,placeClosed=false,seasonId=0,placeOpen=true)=>road.status(section,today,placeClosed,seasonId,placeOpen);
+// Camping reports and land management never establish a road schedule.
+assert.equal(road.status(s,date),'unknown');
 assert.equal(road.status({...s,status:'excluded'},date),'unknown');
-assert.equal(road.status({...s,land:'unverified'},date),'unknown');
+for(const land of ['usfs','blm','unverified','private_unknown']){
+    for(const status of ['scouted','unknown','excluded']){
+        assert.equal(shown({status,land}),'open');
+        assert.equal(shown({status,land},date,false,0,false),'unknown');
+        assert.equal(shown({status,land},date,true),'closed');
+    }
+}
+assert.equal(road.campingLabel({...s,land:'private_unknown'}),'Private or unsuitable land; do not camp here');
+assert.equal(road.campingLabel({...s,status:'excluded'}),'Not a camping section');
+assert.match(road.campingLabel({...s,land:'unverified'}),/Camping unverified/);
 const closed={...s,closure:{status:'temporary',closure_began:'2027-01-01',expected_reopening:'2027-02-01'}};
-assert.equal(road.status(closed,'2026-12-31'),'scouted');
-assert.equal(road.status(closed,date),'closed');
-assert.equal(road.status(closed,'2027-02-01'),'scouted');
-assert.equal(road.status({...closed,land:'private_unknown'},date),'closed');
-assert.equal(road.status(s,date,true),'closed');
-assert.equal(road.status({...s,closure:{status:'permanent'}},date),'closed');
-assert.equal(road.status({...s,status:'unknown'},date),'unknown');
-assert.equal(road.status({...s,status:'unknown'},date,false,42,true),'scouted');
-assert.equal(road.status({...s,status:'excluded'},date,false,42,true),'unknown');
-assert.equal(road.status({...s,status:'unknown',land:'private_unknown'},date,false,42,true),'unknown');
-assert.equal(road.status({...s,status:'unknown'},date,true,42,true),'closed');
-console.log('Road split and three-color closure semantics passed');
+assert.equal(shown(closed,'2026-12-31'),'open');
+assert.equal(shown(closed,date),'closed');
+assert.equal(shown(closed,'2027-02-01'),'open');
+assert.equal(shown(closed,'2027-02-01',false,0,false),'unknown');
+assert.equal(shown({...closed,land:'private_unknown'},date),'closed');
+assert.equal(shown({...s,closure:{status:'permanent'}},date),'closed');
+console.log('Road split and three-color scheduled-access semantics passed');
 
 const annual={...s,closure:{status:'seasonal',repeat_annually:true,start_mmdd:'11-01',reopen_mmdd:'05-15'}};
 for(const year of ['2026','2027','2028','2030']){
-    assert.equal(road.status(annual,year+'-10-31'),'scouted');
-    assert.equal(road.status(annual,year+'-11-01'),'closed');
-    assert.equal(road.status(annual,year+'-01-01'),'closed');
-    assert.equal(road.status(annual,year+'-05-14'),'closed');
-    assert.equal(road.status(annual,year+'-05-15'),'scouted');
+    assert.equal(shown(annual,year+'-10-31'),'open');
+    assert.equal(shown(annual,year+'-11-01'),'closed');
+    assert.equal(shown(annual,year+'-01-01'),'closed');
+    assert.equal(shown(annual,year+'-05-14'),'closed');
+    assert.equal(shown(annual,year+'-05-15'),'open');
 }
 const summer={...annual,closure:{...annual.closure,start_mmdd:'06-01',reopen_mmdd:'09-01'}};
-assert.equal(road.status(summer,'2028-01-01'),'scouted');
-assert.equal(road.status(summer,'2028-06-01'),'closed');
-assert.equal(road.status(summer,'2028-09-01'),'scouted');
+assert.equal(shown(summer,'2028-01-01'),'open');
+assert.equal(shown(summer,'2028-06-01'),'closed');
+assert.equal(shown(summer,'2028-09-01'),'open');
 const leap={...annual,closure:{...annual.closure,start_mmdd:'02-29',reopen_mmdd:'04-01'}};
-assert.equal(road.status(leap,'2027-02-28'),'scouted');
-assert.equal(road.status(leap,'2027-03-01'),'closed');
-assert.equal(road.status(leap,'2028-02-29'),'closed');
-assert.equal(road.status({...annual,land:'private_unknown'},'2027-05-15'),'unknown');
-assert.equal(road.status(annual,'2027-05-15',true),'closed');
+assert.equal(shown(leap,'2027-02-28'),'open');
+assert.equal(shown(leap,'2027-03-01'),'closed');
+assert.equal(shown(leap,'2028-02-29'),'closed');
+assert.equal(shown({...annual,land:'private_unknown'},'2027-05-15'),'open');
+assert.equal(shown(annual,'2027-05-15',true),'closed');
 console.log('Annual seasonal closure recurrence passed');
 
 // Guard against reusing the polygon editor's absolute-positioned toolbar.
@@ -66,13 +71,14 @@ assert.deepEqual(road.access({}),[]);
 assert.match(road.description({...s,label:'East spur',clearance:'required'},0,date),/East spur.*High clearance required/);
 
 const linked={...s,closed_season_ids:[42,73]};
-assert.equal(road.status(linked,date,false,42),'closed');
-assert.equal(road.status(linked,date,false,73),'closed');
-assert.equal(road.status(linked,date,false,41),'scouted');
-assert.equal(road.status(linked,date,false,0),'scouted');
-assert.equal(road.status(linked,date,true,41),'closed');
+assert.equal(shown(linked,date,false,42),'closed');
+assert.equal(shown(linked,date,false,73),'closed');
+assert.equal(shown(linked,date,false,41),'open');
+assert.equal(shown(linked,date,false,[41,42]),'closed');
+assert.equal(shown(linked,date,false,0),'open');
+assert.equal(shown(linked,date,true,41),'closed');
 assert.match(road.label(linked,date,false,42),/current Place season/);
-assert.equal(road.status({...linked,land:'private_unknown'},date,false,41),'unknown');
+assert.equal(shown({...linked,land:'private_unknown'},date,false,41),'open');
 
 const center=[{x:0,y:0},{x:100,y:0}];
 assert.deepEqual(road.corridorEdges(center,8),[[{x:0,y:8},{x:100,y:8}],[{x:0,y:-8},{x:100,y:-8}]]);
@@ -101,24 +107,25 @@ for(const file of ['js/place-road-editor.js','js/place-dispersed-roads.js','js/a
 console.log('PASS: hollow road corridor, bounded corner offsets, transparent click target and zoom lifecycle');
 
 const durfield={status:'scouted',land:'blm',closed_season_ids:[102]};
-assert.equal(road.status(durfield,'2026-12-14',true,0),'closed');
-assert.equal(road.status(durfield,'2026-12-14',false,101),'scouted');
-assert.equal(road.status({...durfield,land:'unverified'},'2026-12-14',false,101),'unknown');
-assert.equal(road.status(durfield,'2026-12-14',false,102),'closed');
-assert.equal(road.status({...durfield,closure:{status:'temporary'}},'2026-12-14',false,101),'closed');
+assert.equal(shown(durfield,'2026-12-14',true,0),'closed');
+assert.equal(shown(durfield,'2026-12-14',false,101),'open');
+assert.equal(shown({...durfield,land:'unverified'},'2026-12-14',false,101),'open');
+assert.equal(shown(durfield,'2026-12-14',false,102),'closed');
+assert.equal(shown({...durfield,closure:{status:'temporary'}},'2026-12-14',false,101),'closed');
 const mapPartial=fs.readFileSync(path.join(root,'partials/place/map.php'),'utf8');
 assert.match(mapPartial,/llama_road_map_season_preview\(/);
 assert.match(mapPartial,/'place_closed'=>\$dispersedRoadView\['place_closed'\]/);
 assert.match(mapPartial,/'current_season_id'=>\$dispersedRoadView\['season_id'\]/);
 
 const local={status:'scouted',land:'unverified',reported_land:'blm'};
-assert.equal(road.status(local,'2026-06-01'),'scouted');
+assert.equal(road.status(local,'2026-06-01'),'unknown');
+assert.equal(shown(local,'2026-06-01'),'open');
 assert.equal(road.landLabel(local),'BLM');
 assert.equal(road.landLabel({...local,land:'blm'}),'BLM');
 assert.equal(road.landLabel({land:'usfs'}),'USFS');
-assert.equal(road.status({...local,land:'private_unknown'},'2026-06-01'),'unknown');
-assert.equal(road.status({...local,land:'usfs'},'2026-06-01'),'unknown');
-assert.equal(road.status({...local,reported_land:'private_unknown',land:'blm'},'2026-06-01'),'unknown');
+assert.equal(shown({...local,land:'private_unknown'},'2026-06-01'),'open');
+assert.equal(shown({...local,land:'usfs'},'2026-06-01'),'open');
+assert.equal(shown({...local,reported_land:'private_unknown',land:'blm'},'2026-06-01'),'open');
 assert.equal(road.status(local,'2026-12-14',true),'closed');
 assert.match(page,/data-road-land-all/);
 assert.match(page,/data-road-land-apply/);
@@ -128,15 +135,20 @@ function popupElement(tag){
 }
 const popupDoc={createElement:popupElement};
 const cardText=node=>[node.textContent,...node.children.flatMap(cardText)].filter(Boolean);
-const roadCard=road.popupCard(popupDoc,{label:'Silver Hills Rd.',status:'scouted',land:'unverified',reported_land:'blm',clearance:'standard',drive:'two_wheel'},0,'2026-07-01');
-assert.deepEqual(cardText(roadCard),['Dispersed camping road','Silver Hills Rd.','Reported open camping','Land management','BLM','Clearance','Standard clearance','Drive type','2WD suitable','Check current camping rules.']);
-assert.equal(roadCard.children[2].className,'road-map-popup-status is-scouted');
-const closedCard=road.popupCard(popupDoc,{...local,label:'<b>Road</b>',closure:{status:'permanent',reason:'<img src=x>'},clearance:'required'},0,'2026-07-01');
+const roadCard=road.popupCard(popupDoc,{label:'Mount Elbert FR 125.B',status:'unknown',land:'unverified'},0,'2026-12-22',false,101,null,true);
+assert.deepEqual(cardText(roadCard),['Dispersed camping road','Mount Elbert FR 125.B','Road scheduled open','Land management','Land unverified','Camping','Camping unverified; avoid camping here','Vehicle access','Not recorded','Road schedule does not guarantee passability or camping permission. Check current conditions and rules.']);
+assert.equal(roadCard.children[2].className,'road-map-popup-status is-open');
+const privateCard=road.popupCard(popupDoc,{...local,land:'private_unknown'},0,date,false,101,null,true);
+assert.ok(cardText(privateCard).includes('Road scheduled open'));
+assert.ok(cardText(privateCard).includes('Private or unsuitable land; do not camp here'));
+const unknownCard=road.popupCard(popupDoc,local,0,date);
+assert.ok(cardText(unknownCard).includes('Road status unknown'));
+assert.ok(cardText(unknownCard).includes('Reported open camping; verify current rules'));
+const closedCard=road.popupCard(popupDoc,{...local,label:'<b>Road</b>',closure:{status:'permanent',reason:'<img src=x>'},clearance:'required'},0,'2026-07-01',false,101,null,true);
 assert.equal(closedCard.children[2].className,'road-map-popup-status is-closed');
 assert.ok(cardText(closedCard).includes('Closed: <img src=x>'));
 assert.ok(cardText(closedCard).includes('<b>Road</b>'));
 assert.ok(cardText(closedCard).includes('High clearance required'));
-assert.ok(!cardText(closedCard).includes('Check current camping rules.'));
 assert.equal(road.popupOptions(true).className,'road-map-popup-shell');
 assert.ok(road.popupOptions(true).autoPanPaddingTopLeft[1]>road.popupOptions().autoPanPaddingTopLeft[1]);
 for(const file of ['js/place-dispersed-roads.js','js/admin/place-map.js'])assert.match(fs.readFileSync(path.join(root,file),'utf8'),/roadUI\.popupCard\(/);

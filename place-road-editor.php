@@ -18,8 +18,8 @@ catch(Throwable $seasonError){llama_log_caught_exception($seasonError,'place.roa
 $roadQuestions=llama_road_question_manifest();
 $placeClosed=!empty($roadSeasons['place_closed']);
 try {
-    require_once __DIR__.'/app/closure-map-status.php';
-    $placeClosed=$placeClosed||!empty(llama_closure_enrich_map_places($db,[$place])[0]['is_closed']);
+    require_once __DIR__.'/app/place-report/season-public.php';
+    $placeClosed=$placeClosed||llama_public_place_verified_closed($db,$placeId);
 } catch (Throwable $e) {llama_log_caught_exception($e,'place.road.closure_context',['place_id'=>$placeId]);}
 $return='/place-map-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
 $action='/place-road-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
@@ -103,8 +103,8 @@ require __DIR__.'/partials/header.php';
 ?>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <section class="mapped-area-editor" id="dispersed-road-editor" data-latitude="<?= $e($place['latitude']) ?>" data-longitude="<?= $e($place['longitude']) ?>" data-unsaved="<?= $error!==''&&!in_array($_POST['action']??'',['import_road','import_road_facts','number_imported_sites'],true)?'1':'0' ?>">
-    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: open Place season or reported open camping. Red: closed. Grey: do not camp here or camping unverified.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
-    <?php if ($placeClosed): ?><p role="status" class="mapped-area-editor-status">This entire Place is currently marked closed in Rates &amp; Closures. All road sections are red while that closure is active.</p><?php endif; ?>
+    <header class="mapped-area-editor-header"><div><p class="eyebrow">Dispersed camping</p><h1><?= $e($place['name']) ?></h1><p>Mark separate sections of the road. Green: road scheduled open. Red: road closed. Grey: road status unknown. Camping permission and conditions are separate.</p></div><a class="mapped-area-editor-back" href="<?= $e($return) ?>">Back to Place map</a></header>
+    <?php if ($placeClosed): ?><p role="status" class="mapped-area-editor-status">The road schedule or a verified Place closure currently closes all sections.</p><?php endif; ?>
     <?php if (!$ready): ?><p>Install <code>20261213_place_dispersed_roads.sql</code> first.</p><?php else: ?>
     <?php if ($error!==''): ?><p role="alert"><?= $e($error) ?></p><?php elseif (isset($_GET['saved'])): ?><p role="status">Road sections saved.</p><?php endif; ?>
     <?php if (!$record['sections'] && $record['revision']===hash('sha256','[]')): ?>
@@ -159,10 +159,10 @@ require __DIR__.'/partials/header.php';
             <p>Use this if you know the land management. Known conflicting parcel data still takes priority. You can also set individual sections below.</p>
         </div>
         <div data-road-sections></div>
-        <p>New or changed road geometry is checked against surface-management boundaries. You can record land management manually if automatic lookup is unavailable. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Grey means avoid camping; red is reserved for active closures. Green is reported open camping on mapped or locally reported USFS or BLM land, not a legal determination.</p>
+        <p>New or changed road geometry is checked against surface-management boundaries. You can record land management manually if automatic lookup is unavailable. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Line colors show scheduled road status only. An open road is not necessarily passable or legal for camping; check land management, camping status, and current conditions separately.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
-    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'place_open'=>$roadSeasons['place_open'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'active_season_ids'=>$roadSeasons['active_ids']??[],'place_open'=>$roadSeasons['place_open'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>

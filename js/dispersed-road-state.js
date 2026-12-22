@@ -5,7 +5,7 @@
     else root.LlamaDispersedRoads=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
     'use strict';
-    const colors={unknown:'#78818b',scouted:'#2f9a52',closed:'#b84b41'};
+    const colors={unknown:'#78818b',open:'#2f9a52',closed:'#b84b41'};
     function closureActive(c,today){
         if(!c||!['temporary','seasonal','permanent'].includes(c.status))return false;
         if(c.status==='seasonal'&&c.repeat_annually===true){
@@ -17,7 +17,7 @@
         return (!c.closure_began||c.closure_began<=today)&&(!c.expected_reopening||today<c.expected_reopening);
     }
     function seasonClosed(s,seasonId){
-        return Number(seasonId)>0&&(s.closed_season_ids||[]).includes(Number(seasonId));
+        return (Array.isArray(seasonId)?seasonId:[seasonId]).some(id=>Number(id)>0&&(s.closed_season_ids||[]).includes(Number(id)));
     }
     function effectiveLand(s){
         const automatic=s.land||'unverified',reported=s.reported_land;
@@ -36,17 +36,20 @@
     }
     function status(s,today,placeClosed=false,seasonId=0,placeOpen=false){
         if(placeClosed||closureActive(s.closure,today)||seasonClosed(s,seasonId))return 'closed';
-        return s.status!=='excluded'&&(s.status==='scouted'||placeOpen)&&['usfs','blm'].includes(effectiveLand(s))?'scouted':'unknown';
+        return placeOpen?'open':'unknown';
     }
     function label(s,today,placeClosed=false,seasonId=0,placeOpen=false){
         const shown=status(s,today,placeClosed,seasonId,placeOpen);
-        if(placeClosed)return 'Place closed';
+        if(placeClosed)return 'Road schedule or Place closure';
         if(closureActive(s.closure,today))return 'Closed'+(s.closure?.reason?': '+s.closure.reason:'');
         if(seasonClosed(s,seasonId))return 'Closed during current Place season';
-        if(shown==='scouted')return (s.status==='scouted'?'Reported open camping':'Open Place season')+' · '+landLabel(s)+'; check current rules';
+        return shown==='open'?'Road scheduled open':'Road status unknown';
+    }
+    function campingLabel(s){
         if(effectiveLand(s)==='private_unknown')return 'Private or unsuitable land; do not camp here';
         if(s.status==='excluded')return 'Not a camping section';
-        return 'Camping unverified; avoid camping here';
+        if(effectiveLand(s)==='unverified'||s.status!=='scouted')return 'Camping unverified; avoid camping here';
+        return 'Reported open camping; verify current rules';
     }
     function name(s,index){
         return s.label||s.road_name||(s.road_id?'Road '+s.road_id:'Section '+(index+1));
@@ -57,7 +60,7 @@
         return [clearance[s.clearance],drive[s.drive]].filter(Boolean);
     }
     function description(s,index,today,placeClosed=false,seasonId=0,placeOpen=false){
-        return [name(s,index),label(s,today,placeClosed,seasonId,placeOpen),...access(s)].join(' · ');
+        return [name(s,index),label(s,today,placeClosed,seasonId,placeOpen),landLabel(s),campingLabel(s),...access(s)].join(' · ');
     }
     /** Shared compact map card content. Keep closure and access semantics
      * separate; all locally entered text is assigned as textContent. */
@@ -71,8 +74,8 @@
         };
         add(card,'div','road-map-popup-eyebrow','Dispersed camping road');
         add(card,'strong','road-map-popup-title',name(s,index));
-        add(card,'span','road-map-popup-status is-'+shown,({scouted:s.status==='scouted'?'Reported open camping':'Open Place season',closed:'Closed',unknown:'Avoid camping'})[shown]);
-        if(shown!=='scouted'){
+        add(card,'span','road-map-popup-status is-'+shown,({open:'Road scheduled open',closed:'Road closed',unknown:'Road status unknown'})[shown]);
+        if(shown==='closed'){
             const detail=label(s,today,placeClosed,seasonId,placeOpen);
             if(detail!=='Closed')add(card,'div','road-map-popup-detail',detail);
         }
@@ -83,11 +86,11 @@
             add(item,'dd',warning?'is-restricted':'',value);
         };
         row('Land management',landLabel(s));
-        const requirements=access(s);
-        if(s.clearance)row('Clearance',requirements[0]||'Not recorded',s.clearance==='required'||s.clearance==='recommended');
-        if(s.drive)row('Drive type',requirements.at(-1)||'Not recorded',s.drive==='required'||s.drive==='recommended');
+        row('Camping',campingLabel(s),effectiveLand(s)==='unverified'||effectiveLand(s)==='private_unknown'||s.status!=='scouted');
+        if(s.clearance)row('Clearance',access({clearance:s.clearance})[0]||'Not recorded',s.clearance==='required'||s.clearance==='recommended');
+        if(s.drive)row('Drive type',access({drive:s.drive})[0]||'Not recorded',s.drive==='required'||s.drive==='recommended');
         if(!s.clearance&&!s.drive)row('Vehicle access','Not recorded');
-        if(shown==='scouted')add(card,'small','road-map-popup-note','Check current camping rules.');
+        add(card,'small','road-map-popup-note','Road schedule does not guarantee passability or camping permission. Check current conditions and rules.');
         if(editLink)card.append(editLink);
         return card;
     }
@@ -172,5 +175,5 @@
         group.addTo(parent);
         return hit;
     }
-    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor,effectiveLand,landLabel,popupCard,popupOptions};
+    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor,effectiveLand,landLabel,campingLabel,popupCard,popupOptions};
 });

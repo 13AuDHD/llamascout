@@ -250,6 +250,9 @@ $placeMapEditorUrl =
         </div>
     </div>
 
+    <?php if ($dispersedRoadSections): ?>
+        <p class="place-map-precision">Road colors: green scheduled open, red closed, gray unknown. Check current road conditions and camping rules separately.</p>
+    <?php endif; ?>
     <?php if ($dispersedRoadSections && $dispersedRoadSeasons): ?>
         <form class="scout-report-season-picker" method="get" action="/place.php#place-map-heading">
             <input type="hidden" name="slug" value="<?= place_h($place['slug']) ?>">
@@ -261,7 +264,7 @@ $placeMapEditorUrl =
             <label for="road-map-season"><strong>Road map season</strong></label>
             <div class="scout-report-season-inputs">
                 <select id="road-map-season" name="season">
-                    <option value="0" <?= $dispersedRoadView['preview_id']===0?'selected':'' ?>>Current conditions</option>
+                    <option value="0" <?= $dispersedRoadView['preview_id']===0?'selected':'' ?>>Current schedule</option>
                     <?php foreach($dispersedRoadSeasons as $roadSeason): ?>
                         <option value="<?= (int)$roadSeason['id'] ?>" <?= $dispersedRoadView['preview_id']===(int)$roadSeason['id']?'selected':'' ?>><?= place_h($roadSeason['name']) ?></option>
                     <?php endforeach; ?>
@@ -596,7 +599,7 @@ $placeMapEditorUrl =
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/js/map-markers.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-markers.js') ?>"></script>
 <?php if ($dispersedRoadSections): ?>
-<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>$dispersedRoadToday,'place_closed'=>$dispersedRoadView['place_closed'],'current_season_id'=>$dispersedRoadView['season_id'],'place_open'=>$dispersedRoadView['place_open']],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+<script type="application/json" id="place-dispersed-road-data"><?= json_encode(['sections'=>$dispersedRoadSections,'today'=>$dispersedRoadToday,'place_closed'=>$dispersedRoadView['place_closed'],'current_season_id'=>$dispersedRoadView['season_id'],'active_season_ids'=>$dispersedRoadView['season_ids']??[],'place_open'=>$dispersedRoadView['place_open']],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
 <?php endif; ?>
 <script src="/js/map-preferences.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-preferences.js') ?>"></script>
 <script src="/js/place-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map.js') ?>"></script>

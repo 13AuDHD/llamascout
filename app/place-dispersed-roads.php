@@ -20,7 +20,7 @@ function llama_dispersed_road_mmdd(mixed $value): string {
 /** Only explicitly dated, classified open seasons establish scheduled access. */
 function llama_road_season_open(?array $season,bool $closed): bool {
     return !$closed && $season!==null && llama_operating_calendar_has_dated_seasons([$season])
-        && in_array(llama_season_operating_type($season),['peak','off_peak','fcfs'],true);
+        && in_array(llama_season_operating_type($season),['peak','off_peak','fcfs','road_access'],true);
 }
 /** A separate legal vehicle-access calendar can close a road even during
  * an otherwise open camping season. It can never establish camping permission. */
@@ -35,8 +35,9 @@ function llama_road_season_context(PDO $db,int $placeId,string $today): array {
     $seasons=llama_seasons_for_place($db,$placeId);
     $current=llama_season_for_date($seasons,$today);
     $facts=llama_operating_calendar_facts($db,$placeId);
-    $roadClosed=llama_road_access_closed_on($seasons,$facts,$today);
-    return ['current_id'=>(int)($current['id']??0),'place_closed'=>$roadClosed,'place_open'=>llama_road_season_open($current,$roadClosed||($facts[(int)($current['id']??0)]['closed']??false)===true),'seasons'=>array_map(static function($s){
+    $normalClosed=llama_season_place_closed($current,llama_operating_calendar_has_dated_seasons(llama_season_operating_schedule($seasons)),($facts[(int)($current['id']??0)]['closed']??false)===true);
+    $view=llama_road_map_season_preview($seasons,$facts,0,$today,$normalClosed,false);
+    return ['current_id'=>$view['season_id'],'active_ids'=>$view['season_ids'],'place_closed'=>$view['place_closed'],'place_open'=>$view['place_open'],'seasons'=>array_map(static function($s){
         $range=llama_season_calendar_repeats($s)
             ? ($s['start_mmdd']??'').' to '.($s['end_mmdd']??'')
             : ($s['starts_on']??'').' to '.($s['ends_on']??'');
@@ -48,8 +49,16 @@ function llama_road_season_context(PDO $db,int $placeId,string $today): array {
  * current-day safety overrides. Normal report and invalid IDs use today. */
 function llama_road_map_season_preview(array $seasons,array $facts,mixed $requested,string $today,bool $currentClosed,bool $verifiedClosed): array {
     $current=llama_season_for_date($seasons,$today);
-    $currentClosed=$currentClosed||llama_road_access_closed_on($seasons,$facts,$today);
-    $result=['season_id'=>(int)($current['id']??0),'place_closed'=>$currentClosed,'place_open'=>llama_road_season_open($current,$currentClosed||$verifiedClosed||($facts[(int)($current['id']??0)]['closed']??false)===true),'preview_name'=>null,'preview_id'=>0];
+    $access=llama_season_road_access_schedule($seasons);
+    $hasAccess=llama_operating_calendar_has_dated_seasons($access);
+    $roadSeason=$hasAccess?llama_season_for_date($access,$today):$current;
+    // An explicit access calendar describes the road, not camping operations.
+    // A verified whole-Place closure still overrides any open schedule.
+    $currentClosed=$verifiedClosed||($hasAccess
+        ? llama_road_access_closed_on($seasons,$facts,$today)
+        : ($currentClosed||($facts[(int)($current['id']??0)]['closed']??false)===true));
+    $seasonIds=array_values(array_unique(array_filter([(int)($current['id']??0),(int)($roadSeason['id']??0)])));
+    $result=['season_id'=>(int)($current['id']??$roadSeason['id']??0),'season_ids'=>$seasonIds,'place_closed'=>$currentClosed,'place_open'=>llama_road_season_open($roadSeason,$currentClosed),'preview_name'=>null,'preview_id'=>0];
     if(!is_scalar($requested)||!preg_match('/^[1-9][0-9]{0,9}$/D',(string)$requested))return $result;
     foreach($seasons as $season){
         if((int)($season['id']??0)!==(int)$requested||(int)($season['is_active']??1)!==1)continue;
@@ -57,7 +66,7 @@ function llama_road_map_season_preview(array $seasons,array $facts,mixed $reques
         if(!llama_operating_calendar_has_dated_seasons([$season]))return $result;
         $id=(int)$season['id'];
         $closed=$verifiedClosed||llama_season_place_closed($season,true,($facts[$id]['closed']??false)===true);
-        return ['season_id'=>$id,'place_closed'=>$closed,'place_open'=>llama_road_season_open($season,$closed),'preview_name'=>(string)$season['name'],'preview_id'=>$id];
+        return ['season_id'=>$id,'season_ids'=>[$id],'place_closed'=>$closed,'place_open'=>llama_road_season_open($season,$closed),'preview_name'=>(string)$season['name'],'preview_id'=>$id];
     }
     return $result;
 }
