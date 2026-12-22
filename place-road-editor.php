@@ -12,7 +12,7 @@ if (!$place||($place['type']??'')!=='dispersed-camping'||!is_numeric($place['lat
 $db=db();$placeId=(int)$place['id'];$ready=llama_dispersed_road_ready($db);
 $record=llama_dispersed_road_read($db,$placeId);$error='';
 $today=llama_closure_local_today((string)($place['state']??''));
-$roadSeasons=['current_id'=>0,'place_open'=>false,'seasons'=>[]];
+$roadSeasons=['current_id'=>0,'place_open'=>false,'seasons'=>[]];$roadPlaceFacts=[];
 try {$roadSeasons=llama_road_season_context($db,$placeId,$today);}
 catch(Throwable $seasonError){llama_log_caught_exception($seasonError,'place.road.seasons',['place_id'=>$placeId]);}
 $roadQuestions=llama_road_question_manifest();
@@ -20,6 +20,7 @@ $placeClosed=!empty($roadSeasons['place_closed']);
 try {
     require_once __DIR__.'/app/place-report/season-public.php';
     $placeClosed=$placeClosed||llama_public_place_verified_closed($db,$placeId);
+    if($record['sections'])$roadPlaceFacts=llama_road_place_popup_facts($db,$placeId,(int)$roadSeasons['current_id']);
 } catch (Throwable $e) {llama_log_caught_exception($e,'place.road.closure_context',['place_id'=>$placeId]);}
 $return='/place-map-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
 $action='/place-road-editor.php?slug='.rawurlencode($slug).(($_GET['from']??'')==='admin'?'&from=admin':'');
@@ -162,7 +163,7 @@ require __DIR__.'/partials/header.php';
         <p>New or changed road geometry is checked against surface-management boundaries. You can record land management manually if automatic lookup is unavailable. Tap Edit on a section to name it, set high clearance or 4WD requirements, or manage its closure. Use Split here to change conditions partway along the road. Use the Place's seasons to close individual sections, or set a temporary or permanent closure. Line colors show scheduled road status only. An open road is not necessarily passable or legal for camping; check land management, camping status, and current conditions separately.</p>
         <button type="submit" class="is-primary" data-road-save disabled>Save road sections</button>
     </form>
-    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'active_season_ids'=>$roadSeasons['active_ids']??[],'place_open'=>$roadSeasons['place_open'],'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
+    <script type="application/json" id="road-editor-data"><?= json_encode(['sections'=>$record['sections'],'sites'=>$sites,'today'=>$today,'place_closed'=>$placeClosed,'selected_section'=>$selectedSection,'seasons'=>$roadSeasons['seasons'],'current_season_id'=>$roadSeasons['current_id'],'active_season_ids'=>$roadSeasons['active_ids']??[],'place_open'=>$roadSeasons['place_open'],'place_facts'=>$roadPlaceFacts,'questions'=>$roadQuestions],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
     <?php endif; ?>
 </section>
 <?php if ($ready): ?>

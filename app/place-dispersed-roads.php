@@ -70,6 +70,35 @@ function llama_road_map_season_preview(array $seasons,array $facts,mixed $reques
     }
     return $result;
 }
+/** Presentation only: inherit recorded Place facts without filling section data. */
+function llama_road_place_popup_facts_from_answers(array $answers): array {
+    $value=static function(string $key)use($answers):mixed{
+        $answer=$answers[$key]??[];
+        return ($answer['state']??'')==='answered'?($answer['value']??null):null;
+    };
+    $facts=[];
+    $manager=$value('land_manager');
+    if(is_string($manager)&&trim($manager)!=='')$facts['land_manager']=trim($manager);
+    foreach(['clearance'=>['high_clearance_recommended','standard'],'drive'=>['four_wheel_drive_recommended','two_wheel']] as $key=>[$source,$no]){
+        $v=$value($source);
+        if(is_bool($v))$v=$v?'1':'0';
+        elseif(is_int($v))$v=(string)$v;
+        $mapped=match($v){'0'=>$no,'1'=>'recommended','2'=>'required',default=>null};
+        if($mapped!==null)$facts[$key]=$mapped;
+    }
+    return $facts;
+}
+function llama_road_place_popup_facts(PDO $db,int $placeId,int $seasonId=0): array {
+    require_once __DIR__.'/place-report/season-public.php';
+    $answers=llama_place_report_current_place_answers($db,$placeId,false);
+    if($seasonId>0){
+        $overrides=llama_public_season_place_conditions($db,$placeId,$seasonId);
+        foreach(['high_clearance_recommended','four_wheel_drive_recommended'] as $key){
+            if(isset($overrides[$key]))$answers[$key]=$overrides[$key];
+        }
+    }
+    return llama_road_place_popup_facts_from_answers($answers);
+}
 function llama_road_season_ids(mixed $ids): array {
     if(!is_array($ids)||!array_is_list($ids)||count($ids)>100)throw new InvalidArgumentException('Choose valid Place seasons.');
     $out=[];

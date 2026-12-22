@@ -27,11 +27,11 @@
         }
         return ['usfs','blm'].includes(reported)?reported:'unverified';
     }
-    function landLabel(s){
+    function landLabel(s,placeFacts={}){
         const effective=effectiveLand(s);
         if(effective==='private_unknown')return 'Private/unsuitable: avoid camping';
         if(effective==='unverified'&&s.reported_land)return 'Conflicting land information';
-        if(effective==='unverified')return 'Land unverified';
+        if(effective==='unverified')return placeFacts.land_manager?placeFacts.land_manager+' (Place manager; segment unverified)':'Land unverified';
         return effective==='blm'?'BLM':'USFS';
     }
     function status(s,today,placeClosed=false,seasonId=0,placeOpen=false){
@@ -48,7 +48,7 @@
     function campingLabel(s){
         if(effectiveLand(s)==='private_unknown')return 'Private or unsuitable land; do not camp here';
         if(s.status==='excluded')return 'Not a camping section';
-        if(effectiveLand(s)==='unverified'||s.status!=='scouted')return 'Camping unverified; avoid camping here';
+        if(effectiveLand(s)==='unverified'||s.status!=='scouted')return 'Camping permission unverified';
         return 'Reported open camping; verify current rules';
     }
     function name(s,index){
@@ -59,12 +59,22 @@
         const drive={two_wheel:'2WD suitable',recommended:'4WD recommended',required:'4WD required'};
         return [clearance[s.clearance],drive[s.drive]].filter(Boolean);
     }
-    function description(s,index,today,placeClosed=false,seasonId=0,placeOpen=false){
-        return [name(s,index),label(s,today,placeClosed,seasonId,placeOpen),landLabel(s),campingLabel(s),...access(s)].join(' · ');
+    function accessRows(s,placeFacts={}){
+        const rows=[];
+        for(const [key,title] of [['clearance','Clearance'],['drive','Drive type']]){
+            const own=access({[key]:s[key]})[0];
+            const value=own?s[key]:placeFacts[key];
+            const label=access({[key]:value})[0];
+            if(label)rows.push({title,value:label+(own?'':' (Place report)'),restricted:value==='recommended'||value==='required'});
+        }
+        return rows;
+    }
+    function description(s,index,today,placeClosed=false,seasonId=0,placeOpen=false,placeFacts={}){
+        return [name(s,index),label(s,today,placeClosed,seasonId,placeOpen),landLabel(s,placeFacts),campingLabel(s),...accessRows(s,placeFacts).map(r=>r.value)].join(' · ');
     }
     /** Shared compact map card content. Keep closure and access semantics
      * separate; all locally entered text is assigned as textContent. */
-    function popupCard(doc,s,index,today,placeClosed=false,seasonId=0,editLink=null,placeOpen=false){
+    function popupCard(doc,s,index,today,placeClosed=false,seasonId=0,editLink=null,placeOpen=false,placeFacts={}){
         const shown=status(s,today,placeClosed,seasonId,placeOpen);
         const card=doc.createElement('div');card.className='road-map-popup-card';
         const add=(parent,tag,cls,value)=>{
@@ -85,11 +95,11 @@
             add(item,'dt','',title);
             add(item,'dd',warning?'is-restricted':'',value);
         };
-        row('Land management',landLabel(s));
+        row('Land management',landLabel(s,placeFacts));
         row('Camping',campingLabel(s),effectiveLand(s)==='unverified'||effectiveLand(s)==='private_unknown'||s.status!=='scouted');
-        if(s.clearance)row('Clearance',access({clearance:s.clearance})[0]||'Not recorded',s.clearance==='required'||s.clearance==='recommended');
-        if(s.drive)row('Drive type',access({drive:s.drive})[0]||'Not recorded',s.drive==='required'||s.drive==='recommended');
-        if(!s.clearance&&!s.drive)row('Vehicle access','Not recorded');
+        const vehicle=accessRows(s,placeFacts);
+        for(const item of vehicle)row(item.title,item.value,item.restricted);
+        if(!vehicle.length)row('Vehicle access','Not recorded');
         add(card,'small','road-map-popup-note','Road schedule does not guarantee passability or camping permission. Check current conditions and rules.');
         if(editLink)card.append(editLink);
         return card;
@@ -175,5 +185,5 @@
         group.addTo(parent);
         return hit;
     }
-    return {colors,status,label,split,closureActive,name,access,description,corridorEdges,addCorridor,effectiveLand,landLabel,campingLabel,popupCard,popupOptions};
+    return {colors,status,label,split,closureActive,name,access,accessRows,description,corridorEdges,addCorridor,effectiveLand,landLabel,campingLabel,popupCard,popupOptions};
 });

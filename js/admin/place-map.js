@@ -447,7 +447,7 @@
              const link=document.createElement('a');const url=new URL('https://llamascout.com/place-road-editor.php');
             url.searchParams.set('slug',String(place.slug||''));url.searchParams.set('from','admin');url.searchParams.set('section',String(i+1));
             link.href=url.toString();link.textContent='Edit section';link.target='_blank';link.rel='noopener';link.className='road-map-popup-edit';
-            line.bindPopup(roadUI.popupCard(document,s,i,config.road_today,Boolean(config.road_place_closed),(config.road_active_season_ids??[config.road_current_season_id]),link,Boolean(config.road_place_open)),roadUI.popupOptions());
+            line.bindPopup(roadUI.popupCard(document,s,i,config.road_today,Boolean(config.road_place_closed),(config.road_active_season_ids??[config.road_current_season_id]),link,Boolean(config.road_place_open),config.road_place_facts??{}),roadUI.popupOptions());
             coords.forEach(point=>allBounds.extend(point));
             if(s.source==='usfs_reference')map.attributionControl.addAttribution('Road reference: U.S. Forest Service');
             if(s.source==='blm_reference'||s.land)map.attributionControl.addAttribution('Road or surface management: Bureau of Land Management');

@@ -12,7 +12,7 @@
     let draft=null,dirty=false,active=Number.isInteger(initial.selected_section)&&initial.selected_section>=0&&initial.selected_section<sections.length?initial.selected_section:-1,searching=false,splitIndex=-1;
     const roadUI=window.LlamaDispersedRoads;
     if(!roadUI)return;
-    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.active_season_ids??[initial.current_season_id||0],placeOpen=Boolean(initial.place_open);
+    const today=initial.today,placeClosed=Boolean(initial.place_closed),seasonId=initial.active_season_ids??[initial.current_season_id||0],placeOpen=Boolean(initial.place_open),placeFacts=initial.place_facts??{};
     const placeSeasons=initial.seasons||[],questions=initial.questions||[];
     const $=s=>root.querySelector(s);
     const status=$('[data-road-status]');
@@ -69,7 +69,7 @@
             const coords=latlngs(s.geometry.coordinates);
             const shown=displayStatus(s);
             const line=roadUI.addCorridor(L,map,lines,coords,shown,i===active);
-            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed,seasonId,placeOpen);line.bindTooltip(tooltip);
+            const tooltip=document.createElement('span');tooltip.textContent=roadUI.description(s,i,today,placeClosed,seasonId,placeOpen,placeFacts);line.bindTooltip(tooltip);
             line.on('click',event=>{
                 if(draft!==null)return;
                 if(splitIndex!==-1){
@@ -91,10 +91,10 @@
             const split=document.createElement('button');split.type='button';split.textContent='Split here';split.disabled=draft!==null||splitIndex!==-1;
             split.onclick=()=>{active=i;splitIndex=i;render();setStatus('Tap the selected road at the point where camping starts, ends, or a closure begins.');};
             const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.disabled=splitIndex!==-1||draft!==null;remove.onclick=()=>{sections.splice(i,1);active=-1;changed();render();};
-            const land=document.createElement('span');land.textContent=roadUI.landLabel(s);
+            const land=document.createElement('span');land.textContent=roadUI.landLabel(s,placeFacts);
             select.disabled=splitIndex!==-1||draft!==null;
             button.disabled=splitIndex!==-1||draft!==null;
-            const summary=document.createElement('span');summary.className='dispersed-road-section-summary';summary.textContent=roadUI.access(s).join(' · ')||'Vehicle access not recorded';
+            const summary=document.createElement('span');summary.className='dispersed-road-section-summary';summary.textContent=roadUI.accessRows(s,placeFacts).map(r=>r.value).join(' · ')||'Vehicle access not recorded';
             row.append(button,select,land,summary,split,remove);list.append(row);
             if(i===active){
                 const settings=document.createElement('div');settings.className='dispersed-road-section-fields mapped-area-editor-card';
