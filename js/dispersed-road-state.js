@@ -65,7 +65,7 @@
             const own=access({[key]:s[key]})[0];
             const value=own?s[key]:placeFacts[key];
             const label=access({[key]:value})[0];
-            if(label)rows.push({title,value:label+(own?'':' (Place report)'),restricted:value==='recommended'||value==='required'});
+            if(label)rows.push({title,value:label+(own?'':' (Place report)'),restricted:value==='recommended'||value==='required',inherited:!own,compact:label,compactTitle:key==='clearance'?'High clearance':'4WD',compactAdvice:value==='required'?'Required':value==='recommended'?'Recommended':'Not required'});
         }
         return rows;
     }
@@ -82,7 +82,6 @@
             if(value!==undefined)node.textContent=value;
             parent.append(node);return node;
         };
-        add(card,'div','road-map-popup-eyebrow','Dispersed camping road');
         add(card,'strong','road-map-popup-title',name(s,index));
         add(card,'span','road-map-popup-status is-'+shown,({open:'Road scheduled open',closed:'Road closed',unknown:'Road status unknown'})[shown]);
         if(shown==='closed'){
@@ -95,17 +94,21 @@
             add(item,'dt','',title);
             add(item,'dd',warning?'is-restricted':'',value);
         };
-        row('Land management',landLabel(s,placeFacts));
-        row('Camping',campingLabel(s),effectiveLand(s)==='unverified'||effectiveLand(s)==='private_unknown'||s.status!=='scouted');
+        const landInherited=effectiveLand(s)==='unverified'&&!s.reported_land&&Boolean(placeFacts.land_manager);
+        const land=landInherited?placeFacts.land_manager+'*':landLabel(s);
+        row('Land manager',land);
+        const camping=campingLabel(s);
+        row('Camping',camping==='Camping permission unverified'?'Unverified':camping==='Reported open camping; verify current rules'?'Reported open':camping,effectiveLand(s)==='unverified'||effectiveLand(s)==='private_unknown'||s.status!=='scouted');
         const vehicle=accessRows(s,placeFacts);
-        for(const item of vehicle)row(item.title,item.value,item.restricted);
+        for(const item of vehicle)row(item.compactTitle,item.compactAdvice+(item.inherited?'*':''),item.restricted);
         if(!vehicle.length)row('Vehicle access','Not recorded');
-        add(card,'small','road-map-popup-note','Road schedule does not guarantee passability or camping permission. Check current conditions and rules.');
+        add(card,'small','road-map-popup-note',landInherited||vehicle.some(item=>item.inherited)?'* Place report; verify locally.':'Check current conditions and rules.');
         if(editLink)card.append(editLink);
         return card;
     }
-    function popupOptions(publicMap=false){
-        return {className:'road-map-popup-shell',maxWidth:258,minWidth:180,autoPanPaddingTopLeft:[12,publicMap?76:16],autoPanPaddingBottomRight:[12,16]};
+    function popupOptions(publicMap=false,map=null){
+        const width=Math.max(160,Math.min(300,(map?.getSize?.().x??336)-36));
+        return {className:'road-map-popup-shell',maxWidth:width,minWidth:Math.min(240,width),autoPanPaddingTopLeft:[12,publicMap?76:16],autoPanPaddingBottomRight:[12,16]};
     }
     // Project a clicked point onto the nearest actual segment, inserting
     // exactly one shared endpoint. Preserve all original vertices in order.

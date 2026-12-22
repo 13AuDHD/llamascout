@@ -12,7 +12,7 @@
         const coords=s.geometry.coordinates.map(p=>[p[1],p[0]]);
         const shown=roadUI.status(s,today,placeClosed,seasonId,placeOpen);
         const line=roadUI.addCorridor(L,map,map,coords,shown);
-        line.bindPopup(roadUI.popupCard(document,s,i,today,placeClosed,seasonId,null,placeOpen,placeFacts),roadUI.popupOptions(true));
+        line.bindPopup(roadUI.popupCard(document,s,i,today,placeClosed,seasonId,null,placeOpen,placeFacts),roadUI.popupOptions(true,map));
         coords.forEach(p=>bounds.extend(p));
         if(s.source==='usfs_reference')map.attributionControl.addAttribution('Road reference: U.S. Forest Service');
         if(s.source==='blm_reference')map.attributionControl.addAttribution('Road reference: Bureau of Land Management');
