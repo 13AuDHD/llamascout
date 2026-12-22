@@ -599,8 +599,8 @@ async function testGuidedPlaceCards() {
         const status = q('[data-draft-save-status]');
         assert.equal(save,originalSave,'The original draft button is moved, not cloned');
         assert.equal(form.querySelectorAll('[name="save_for_later"]').length,1);
-        assert.equal(save.previousElementSibling,q('[data-scout-card-back]'));
-        assert.equal(save.nextElementSibling,next);
+        assert.equal(next.previousElementSibling,q('[data-scout-card-back]'));
+        assert.equal(save.previousElementSibling,next,'Keyboard order follows the visible navigation row, then save');
         assert.equal(save.form,form);
         assert.equal(save.formNoValidate,true);
         assert.equal(status.parentElement,controls,'Draft errors are visible on every card');
@@ -698,7 +698,7 @@ async function testGuidedPlaceCards() {
         assert.equal(q('[name="child"]').value,'retained');
         assert.equal(q('[data-report-main-section]').open,false,'Restore expanded sections');
         toggle.click();
-        assert.equal(save.nextElementSibling,next,'Re-entering card mode moves the same button again');
+        assert.equal(save.previousElementSibling,next,'Re-entering card mode moves the same button again');
         q('[name="visited_at"]').dispatchEvent(new w.Event('invalid'));
         assert.equal(form.classList.contains('is-scout-card-view'),false,'Native validation returns to full view');
     } finally { w.close(); }
@@ -979,6 +979,9 @@ async function testGuidedSiteCards() {
         pointer('pointerdown',100,100); pointer('pointermove',25,100); pointer('pointerup',25,100);
         assert.equal(heading.textContent,'Visit Details');
         assert.equal(q('[name="submit_for_review"]').parentElement,next.parentElement);
+        assert.equal(next.previousElementSibling,back);
+        assert.equal(next.nextElementSibling,q('[name="save_for_later"]'));
+        assert.equal(q('[name="save_for_later"]').nextElementSibling,q('[name="submit_for_review"]'));
         q('[name="visit_length_of_stay"]').value='overnight';
         q('[name="visit_length_of_stay"]').dispatchEvent(new w.Event('change',{bubbles:true}));
         next.click();

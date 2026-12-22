@@ -281,7 +281,7 @@ require __DIR__ . '/partials/header.php';
         <?php require __DIR__ . '/partials/place-report/form.php'; ?>
         <div class="contribution-actions add-place-submit-bar" data-scout-card-step="Review and submit">
             <button class="contribution-submit" type="submit" name="submit_for_review" value="1" <?= $ready ? '' : 'disabled' ?>>
-                <?= llama_icon('send') ?> <?= $isNeedsChanges ? 'Resubmit Site for Review' : 'Submit Site for Review' ?>
+                <?= llama_icon('send') ?> <?= $isNeedsChanges ? 'Resubmit for Review' : 'Submit for Review' ?>
             </button>
             <?php if (!$isNeedsChanges): ?>
                 <button class="contribution-submit" type="submit" name="save_for_later" value="1" formnovalidate>
