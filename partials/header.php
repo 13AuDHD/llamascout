@@ -216,19 +216,16 @@ $promotionBannerEndsAt = $activeWebsitePromotion
         <?php endif; ?>
     <?php endif; ?>
 
+    <script src="<?= htmlspecialchars($siteUrl . '/js/theme-preference.js?v='
+        . (int) filemtime(dirname(__DIR__) . '/js/theme-preference.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
     <script>
         (function () {
             try {
-                const theme = localStorage.getItem('llama-theme');
                 const fontSize = localStorage.getItem('llama-font-size');
                 const reducedMotion = localStorage.getItem('llama-reduced-motion');
                 const focusIndicators = localStorage.getItem(
                     'llama-focus-indicators'
                 );
-                if (theme) {
-                    document.documentElement.dataset.theme = theme;
-                }
-
                 if (fontSize) {
                     document.documentElement.dataset.fontSize = fontSize;
                 }
@@ -346,9 +343,9 @@ $promotionBannerEndsAt = $activeWebsitePromotion
             aria-label="Llama Scout home"
         >
             <span class="site-header-pin" aria-hidden="true">
-                <img class="site-header-pin-icon" alt="" src="/images/header-pins/<?= htmlspecialchars($activeHeaderPin, ENT_QUOTES, 'UTF-8') ?>.webp">
-                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="/images/header-pins/wordmark-green.svg">
-                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="/images/header-pins/wordmark-white.svg">
+                <img class="site-header-pin-icon" alt="" src="<?= htmlspecialchars($siteUrl . '/images/header-pins/' . $activeHeaderPin . '.webp', ENT_QUOTES, 'UTF-8') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="<?= htmlspecialchars($siteUrl . '/images/header-pins/wordmark-green.svg', ENT_QUOTES, 'UTF-8') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="<?= htmlspecialchars($siteUrl . '/images/header-pins/wordmark-white.svg', ENT_QUOTES, 'UTF-8') ?>">
             </span>
         </a>
 
