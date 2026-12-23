@@ -295,3 +295,48 @@ foreach ([
 $assert(llama_osm_property_lookup_kind(['tourism'=>'hotel'])==='hotel','Hotel property recognized');
 $assert(llama_osm_property_lookup_kind(['aeroway'=>'aerodrome'])==='airport','Airport property recognized');
 echo "PASS: hotel, airport, theme park and campus policy with public and campground exceptions.\n";
+
+// Reproduce the Ouray cluster: each OSM object is a separate non-drinking
+// water tap, not a usable filling station. Keep actual water points and refills.
+$waterCases=[
+    [9879001,'water_fill',['man_made'=>'water_tap','drinking_water'=>'no'],false],
+    [9879002,'water_fill',['man_made'=>'water_tap'],false],
+    [9879003,'water_fill',['man_made'=>'water_tap','drinking_water'=>'yes'],false],
+    [9879004,'water_fill',['man_made'=>'water_tap','drinking_water'=>'yes','access'=>'yes'],true],
+    [9879005,'water_fill',['amenity'=>'water_point','drinking_water'=>'no','fee'=>'yes'],true],
+    [9879006,'bottle_refill',['amenity'=>'drinking_water','fountain'=>'bottle_refill','fee'=>'yes'],true],
+    [9879007,'water_fill',['man_made'=>'water_tap','fountain'=>'bubbler'],false],
+    [9879008,'water_fill',['man_made'=>'water_tap','drinking_water'=>'no','llama:context:kind'=>'campground'],false],
+    [9879009,'toilet',['operator'=>'Universal Studios Florida','access'=>'yes'],false],
+    [9879010,'toilet',['operator'=>'Example Zoo','access'=>'yes'],false],
+    [9879011,'toilet',['name'=>'Zoo Road public restroom','access'=>'yes'],true],
+    [9879012,'shower',['amenity'=>'shower','access'=>'yes','fee'=>'yes'],true],
+];
+foreach ($waterCases as $i=>[$id,$service,$tags,$eligible]) {
+    $add->execute(['hawaii','node',$id,$service,'Import fixture '.$id,38.02+$i*0.0001,-107.67,$date]);
+    $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($tags),$id]);
+    $assert((llama_osm_publication_context_review(['services'=>[$service],'address_tags'=>$tags])===null)===$eligible,'Traveller eligibility: '.$id);
+}
+$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>5,'review'=>7],'Water equipment and restricted venues held; real services published');
+foreach ($waterCases as [$id,$service,$tags,$eligible]) {
+    $q=$db->prepare('SELECT disposition FROM osm_resource_publications WHERE osm_id=?');
+    $q->execute([$id]);
+    $assert($q->fetchColumn()===($eligible?'published':'review'),'Publication disposition: '.$id);
+    if (!$eligible) {
+        try { llama_osm_publication_review_decide($db,'node/'.$id,'publish',42); throw new LogicException('Unsafe override allowed: '.$id); }
+        catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Unsafe override rejected: '.$id); }
+    }
+}
+// The CI workflow shares its disposable database with subsequent tests.
+foreach ($waterCases as [$id]) {
+    $q=$db->prepare("SELECT resource_id FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?");
+    $q->execute([$id]);
+    $resourceId=$q->fetchColumn();
+    $db->prepare("DELETE FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+    if ($resourceId) {
+        $db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$resourceId]);
+        $db->prepare('DELETE FROM resources WHERE id=?')->execute([$resourceId]);
+    }
+    $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+}
+echo "PASS: Ouray maintenance taps, venue gates, paid services and explicit water fills.\n";

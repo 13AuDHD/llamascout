@@ -111,6 +111,8 @@ function llama_osm_publication_context_review(array $candidate): ?string {
     $tags=$candidate['address_tags'] ?? [];
     $services=$candidate['services'] ?? [];
     $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
+    $waterReason=llama_osm_water_fixture_reason($tags,$services);
+    if ($waterReason!==null) return $waterReason;
     $accessReason=llama_osm_access_fixture_reason($tags,$services);
     if ($accessReason!==null) return $accessReason;
     $fixture=array_intersect($services,['potable_water','water_fill','bottle_refill','toilet','shower']);
@@ -184,6 +186,7 @@ function llama_osm_publication_baseline(array $row): array
 function llama_osm_publication_campground_parent(PDO $db,array $candidate): ?int {
     $tags=$candidate['address_tags']??[];
     if (($tags['llama:context:kind']??'')!=='campground' || !llama_osm_fixture_services($candidate['services']??[])
+        || llama_osm_water_fixture_reason($tags,$candidate['services']??[])!==null
         || !llama_resource_access_ready($db) || !llama_resource_parent_place_ready($db)) return null;
     foreach (['access','toilets:access','drinking_water:access'] as $key)
         if (array_diff(llama_osm_access_tokens($tags,$key),['yes','public','permissive','customers','guests','registered_guests'])) return null;
@@ -333,6 +336,8 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
             if (count($rows)!==1) throw new RuntimeException('This source is no longer present or eligible in the current imported state. It cannot be published.');
             $row=$rows[0];
             if (!llama_osm_publication_campground_parent($db,$row)) {
+                if (($waterReason=llama_osm_water_fixture_reason($row['address_tags'],$row['services']))!==null) throw new RuntimeException($waterReason);
+                if (llama_osm_access_venue_hold($row['address_tags'])) throw new RuntimeException('Restricted or admission-based property cannot be published as a public standalone Resource.');
                 if (llama_osm_access_restricted($row['address_tags'])) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
                 if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Associate this facility with its campground instead of publishing it standalone.');
             }

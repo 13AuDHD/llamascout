@@ -34,11 +34,13 @@ function llama_osm_access_venue(array $tags): string {
     // street names or nearby landmarks. Keep named campground exceptions.
     $labels=implode(' ',array_map(static fn($k)=>(string)($tags[$k]??''),['name','operator','brand','official_name']));
     // An address-like label does not identify the venue that owns a fixture.
-    $labels=preg_replace('~\\b(?:airport|hotel|motel)\\s+(?:road|rd\\.?|street|st\\.?|avenue|ave\\.?|drive|dr\\.?|boulevard|blvd\\.?|lane|ln\\.?|way)\\b~i','',$labels)??$labels;
+    $labels=preg_replace('~\\b(?:airport|hotel|motel|zoo|theme park|water park|universal studios)\\s+(?:road|rd\\.?|street|st\\.?|avenue|ave\\.?|drive|dr\\.?|boulevard|blvd\\.?|lane|ln\\.?|way)\\b~i','',$labels)??$labels;
     if (preg_match('~\\b(?:campground|camp ground|rv park|fort wilderness|disney springs)\\b~i',$labels)) return '';
     if (preg_match('~\\b(?:airport|aerodrome|air terminal)\\b~i',$labels)) return 'airport';
     if (preg_match('~\\b(?:hotel|motel|guest house|hostel|inn & suites)\\b~i',$labels)) return 'hotel';
-    if (preg_match('~\\b(?:magic kingdom|epcot|disney.s hollywood studios|disney.s animal kingdom|typhoon lagoon|blizzard beach)\\b~i',$labels)) return 'theme_park';
+    if (preg_match('~\\b(?:universal studios|universal orlando|islands of adventure|epic universe|theme park|amusement park|magic kingdom|epcot|disney.s hollywood studios|disney.s animal kingdom|typhoon lagoon|blizzard beach)\\b~i',$labels)) return 'theme_park';
+    if (preg_match('~\\b(?:zoo|zoological park)\\b~i',$labels)) return 'zoo';
+    if (preg_match('~\\bwater park\\b~i',$labels)) return 'water_park';
     return '';
 }
 
@@ -52,12 +54,36 @@ function llama_osm_access_venue_hold(array $tags): bool {
     return in_array($kind,['campus','school','mall','hospital','stadium'],true) && !llama_osm_access_public($tags);
 }
 
+/** A tap is plumbing, not by itself a traveller-facing water service.
+ * Keep explicit water points (including labeled non-potable fills) and real
+ * bottle refill fixtures; do not mistake maintenance taps for fill stations. */
+function llama_osm_water_fixture_reason(array $tags,array $services): ?string {
+    if (!array_intersect($services,['water_fill','bottle_refill'])) return null;
+    $get=static fn($key)=>strtolower(trim((string)($tags[$key]??'')));
+    $tank=$get('amenity')==='water_point' || $get('water_point')==='yes' || $get('waterway')==='water_point';
+    $refill=$get('fountain')==='bottle_refill' || $get('drinking_water:refill')==='yes'
+        || ($get('amenity')==='drinking_water' && $get('bottle')==='yes');
+    if ($get('fountain')==='bubbler' && !$refill && !$tank)
+        return 'Bubbler; not a supported fill or refill station.';
+    if ($refill && $get('drinking_water')==='no')
+        return 'Non-drinking-water refill; verify its intended use.';
+    if ($get('man_made')==='water_tap' && !$tank && !$refill) {
+        if ($get('drinking_water')==='no') return 'Non-drinking-water tap; no evidence of a traveller fill station.';
+        if ($get('drinking_water')!=='yes' || (!llama_osm_access_public($tags)
+            && ($tags['llama:context:kind']??'')!=='campground'))
+            return 'Unconfirmed water tap; verify public fill access and drinking water.';
+    }
+    return null;
+}
+
 function llama_osm_access_fixture_reason(array $tags,array $services): ?string {
     if (llama_osm_access_restricted($tags)) return 'Restricted source access; not a public standalone Resource.';
     if (($tags['llama:context:kind']??'')==='campground') return 'Campground facility; associate with its Place.';
+    $kind=llama_osm_access_venue($tags);
+    if (in_array($kind,['theme_park','water_park','zoo','resort','military','hotel','airport'],true)
+        && llama_osm_access_venue_hold($tags)) return 'Restricted or admission-based property; verify public access outside gates.';
     if (!llama_osm_fixture_services($services)) return null;
     if (trim((string)($tags['access:conditional']??''))!=='') return 'Conditional access; verify public availability.';
-    $kind=llama_osm_access_venue($tags);
     if (llama_osm_access_venue_hold($tags)) return in_array($kind,['campus','school','mall','hospital','stadium'],true)
         ? 'Mapped institutional property; review standalone usefulness.'
         : 'Restricted or admission-based property; verify public access outside gates.';
