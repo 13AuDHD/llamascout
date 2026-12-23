@@ -327,4 +327,16 @@ foreach ($waterCases as [$id,$service,$tags,$eligible]) {
         catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Unsafe override rejected: '.$id); }
     }
 }
+// The CI workflow shares its disposable database with subsequent tests.
+foreach ($waterCases as [$id]) {
+    $q=$db->prepare("SELECT resource_id FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?");
+    $q->execute([$id]);
+    $resourceId=$q->fetchColumn();
+    $db->prepare("DELETE FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+    if ($resourceId) {
+        $db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$resourceId]);
+        $db->prepare('DELETE FROM resources WHERE id=?')->execute([$resourceId]);
+    }
+    $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+}
 echo "PASS: Ouray maintenance taps, venue gates, paid services and explicit water fills.\n";
