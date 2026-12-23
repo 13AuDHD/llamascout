@@ -220,6 +220,8 @@ function llama_resource_cleanup_relevance(array $r,array $tags): string
     foreach (['disused','abandoned','construction','demolished'] as $key)
         if (strtolower((string)($tags[$key]??''))==='yes') return 'Closed or inactive source';
     if (strtolower(trim((string)($tags['opening_hours']??'')))==='closed') return 'Closed or inactive source';
+    $waterReason=llama_osm_water_fixture_reason($tags,[(string)($r['marker_service_type']??'')]);
+    if ($waterReason!==null) return $waterReason;
     // Same-object context only. A nearby zoo or school is not proof of ownership.
     if (llama_osm_access_venue_hold($tags) || in_array(strtolower((string)($tags['tourism']??'')),['zoo','theme_park'],true)
         || in_array(strtolower((string)($tags['amenity']??'')),['school','college','university','kindergarten'],true))

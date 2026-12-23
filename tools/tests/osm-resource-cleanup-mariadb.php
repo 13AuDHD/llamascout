@@ -41,6 +41,9 @@ $photo=$fixture(5010,'potable_water',['potable_water']);
 $submission=$fixture(5011,'trash',['trash']);
 $archived=$fixture(5012,'potable_water',['water_fill']);
 $manualService=$fixture(5013,'potable_water',['potable_water']);
+$iceTap=$fixture(5114,'potable_water',['water_fill']);
+$db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE region=? AND osm_id=?')
+    ->execute([json_encode(['man_made'=>'water_tap','drinking_water'=>'no']),$region,5114]);
 $db->prepare("UPDATE resources SET notes='Scout notes' WHERE id=?")->execute([$edited]);
 $db->prepare('UPDATE resources SET verified_at=UTC_TIMESTAMP() WHERE id=?')->execute([$verified]);
 $db->prepare("INSERT INTO resource_images (resource_id,src) VALUES (?,'/photo.jpg')")->execute([$photo]);
@@ -76,8 +79,9 @@ $assert($b['done'] && $a['archived']+$b['archived']===102 && $a['reclassified']+
 $assert($active($fountain)===0 && $active($trash)===0,'Unqualified untouched listings archived');
 foreach ([$public,$missing,$edited,$verified,$photo,$submission,$manualService,$tap,$bottle,$nonpotable] as $id) $assert($active($id)===1,'Protected or qualified record stays active: '.$id);
 $assert($active($archived)===0,'Deliberate archive unchanged');
+$assert($active($iceTap)===1,'Unqualified existing water fixture remains for explicit archive review');
 $read=$db->prepare('SELECT marker_service_type FROM resources WHERE id=?');
-foreach ([[$tap,'water_fill'],[$bottle,'bottle_refill'],[$nonpotable,'water_fill']] as [$id,$type]) {
+foreach ([[$tap,'water_fill'],[$bottle,'bottle_refill'],[$nonpotable,'water_fill'],[$iceTap,'potable_water']] as [$id,$type]) {
     $read->execute([$id]);$assert($read->fetchColumn()===$type,'Reclassified marker on existing ID');
 }
 $read=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=? ORDER BY sort_order,id');
@@ -90,6 +94,7 @@ $again=llama_osm_cleanup_step($db,$region,0,'apply',42,$batch);
 $assert($again['archived']===0 && $again['reclassified']===0,'Cleanup repeat safe');
 $reasons=array_column($again['preserved_rows'],'reason','id');
 $assert(($reasons[$missing] ?? '')==='Missing from refreshed source','Missing source reason visible');
+$assert(str_contains($reasons[$iceTap]??'','Non-drinking-water tap'),'Legacy cleanup will not promote Ouray-type taps into fill stations');
 $assert(($reasons[$verified] ?? '')==='Verified Resource','Verification protection explained');
 $assert(($reasons[$photo] ?? '')==='Photos, hours or Scout contributions','Photo protection explained');
 $previewMissing=llama_osm_cleanup_step($db,$region,0,'preview',42,'',true);

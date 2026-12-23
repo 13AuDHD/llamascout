@@ -95,7 +95,13 @@ function llama_osm_cleanup_decision(array $r,array $baseline,array $services,arr
     }
     if (array_diff($types,['potable_water','water_fill','bottle_refill'])) return $keep('Source service classification changed');
     $fill=array_values(array_intersect(['water_fill','bottle_refill'],$types));
-    if ($fill) return ['action'=>'reclassified','services'=>array_values(array_intersect(['water_fill','bottle_refill','potable_water'],$types))];
+    if ($fill) {
+        foreach ($source as $row) {
+            $tags=json_decode((string)($row['address_tags']??''),true) ?: [];
+            if (($reason=llama_osm_water_fixture_reason($tags,$fill))!==null) return $keep($reason);
+        }
+        return ['action'=>'reclassified','services'=>array_values(array_intersect(['water_fill','bottle_refill','potable_water'],$types))];
+    }
     if ($types===['potable_water']) return ['action'=>'archived','services'=>[]];
     return $keep('Source service classification changed');
 }
@@ -129,7 +135,7 @@ function llama_osm_cleanup_step(PDO $db,string $region,int $cursor,string $mode,
         $stmt->execute([$region,$cursor]);
         $rows=$stmt->fetchAll(PDO::FETCH_ASSOC);
         $serviceRows=$db->prepare('SELECT * FROM resource_services WHERE resource_id=? ORDER BY sort_order,id'.($mode==='apply'?' FOR UPDATE':''));
-        $sourceRows=$db->prepare('SELECT service_type,latitude,longitude FROM osm_nearest_services WHERE region=? AND osm_type=? AND osm_id=? AND snapshot_date=?');
+        $sourceRows=$db->prepare('SELECT service_type,latitude,longitude,address_tags FROM osm_nearest_services WHERE region=? AND osm_type=? AND osm_id=? AND snapshot_date=?');
         $archive=$db->prepare('UPDATE resources SET is_active=0,updated_by=? WHERE id=?');
         $marker=$db->prepare('UPDATE resources SET marker_service_type=?,updated_by=? WHERE id=?');
         $renameService=$db->prepare('UPDATE resource_services SET service_type=?,sort_order=0 WHERE id=?');
