@@ -1588,13 +1588,71 @@
         if (showInapplicable) queueMicrotask(syncModeratorApplicability);
     });
 
-    const save = async () => {
+    // Browser alert/confirm dialogs may be suppressed when returning to a
+    // backgrounded mobile tab. Keep the bulk review and receipt in the page.
+    let bulkReview = null;
+    const closeBulkReview = () => {
+        if (!bulkReview) return;
+        bulkReview.remove();
+        bulkReview = null;
+    };
+    const showBulkReview = (payload, message) => {
+        closeBulkReview();
+        const panel = document.createElement('section');
+        panel.className = 'admin-bulk-save-review';
+        panel.dataset.adminBulkSaveReview = '1';
+        panel.setAttribute('aria-label', 'Review bulk Site changes');
+        const details = document.createElement('pre');
+        details.textContent = message;
+        const actions = document.createElement('div');
+        actions.className = 'admin-bulk-save-review-actions';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'admin-button is-muted';
+        cancel.textContent = 'Cancel';
+        cancel.dataset.adminBulkSaveCancel = '1';
+        const apply = document.createElement('button');
+        apply.type = 'button';
+        apply.className = 'admin-button';
+        apply.textContent = 'Apply changes';
+        apply.dataset.adminBulkSaveConfirm = '1';
+        actions.append(cancel, apply);
+        panel.append(details, actions);
+        (saveBar || form).appendChild(panel);
+        bulkReview = panel;
+        cancel.addEventListener('click', () => {
+            closeBulkReview();
+            setStatus('Bulk Site changes not saved.');
+            button.focus();
+        });
+        apply.addEventListener('click', () => {
+            closeBulkReview();
+            // Recompute selection, answers and overwrite mode before sending;
+            // if anything changed, show a fresh review, never submit stale intent.
+            save(payload);
+        });
+        setStatus('Review the Site changes below, then select Apply changes.');
+        apply.focus();
+    };
+    const invalidateBulkReview = () => {
+        if (!bulkReview) return;
+        closeBulkReview();
+        setStatus('Site changes updated. Select Save Site Report to review again.');
+    };
+    form.addEventListener('input', invalidateBulkReview);
+    form.addEventListener('change', invalidateBulkReview);
+    form.addEventListener('llama:campsite-selected', invalidateBulkReview);
+    contributionTabs?.addEventListener('llama:contribution-mode', invalidateBulkReview);
+
+    const save = async (approvedPayload = '') => {
         if (busy) return;
         let bulkPayload = '';
+        let bulkReceiptMessage = '';
+        closeBulkReview();
         if (editingAllSites && activeReportMode() === 'site') {
             const sites = bulkTargetSites();
             if (!sites.length) {
-                window.alert('Select at least one Site before saving.');
+                setStatus('Select at least one Site before saving.', true);
                 return;
             }
             const values = currentCampsiteFormValues();
@@ -1609,18 +1667,19 @@
             });
             const keys = Object.keys(answers);
             if (!keys.length) {
-                window.alert('No Site answers were changed for bulk editing.');
+                setStatus('No Site answers were changed for bulk editing.', true);
                 return;
             }
             const mode = overwriteToggle?.checked ? 'OVERWRITE existing answers' : 'fill unanswered fields only';
             const preview = keys.map(key => `${key}: ${String(answers[key])}`).join('\n');
-            if (!window.confirm(`Apply ${keys.length} answer(s) to up to ${sites.length} Sites?\nMode: ${mode}\n\n${preview}\n\nThis action updates individual Site records. If any intended write does not apply to its Site, the entire batch is rejected.`)) {
-                return;
-            }
             bulkPayload = JSON.stringify({answers, overwrite: Boolean(overwriteToggle?.checked),
                 site_ids: sites.map(site => String(site.id))});
+            if (approvedPayload !== bulkPayload) {
+                showBulkReview(bulkPayload, `Apply ${keys.length} answer(s) to up to ${sites.length} Sites?\nMode: ${mode}\n\n${preview}\n\nThis action updates individual Site records. If any intended write does not apply to its Site, the entire batch is rejected.`);
+                return;
+            }
         }
-        if (busy) {
+        if (busy || (approvedPayload && !bulkPayload)) {
             return;
         }
 
@@ -1828,7 +1887,7 @@
                 rememberSavedBulkAnswers(applied.answers, payload.bulk_receipt, applied.site_ids);
                 loadAllSitesSection();
                 const receipt=payload.bulk_receipt;
-                window.alert(`Bulk update: ${receipt.sites} Sites updated, ${receipt.answers} answers saved. ${receipt.already_matching} already matched; ${receipt.protected} protected answers left unchanged.`);
+                bulkReceiptMessage = `Bulk update: ${receipt.sites} Sites updated, ${receipt.answers} answers saved. ${receipt.already_matching} already matched; ${receipt.protected} protected answers left unchanged.`;
             }
             clearRecoveryCopies();
 
@@ -1898,7 +1957,7 @@
             setStatus(
                 photosAdded > 0
                     ? `Saved to the database at ${savedAt}. ${photosAdded} photo${photosAdded === 1 ? '' : 's'} attached to this ${reportTargetLabel()}.`
-                    : `Saved to the database at ${savedAt}.`
+                    : `Saved to the database at ${savedAt}.` + (bulkReceiptMessage ? ' ' + bulkReceiptMessage : '')
             );
 
             window.dispatchEvent(
@@ -1992,6 +2051,7 @@
             }
 
             busy = false;
+            closeBulkReview();
             resetButton();
         }
     );

@@ -17,7 +17,7 @@ const keys = [
     'amenity_bear_box',
     'site_potable_water',
     'amenity_lantern_post',
-    'extra_vehicle_fee', 'discounts_available',
+    'extra_vehicle_fee', 'discounts_available', 'max_motorhome_length_feet', 'max_trailer_length_feet',
     'membership_required', 'parking_entrance_required',
 ];
 const source = {
@@ -70,8 +70,10 @@ const html = '<!doctype html><html><body>'
     + '<label data-admin-overwrite-site-panel hidden>'
     + '<input type="checkbox" data-admin-overwrite-site-answers>'
     + 'Overwrite existing Site answers</label>'
-    + keys.filter(key => !['extra_vehicle_fee','discounts_available'].includes(key)).map(field).join('')
+    + keys.filter(key => !['extra_vehicle_fee','discounts_available','max_motorhome_length_feet','max_trailer_length_feet'].includes(key)).map(field).join('')
     + '<label data-report-field="extra_vehicle_fee"><input type="number" step=".01" name="extra_vehicle_fee"></label>'
+    + '<label data-report-field="max_motorhome_length_feet"><input type="number" name="max_motorhome_length_feet"></label>'
+    + '<label data-report-field="max_trailer_length_feet"><input type="number" name="max_trailer_length_feet"></label>'
     + '<div data-report-field="discounts_available"><input type="checkbox" name="discounts_available[]" value="senior">'
     + '<input type="checkbox" name="discounts_available[]" value="disability_access"></div>'
     + '</details>'
@@ -108,9 +110,19 @@ const serverSites = JSON.parse(JSON.stringify(sites));
 const allIds = sites.map(site => site.id);
 let requests = []; 
 let omitReceipt = false;
-let alerts = [];
-w.confirm = () => true;
-w.alert = message => alerts.push(String(message));
+w.confirm = message => {
+    assert.ok(!String(message).startsWith('Apply '), 'Bulk review must not depend on native confirmation');
+    return true;
+};
+w.alert = () => { throw new Error('Bulk feedback must not depend on a browser alert'); };
+const statusText = () => query('[data-place-report-direct-save-status]').textContent;
+const reviewAndApply = () => {
+    const count = requests.length;
+    query('[data-place-report-admin-save]').click();
+    assert.equal(requests.length, count, 'Review alone must not submit');
+    const apply = query('[data-admin-bulk-save-confirm]');
+    if (apply) apply.click();
+};
 w.fetch = async (url, {body, method}) => {
     assert.equal(method, 'POST');
     assert.ok(body instanceof w.FormData);
@@ -180,6 +192,17 @@ w.eval(script);
     assert.equal(query('[data-admin-bulk-mixed-note="amenity_fire_ring"]'), null);
     query('[data-admin-overwrite-site-answers]').checked = true;
     query('[data-place-report-admin-save]').click();
+    assert.ok(query('[data-admin-bulk-save-review]'));
+    query('[data-admin-bulk-save-cancel]').click();
+    assert.equal(requests.length,0,'Cancel must leave all Sites untouched');
+    query('[data-place-report-admin-save]').click();
+    // Return to the page after editing the numeric field during a review.
+    choose('amenity_fire_ring','1');
+    assert.equal(query('[data-admin-bulk-save-review]'),null,'Edits invalidate the review');
+    // Open again and restore the intended value; only the freshly reviewed
+    // selection and values can be submitted.
+    choose('amenity_fire_ring','0');
+    reviewAndApply();
     await settled();
     assert.equal(requests.length, 1, 'Bulk editor should submit exactly once');
     assert.deepEqual(requests[0].payload, {
@@ -198,7 +221,7 @@ w.eval(script);
 
     // With overwrite off, existing imported/approved values stay protected.
     choose('amenity_fire_ring', '1');
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length, 2);
     assert.equal(requests[1].payload.overwrite, false);
@@ -210,7 +233,7 @@ w.eval(script);
     choose('site_potable_water', '1');
     assert.equal(query('[data-admin-bulk-mixed-note="site_potable_water"]'), null,
         'Changing a mixed answer should clear its old mixed-state warning');
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length, 3);
     assert.deepEqual(requests[2].payload, {
@@ -222,17 +245,17 @@ w.eval(script);
     assert.ok(query('[data-admin-bulk-mixed-note="site_potable_water"]'));
 
     // All prefilled inputs now reflect saved values, but none is marked as an edit.
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length, 3, 'Saving unchanged prefilled answers must not write');
-    assert.ok(alerts.some(x => x.includes('No Site answers were changed')));
+    assert.ok(statusText().includes('No Site answers were changed'));
 
     // Multiple Sites: an empty selection cannot save; selected consensus and
     // writes must exclude unselected Sites, including the browser snapshot.
     changeTarget('multiple-sites');
     assert.equal(query('[data-admin-multiple-sites]').hidden, false);
     assert.equal(query('[data-admin-multiple-count]').textContent, '0 selected');
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length, 3);
     const tap = id => query('[data-admin-multiple-site="campsite_record:' + id + '"]').click();
@@ -244,7 +267,7 @@ w.eval(script);
     assert.equal(selected('amenity_fire_ring'), '0');
     choose('amenity_fire_ring', '1');
     query('[data-admin-overwrite-site-answers]').checked = true;
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length, 4);
     assert.deepEqual(requests[3].payload, {
@@ -273,7 +296,7 @@ w.eval(script);
         checkbox.checked = true;
         checkbox.dispatchEvent(new w.Event('change',{bubbles:true}));
     }
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length,5);
     assert.deepEqual(requests[4].payload,{
@@ -287,7 +310,7 @@ w.eval(script);
     changeTarget('all-sites');
     choose('membership_required','0');
     choose('parking_entrance_required','0');
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     assert.equal(requests.length,6);
     assert.deepEqual(requests[5].payload,{
@@ -302,9 +325,9 @@ w.eval(script);
     for (const site of serverSites) site.override_values.amenity_grill = '0';
     choose('amenity_grill','0');
     query('[data-admin-overwrite-site-answers]').checked = true;
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
-    assert.ok(alerts.some(x => x.includes('0 answers saved') && x.includes('3 already matched')));
+    assert.ok(statusText().includes('0 answers saved') && statusText().includes('3 already matched'));
     assert.equal(selected('amenity_grill'),'0');
     changeTarget('campsite_record:1');
     assert.equal(selected('amenity_grill'),'0');
@@ -312,11 +335,31 @@ w.eval(script);
     omitReceipt = true;
     choose('amenity_grill','1');
     query('[data-admin-overwrite-site-answers]').checked = true;
-    query('[data-place-report-admin-save]').click();
+    reviewAndApply();
     await settled();
     changeTarget('campsite_record:1');
     assert.equal(selected('amenity_grill'),'0', 'Missing receipt must not paint unverified values as saved');
 
+    // Repeat the reported sequence: bulk save, navigate away/restore, then
+    // edit numeric Site dimensions. No native prompt is required to save again.
+    omitReceipt = false;
+    changeTarget('all-sites');
+    const setNumber = (key,value) => {
+        const input = query('[name="' + key + '"]');
+        input.value = value;
+        input.dispatchEvent(new w.Event('input',{bubbles:true}));
+    };
+    setNumber('max_motorhome_length_feet','46');
+    reviewAndApply();
+    await settled();
+    const firstLength = requests.length;
+    w.dispatchEvent(new w.PageTransitionEvent('pageshow',{persisted:true}));
+    setNumber('max_trailer_length_feet','46');
+    reviewAndApply();
+    await settled();
+    assert.equal(requests.length,firstLength+1,'Second bulk numeric save works after page restoration');
+    assert.deepEqual(requests.at(-1).payload.answers,{max_trailer_length_feet:'46'});
+    assert.ok(statusText().includes('Saved to the database'));
     dom.window.close();
     console.log('PASS: All Sites common Yes/No prefill, mixed/Unknown, per-Site switching, '
         + 'explicit-only bulk writes, overwrite rules and persistence after save');
