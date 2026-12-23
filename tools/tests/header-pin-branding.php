@@ -52,6 +52,24 @@ foreach ($assets as $asset) {
     }
 }
 
+// The pin uses a square contain-fit frame; the split wordmark uses its natural aspect ratio.
+$css = file_get_contents(dirname(__DIR__, 2) . '/css/site.css');
+if (!preg_match('/\.site-header-pin\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*(\d+)fr\)\s*minmax\(0,\s*(\d+)fr\)/s', $css, $columns)) {
+    throw new RuntimeException('Could not determine the split header logo column widths.');
+}
+$wordmarkHeight = (int) $columns[2] * 461 / 778;
+foreach ($pins as $pin) {
+    $dimensions = getimagesize(dirname(__DIR__, 2) . '/images/header-pins/' . $pin . '.webp');
+    if ($dimensions === false) {
+        throw new RuntimeException("Could not read header pin dimensions for $pin.");
+    }
+    [$width, $height] = $dimensions;
+    $pinHeight = (int) $columns[1] * min(1, $height / $width);
+    if ($pinHeight / $wordmarkHeight < 0.98 || $pinHeight / $wordmarkHeight > 1.10) {
+        throw new RuntimeException("Header pin $pin does not approximately match the wordmark height.");
+    }
+}
+
 $header = file_get_contents(dirname(__DIR__, 2) . '/partials/header.php');
 if (substr_count($header, 'class="site-header-pin"') !== 1
     || !str_contains($header, '/images/header-pins/wordmark-green.svg')

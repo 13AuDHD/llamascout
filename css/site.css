@@ -749,7 +749,8 @@ form {
 /* Size independently of the link: percentage widths here feed back into the flex row's intrinsic width. */
 .site-header-pin {
     display: grid;
-    grid-template-columns: minmax(0, 34fr) minmax(0, 64fr);
+    /* Allow the slightly wider seasonal artwork to match the 778:461 wordmark height. */
+    grid-template-columns: minmax(0, 38fr) minmax(0, 60fr);
     gap: 2%;
     align-items: center;
     width: 211px;
