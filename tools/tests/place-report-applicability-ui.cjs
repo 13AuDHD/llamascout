@@ -416,12 +416,14 @@ async function testAdminSiteEditing(overrides = null) {
         update(picker,'all-sites');
         update(input('tent_pad'), '1');
         get('[data-place-report-admin-save]').click();
+        get('[data-admin-bulk-save-confirm]').click();
         assert.equal(saved.has('selected_campsite_id'), false, 'All Sites is not a Site ID');
         assert.deepEqual(JSON.parse(saved.get('admin_bulk_site_answers_json')), {answers: {tent_pad: '1'}, overwrite: false, site_ids:[site.id]});
         await new Promise(resolve => setImmediate(resolve));
         overwrite.checked = true;
         update(input('tent_pad'), '0');
         get('[data-place-report-admin-save]').click();
+        get('[data-admin-bulk-save-confirm]').click();
         assert.deepEqual(JSON.parse(saved.get('admin_bulk_site_answers_json')), {answers: {tent_pad: '0'}, overwrite: true, site_ids:[site.id]});
         await new Promise(resolve => setImmediate(resolve));
 
