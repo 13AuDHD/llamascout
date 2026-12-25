@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/site-delete-integration.yml'
       - 'tools/tests/site-delete-integration.php'
+      - 'app/place-map-admin-access.php'
+      - 'tools/tests/unlisted-map-admin-access.php'
       - 'app/place-site-delete.php'
       - 'app/place-map-features-endpoint.php'
       - 'place-map-editor.php'
@@ -51,4 +53,6 @@ jobs:
           LLAMA_SITE_DELETE_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_site_delete_test;charset=utf8mb4
           LLAMA_SITE_DELETE_TEST_USER: root
           LLAMA_SITE_DELETE_TEST_PASSWORD: site-delete-test-only
-        run: php tools/tests/site-delete-integration.php
+        run: |
+          php tools/tests/unlisted-map-admin-access.php
+          php tools/tests/site-delete-integration.php

@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/place-map-features.php';
+require_once __DIR__ . '/place-map-admin-access.php';
 require_once dirname(__DIR__) . '/app/place-campsites.php';
 require_once dirname(__DIR__) . '/app/place-site-identity.php';
 require_once dirname(__DIR__) . '/app/place-pricing.php';
 require_once dirname(__DIR__) . '/app/place-map-resources.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
 
 function llama_place_map_api_json(
     array $payload,
@@ -358,12 +360,14 @@ if ($slug === '') {
     );
 }
 
-$publicPlace =
-    place_public_by_slug(
-        $slug
-    );
-
+$user = current_user();
+$unlistedPlace = null;
+$publicPlace = place_public_by_slug($slug);
 if (!$publicPlace) {
+    $unlistedPlace = llama_place_map_unlisted_admin(db(), $slug, $user);
+}
+
+if (!$publicPlace && !$unlistedPlace) {
     llama_place_map_api_json(
         [
             'ok' => false,
@@ -376,11 +380,9 @@ if (!$publicPlace) {
 $placeId =
     (int) (
         $publicPlace['id']
+        ?? $unlistedPlace['id']
         ?? 0
     );
-
-$user =
-    current_user();
 
 $userId =
     (int) (
@@ -406,7 +408,7 @@ if (!$canRead) {
     );
 }
 
-$place =
+$place = $unlistedPlace ??
     place_member_by_slug(
         $slug
     );
@@ -614,7 +616,7 @@ try {
             llama_place_map_api_json(['ok'=>false,'error'=>'Only Admins and Owners may import campground boundaries.'],403);
         }
         require_once __DIR__.'/osm-place-boundary.php';
-        $result=llama_osm_boundary_import_missing($db,$placeId,$userId);
+        $result=llama_osm_boundary_import_missing($db,$placeId,$userId,allowUnlisted: $unlistedPlace !== null);
         $message=match($result['state']) {
             'imported'=>match($result['lookup_origin']??'') {
                 'agency_gis'=>'Published campground boundary imported from '.$result['source']['provider'].'.',

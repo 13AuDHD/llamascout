@@ -406,7 +406,7 @@ function llama_osm_boundary_recheck_catalog(array $target,array $local,?callable
 }
 
 /** Explicit editor action and new-import hook share the same no-overwrite path. */
-function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?callable $lookup=null): array {
+function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?callable $lookup=null,bool $allowUnlisted=false): array {
     if ($actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place and user required.');
     require_once __DIR__.'/admin-users.php';
     if ($db->inTransaction()) throw new LogicException('Boundary lookup requires a committed Place.');
@@ -414,7 +414,7 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
         $q=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=?');
         $q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
         if (!$place || !in_array($place['type'],['developed-campground','rv-park-resort','dispersed-camping','camping-area'],true)
-            || !in_array($place['status'],['active','featured'],true)
+            || !in_array($place['status'],$allowUnlisted ? ['active','featured','unlisted'] : ['active','featured'],true)
             ) return ['state'=>'not_applicable'];
         $existing=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1");
         $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) return ['state'=>'existing_boundary'];
