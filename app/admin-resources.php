@@ -1080,10 +1080,10 @@ function admin_resource_set_parent(PDO $db, int $actorUserId, int $resourceId, i
             return;
         }
         if ($parentPlaceId > 0) {
-            $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured") FOR UPDATE');
+            $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured", "unlisted") FOR UPDATE');
             $parent->execute([$parentPlaceId]);
             if (!$parent->fetchColumn()) {
-                throw new InvalidArgumentException('Choose an active or featured Parent Place.');
+                throw new InvalidArgumentException('Choose an active, featured or unlisted Parent Place.');
             }
         }
         $nameSlug = llama_resource_slug((string) $resource['name']);
@@ -1127,7 +1127,7 @@ function admin_resource_restore(PDO $db, int $actorUserId, int $resourceId): voi
             throw new InvalidArgumentException('Archived Resource not found.');
         }
         if ((int) $resource['parent_place_id'] > 0) {
-            $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured") FOR UPDATE');
+            $parent = $db->prepare('SELECT id FROM places WHERE id = ? AND status IN ("active", "featured", "unlisted") FOR UPDATE');
             $parent->execute([(int) $resource['parent_place_id']]);
             if (!$parent->fetchColumn()) {
                 throw new InvalidArgumentException('Restore the Parent Place before restoring this Resource.');

@@ -179,3 +179,25 @@ $near=llama_place_map_nearby_resources($db,$viewport);
 $assert(!in_array($laundryId,array_column($near['resources'],'id'),true),'Archived Resource excluded');
 $assert((int)$db->query('SELECT COUNT(*) FROM resource_images WHERE resource_id='.$laundryId)->fetchColumn()===1,'Archive retains gallery');
 echo "PASS: Nearby editor viewport, attachment batch, stale ownership, detach, archive and record preservation.\n";
+
+// Draft Places are editable by Admins without publishing their Facilities.
+$db->exec("UPDATE places SET status='unlisted' WHERE id=2");
+$draftId=$insert('Unlisted campground toilet',37,-107,['toilet']);
+$batch=llama_place_map_attach_resources($db,2,9,[$draftId]);
+$assert($batch[0]['ok'] && (int)$readResource($draftId)['parent_place_id']===2,'Admin map attaches a Resource to an unlisted Place');
+$assert($db->query('SELECT status FROM places WHERE id=2')->fetchColumn()==='unlisted','Attachment does not publish the Parent Place');
+$assert(in_array($draftId,array_column(llama_place_map_resource_points($db,2),'id'),true),'Attached Resource appears in the unlisted Place editor');
+$assert(!in_array($draftId,array_column(llama_place_map_nearby_resources($db,$viewport)['resources'],'id'),true),'Attached Resource leaves nearby standalone layer');
+$public=llama_resource_map_query($db,array_replace($q,['services'=>'toilet','search'=>'Unlisted campground toilet']));
+$assert($public['count']===0,'Attached Resource is absent from standalone public map');
+admin_resource_deactivate($db,9,$draftId);
+admin_resource_restore($db,9,$draftId);
+$assert((int)$readResource($draftId)['parent_place_id']===2,'Admin can restore an attached Resource without listing its Place');
+$blockedId=$insert('Archived campground toilet',37,-107,['toilet']);
+foreach (['archived','removed'] as $status) {
+    $db->prepare('UPDATE places SET status=? WHERE id=2')->execute([$status]);
+    $batch=llama_place_map_attach_resources($db,2,9,[$blockedId]);
+    $assert(!$batch[0]['ok'] && $readResource($blockedId)['parent_place_id']===null,'Cannot attach to '.$status.' Place');
+}
+$db->exec("UPDATE places SET status='unlisted' WHERE id=2");
+echo "PASS: Unlisted Place Resource attachment and restore, public map exclusion, archived and removed guards.\n";
