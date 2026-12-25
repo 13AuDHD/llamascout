@@ -396,6 +396,16 @@ $agencyFeature=['type'=>'Feature','properties'=>['FET_NAME'=>'OSM Fixture Campgr
 $agency=llama_boundary_agency_lookup($boundaryTarget,static fn($url,$params)=>['type'=>'FeatureCollection',
     'features'=>str_contains($url,'gis.blm.gov')?[$agencyFeature]:[]]);
 verify($agency['state']==='matched'&&$agency['boundary_source']['provider']==='BLM'&&$agency['geometry']['coordinates'][0]===$ring,'Exact federal camping polygon matched');
+// MariaDB DECIMAL values arrive as strings, even in a strictly typed PHP file.
+$decimalTarget=array_replace($boundaryTarget,['latitude'=>'37.0100000','longitude'=>'-107.0000000']);
+verify(llama_osm_boundary_centers($decimalTarget)===llama_osm_boundary_centers($boundaryTarget),'Database decimal strings normalize to numeric search centers');
+$decimalAgency=llama_boundary_agency_lookup($decimalTarget,static fn($url,$params)=>['type'=>'FeatureCollection',
+    'features'=>str_contains($url,'gis.blm.gov')?[$agencyFeature]:[]]);
+verify($decimalAgency===$agency,'Database decimal coordinates work through federal boundary fallback');
+$decimalMiss=llama_boundary_agency_lookup(array_replace($decimalTarget,['site_points'=>[]]),
+    static fn()=>['type'=>'FeatureCollection','features'=>[]]);
+verify($decimalMiss['reason']==='no_agency_outline','Database decimal coordinates with no Site points produce a normal fallback miss');
+
 $miss=['state'=>'manual_required','reason'=>'no_named_outline'];
 $noAgency=llama_boundary_agency_lookup($boundaryTarget,static fn()=>['type'=>'FeatureCollection','features'=>[]]);
 verify($noAgency['reason']==='no_agency_outline','All successful agency searches must miss');

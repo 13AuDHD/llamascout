@@ -269,7 +269,8 @@ function llama_osm_boundary_unnamed_site_match(array $place,array $response): ar
  * Site point. A bad agency pin must not constrain the Site-based search. */
 function llama_osm_boundary_centers(array $place): array {
     $centers=[];
-    if (llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) $centers[]=[$place['latitude'],$place['longitude']];
+    // PDO returns DECIMAL coordinates as strings; all boundary providers need numbers.
+    if (llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) $centers[]=[(float)$place['latitude'],(float)$place['longitude']];
     $sites=$place['site_points'] ?? [];
     if ($sites) {
         $lat=array_map('floatval',array_column($sites,'latitude'));sort($lat,SORT_NUMERIC);
