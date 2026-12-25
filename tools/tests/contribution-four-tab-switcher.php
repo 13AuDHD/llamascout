@@ -81,6 +81,18 @@ tabs_check(!str_contains($admin, 'contribution-type-intro'),
 
 $root = dirname(__DIR__, 2);
 $add = file_get_contents($root . '/add-place.php');
+$update = file_get_contents($root . '/account/update-place.php');
+$addSite = file_get_contents($root . '/add-site.php');
+tabs_check(str_contains($update, 'data-add-site-to-place')
+    && str_contains($update, 'add-site.php?place_id=<?= (int) $placeId ?>')
+    && str_contains($update, 'target="_blank" rel="noopener">Add a Site</a>')
+    && str_contains($update, "llama_contributor_can(\$db, \$userId, 'submit_place')")
+    && strpos($update, 'data-add-site-to-place') < strpos($update, '<?php if ($isPendingUpdate): ?>'),
+    'Update Place must offer an independent, permission-checked Add Site link even without Site targets or with a pending update.');
+tabs_check(str_contains($addSite, "\$_GET['place_id']")
+    && str_contains($addSite, 'llama_site_parent_reference($db, $selectedPlaceId, $userId)'),
+    'Add Site must resolve and validate the incoming Place ID.');
+
 $form = file_get_contents($root . '/partials/resources/fields.php');
 $editor = file_get_contents($root . '/resource-contribution.php');
 tabs_check(!str_contains($add, "require __DIR__ . '/partials/place-report/add-area-form.php'"),

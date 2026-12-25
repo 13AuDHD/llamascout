@@ -1093,6 +1093,11 @@ $e =
 
         <p class="eyebrow"><?= $isNeedsChanges ? 'Changes requested' : 'Update this Place' ?></p>
         <h1><?= $e((string) ($place['name'] ?? '')) ?></h1>
+        <?php if (llama_contributor_can($db, $userId, 'submit_place')): ?>
+            <a class="contribution-submit" data-add-site-to-place
+                href="https://llamascout.com/add-site.php?place_id=<?= (int) $placeId ?>"
+                target="_blank" rel="noopener">Add a Site</a>
+        <?php endif; ?>
 
     </header>
 
