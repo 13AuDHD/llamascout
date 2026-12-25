@@ -2,6 +2,13 @@
 
 declare(strict_types=1);
 
+/** This request only commits staged gallery data, never questionnaire answers. */
+function llama_admin_report_is_photo_only(string $action, bool $background, array $input): bool
+{
+    return $action === 'save-report' && $background
+        && in_array($input['admin_photo_only'] ?? null, ['1', 1], true);
+}
+
 /**
  * One target kind per normal Admin report save.
  *
