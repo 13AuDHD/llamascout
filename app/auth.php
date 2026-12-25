@@ -1312,6 +1312,15 @@ function llama_current_request_url(): string {
 }
 
 
+/** Return to the public page that initiated sign-in, including its query. */
+function llama_sign_in_url(string $accountBase = 'https://account.llamascout.com'): string
+{
+    $destination = rtrim($accountBase, '/') . '/login.php';
+    $returnUrl = llama_safe_return_url(llama_current_request_url());
+    return $returnUrl === null ? $destination : $destination . '?return=' . rawurlencode($returnUrl);
+}
+
+
 /* =========================================================
    REQUIRE LOGIN
    ========================================================= */

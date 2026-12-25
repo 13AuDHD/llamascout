@@ -139,7 +139,7 @@ $footerUser = current_user();
                         Create an Account
                     </a>
 
-                    <a href="<?= htmlspecialchars($footerAccountBase . '/login.php', ENT_QUOTES, 'UTF-8') ?>">
+                    <a href="<?= htmlspecialchars(llama_sign_in_url($footerAccountBase), ENT_QUOTES, 'UTF-8') ?>">
                         Sign In
                     </a>
                 <?php endif; ?>

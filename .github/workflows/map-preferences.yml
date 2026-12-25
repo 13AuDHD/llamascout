@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - 'map.php'
+      - 'app/map-initial-view.php'
+      - 'app/auth.php'
+      - 'partials/header.php'
+      - 'partials/footer.php'
+      - 'partials/place/hero.php'
+      - 'partials/place/report-problem.php'
+      - 'tools/tests/map-first-visit.php'
       - 'js/map.js'
       - 'js/map-preferences.js'
       - 'js/place-map.js'
@@ -22,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: php -l map.php
+      - run: php -l map.php && php -l app/map-initial-view.php && php tools/tests/map-first-visit.php
       - run: node --check js/map.js && node --check js/map-preferences.js
       - run: php -l place-map-editor.php
       - run: for f in js/place-map.js js/place-map-editor/map-styles.js js/admin/place-map.js admin/js/admin-nearby-place-map.js js/map-contribute.js js/map-proposal-review.js; do node --check "$f" || exit; done

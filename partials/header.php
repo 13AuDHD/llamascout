@@ -419,7 +419,7 @@ $promotionBannerEndsAt = $activeWebsitePromotion
 
             <?php else: ?>
 
-                <a href="<?= htmlspecialchars($accountUrl . '/login.php', ENT_QUOTES, 'UTF-8') ?>">
+                <a href="<?= htmlspecialchars(llama_sign_in_url($accountUrl), ENT_QUOTES, 'UTF-8') ?>">
                     <?= llama_icon('login') ?>
                     <span>Sign in</span>
                 </a>

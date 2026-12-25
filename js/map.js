@@ -93,6 +93,10 @@
     try { storage = window.localStorage; } catch (_) { /* browser blocked storage */ }
     let selectedLayer = preferences.readLayer(storage);
     const savedView = preferences.readView(storage);
+    const initialView = preferences.initialView(savedView, {
+        lat: Number(mapElement.dataset.mapInitialLat),
+        lng: Number(mapElement.dataset.mapInitialLng)
+    });
     let resourceFilters = preferences.readFilters(storage);
     let placeFilters = preferences.readPlaceFilters(storage);
     let statusFilters = preferences.readStatusFilters(storage);
@@ -123,7 +127,7 @@
     const map = L.map(mapElement, {
         maxZoom: MAP_MAX_ZOOM,
         zoomControl: false
-    }).setView(savedView ? [savedView.lat, savedView.lng] : [37.3, -107.4], savedView ? savedView.zoom : 7);
+    }).setView([initialView.lat, initialView.lng], initialView.zoom);
 
     // OSM-derived Scout overlays remain visible independently of the basemap.
     // Register the data credit on the map, not on a replaceable tile layer.
@@ -140,7 +144,7 @@
         rememberView();
     });
     window.addEventListener('pagehide', () => {
-        if (viewTouched || savedView) rememberView();
+        if (viewTouched || savedView || initialView.zoom === 10) rememberView();
     });
 
     window.LlamaScoutMap = Object.freeze({
