@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/place-map-features.php';
+require_once __DIR__ . '/app/place-map-admin-access.php';
 require_once __DIR__ . '/app/place-map.php';
 require_once __DIR__ . '/app/resources.php';
 
@@ -37,6 +38,11 @@ $place =
             $slug
         )
         : null;
+
+if (!$place) {
+    $place = llama_place_map_unlisted_admin(db(), $slug, $user);
+    if ($place) header('Cache-Control: private, no-store');
+}
 
 if (!$place) {
     http_response_code(404);

@@ -774,7 +774,11 @@ $manualLookup=static function($place) use (&$manualCalls,$element) {++$manualCal
 verify(llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup)['state']==='existing_boundary' && $manualCalls===0,'Explicit editor import cannot replace an existing outline');
 verify(llama_osm_boundary_import_missing($db,(int)$blmResult['place_id'],1,$manualLookup)['state']==='existing_boundary' && $manualCalls===0,'Manual or official polygons remain protected');
 $db->exec('DELETE FROM place_map_features WHERE place_id='.$offsetPlace);
-$manualSaved=llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup);
+$db->exec("UPDATE places SET status='unlisted' WHERE id=".$offsetPlace);
+verify(llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup)['state']==='not_applicable' && $manualCalls===0,'Automatic import does not operate on unlisted Places');
+$manualSaved=llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup,allowUnlisted:true);
+verify($db->query('SELECT status FROM places WHERE id='.$offsetPlace)->fetchColumn()==='unlisted','Explicit admin boundary operation does not publish the Place');
+$db->exec("UPDATE places SET status='active' WHERE id=".$offsetPlace);
 verify($manualSaved['state']==='imported' && $manualCalls===1,'Explicit editor import recovers an existing Place with no polygon');
 verify(llama_osm_boundary_import_missing($db,$offsetPlace,1,$manualLookup)['state']==='existing_boundary' && $manualCalls===1,'Repeated editor action does not purchase or replace another polygon');
 verify((int)$db->query("SELECT COUNT(*) FROM place_map_features WHERE place_id=".$offsetPlace." AND feature_type='place_boundary'")->fetchColumn()===1,'Real green Place polygon saved');
