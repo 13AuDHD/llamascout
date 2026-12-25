@@ -97,10 +97,12 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
         return ['notice'=>$notice,'error'=>$error,'action'=>$action,'inventory'=>$inventory];
     }
 
+    $photoOnly = llama_admin_report_is_photo_only($action, $backgroundPlaceSave, $_POST);
     // These actions accept questionnaire ratings from the browser. Do not
     // re-render a stale POST with fresh metadata or let an old 1 be resaved.
+    // A photo-only save has no questionnaire writer, so no scale applies.
     if (in_array($action, ['save-report', 'save-linked-facility'], true)
-        && !llama_place_report_rating_version_matches($_POST)) {
+        && !$photoOnly && !llama_place_report_rating_version_matches($_POST)) {
         if ($backgroundPlaceSave && $action === 'save-report') {
             admin_place_background_save_respond(409, [
                 'success' => false,
@@ -341,8 +343,6 @@ function admin_place_handle_actions(PDO $db, int $actorUserId, int $placeId): ar
             }
             // Save staged photos without rewriting unrelated report answers.
             // This uses the same existing staging and publication functions.
-            $photoOnly = $backgroundPlaceSave
-                && (string) ($_POST['admin_photo_only'] ?? '') === '1';
             if ($photoOnly && trim((string)($_POST['admin_bulk_site_answers_json']??''))!=='') {
                 throw new InvalidArgumentException('A bulk Site save cannot be a photo-only request.');
             }
