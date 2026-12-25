@@ -122,7 +122,7 @@ $placeDirectionsCoordinates = (
                         </a>
                     <?php endif; ?>
                 <?php else: ?>
-                    <a class="place-detail-action-button" href="https://account.llamascout.com/login.php">
+                    <a class="place-detail-action-button" href="<?= htmlspecialchars(llama_sign_in_url(), ENT_QUOTES, 'UTF-8') ?>">
                         <i aria-hidden="true"><?= llama_icon('bookmark') ?></i>
                         Sign in to save
                     </a>

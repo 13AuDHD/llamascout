@@ -6,6 +6,10 @@ require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/contribution-presentation.php';
 require_once __DIR__ . '/app/branding.php';
 require_once __DIR__ . '/app/homepage-discovery.php';
+require_once __DIR__ . '/app/map-initial-view.php';
+
+// bootstrap.php disables page caching; never share one visitor’s hint with another.
+$approximateMapLocation = llama_approximate_map_location($_SERVER);
 
 $mapUser = current_user();
 $mapUserId =
@@ -410,6 +414,10 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
                     <?php endif; ?>
                         <div
                             id="llama-map"
+                            <?php if ($approximateMapLocation !== null): ?>
+                                data-map-initial-lat="<?= htmlspecialchars((string) $approximateMapLocation['lat'], ENT_QUOTES, 'UTF-8') ?>"
+                                data-map-initial-lng="<?= htmlspecialchars((string) $approximateMapLocation['lng'], ENT_QUOTES, 'UTF-8') ?>"
+                            <?php endif; ?>
                             class="llama-map"
                             aria-label="Map of Llama Scout Places"
                         ></div>

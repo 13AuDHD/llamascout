@@ -133,7 +133,18 @@
             const normalized = {...value, lng};
             if (validView(normalized)) write(storage, viewKey, normalized);
         },
-        readFilters(storage) { return cleanFilters(read(storage, filtersKey)); },
+        // An absent preference means first visit; a saved [] means Hide All.
+        readFilters(storage) {
+            const stored = read(storage, filtersKey);
+            return Array.isArray(stored) ? cleanFilters(stored) : Object.keys(groups);
+        },
+        initialView(saved, approximate) {
+            if (validView(saved)) return saved;
+            const local = {lat: approximate?.lat, lng: approximate?.lng, zoom: 10};
+            if (validView(local) && (local.lat !== 0 || local.lng !== 0)) return local;
+            // Unknown location: show a neutral overview, never pretend Durango is nearby.
+            return {lat: 39.5, lng: -98.35, zoom: 4};
+        },
         saveFilters(storage, value) { write(storage, filtersKey, cleanFilters(value)); },
         matchingService,
         serviceTypes

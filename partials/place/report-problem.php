@@ -290,7 +290,7 @@ $selectedReportTarget =
 
                 <a
                     class="place-report-signin"
-                    href="https://account.llamascout.com/login.php"
+                    href="<?= htmlspecialchars(llama_sign_in_url(), ENT_QUOTES, 'UTF-8') ?>"
                 >
                     Sign in
                 </a>
