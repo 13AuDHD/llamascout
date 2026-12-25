@@ -197,7 +197,7 @@ reference.setRoadReference([]);
 assert.equal(events[1][0],'remove');
 assert.deepEqual(reference.roadReferenceBounds(),[]);
 assert.match(mapEditor,/if \(Array\.isArray\(data\.road_reference\)\) setRoadReference\(data\.road_reference\);/);
-assert.match(mapEditor,/getAdditionalPoints: \(\) => \[\.\.\.roadReferenceBounds\(\)/);
+assert.match(mapEditor,/getAdditionalPoints: \(\) => \[\.\.\.resourcePoints,\.\.\.campsites\].*\.concat\(roadReferenceBounds\(\)\)/);
 assert.match(api,/if \(\$canEdit && \(\$place\['type'\] \?\? ''\) === 'dispersed-camping'\)/);
 assert.match(api,/'road_reference' => \$roadReference/);
 console.log('Regular map road reference is visible, tap-through and included in Fit all');

@@ -2264,7 +2264,7 @@
             deleteButton,
             moveAreaButton,
 
-            getAdditionalPoints: () => [...roadReferenceBounds(), ...[...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)])],
+            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]).concat(roadReferenceBounds()),
             getFeatures:
                 () =>
                     features,
