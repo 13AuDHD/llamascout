@@ -28,6 +28,10 @@ if (($dsn=getenv('LLAMA_DISPERSED_TEST_DSN'))!==false && $dsn!=='') {
     llama_dispersed_road_save($db,1,1,[$a,$b],$empty['revision']);
     $saved=llama_dispersed_road_read($db,1);
     check($saved['sections']===$c,'All independent lines and statuses survive database round trip');
+    check(llama_dispersed_road_reference($db,1)===[$c[0]['geometry'],$c[1]['geometry']],'Regular map reads exact independent saved lines without editable metadata');
+    check(llama_dispersed_road_reference($db,2)===[],'Ordinary Place has no road reference');
+    check(llama_dispersed_road_read($db,1)===$saved,'Reading a map reference never changes the saved road');
+
     $stale=false;try{llama_dispersed_road_save($db,1,1,[],$empty['revision']);}catch(RuntimeException $e){$stale=true;}
     check($stale&&llama_dispersed_road_read($db,1)===$saved,'Stale save cannot remove stored sections');
     $rejected=false;try{llama_dispersed_road_save($db,2,1,[$a],$empty['revision']);}catch(RuntimeException $e){$rejected=true;}

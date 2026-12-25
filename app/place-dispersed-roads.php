@@ -249,6 +249,10 @@ function llama_dispersed_road_read(PDO $db,int $placeId): array {
     $json=$raw===false?'[]':(string)$raw;
     return ['sections'=>llama_dispersed_road_validate(json_decode($json,true,64,JSON_THROW_ON_ERROR)), 'revision'=>hash('sha256',$json)];
 }
+/** Only geometry belongs in the regular map's read-only reference overlay. */
+function llama_dispersed_road_reference(PDO $db,int $placeId): array {
+    return array_map(static fn($section)=>$section['geometry'],llama_dispersed_road_read($db,$placeId)['sections']);
+}
 /** Shared transaction-owned road writer for the editor and reviewed imports. */
 function llama_dispersed_road_write_locked(PDO $db,int $placeId,int $actor,array $sections,string $revision,?callable $guard=null): void {
     if ($placeId<1||$actor<1||!preg_match('/^[a-f0-9]{64}$/D',$revision)||!$db->inTransaction()) throw new InvalidArgumentException('Invalid road save.');
