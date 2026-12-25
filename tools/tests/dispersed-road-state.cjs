@@ -175,3 +175,29 @@ assert.equal(road.popupOptions(true,{getSize:()=>({x:340,y:300})}).maxWidth,300)
 assert.ok(road.popupOptions(true).autoPanPaddingTopLeft[1]>road.popupOptions().autoPanPaddingTopLeft[1]);
 for(const file of ['js/place-dispersed-roads.js','js/admin/place-map.js'])assert.match(fs.readFileSync(path.join(root,file),'utf8'),/roadUI\.popupCard\(/);
 console.log('Road popup cards use structured, safely rendered status and access details');
+
+
+// The ordinary pin editor's line is a non-interactive reference that survives
+// partial pin mutations and contributes to the normal Fit all viewport.
+const mapEditor=fs.readFileSync(path.join(root,'js/place-map-editor.js'),'utf8');
+const api=fs.readFileSync(path.join(root,'app/place-map-features-endpoint.php'),'utf8');
+const block=mapEditor.match(/    let roadReferenceLayer = null;[\s\S]*?(?=    \/\/ Place pin edits)/)?.[0];
+assert.ok(block,'Saved road reference renderer exists');
+const events=[];
+const bounds={isValid:()=>true,getSouthWest:()=>[37,-107.1],getNorthEast:()=>[37.1,-107]};
+const map={removeLayer:layer=>events.push(['remove',layer])};
+const L={geoJSON:(lines,options)=>{events.push(['create',lines,options]);return {addTo:target=>{assert.equal(target,map);return {getBounds:()=>bounds};}};}};
+const reference=new Function('map','L',block+'return {setRoadReference,roadReferenceBounds};')(map,L);
+const lines=[{type:'LineString',coordinates:coords}];
+reference.setRoadReference(lines);
+assert.equal(events[0][2].interactive,false);
+assert.equal(events[0][2].style.interactive,false);
+assert.deepEqual(reference.roadReferenceBounds(),[[37,-107.1],[37.1,-107]]);
+reference.setRoadReference([]);
+assert.equal(events[1][0],'remove');
+assert.deepEqual(reference.roadReferenceBounds(),[]);
+assert.match(mapEditor,/if \(Array\.isArray\(data\.road_reference\)\) setRoadReference\(data\.road_reference\);/);
+assert.match(mapEditor,/getAdditionalPoints: \(\) => \[\.\.\.resourcePoints,\.\.\.campsites\].*\.concat\(roadReferenceBounds\(\)\)/);
+assert.match(api,/if \(\$canEdit && \(\$place\['type'\] \?\? ''\) === 'dispersed-camping'\)/);
+assert.match(api,/'road_reference' => \$roadReference/);
+console.log('Regular map road reference is visible, tap-through and included in Fit all');

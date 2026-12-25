@@ -500,8 +500,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         );
     }
 
+    // The ordinary pin/boundary editor displays saved roads as a reference,
+    // not as editable map features. Keep separate road writes unchanged.
+    $roadReference = [];
+    if ($canEdit && ($place['type'] ?? '') === 'dispersed-camping') {
+        try {
+            require_once __DIR__ . '/place-dispersed-roads.php';
+            $roadReference = llama_dispersed_road_reference($db, $placeId);
+        } catch (Throwable $exception) {
+            llama_log_caught_exception($exception, 'place.map_road_reference', ['place_id'=>$placeId]);
+        }
+    }
+
     llama_place_map_api_json([
         'ok' => true,
+        'road_reference' => $roadReference,
 
         'coordinate_system' => [
             'name' => 'WGS 84',

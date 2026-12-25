@@ -419,6 +419,22 @@
         interactive:false,keyboard:false,zIndexOffset:-100
     }).addTo(map);
 
+    // Read-only line stays visible in every editing mode and never consumes taps.
+    let roadReferenceLayer = null;
+    const setRoadReference = (lines) => {
+        if (roadReferenceLayer) map.removeLayer(roadReferenceLayer);
+        roadReferenceLayer = null;
+        if (!lines.length) return;
+        roadReferenceLayer = L.geoJSON(lines, {
+            interactive: false,
+            style: {color:'#38bdf8',weight:5,opacity:0.95,interactive:false}
+        }).addTo(map);
+    };
+    const roadReferenceBounds = () => {
+        const bounds = roadReferenceLayer?.getBounds();
+        return bounds?.isValid() ? [bounds.getSouthWest(),bounds.getNorthEast()] : [];
+    };
+
     // Place pin edits are isolated from polygon, Site and Resource drafts.
     const placePinEdit = editor.querySelector('[data-place-pin-edit]');
     const placePinSave = editor.querySelector('[data-place-pin-save]');
@@ -2248,7 +2264,7 @@
             deleteButton,
             moveAreaButton,
 
-            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]),
+            getAdditionalPoints: () => [...resourcePoints,...campsites].filter(row => row.latitude !== null && row.longitude !== null && Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude)) && (Number(row.latitude)!==0 || Number(row.longitude)!==0)).map(row=>[Number(row.latitude),Number(row.longitude)]).concat(roadReferenceBounds()),
             getFeatures:
                 () =>
                     features,
@@ -2441,6 +2457,7 @@
     const applyApiState =
         (data) => {
             // Partial mutation responses must not clear unrelated records.
+            if (Array.isArray(data.road_reference)) setRoadReference(data.road_reference);
             if (Array.isArray(data.features)) features = data.features;
             if (Array.isArray(data.campsites)) campsites = data.campsites;
 

@@ -115,8 +115,13 @@ require __DIR__ . '/partials/header.php';
             <p class="eyebrow">Edit Map</p>
             <h1>Place layout</h1>
             <p>
-                Draw the Place boundary and position Place, Site and Resource pins
-                from one unified editor.
+                <?php if (($place['type'] ?? '') === 'dispersed-camping'): ?>
+                    Position Place, Site and Resource pins using the saved road line as a blue reference.
+                    Edit the road itself in the dispersed camping road editor.
+                <?php else: ?>
+                    Draw the Place boundary and position Place, Site and Resource pins
+                    from one unified editor.
+                <?php endif; ?>
             </p>
         </div>
 
