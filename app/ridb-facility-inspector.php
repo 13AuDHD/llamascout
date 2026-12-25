@@ -8,8 +8,8 @@ require_once __DIR__ . '/ridb-mirror.php';
 /**
  * Local-first RIDB facility/campsite inspection helpers.
  *
- * Ordinary page loads read the local RIDB database only. Live RIDB HTTP
- * requests happen only when an admin explicitly presses a refresh button.
+ * The initial facility inspection can hydrate the mirror automatically.
+ * Repeated navigation and individual Site inspection remain local-first.
  */
 
 function llama_ridb_inspector_decode_json(
@@ -541,6 +541,10 @@ function llama_ridb_inspector_refresh_facility(
             $facilityId
         );
 
+    if (!empty($addressResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned incomplete addresses; cached records retained.');
+    }
+
     $addresses =
         $addressResponse['records']
         ?? [];
@@ -557,6 +561,10 @@ function llama_ridb_inspector_refresh_facility(
         llama_ridb_facility_media(
             $facilityId
         );
+
+    if (!empty($mediaResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned incomplete media; cached records retained.');
+    }
 
     $media =
         $mediaResponse['records']
@@ -575,6 +583,10 @@ function llama_ridb_inspector_refresh_facility(
             $facilityId
         );
 
+    if (!empty($linkResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned incomplete links; cached records retained.');
+    }
+
     $links =
         $linkResponse['records']
         ?? [];
@@ -591,6 +603,10 @@ function llama_ridb_inspector_refresh_facility(
         llama_ridb_facility_activities(
             $facilityId
         );
+
+    if (!empty($activityResponse['truncated'])) {
+        throw new RuntimeException('RIDB returned incomplete activities; cached records retained.');
+    }
 
     $activities =
         $activityResponse['records']
@@ -638,7 +654,7 @@ function llama_ridb_inspector_refresh_facility(
         'success',
         $seen,
         $seen,
-        'Explicitly refreshed facility '
+        'Refreshed facility '
         . $facilityId
         . ' from RIDB.'
     );

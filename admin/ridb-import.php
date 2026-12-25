@@ -12,6 +12,8 @@ require_once dirname(__DIR__) . '/app/ridb-safe-sync.php';
 require_once dirname(__DIR__) . '/app/ridb-status.php';
 require_once dirname(__DIR__) . '/app/ridb-useful-fields.php';
 require_once dirname(__DIR__) . '/app/admin-place-nearest.php';
+require_once dirname(__DIR__) . '/app/admin-place-location.php';
+require_once dirname(__DIR__) . '/app/ridb-facility-inspector.php';
 require_once dirname(__DIR__) . '/app/ridb-camp-hosts.php';
 require_once dirname(__DIR__) . '/app/ridb-answer-coverage.php';
 
@@ -148,6 +150,14 @@ if (
                     );
 
                 if ($existingPlaceId !== null) {
+                    // Safe sync reads the mirror. Refresh current source data automatically.
+                    $sourceRefresh = 'ready';
+                    try {
+                        llama_ridb_inspector_refresh_facility($ridbDb, $facilityId);
+                    } catch (Throwable $refreshError) {
+                        llama_log_caught_exception($refreshError, 'ridb.import.source_refresh');
+                        $sourceRefresh = 'cached';
+                    }
                     $result =
                         llama_ridb_safe_sync_facility(
                             $mainDb,
@@ -155,6 +165,7 @@ if (
                             $userId,
                             $facilityId
                         );
+                    $result['source_refresh'] = $sourceRefresh;
                 } else {
                     $result =
                         llama_ridb_import_facility(
@@ -256,6 +267,9 @@ if (
                     $result['nearest_services'] = null;
                 }
 
+                $result['location_lookup'] = admin_place_location_after_import(
+                    $mainDb, (int)($result['place_id'] ?? 0), $userId
+                );
                 $result['camp_hosts'] = llama_ridb_camp_hosts_after_import($mainDb,$ridbDb,(int)($result['place_id']??0),$userId,$facilityId);
                 try {
                     $result['answer_coverage']=llama_ridb_answer_coverage($mainDb,$ridbDb,(int)$result['place_id'],$facilityId);
@@ -544,6 +558,15 @@ require __DIR__ . '/_header.php';
             (int) $result['core_fields_imported']
         )
         : '' ?>
+    <?php if (is_array($result['location_lookup'] ?? null)): ?>
+        <div><?= match ($result['location_lookup']['state']) {
+            'ready' => number_format($result['location_lookup']['filled']) . ' location answers filled',
+            'complete' => 'Location already complete',
+            'no_coordinates' => 'No coordinates',
+            'coordinates_changed' => 'Coordinates changed; lookup skipped',
+            default => 'Location lookup unavailable',
+        } ?></div>
+    <?php endif; ?>
 </td>
 
 <td data-label="Nearest Services">
@@ -558,6 +581,7 @@ require __DIR__ . '/_header.php';
 </td>
 
 <td data-label="Place photos">
+    <?php if (($result['source_refresh'] ?? '') === 'cached'): ?><div>Live RIDB refresh unavailable; cached source used.</div><?php endif; ?>
     <?= isset($result['media_imported'])
         ? number_format(
             (int) $result['media_imported']
