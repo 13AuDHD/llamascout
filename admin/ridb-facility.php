@@ -164,6 +164,26 @@ try {
         }
     }
 
+    // Viewing a facility for the first time should hydrate its photos, map
+    // points and related data. Avoid another live fetch when paging back or
+    // opening individual Sites. An explicit refresh remains available.
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && $selectedCampsiteId === '') {
+        $inspectionRefresh = (array)($_SESSION['ridb_inspection_refresh'] ?? []);
+        $refreshKey = 'facility:' . $facilityId;
+        if ((int)($inspectionRefresh[$refreshKey] ?? 0) <= time()) {
+            try {
+                llama_ridb_inspector_refresh_facility($ridbDb, $facilityId);
+                $inspectionRefresh[$refreshKey] = time() + 3600;
+            } catch (Throwable $refreshError) {
+                llama_log_caught_exception($refreshError, 'ridb.inspection.auto_refresh');
+                $notice = 'RIDB refresh unavailable; showing cached facility details.';
+                $inspectionRefresh[$refreshKey] = time() + 60;
+            }
+            asort($inspectionRefresh);
+            $_SESSION['ridb_inspection_refresh'] = array_slice($inspectionRefresh, -200, null, true);
+        }
+    }
+
     $bundle =
         llama_ridb_inspector_load_facility(
             $ridbDb,

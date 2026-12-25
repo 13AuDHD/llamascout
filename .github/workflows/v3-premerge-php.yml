@@ -56,6 +56,8 @@ jobs:
           for file in "${files[@]}"; do
             php -l "$file"
           done
+      - name: Verify RIDB location autofill
+        run: php tools/tests/ridb-location-autofill.php
       - name: Verify RIDB Site collision review
         run: php tools/tests/ridb-site-collision-review.php
       - name: Verify Equestrian Site type

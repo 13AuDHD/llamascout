@@ -757,7 +757,7 @@ async function testGuidedLocateMe() {
             lookups.push(url);
             if (lookupFails) throw new Error('Offline');
             return {ok:true,text:async()=>JSON.stringify({
-                success:true,location:{city:'Example city',elevation_feet:elevation},
+                success:true,location:{city:'Example city',elevation_feet:elevation},place_fields:{city:'Example city',elevation_feet:elevation},
                 nearest_services:{state:nearestState,services:[
                     {key:'nearest_fuel',match:{name:'Example fuel',distance_miles:fuelMiles,source:'OpenStreetMap',status:'unknown'}},
                     {key:'nearest_grocery',match:{name:'Example grocery',distance_miles:3,source:'OpenStreetMap'}},
@@ -1110,7 +1110,7 @@ async function testAdminNearestLookup() {
         let matches=true;
         w.fetch=async url=>{
             requests.push(new URL(url,w.location.href));
-            return {ok:true,text:async()=>JSON.stringify({success:true,location:{elevation_feet:7000},
+            return {ok:true,text:async()=>JSON.stringify({success:true,location:{elevation_feet:7000},place_fields:{elevation_feet:7000},
                 nearest_services:{state:'ready',services:matches?[
                 {key:'nearest_fuel',match:{name:'Example fuel',distance_miles:24.376,source:'OpenStreetMap'}},
                 {key:'nearest_grocery',match:{name:'Example grocery',distance_miles:0}}
