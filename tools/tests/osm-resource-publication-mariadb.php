@@ -399,3 +399,5 @@ foreach ($campCases as [$id]) {
     $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
 }
 echo "PASS: one unlinked campground facility pin; guest-only access; private fixtures held.\n";
+// Restore the publication fixture's schema before the next CI suite.
+$db->exec('ALTER TABLE resources DROP COLUMN parent_place_id');
