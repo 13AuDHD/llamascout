@@ -240,7 +240,7 @@ $venueLedger=$db->prepare("INSERT INTO osm_resource_publications (osm_type,osm_i
 foreach ([
     ['operator'=>'Example Hotel','addr:street'=>'Test Road'],
     ['llama:context:kind'=>'airport','llama:context:id'=>'way/987654381'],
-    ['llama:context:kind'=>'theme_park','llama:context:id'=>'way/987654382','access'=>'yes'],
+    ['llama:context:kind'=>'campus','llama:context:id'=>'way/987654382','access'=>'yes'],
     ['llama:context:kind'=>'theme_park','llama:context:id'=>'way/987654382'],
 ] as $i=>$venueTags) {
     $osm=987654380+$i;
@@ -255,7 +255,7 @@ $db->prepare('UPDATE resources SET verified_at=UTC_TIMESTAMP() WHERE id=?')->exe
 $venueRun=str_repeat('a',32);
 $venueResult=llama_reconcile_job_step($db,'delaware',42,true,$venueRun);
 for ($i=0;$i<10 && $venueResult['job']['status']!=='complete';$i++) $venueResult=llama_reconcile_job_step($db,'delaware',42,false,$venueRun);
-$assert($venueResult['job']['status']==='complete' && (int)$venueResult['job']['updated']===3,'Existing hotel, airport and admission fixtures archived by real reconciliation: '.json_encode($venueResult));
+$assert($venueResult['job']['status']==='complete' && (int)$venueResult['job']['updated']===3,'Existing hotel, airport and source-public campus fixtures archived by real reconciliation: '.json_encode($venueResult));
 $activeStmt=$db->prepare('SELECT is_active FROM resources WHERE id=?');
 foreach ($venueIds as $i=>$rid) {
     $activeStmt->execute([$rid]);

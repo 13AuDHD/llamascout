@@ -209,7 +209,7 @@ echo "PASS: institutional group review and durable non-destructive archive.\n";
 $restricted=['amenity'=>'drinking_water','access'=>'students;employees','fee'=>'no','fountain'=>'bubbler','bottle'=>'yes'];
 $assert(llama_osm_access_restricted($restricted),'Miami Dade College combined access restriction recognized');
 $assert(llama_osm_publication_context_review(['services'=>['bottle_refill','potable_water'],'address_tags'=>$restricted])!==null,'Free restricted bottle refill held');
-$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$context+['access'=>'yes']])===null,'Explicit public campus restroom eligible');
+$assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$context+['access'=>'yes']])!==null,'Explicitly public fixture inside a campus remains held');
 $assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>['llama:context:kind'=>'theme_park']])!==null,'Admission property held');
 $add->execute(['florida','node',987701,'toilet','Loop A comfort station',28.4,-81.56,$date]);
 $add->execute(['florida','way',987702,'toilet','Loop B comfort station',28.40005,-81.56,$date]);
@@ -281,17 +281,25 @@ foreach ([
     ['llama:context:kind'=>'theme_park','access'=>'yes'],
     ['operator'=>'Epcot'],
     ['llama:context:kind'=>'campus'],
+    ['llama:context:kind'=>'campus','access'=>'yes'],
+    ['llama:context:kind'=>'stadium','access'=>'yes'],
+    ['llama:context:kind'=>'airport','location'=>'landside','access'=>'yes'],
+    ['operator'=>'Example University','access'=>'yes'],
+    ['leisure'=>'stadium','access'=>'yes'],
+    ['operator'=>'SeaWorld','access'=>'yes'],
+    ['name'=>'Disney Springs public restroom','access'=>'yes'],
 ] as $tags) {
     $assert(llama_osm_access_archive_evidence($tags),'Unconfirmed venue fixture qualifies for reversible cleanup');
     $assert(llama_osm_publication_context_review(['services'=>['toilet'],'address_tags'=>$tags])!==null,'Same policy withholds new venue fixtures');
 }
 foreach ([
     ['name'=>'Airport Road public restroom','access'=>'yes'],
-    ['llama:context:kind'=>'airport','location'=>'landside','access'=>'yes'],
-    ['llama:context:kind'=>'campus','access'=>'yes'],
+    ['name'=>'University Road public restroom','access'=>'yes'],
+    ['name'=>'Public park restroom','access'=>'yes'],
+    ['llama:context:kind'=>'mall','access'=>'yes'],
     ['llama:context:kind'=>'campground','operator'=>'Walt Disney World'],
-    ['name'=>'Disney Springs public restroom','access'=>'yes'],
 ] as $tags) $assert(!llama_osm_access_archive_evidence($tags),'Public or campground exception remains available');
+$assert(llama_osm_publication_context_review(['services'=>['toilet','fuel'],'address_tags'=>['llama:context:kind'=>'campus','access'=>'yes']])!==null,'Mixed services cannot bypass restricted venue policy');
 $assert(llama_osm_property_lookup_kind(['tourism'=>'hotel'])==='hotel','Hotel property recognized');
 $assert(llama_osm_property_lookup_kind(['aeroway'=>'aerodrome'])==='airport','Airport property recognized');
 echo "PASS: hotel, airport, theme park and campus policy with public and campground exceptions.\n";

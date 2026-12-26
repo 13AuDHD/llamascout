@@ -120,6 +120,8 @@ $propertyFixture=static function(int $osm) use ($db,$region,$date,$resource,$ser
     return $id;
 };
 $untouched=$propertyFixture(6001);
+// An individual fixture's public label must not bypass the enclosing campus.
+$db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE region=? AND osm_id=6001')->execute([json_encode($propertyTags+['access'=>'yes']),$region]);
 $protectedVerified=$propertyFixture(6002);
 $protectedPhoto=$propertyFixture(6003);
 $protectedService=$propertyFixture(6004);
