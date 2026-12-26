@@ -371,16 +371,28 @@ $campCases=[
     [9879015,'shower',['amenity'=>'shower','access'=>'customers','llama:context:kind'=>'campground']],
     [9879016,'laundry',['shop'=>'laundry','llama:context:kind'=>'campground']],
     [9879017,'toilet',['amenity'=>'toilets','access'=>'private','llama:context:kind'=>'campground']],
+    [9879018,'water_fill',['man_made'=>'water_tap','llama:context:kind'=>'campground','llama:context:name'=>'Ditto Landing']],
+    [9879019,'water_fill',['man_made'=>'water_tap','access'=>'private','llama:context:kind'=>'campground']],
 ];
 foreach ($campCases as $i=>[$id,$type,$tags]) {
     $add->execute(['hawaii','node',$id,$type,'Camp fixture '.$id,38.04+$i*0.0001,-107.67,$date]);
     $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($tags),$id]);
 }
 $old->execute([9879015,'hawaii','Restricted source access; not a public standalone Resource.']);
-$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>1,'review'=>1],'New campground facility published without its parent; private fixture stays held');
+$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>1,'review'=>3],'New campground facility published without its parent; private and unconfirmed water fixtures stay held');
 $review=llama_osm_publication_review_decide($db,'node/9879015','publish',42);
 $assert($review['disposition']==='published','Existing held campground guest facility can be added');
-foreach ([9879015,9879016] as $osmId) {
+$water=llama_osm_publication_review_decide($db,'node/9879018','publish',42);
+$assert($water['disposition']==='published','Reviewed campground water tap can be added');
+$q=$db->prepare('SELECT experience_json FROM resources WHERE id=?'); $q->execute([$water['resource_id']]);
+$answers=json_decode((string)$q->fetchColumn(),true);
+$assert(!isset($answers['water_fill']['general']['service_water_type']),'Campground tap remains unknown drinking-water status');
+$q=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=?'); $q->execute([$water['resource_id']]);
+$assert($q->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'Reviewed campground tap has just water fill service');
+try { llama_osm_publication_review_decide($db,'node/9879019','publish',42); throw new LogicException('Private campground tap accepted'); }
+catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Private campground tap still blocked'); }
+
+foreach ([9879015,9879016,9879018] as $osmId) {
     $q=$db->prepare('SELECT parent_place_id,access_policy,verified_at FROM resources WHERE source_external_id=?');
     $q->execute(['node/'.$osmId]); $r=$q->fetch();
     $assert($r && $r['parent_place_id']===null && $r['access_policy']==='registered_guests' && $r['verified_at']===null,'Pending campground fixture retains guest access and unverified status');
