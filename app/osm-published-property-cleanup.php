@@ -86,7 +86,7 @@ function llama_osm_published_property_protection(array $r,array $baseline,array 
     if (!$source || array_diff(array_column($source,'service_type'),$fixture)) return 'Current source includes another service or is missing';
     foreach ($source as $row) {
         $tags=json_decode((string)$row['address_tags'],true) ?: [];
-        if (llama_osm_access_public($tags)) return 'Explicit public access; preserve visitor facility';
+        if (!llama_osm_access_venue_hold($tags)) return 'Venue does not meet restricted-property policy; preserve visitor facility';
         if (($tags['llama:context:id']??'')!==$property ||
             !in_array($tags['llama:context:kind']??'',['campus','school','mall','hospital','stadium','theme_park','water_park','zoo','resort','military','hotel','airport'],true) ||
             abs((float)$row['latitude']-(float)$r['latitude'])>0.000001 ||
