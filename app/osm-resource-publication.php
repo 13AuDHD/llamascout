@@ -188,6 +188,26 @@ function llama_osm_publication_reviewable_tap(array $candidate): bool {
         && llama_osm_water_fixture_reason($candidate['address_tags']??[],$candidate['services']??[])==='Unconfirmed water tap; verify public fill access and drinking water.';
 }
 
+/** A reviewed customer-access toilet may actually be open to travellers.
+ * Only the explicit Add Resource decision can override this soft source tag.
+ * Preserve the original tag and leave access/status unverified. */
+function llama_osm_publication_reviewable_customer_toilet(array $candidate): bool {
+    $tags=$candidate['address_tags']??[];
+    if (($candidate['services']??[])!==['toilet'] || llama_osm_access_venue_hold($tags)
+        || llama_osm_access_venue($tags)==='campground'
+        || trim((string)($tags['access:conditional']??''))!==''
+        || trim((string)($tags['toilets:access:conditional']??''))!==''
+        || strtolower(trim((string)($tags['fee']??'')))==='yes'
+        || strtolower(trim((string)($tags['toilets:fee']??'')))==='yes') return false;
+    $customer=false;
+    foreach (['access','toilets:access','drinking_water:access'] as $key) {
+        $tokens=llama_osm_access_tokens($tags,$key);
+        if (array_diff($tokens,['yes','public','permissive','customers'])) return false;
+        if (in_array('customers',$tokens,true)) $customer=true;
+    }
+    return $customer;
+}
+
 function llama_osm_publication_pending_campground(PDO $db,array $candidate,bool $reviewed=false): bool {
     $tags=$candidate['address_tags']??[];
     if (($tags['llama:context:kind']??'')!=='campground' || !llama_osm_fixture_services($candidate['services']??[])
@@ -359,7 +379,7 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
                 $waterReason=llama_osm_water_fixture_reason($row['address_tags'],$row['services']);
                 if ($waterReason!==null && !$mappedTap) throw new RuntimeException($waterReason);
                 if (llama_osm_access_venue_hold($row['address_tags'])) throw new RuntimeException('Restricted or admission-based property cannot be published as a public standalone Resource.');
-                if (llama_osm_access_restricted($row['address_tags'])) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
+                if (llama_osm_access_restricted($row['address_tags']) && !llama_osm_publication_reviewable_customer_toilet($row)) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
                 if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Campground fixture has unsupported or restricted access.');
             }
             $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");

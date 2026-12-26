@@ -467,6 +467,7 @@ require __DIR__ . '/_header.php';
                             <button class="admin-button is-primary" name="review_decision" value="publish">Add Resource</button>
                             <button class="admin-button is-muted" name="review_decision" value="archive">Archive</button>
                         </form>
+                        <?php if (($_POST['action']??'')==='decide_review' && ($_POST['review_identity']??'')===$identity && $error!==''): ?><p role="alert" class="admin-panel"><?= $e($error) ?></p><?php endif; ?>
                     <?php endif; ?></td>
                 </tr>
             <?php endforeach; ?>
