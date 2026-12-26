@@ -487,9 +487,13 @@ $check($nearest['state'] === 'ready' && $nearestRows['nearest_fuel']['match']['r
 $check($nearestRows['nearest_toilet']['match']['resource_id'] === 4
     && $nearestRows['nearest_toilet']['match']['status'] === 'seasonal',
     'Only the selected Parent Place facilities are eligible; seasonal status remains visible.');
+$db->exec("ALTER TABLE resources ADD COLUMN access_policy VARCHAR(32) NOT NULL DEFAULT 'unknown'");
+$db->exec("INSERT INTO resources VALUES (7,NULL,'Pending campground toilet',37.25,-107.12,'unknown',1,'registered_guests')");
+$db->exec("INSERT INTO resource_services VALUES (7,'toilet','unknown',1)");
 $standalone = array_column(llama_nearest_services($db,37.25,-107.12)['services'],null,'key');
 $check($standalone['nearest_toilet']['match'] === null,
-    'An unassociated/pending Site cannot discover another Place facility.');
+    'An unassociated/pending Site cannot discover another Place facility or guest-only standalone pin.');
+$db->exec('DELETE FROM resource_services WHERE resource_id=7; DELETE FROM resources WHERE id=7');
 $check(llama_nearest_services($db,null,null)['state'] === 'no_coordinates',
     'Missing Site coordinates are never replaced with Parent Place GPS.');
 

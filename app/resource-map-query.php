@@ -109,7 +109,8 @@ function llama_resource_map_query(PDO $db,array $input): array
     $centerLon=($q['west']+$q['east'])/2;
     if ($centerLon>180) $centerLon-=360;
     $county=llama_resource_has_county($db)?'r.county':'NULL AS county';
-    $sql="SELECT r.id,r.resource_type,r.marker_service_type,r.name,r.slug,r.latitude,r.longitude,
+    $access=llama_resource_access_ready($db)?'r.access_policy':"'unknown' AS access_policy";
+    $sql="SELECT r.id,r.resource_type,r.marker_service_type,r.name,r.slug,r.latitude,r.longitude,$access,
         r.street_address,r.city,$county,r.state_region,r.postal_code,r.country_code,r.hours_text,r.hours_mode,
         r.fixed_open_hour,r.fixed_close_hour,r.status,r.source_provider,r.source_updated_at,r.verified_at,
         (SELECT ri.src FROM resource_images ri WHERE ri.resource_id=r.id ORDER BY ri.is_featured DESC,ri.sort_order,ri.id LIMIT 1) AS image_src

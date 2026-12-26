@@ -363,3 +363,41 @@ foreach ($waterCases as [$id]) {
     $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
 }
 echo "PASS: Ouray maintenance taps, venue gates, paid services and explicit water fills.\n";
+
+// Campground guests' fixtures can exist before the actual Place is imported.
+// They remain one OSM identity and are not public standalone services.
+$db->exec('ALTER TABLE resources ADD COLUMN IF NOT EXISTS parent_place_id BIGINT UNSIGNED NULL');
+$campCases=[
+    [9879015,'shower',['amenity'=>'shower','access'=>'customers','llama:context:kind'=>'campground']],
+    [9879016,'laundry',['shop'=>'laundry','llama:context:kind'=>'campground']],
+    [9879017,'toilet',['amenity'=>'toilets','access'=>'private','llama:context:kind'=>'campground']],
+];
+foreach ($campCases as $i=>[$id,$type,$tags]) {
+    $add->execute(['hawaii','node',$id,$type,'Camp fixture '.$id,38.04+$i*0.0001,-107.67,$date]);
+    $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($tags),$id]);
+}
+$old->execute([9879015,'hawaii','Restricted source access; not a public standalone Resource.']);
+$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>1,'review'=>1],'New campground facility published without its parent; private fixture stays held');
+$review=llama_osm_publication_review_decide($db,'node/9879015','publish',42);
+$assert($review['disposition']==='published','Existing held campground guest facility can be added');
+foreach ([9879015,9879016] as $osmId) {
+    $q=$db->prepare('SELECT parent_place_id,access_policy,verified_at FROM resources WHERE source_external_id=?');
+    $q->execute(['node/'.$osmId]); $r=$q->fetch();
+    $assert($r && $r['parent_place_id']===null && $r['access_policy']==='registered_guests' && $r['verified_at']===null,'Pending campground fixture retains guest access and unverified status');
+}
+try { llama_osm_publication_review_decide($db,'node/9879017','publish',42); throw new LogicException('Private campground fixture accepted'); }
+catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Private campground fixture remains blocked'); }
+$assert(llama_osm_publication_candidates($db,'hawaii','')===[],'Pending campground fixture not duplicated on repeat');
+foreach ($campCases as [$id]) {
+    $q=$db->prepare("SELECT resource_id FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?");
+    $q->execute([$id]); $rid=$q->fetchColumn();
+    $db->prepare("DELETE FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+    if ($rid) {
+        $db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$rid]);
+        $db->prepare('DELETE FROM resources WHERE id=?')->execute([$rid]);
+    }
+    $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+}
+echo "PASS: one unlinked campground facility pin; guest-only access; private fixtures held.\n";
+// Restore the publication fixture's schema before the next CI suite.
+$db->exec('ALTER TABLE resources DROP COLUMN parent_place_id');
