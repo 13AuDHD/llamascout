@@ -31,6 +31,15 @@ $adminPageTitle = (string) ($adminPageTitle ?? 'Dashboard');
 $adminPageEyebrow = (string) ($adminPageEyebrow ?? 'Llama Scout Admin');
 $adminActiveNav = (string) ($adminActiveNav ?? '');
 $adminPageActions = (string) ($adminPageActions ?? '');
+
+$adminActiveHeaderPin = 'original';
+try {
+    $adminActiveHeaderPin = llama_active_header_pin(llama_site_setting(db(), LLAMA_HEADER_PIN_SETTING));
+} catch (Throwable) {
+    // Match the public header's fallback when branding settings are unavailable.
+}
+$adminActiveHeaderPinUrl = $siteUrl . '/images/header-pins/' . $adminActiveHeaderPin . '.webp';
+$adminActiveHeaderPinLabel = llama_header_pin_options()[$adminActiveHeaderPin];
 $adminNavCounts['new_places'] ??= array_sum(moderation_new_submission_counts(db()));
 $adminNavCounts['updates'] ??= array_sum(moderation_update_counts(db()));
 
@@ -471,16 +480,11 @@ function admin_shell_nav_class(string $key, string $active): string
             rel="noopener"
             aria-label="Open the Llama Scout public site"
         >
-            <img
-                class="llama-brand-logo--light"
-                src="<?= htmlspecialchars(llama_brand_logo_dark_url(), ENT_QUOTES, 'UTF-8') ?>"
-                alt="Llama Scout"
-            >
-            <img
-                class="llama-brand-logo--dark"
-                src="<?= htmlspecialchars(llama_brand_logo_light_url(), ENT_QUOTES, 'UTF-8') ?>"
-                alt="Llama Scout"
-            >
+            <span class="site-header-pin" title="<?= moderation_e($adminActiveHeaderPinLabel) ?>" aria-hidden="true">
+                <img class="site-header-pin-icon" alt="" src="<?= moderation_e($adminActiveHeaderPinUrl) ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="<?= moderation_e($siteUrl . '/images/header-pins/wordmark-green.svg') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="<?= moderation_e($siteUrl . '/images/header-pins/wordmark-white.svg') ?>">
+            </span>
         </a>
 
         <span class="admin-sidebar-role"><?= moderation_e($adminShellRole) ?></span>
@@ -901,7 +905,12 @@ function admin_shell_nav_class(string $key, string $active): string
     <main class="admin-main" id="admin-main">
 
 <header class="admin-page-header">
-    <div>
+    <div<?= $adminActiveNav === 'dashboard' ? ' class="admin-dashboard-heading"' : '' ?>>
+        <?php if ($adminActiveNav === 'dashboard'): ?>
+            <img class="admin-dashboard-pin" src="<?= moderation_e($adminActiveHeaderPinUrl) ?>"
+                 alt="<?= moderation_e('Llama Scout: ' . $adminActiveHeaderPinLabel) ?>"
+                 title="<?= moderation_e($adminActiveHeaderPinLabel) ?>">
+        <?php endif; ?>
         <p><?= moderation_e($adminPageEyebrow) ?></p>
         <h1><?= moderation_e($adminPageTitle) ?></h1>
     </div>
