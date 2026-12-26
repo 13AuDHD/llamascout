@@ -78,6 +78,19 @@ if (substr_count($header, 'class="site-header-pin"') !== 1
     throw new RuntimeException('The public header must use the same split wordmark for every pin.');
 }
 
+$adminHeader = file_get_contents(dirname(__DIR__, 2) . '/admin/_header.php');
+$adminCss = file_get_contents(dirname(__DIR__, 2) . '/css/admin/core.css');
+if (!str_contains($adminHeader, 'llama_active_header_pin(llama_site_setting(db(), LLAMA_HEADER_PIN_SETTING))')
+    || !str_contains($adminHeader, '/images/header-pins/wordmark-green.svg')
+    || !str_contains($adminHeader, '/images/header-pins/wordmark-white.svg')
+    || !str_contains($adminHeader, 'class="admin-dashboard-pin"')
+    || substr_count($adminHeader, 'moderation_e($adminActiveHeaderPinUrl)') !== 2
+    || str_contains($adminHeader, 'llama_brand_logo_dark_url()')
+    || !str_contains($adminCss, '.admin-dashboard-heading')
+    || !str_contains($adminCss, '.admin-brand .site-header-pin')) {
+    throw new RuntimeException('Admin sidebar and mobile dashboard must share the scheduled public pin.');
+}
+
 $santa = llama_header_pin_selection('santa-hat', '2026-12-21T22:57', '2026-12-28T07:00');
 $legacyJson = json_encode($santa, JSON_THROW_ON_ERROR);
 $boundary = llama_header_pin_utc('2026-12-28T07:00');
