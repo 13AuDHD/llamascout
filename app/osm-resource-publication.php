@@ -336,10 +336,19 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
             if (count($rows)!==1) throw new RuntimeException('This source is no longer present or eligible in the current imported state. It cannot be published.');
             $row=$rows[0];
             if (!llama_osm_publication_campground_parent($db,$row)) {
-                if (($waterReason=llama_osm_water_fixture_reason($row['address_tags'],$row['services']))!==null) throw new RuntimeException($waterReason);
+                // A deliberate administrator review can accept a mapped tap as
+                // an unverified water fill. Do not override explicit non-drinking
+                // equipment, bubblers, venue restrictions, or the source's facts.
+                $waterReason=llama_osm_water_fixture_reason($row['address_tags'],$row['services']);
+                $mappedTap=$waterReason==='Unconfirmed water tap; verify public fill access and drinking water.'
+                    && in_array('water_fill',$row['services'],true);
+                if ($waterReason!==null && !$mappedTap) throw new RuntimeException($waterReason);
+                if ($mappedTap && ($row['address_tags']['drinking_water']??'')!=='yes') {
+                    $row['services']=array_values(array_diff($row['services'],['potable_water']));
+                }
                 if (llama_osm_access_venue_hold($row['address_tags'])) throw new RuntimeException('Restricted or admission-based property cannot be published as a public standalone Resource.');
                 if (llama_osm_access_restricted($row['address_tags'])) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
-                if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Associate this facility with its campground instead of publishing it standalone.');
+                if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('No matching campground boundary. Add or map its campground first, then retry Add Resource.');
             }
             $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
             $existing->execute([$identity]);

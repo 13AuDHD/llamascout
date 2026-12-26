@@ -319,18 +319,33 @@ $waterCases=[
     [9879010,'toilet',['operator'=>'Example Zoo','access'=>'yes'],false],
     [9879011,'toilet',['name'=>'Zoo Road public restroom','access'=>'yes'],true],
     [9879012,'shower',['amenity'=>'shower','access'=>'yes','fee'=>'yes'],true],
+    [9879013,'water_fill',['man_made'=>'water_tap','llama:context:kind'=>'campus'],false],
+    [9879014,'water_fill',['man_made'=>'water_tap','access'=>'private'],false],
 ];
 foreach ($waterCases as $i=>[$id,$service,$tags,$eligible]) {
     $add->execute(['hawaii','node',$id,$service,'Import fixture '.$id,38.02+$i*0.0001,-107.67,$date]);
     $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($tags),$id]);
     $assert((llama_osm_publication_context_review(['services'=>[$service],'address_tags'=>$tags])===null)===$eligible,'Traveller eligibility: '.$id);
 }
-$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>5,'review'=>7],'Water equipment and restricted venues held; real services published');
+$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>5,'review'=>9],'Water equipment and restricted venues held; real services published');
 foreach ($waterCases as [$id,$service,$tags,$eligible]) {
     $q=$db->prepare('SELECT disposition FROM osm_resource_publications WHERE osm_id=?');
     $q->execute([$id]);
     $assert($q->fetchColumn()===($eligible?'published':'review'),'Publication disposition: '.$id);
-    if (!$eligible) {
+    if (in_array($id,[9879002,9879003],true)) {
+        $decision=llama_osm_publication_review_decide($db,'node/'.$id,'publish',42);
+        $assert($decision['disposition']==='published','Reviewed mapped tap can become a Resource');
+        $q=$db->prepare('SELECT status,verified_at,access_policy,experience_json FROM resources WHERE id=?');
+        $q->execute([$decision['resource_id']]); $tap=$q->fetch();
+        $assert($tap['status']==='unknown' && $tap['verified_at']===null && $tap['access_policy']==='unknown','Reviewed mapped tap retains unknown status and access');
+        $answers=json_decode((string)$tap['experience_json'],true);
+        if ($id===9879002) {
+            $assert(!isset($answers['water_fill']['general']['service_water_type']),'Unconfirmed tap does not claim water quality');
+            $q=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=?');
+            $q->execute([$decision['resource_id']]);
+            $assert($q->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'Unconfirmed tap is a water fill, not potable water');
+        }
+    } elseif (!$eligible) {
         try { llama_osm_publication_review_decide($db,'node/'.$id,'publish',42); throw new LogicException('Unsafe override allowed: '.$id); }
         catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Unsafe override rejected: '.$id); }
     }
