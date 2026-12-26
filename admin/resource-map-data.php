@@ -34,7 +34,7 @@ $view=(string)($_GET['view']??'');
 $actionView=match((string)($_POST['action']??'')) {
     'reconcile'=>'reconcile-review',
     'preview_publication','publish_resources'=>'publication',
-    'preview_published_property','archive_published_property','archive_property_review','decide_review'=>'cleanup',
+    'preview_published_property','archive_published_property','archive_published_resource','archive_property_review','decide_review'=>'cleanup',
     'recover_boundary_baseline'=>'diagnostics',
     default=>'',
 };
@@ -70,10 +70,13 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
             $autoRun=true;
         } elseif ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
-        } elseif ($action === 'preview_published_property' || $action === 'archive_published_property') {
+        } elseif ($action === 'preview_published_property' || $action === 'archive_published_property' || $action === 'archive_published_resource') {
             if (!$publishedPropertyReady) throw new RuntimeException('Resource cleanup protection tables are unavailable.');
             $previewProperty=(string)($_POST['property_id']??'');
-            if ($action==='archive_published_property') {
+            if ($action==='archive_published_resource') {
+                $publishedPropertyPreview=llama_osm_published_property_archive_one($db,$region,$previewProperty,(int)($_POST['resource_id']??0),(int)($adminUser['id']??0));
+                $notice='Resource archived. You can restore it from Archived Resources.';
+            } elseif ($action==='archive_published_property') {
                 $count=llama_osm_published_property_archive($db,$region,$previewProperty,(string)($_POST['preview_token']??''),(int)($adminUser['id']??0));
                 $notice=number_format($count).' published Resources archived. Protected records were left active.';
             } else {
@@ -385,14 +388,22 @@ require __DIR__ . '/_header.php';
             </table></div>
         <?php endif; ?>
         <div id="published-property-preview">
+        <?php if (($_POST['action']??'')==='archive_published_resource' && $error!==''): ?><p role="alert"><?= $e($error) ?></p><?php endif; ?>
         <?php if ($publishedPropertyPreview!==null):
             $eligibleCount=count($publishedPropertyPreview['eligible']); ?>
             <h4>Cleanup preview: <?= $e($previewProperty) ?></h4>
-            <p><strong><?= number_format($eligibleCount) ?> eligible to archive</strong> · <?= number_format(count($publishedPropertyPreview['rows'])-$eligibleCount) ?> protected. Nothing has been changed.</p>
+            <?php if (($_POST['action']??'')==='archive_published_resource' && $notice!==''): ?><p role="status"><?= $e($notice) ?></p><?php endif; ?>
+            <p><strong><?= number_format($eligibleCount) ?> eligible for automatic cleanup</strong> · <?= number_format(count($publishedPropertyPreview['rows'])-$eligibleCount) ?> protected from automatic cleanup.</p>
             <div class="admin-table-wrap"><table class="admin-table">
-                <thead><tr><th>Resource</th><th>Proposed action</th></tr></thead>
+                <thead><tr><th>Resource</th><th>Proposed action</th><th>Action</th></tr></thead>
                 <tbody><?php foreach ($publishedPropertyPreview['rows'] as $row): ?>
-                    <tr><td><a href="/resources.php?id=<?= (int)$row['id'] ?>"><?= $e($row['name']) ?></a></td><td><?= $row['reason']===''?'Archive':$e('Preserve: '.$row['reason']) ?></td></tr>
+                    <tr><td><a href="/resources.php?id=<?= (int)$row['id'] ?>"><?= $e($row['name']) ?></a></td><td><?= $row['reason']===''?'Archive':$e('Preserve: '.$row['reason']) ?></td>
+                        <td><form method="post" action="<?= $e($stateUrl) ?>#published-property-preview" onsubmit="return confirm('Archive this Resource? You can restore it from Archived Resources.');">
+                            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="property_id" value="<?= $e($previewProperty) ?>">
+                            <input type="hidden" name="resource_id" value="<?= (int)$row['id'] ?>">
+                            <button class="admin-button is-muted" name="action" value="archive_published_resource" aria-label="Archive <?= $e($row['name']) ?>">Archive</button>
+                        </form></td></tr>
                 <?php endforeach; ?></tbody>
             </table></div>
             <?php if ($eligibleCount): ?><form method="post" action="<?= $e($stateUrl) ?>#published-property-cleanup" data-published-property-archive>

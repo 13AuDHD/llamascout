@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/osm-resource-publication.php';
+require_once __DIR__.'/admin-resources.php';
 
 const LLAMA_OSM_PROPERTY_CLEANUP_LIMIT=500;
 
@@ -160,4 +161,15 @@ function llama_osm_published_property_archive(PDO $db,string $region,string $pro
         if ($db->inTransaction()) $db->rollBack();
         foreach (array_reverse($locks) as $name) $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
     }
+}
+
+/** Individual owner/admin decision, using the normal reversible Resource
+ * archive action rather than the automatic group eligibility rules. */
+function llama_osm_published_property_archive_one(PDO $db,string $region,string $property,int $resourceId,int $actor): array {
+    if ($actor<1 || $resourceId<1) throw new InvalidArgumentException('Choose a Resource to archive.');
+    $preview=llama_osm_published_property_preview($db,$region,$property);
+    if (!in_array($resourceId,array_column($preview['rows'],'id'),true))
+        throw new InvalidArgumentException('That Resource is no longer in this property preview.');
+    admin_resource_deactivate($db,$actor,$resourceId);
+    return llama_osm_published_property_preview($db,$region,$property);
 }
