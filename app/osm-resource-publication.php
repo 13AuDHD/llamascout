@@ -188,26 +188,6 @@ function llama_osm_publication_reviewable_tap(array $candidate): bool {
         && llama_osm_water_fixture_reason($candidate['address_tags']??[],$candidate['services']??[])==='Unconfirmed water tap; verify public fill access and drinking water.';
 }
 
-/** A reviewed customer-access toilet may actually be open to travellers.
- * Only the explicit Add Resource decision can override this soft source tag.
- * Preserve the original tag and leave access/status unverified. */
-function llama_osm_publication_reviewable_customer_toilet(array $candidate): bool {
-    $tags=$candidate['address_tags']??[];
-    if (($candidate['services']??[])!==['toilet'] || llama_osm_access_venue_hold($tags)
-        || llama_osm_access_venue($tags)==='campground'
-        || trim((string)($tags['access:conditional']??''))!==''
-        || trim((string)($tags['toilets:access:conditional']??''))!==''
-        || strtolower(trim((string)($tags['fee']??'')))==='yes'
-        || strtolower(trim((string)($tags['toilets:fee']??'')))==='yes') return false;
-    $customer=false;
-    foreach (['access','toilets:access','drinking_water:access'] as $key) {
-        $tokens=llama_osm_access_tokens($tags,$key);
-        if (array_diff($tokens,['yes','public','permissive','customers'])) return false;
-        if (in_array('customers',$tokens,true)) $customer=true;
-    }
-    return $customer;
-}
-
 function llama_osm_publication_pending_campground(PDO $db,array $candidate,bool $reviewed=false): bool {
     $tags=$candidate['address_tags']??[];
     if (($tags['llama:context:kind']??'')!=='campground' || !llama_osm_fixture_services($candidate['services']??[])
@@ -275,7 +255,7 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor,bool $
         VALUES (?,?,?,?,?,?,?,?,?,?,?,'US','unknown','unknown','OpenStreetMap',?,?,?,NULL,?,?,1)");
     $insert->execute([$type,$primary==='public_trash'?'trash':$primary,$name,$slug,$candidate['latitude'],$candidate['longitude'],$state,
         $address['street_address'] ?? null,$address['city'] ?? null,$address['county'] ?? null,$address['postal_code'] ?? null,$identity,
-        'https://www.openstreetmap.org/'.$identity,$candidate['snapshot_date'].' 00:00:00',null,$actor ?: null]);
+        'https://www.openstreetmap.org/'.$identity,$candidate['snapshot_date'].' 00:00:00',$reviewed?$actor:null,$actor ?: null]);
     $id=(int)$db->lastInsertId();
     if ($id<1) throw new RuntimeException('Resource creation failed.');
     $insertService=$db->prepare("INSERT INTO resource_services (resource_id,service_type,status,fee_status,sort_order,is_active)
@@ -283,13 +263,18 @@ function llama_osm_publication_create(PDO $db,array $candidate,int $actor,bool $
     foreach ($services as $order=>$service) $insertService->execute([$id,$service==='public_trash'?'trash':$service,$order]);
     llama_osm_facts_apply($db,$id,$candidate['address_tags'] ?? []);
     if (($candidate['address_tags']['llama:context:kind']??'')==='campground') {
-        $parent=llama_osm_publication_campground_parent($db,$candidate,$reviewed);
-        if (!llama_osm_publication_pending_campground($db,$candidate,$reviewed)) throw new RuntimeException('Campground facility access is restricted.');
-        // Retain one Resource identity before a campground Place exists. Its
-        // standalone pin is attachable via Edit Map; do not advertise it as
-        // a public nearby service in the meantime.
-        $db->prepare("UPDATE resources SET parent_place_id=?,access_policy=? WHERE id=?")
-            ->execute([$parent,$parent && llama_osm_access_public($candidate['address_tags'])?'public':'registered_guests',$id]);
+        $eligible=llama_osm_publication_pending_campground($db,$candidate,$reviewed);
+        if (!$eligible && !$reviewed) throw new RuntimeException('Campground facility access is restricted.');
+        if ($eligible) {
+            $parent=llama_osm_publication_campground_parent($db,$candidate,$reviewed);
+            // Retain one Resource identity even before a campground Place exists.
+            $db->prepare("UPDATE resources SET parent_place_id=?,access_policy=? WHERE id=?")
+                ->execute([$parent,$parent && llama_osm_access_public($candidate['address_tags'])?'public':'registered_guests',$id]);
+        } elseif (llama_resource_access_ready($db)) {
+            // Explicitly reviewed facilities can exist without a parent or
+            // a public-access claim, including when the original tag is restricted.
+            $db->prepare("UPDATE resources SET access_policy='restricted' WHERE id=?")->execute([$id]);
+        }
     }
     return $id;
 }
@@ -346,8 +331,9 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
 }
 
 
-/** Explicit admin decision on one held identity. Overrides proximity only,
- * never an existing identical identity, stale source, or unsupported service. */
+/** Explicit admin decision on one held identity. Automatic eligibility holds
+ * are review reasons, not vetoes. Exact identities, stale sources and
+ * unsupported categories remain protected. */
 function llama_osm_publication_review_decide(PDO $db,string $identity,string $action,int $actor): array
 {
     if ($actor<1 || !in_array($action,['publish','archive'],true)
@@ -369,19 +355,14 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
             $rows=llama_osm_publication_candidates($db,'held','',$identity);
             if (count($rows)!==1) throw new RuntimeException('This source is no longer present or eligible in the current imported state. It cannot be published.');
             $row=$rows[0];
-            // A reviewed campground tap has the same permitted unknown-water
-            // status as a reviewed standalone tap, with campground access intact.
-            $mappedTap=llama_osm_publication_reviewable_tap($row);
-            if ($mappedTap && ($row['address_tags']['drinking_water']??'')!=='yes') {
+            // Do not turn an uncertain or non-drinking mapped water fixture
+            // into a potable-water service when the reviewer adds the pin.
+            if (llama_osm_water_fixture_reason($row['address_tags'],$row['services'])!==null
+                && strtolower(trim((string)($row['address_tags']['drinking_water']??'')))!=='yes') {
                 $row['services']=array_values(array_diff($row['services'],['potable_water']));
             }
-            if (!llama_osm_publication_pending_campground($db,$row,true)) {
-                $waterReason=llama_osm_water_fixture_reason($row['address_tags'],$row['services']);
-                if ($waterReason!==null && !$mappedTap) throw new RuntimeException($waterReason);
-                if (llama_osm_access_venue_hold($row['address_tags'])) throw new RuntimeException('Restricted or admission-based property cannot be published as a public standalone Resource.');
-                if (llama_osm_access_restricted($row['address_tags']) && !llama_osm_publication_reviewable_customer_toilet($row)) throw new RuntimeException('Explicitly restricted source cannot be published as a public standalone Resource.');
-                if (($row['address_tags']['llama:context:kind']??'')==='campground') throw new RuntimeException('Campground fixture has unsupported or restricted access.');
-            }
+            // Review is the owner/admin's decision. Never reapply automatic
+            // venue/access/fixture holds here; retain the source and attribution.
             $existing=$db->prepare("SELECT id FROM resources WHERE source_provider='OpenStreetMap' AND source_external_id=? LIMIT 1");
             $existing->execute([$identity]);
             if ($existing->fetchColumn()) throw new RuntimeException('A Resource already has this exact OSM identity. Use the existing Resource instead.');

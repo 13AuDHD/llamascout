@@ -217,8 +217,15 @@ $add->execute(['florida','node',987703,'toilet','Loop C comfort station',28.4001
 $add->execute(['florida','node',987704,'bottle_refill','Restricted college refill',25.6752494,-80.3724533,$date]);
 $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($restricted),987704]);
 $assert(llama_osm_publication_publish($db,'florida','',[],42,true)===['published'=>3,'review'=>1],'Distinct mixed OSM representations within 15m published, restricted refill held');
-try {llama_osm_publication_review_decide($db,'node/987704','publish',42);throw new LogicException('Restricted standalone fixture approved');}
-catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'restricted'),'Explicitly restricted public publication prevented');}
+$approved=llama_osm_publication_review_decide($db,'node/987704','publish',42);
+$assert($approved['disposition']==='published','Admin can deliberately add a held restricted source');
+$q=$db->prepare('SELECT created_by,verified_at FROM resources WHERE id=?');
+$q->execute([$approved['resource_id']]); $manual=$q->fetch();
+$assert((int)$manual['created_by']===42 && $manual['verified_at']===null,'Review is recorded without invented verification');
+$db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$approved['resource_id']]);
+$db->prepare('DELETE FROM osm_resource_publications WHERE osm_id=987704')->execute();
+$db->prepare('DELETE FROM resources WHERE id=?')->execute([$approved['resource_id']]);
+$db->exec("DELETE FROM osm_nearest_services WHERE osm_id=987704");
 echo "PASS: access tokens, public visitor exceptions and distinct adjacent facilities.\n";
 
 $assert(llama_osm_access_archive_evidence($restricted),'Student and employee restriction is positive cleanup evidence');
@@ -351,18 +358,16 @@ foreach ($waterCases as [$id,$service,$tags,$eligible]) {
             $q->execute([$decision['resource_id']]);
             $assert($q->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'Unconfirmed tap is a water fill, not potable water');
         }
-    } elseif (in_array($id,[9879020,9879021],true)) {
+    } elseif (!$eligible) {
         $decision=llama_osm_publication_review_decide($db,'node/'.$id,'publish',42);
-        $assert($decision['disposition']==='published','Reviewed customer-access toilet can be added');
-        $q=$db->prepare('SELECT status,verified_at,access_policy FROM resources WHERE id=?');
-        $q->execute([$decision['resource_id']]); $toilet=$q->fetch();
-        $assert($toilet['status']==='unknown' && $toilet['verified_at']===null && $toilet['access_policy']==='unknown','Manual approval does not invent access verification');
+        $assert($decision['disposition']==='published','Explicit Admin approval overrides hold: '.$id);
+        $q=$db->prepare('SELECT status,verified_at,created_by FROM resources WHERE id=?');
+        $q->execute([$decision['resource_id']]); $resource=$q->fetch();
+        $assert($resource['status']==='unknown' && $resource['verified_at']===null && (int)$resource['created_by']===42,'Review retains unverified status and records reviewer');
         $q=$db->prepare('SELECT source_snapshot FROM osm_resource_publications WHERE osm_id=?');
         $q->execute([$id]); $source=json_decode($q->fetchColumn(),true);
-        $assert(in_array('customers',$source['source_tags'],true),'Original customer access tag retained');
-    } elseif (!$eligible) {
-        try { llama_osm_publication_review_decide($db,'node/'.$id,'publish',42); throw new LogicException('Unsafe override allowed: '.$id); }
-        catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Unsafe override rejected: '.$id); }
+        foreach (llama_osm_source_tags($tags) as $key=>$value)
+            $assert(($source['source_tags'][$key]??null)===$value,'Original source preserved: '.$id.' '.$key);
     }
 }
 // The CI workflow shares its disposable database with subsequent tests.
@@ -404,16 +409,21 @@ $answers=json_decode((string)$q->fetchColumn(),true);
 $assert(!isset($answers['water_fill']['general']['service_water_type']),'Campground tap remains unknown drinking-water status');
 $q=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=?'); $q->execute([$water['resource_id']]);
 $assert($q->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'Reviewed campground tap has just water fill service');
-try { llama_osm_publication_review_decide($db,'node/9879019','publish',42); throw new LogicException('Private campground tap accepted'); }
-catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Private campground tap still blocked'); }
+$privateTap=llama_osm_publication_review_decide($db,'node/9879019','publish',42);
+$assert($privateTap['disposition']==='published','Admin can add a held private campground tap');
 
 foreach ([9879015,9879016,9879018] as $osmId) {
     $q=$db->prepare('SELECT parent_place_id,access_policy,verified_at FROM resources WHERE source_external_id=?');
     $q->execute(['node/'.$osmId]); $r=$q->fetch();
     $assert($r && $r['parent_place_id']===null && $r['access_policy']==='registered_guests' && $r['verified_at']===null,'Pending campground fixture retains guest access and unverified status');
 }
-try { llama_osm_publication_review_decide($db,'node/9879017','publish',42); throw new LogicException('Private campground fixture accepted'); }
-catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Private campground fixture remains blocked'); }
+$privateToilet=llama_osm_publication_review_decide($db,'node/9879017','publish',42);
+$assert($privateToilet['disposition']==='published','Admin can add a held private campground toilet');
+foreach ([$privateTap['resource_id'],$privateToilet['resource_id']] as $rid) {
+    $q=$db->prepare('SELECT parent_place_id,access_policy,created_by,verified_at FROM resources WHERE id=?');
+    $q->execute([$rid]); $r=$q->fetch();
+    $assert($r['parent_place_id']===null && $r['access_policy']==='restricted' && (int)$r['created_by']===42 && $r['verified_at']===null,'Manual campground override retains source restriction without requiring or creating a Place');
+}
 $assert(llama_osm_publication_candidates($db,'hawaii','')===[],'Pending campground fixture not duplicated on repeat');
 foreach ($campCases as [$id]) {
     $q=$db->prepare("SELECT resource_id FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?");
@@ -425,6 +435,6 @@ foreach ($campCases as [$id]) {
     }
     $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
 }
-echo "PASS: one unlinked campground facility pin; guest-only access; private fixtures held.\n";
+echo "PASS: one unlinked campground facility pin; guest-only access; manual approval retained.\n";
 // Restore the publication fixture's schema before the next CI suite.
 $db->exec('ALTER TABLE resources DROP COLUMN parent_place_id');
