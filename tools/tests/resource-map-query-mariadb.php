@@ -22,7 +22,8 @@ for ($i=1;$i<=260;$i++) $insert('Water '.$i,37.0+$i/10000,-107.0,['potable_water
 $insert('Outside viewport',40,-110,['potable_water']);
 $insert('Facility',37.01,-107,['potable_water'],1,1);
 $insert('Inactive',37.01,-107,['potable_water'],0);
-$insert('Laundry',37.01,-107,['laundry']);
+$guestId=$insert('Laundry',37.01,-107,['laundry']);
+$db->prepare("UPDATE resources SET access_policy='registered_guests' WHERE id=?")->execute([$guestId]);
 $insert('East dateline',60,179.8,['potable_water']);
 $insert('West dateline',60,-179.8,['potable_water']);
 $q=['south'=>36.9,'north'=>37.1,'west'=>-107.1,'east'=>-106.9,'zoom'=>10,'services'=>'potable_water,dump_station'];
@@ -41,7 +42,7 @@ $assert($r['mode']==='hidden','Disabled categories do not query Resources');
 $r=llama_resource_map_query($db,array_replace($q,['search'=>'Water 260']));
 $assert($r['count']===1 && $r['resources'][0]['name']==='Water 260' && !$r['truncated'],'Search precedes result cap');
 $r=llama_resource_map_query($db,array_replace($q,['services'=>'laundry']));
-$assert($r['count']===1 && $r['resources'][0]['name']==='Laundry','Category filtering');
+$assert($r['count']===1 && $r['resources'][0]['name']==='Laundry' && $r['resources'][0]['access_policy']==='registered_guests','Category filtering retains campground guest-only access on standalone marker');
 $poolId=$insert('Swimming pool test',37.01,-107,['pool','shower']);
 $db->prepare("UPDATE resources SET resource_type='pool',marker_service_type='pool' WHERE id=?")->execute([$poolId]);
 $insert('Linked pool test',37.01,-107,['pool'],1,1);

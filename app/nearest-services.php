@@ -154,8 +154,14 @@ function llama_nearest_services(PDO $db, mixed $latitude, mixed $longitude, int 
            AND s.service_type IN ("fuel", "ev_charging", "propane", "groceries", "potable_water", "toilet")';
     $params = [max(-90, $lat - 1.5), min(90, $lat + 1.5)];
     if ($parentReady) {
-        $sql .= ' AND (r.parent_place_id IS NULL' . ($parentPlaceId > 0 ? ' OR r.parent_place_id = ?' : '') . ')';
+        $standalone='r.parent_place_id IS NULL';
+        if (llama_resource_access_ready($db)) {
+            $standalone.=' AND COALESCE(r.access_policy,"unknown") IN ("unknown","public")';
+        }
+        $sql .= ' AND ((' . $standalone . ')' . ($parentPlaceId > 0 ? ' OR r.parent_place_id = ?' : '') . ')';
         if ($parentPlaceId > 0) $params[] = $parentPlaceId;
+    } elseif (llama_resource_access_ready($db)) {
+        $sql .= ' AND COALESCE(r.access_policy,"unknown") IN ("unknown","public")';
     }
     $stmt = $db->prepare($sql);
     $stmt->execute($params);

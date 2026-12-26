@@ -1024,6 +1024,7 @@
 
                     <strong>${escapeHtml(resource.name || 'Resource')}</strong>
                     ${resource.source_provider === 'OpenStreetMap' ? '<span class="map-popup-location">Imported from OpenStreetMap · ' + (resource.verified_at ? 'Verification recorded' : 'Unverified') + '</span>' : ''}
+                    ${resource.access_policy === 'registered_guests' ? '<span class="map-popup-location">Registered guests only</span>' : ''}
 
                     ${
                         location
@@ -1177,6 +1178,7 @@
                         ${escapeHtml(resource.name || 'Resource')}
                     </strong>
                     ${resource.source_provider === 'OpenStreetMap' ? '<span class="map-result-card-location">Imported · ' + (resource.verified_at ? 'Verification recorded' : 'Unverified') + '</span>' : ''}
+                    ${resource.access_policy === 'registered_guests' ? '<span class="map-result-card-location">Registered guests only</span>' : ''}
 
                     ${
                         location
