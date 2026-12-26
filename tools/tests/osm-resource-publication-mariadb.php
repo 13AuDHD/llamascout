@@ -321,13 +321,19 @@ $waterCases=[
     [9879012,'shower',['amenity'=>'shower','access'=>'yes','fee'=>'yes'],true],
     [9879013,'water_fill',['man_made'=>'water_tap','llama:context:kind'=>'campus'],false],
     [9879014,'water_fill',['man_made'=>'water_tap','access'=>'private'],false],
+    [9879020,'toilet',['amenity'=>'toilets','access'=>'customers','operator'=>'Sonic'],false],
+    [9879021,'toilet',['amenity'=>'toilets','toilets:access'=>'customers','llama:context:kind'=>'park'],false],
+    [9879022,'toilet',['amenity'=>'toilets','access'=>'customers;private'],false],
+    [9879023,'toilet',['amenity'=>'toilets','access'=>'customers','llama:context:kind'=>'airport'],false],
+    [9879024,'toilet',['amenity'=>'toilets','access'=>'customers','access:conditional'=>'no @ (22:00-06:00)'],false],
+    [9879025,'toilet',['amenity'=>'toilets','access'=>'customers','fee'=>'yes'],false],
 ];
 foreach ($waterCases as $i=>[$id,$service,$tags,$eligible]) {
     $add->execute(['hawaii','node',$id,$service,'Import fixture '.$id,38.02+$i*0.0001,-107.67,$date]);
     $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode($tags),$id]);
     $assert((llama_osm_publication_context_review(['services'=>[$service],'address_tags'=>$tags])===null)===$eligible,'Traveller eligibility: '.$id);
 }
-$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>5,'review'=>9],'Water equipment and restricted venues held; real services published');
+$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>5,'review'=>15],'Water equipment and restricted venues held; real services published');
 foreach ($waterCases as [$id,$service,$tags,$eligible]) {
     $q=$db->prepare('SELECT disposition FROM osm_resource_publications WHERE osm_id=?');
     $q->execute([$id]);
@@ -345,6 +351,15 @@ foreach ($waterCases as [$id,$service,$tags,$eligible]) {
             $q->execute([$decision['resource_id']]);
             $assert($q->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'Unconfirmed tap is a water fill, not potable water');
         }
+    } elseif (in_array($id,[9879020,9879021],true)) {
+        $decision=llama_osm_publication_review_decide($db,'node/'.$id,'publish',42);
+        $assert($decision['disposition']==='published','Reviewed customer-access toilet can be added');
+        $q=$db->prepare('SELECT status,verified_at,access_policy FROM resources WHERE id=?');
+        $q->execute([$decision['resource_id']]); $toilet=$q->fetch();
+        $assert($toilet['status']==='unknown' && $toilet['verified_at']===null && $toilet['access_policy']==='unknown','Manual approval does not invent access verification');
+        $q=$db->prepare('SELECT source_snapshot FROM osm_resource_publications WHERE osm_id=?');
+        $q->execute([$id]); $source=json_decode($q->fetchColumn(),true);
+        $assert(in_array('customers',$source['source_tags'],true),'Original customer access tag retained');
     } elseif (!$eligible) {
         try { llama_osm_publication_review_decide($db,'node/'.$id,'publish',42); throw new LogicException('Unsafe override allowed: '.$id); }
         catch (RuntimeException $e) { $assert(!($e instanceof LogicException),'Unsafe override rejected: '.$id); }
