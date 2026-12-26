@@ -188,8 +188,9 @@ if ($publicationReady && $view==='cleanup') {
 $e = static fn($value)=>moderation_e((string)$value);
 require __DIR__ . '/_header.php';
 ?>
-<?php if ($notice !== ''): ?><p class="admin-panel" role="status"><?= $e($notice) ?></p><?php endif; ?>
-<?php if ($error !== ''): ?><p class="admin-panel" role="alert"><?= $e($error) ?></p><?php endif; ?>
+<?php $heldAction=in_array($_POST['action']??'',['decide_review','archive_property_review'],true); ?>
+<?php if (!$heldAction && $notice !== ''): ?><p class="admin-panel" role="status"><?= $e($notice) ?></p><?php endif; ?>
+<?php if (!$heldAction && $error !== ''): ?><p class="admin-panel" role="alert"><?= $e($error) ?></p><?php endif; ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>OpenStreetMap reference data</p><h2>Resources</h2></div></header>
     <form method="get" action="/resource-map-data.php" data-resource-state-form>
@@ -420,6 +421,8 @@ require __DIR__ . '/_header.php';
         </div>
         <section id="held-review">
             <h3>Held for review (<?= number_format($reviewTotal) ?>)</h3>
+            <?php if ($heldAction && $notice !== ''): ?><p role="status"><?= $e($notice) ?></p><?php endif; ?>
+            <?php if ($heldAction && $error !== ''): ?><p role="alert"><?= $e($error) ?></p><?php endif; ?>
             <p>Add distinct Resources even when another matching service is nearby, or archive an unwanted source so future imports skip it. Neither action changes an existing Resource. Exact source duplicates remain protected.</p>
             <?php if (!$reviewReady): ?><p>Run <code>20261213_osm_review_archive.sql</code> to enable review actions.</p><?php endif; ?>
             <?php if ($propertyGroups): ?>
