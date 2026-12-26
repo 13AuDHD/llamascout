@@ -160,6 +160,20 @@ foreach ([$protectedVerified,$protectedPhoto,$protectedService,$protectedNotes,$
 $assert(llama_osm_published_property_preview($db,$region,$property)['eligible']===[],'Archived Resource not offered again');
 $reason->execute([$untouched]);
 $assert(str_contains((string)$reason->fetchColumn(),$property),'Property archive provenance retained');
+// Automatic protections do not prevent an explicit individual admin archive.
+try {
+    llama_osm_published_property_archive_one($db,$region,$property,$stale,42);
+    throw new LogicException('An unrelated Resource was accepted');
+} catch (InvalidArgumentException $e) {
+    $assert($active($stale)===1,'Resource outside the current preview is untouched');
+}
+$afterManual=llama_osm_published_property_archive_one($db,$region,$property,$protectedNotes,42);
+$assert($active($protectedNotes)===0 && !in_array($protectedNotes,array_column($afterManual['rows'],'id'),true),'Protected Resource manually archived and removed from preview');
+$assert($active($protectedPhoto)===1 && $active($protectedVerified)===1,'Individual archive does not change other fixtures');
+$q=$db->prepare('SELECT notes FROM resources WHERE id=?'); $q->execute([$protectedNotes]);
+$assert($q->fetchColumn()==='Keep my notes','Manual archive retains details');
+admin_resource_restore($db,42,$protectedNotes);
+$assert($active($protectedNotes)===1,'Individual archive is reversible through existing restore');
 echo "PASS: published property preview, stale-token rejection and protected group archiving.\n";
 
 require_once $root.'/app/osm-property-lookup.php';
