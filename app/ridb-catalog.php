@@ -31,6 +31,74 @@ function llama_ridb_catalog_state_code(string $value): string
     return '';
 }
 
+/** Cache only a known location. A catalog-only repair must never replace
+ * an existing state, a source record, or a manually corrected city. */
+function llama_ridb_catalog_fill_location(PDO $ridbDb,string $id,string $state,string $city=''): int
+{
+    $state=llama_ridb_catalog_state_code($state);
+    $id=trim($id); $city=trim($city);
+    if ($state===''||$id==='') return 0;
+    $stmt=$ridbDb->prepare("UPDATE ridb_facilities
+        SET state_code=?,city=CASE WHEN TRIM(COALESCE(city,''))='' THEN NULLIF(?, '') ELSE city END
+        WHERE ridb_facility_id=? AND TRIM(COALESCE(state_code,''))=''");
+    $stmt->execute([$state,$city,$id]);
+    return $stmt->rowCount();
+}
+
+/** The facility-specific API may return addresses missing from the global
+ * facility feed. All valid state observations must agree. */
+function llama_ridb_catalog_address_location(array $addresses): array
+{
+    $locations=[];
+    foreach ($addresses as $address) {
+        if (!is_array($address)) continue;
+        $code=llama_ridb_catalog_state_code(llama_ridb_catalog_address_value($address,
+            ['AddressStateCode','State','stateCode','state_code']));
+        if ($code==='') continue;
+        $city=llama_ridb_catalog_address_value($address,['City','city']);
+        $locations[$code]??=[];
+        if ($city!=='') $locations[$code][$city]=true;
+    }
+    if (count($locations)!==1) return ['state'=>'','city'=>''];
+    $state=(string)array_key_first($locations);
+    $cities=$locations[$state];
+    return ['state'=>$state,'city'=>count($cities)===1?(string)array_key_first($cities):''];
+}
+
+function llama_ridb_catalog_fill_address_location(PDO $ridbDb,string $id,array $addresses): int
+{
+    $location=llama_ridb_catalog_address_location($addresses);
+    return llama_ridb_catalog_fill_location($ridbDb,$id,$location['state'],$location['city']);
+}
+
+/** Reuse the exact source link, not a name/coordinate guess. If more than
+ * one linked Place supplies conflicting states the facility remains unassigned. */
+function llama_ridb_catalog_fill_linked_locations(PDO $ridbDb,array $rows): int
+{
+    $groups=[];
+    foreach ($rows as $row) {
+        $id=trim((string)($row['source_external_id']??''));
+        if ($id==='') continue;
+        $groups[$id][]=['AddressStateCode'=>(string)($row['place_state']??''),'City'=>(string)($row['place_city']??'')];
+    }
+    $count=0;
+    foreach ($groups as $id=>$addresses) $count+=llama_ridb_catalog_fill_address_location($ridbDb,(string)$id,$addresses);
+    return $count;
+}
+
+function llama_ridb_catalog_repair_linked_state_index(PDO $ridbDb,PDO $mainDb): int
+{
+    $rows=$mainDb->query('SELECT pes.source_external_id,p.state AS place_state,p.city AS place_city
+        FROM place_external_sources pes JOIN places p ON p.id=pes.place_id
+        WHERE pes.source_provider="ridb" AND pes.source_type="facility"')->fetchAll(PDO::FETCH_ASSOC)?:[];
+    return llama_ridb_catalog_fill_linked_locations($ridbDb,$rows);
+}
+
+function llama_ridb_catalog_state_filter(string $value): string
+{
+    return $value==='missing'?'missing':llama_ridb_catalog_state_code($value);
+}
+
 /** The global facility-address feed is independent of the normalized
  * facility catalog. Recover missing state codes without API requests.
  * Conflicting valid states remain unresolved; never overwrite a saved state.
@@ -551,7 +619,7 @@ function llama_ridb_catalog_filter(
                 )
             ),
 
-        'state' => llama_ridb_catalog_state_code((string)($input['state']??'')),
+        'state' => llama_ridb_catalog_state_filter((string)($input['state']??'')),
 
         'type' =>
             trim(
@@ -633,10 +701,14 @@ function llama_ridb_catalog_facilities(
             )
         ) !== ''
     ) {
-        $code=llama_ridb_catalog_state_code((string)$filters['state']);
-        $where[]='UPPER(TRIM(f.state_code)) IN (?, ?)';
-        $params[]=$code;
-        $params[]=strtoupper(llama_ridb_catalog_state_options()[$code]??$code);
+        if ($filters['state']==='missing') {
+            $where[]="TRIM(COALESCE(f.state_code,''))=''";
+        } else {
+            $code=llama_ridb_catalog_state_code((string)$filters['state']);
+            $where[]='UPPER(TRIM(f.state_code)) IN (?, ?)';
+            $params[]=$code;
+            $params[]=strtoupper(llama_ridb_catalog_state_options()[$code]??$code);
+        }
     }
 
     if (
