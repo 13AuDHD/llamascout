@@ -375,6 +375,17 @@
     color: #fff;
 }
 
+/* Match the stretched Place card height so metadata stays anchored to the
+   bottom even when another card in the row has additional status badges. */
+.map-place-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.map-place-card > .map-result-card-content {
+    flex: 1 0 auto;
+}
+
 .map-result-card-topline {
     min-width: 0;
     display: flex;
