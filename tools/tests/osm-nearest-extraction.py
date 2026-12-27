@@ -114,6 +114,50 @@ with tempfile.TemporaryDirectory() as temp:
     assert set(map(tuple,ring)) == {(-107.13,37.26),(-107.13,37.27),(-107.12,37.27),(-107.12,37.26)}
 print("PASS: exact campground source geometry, name, identity and attribution.")
 
+# Exercise the exact invalid-area exception from pyosmium without depending
+# on how different libosmium releases assemble deliberately broken rings.
+import osmium
+import runpy
+from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
+real_factory = osmium.geom.GeoJSONFactory
+
+class InvalidAreaFactory:
+    def __init__(self):
+        self.delegate = real_factory()
+    def create_multipolygon(self, area):
+        if area.orig_id() == 20:
+            raise RuntimeError("invalid area (area_id=40)")
+        return self.delegate.create_multipolygon(area)
+
+with tempfile.TemporaryDirectory() as temp:
+    source, output = Path(temp)/"bad-area.osm", Path(temp)/"boundaries.ndjson"
+    second_way = camp_fixture.split('  <way id="20"')[1].split('</osm>')[0]
+    source.write_text(camp_fixture.replace('</osm>', '  <way id="21"' + second_way + '</osm>'))
+    args = [str(camp_tool), str(source), str(output), "--region", "colorado",
+            "--snapshot", datetime.date.today().isoformat()]
+    log = StringIO()
+    with patch.object(osmium.geom, "GeoJSONFactory", InvalidAreaFactory), patch.object(sys, "argv", args), redirect_stdout(log):
+        runpy.run_path(str(camp_tool), run_name="__main__")
+    result = output.read_text()
+    records = [json.loads(line) for line in result.splitlines()]
+    assert records[-1] == {"end": True, "count": 1}
+    assert records[1]["id"] == 21 and records[1]["catalog_geometry"] == polygon
+    assert "skipped 1 malformed areas" in log.getvalue() and "way/20" in log.getvalue()
+    # A wholly malformed refresh cannot replace an existing completed export.
+    source.write_text(camp_fixture)
+    with patch.object(osmium.geom, "GeoJSONFactory", InvalidAreaFactory), patch.object(sys, "argv", args):
+        try:
+            runpy.run_path(str(camp_tool), run_name="__main__")
+            raise AssertionError("All-malformed extraction unexpectedly succeeded")
+        except RuntimeError as error:
+            assert "All campground outlines were malformed" in str(error)
+    assert output.read_text() == result
+    assert not output.with_name(output.name + ".partial").exists()
+print("PASS: malformed campground outlines skip individually without fabricating geometry or replacing a good export.")
+
+
 # Actual source geometry, not a circular distance buffer. Nodes appear before
 # the property way, and a point on its boundary is not treated as inside.
 property_fixture = fixture.replace('  <way id="20"', '''  <node id="8" version="1" lat="37.265" lon="-107.125"><tag k="amenity" v="toilets"/></node>
