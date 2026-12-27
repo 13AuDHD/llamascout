@@ -747,5 +747,6 @@ foreach ([['Single','8'],['Double','16']] as [$size,$people]) {
 }
 check(!llama_ridb_vehicle_capacity_suspicious(75,25,'Group','GROUP STANDARD NONELECTRIC'),'Keep confirmed group parking');
 check(!llama_ridb_vehicle_capacity_suspicious(2,3,'Single','STANDARD NONELECTRIC'),'Modest equipment counts are not held');
+check(!llama_ridb_vehicle_capacity_suspicious(6,12,null,'STANDARD ELECTRIC'),'Exact larger counts are not capped.');
 check(!llama_ridb_site_vehicle_capacity_suspicious(['source_provider'=>'Llama Scout','raw_site_type'=>'STANDARD NONELECTRIC','max_people'=>8,'max_vehicles'=>25]),'Never suppress a human-verified capacity based on the source heuristic');
 echo "PASS: Florida capacity rating and implausible RIDB vehicle counts.\n";

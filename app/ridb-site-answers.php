@@ -34,7 +34,7 @@ function llama_ridb_site_attribute_rows(array $raw,array $rows): array
 function llama_ridb_vehicle_capacity_suspicious(mixed $people,mixed $vehicles,mixed $size=null,string $rawType=''): bool
 {
     if (!is_numeric($people)||!is_numeric($vehicles)||(float)$people<=0
-        ||(float)$vehicles<10||(float)$vehicles<=(float)$people) return false;
+        ||(float)$vehicles<25||(float)$vehicles<=(float)$people) return false;
     $size=strtolower(trim((string)$size));
     if ($size==='group'||preg_match('/\bGROUP\b/i',$rawType)) return false;
     return in_array($size,['single','double','triple'],true)
