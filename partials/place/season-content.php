@@ -6,12 +6,13 @@
         data-complete-access="<?= $hasCompleteAccess ? '1' : '0' ?>"
     ></div>
 
-    <?php require __DIR__ . '/partials/place/operating-calendar.php'; ?>
+    <?php require __DIR__ . '/operating-calendar.php'; ?>
 
     <?php
     require
         __DIR__
-        . '/partials/place/member-content.php';
+        . '/member-content.php';
     ?>
 
 </div>
+
