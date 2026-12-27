@@ -176,3 +176,12 @@ console.log('PASS: state grouping, regional cells, local viewport pins, density 
     }
     console.log('PASS: persistent source attribution and basemap provider credits.');
 }
+
+// Place result cards share the grid row height; the inner content must
+// stretch too so a second status badge cannot raise the shorter card's details.
+{
+    const css=require('node:fs').readFileSync(require('node:path').join(__dirname,'../../css/map.css'),'utf8');
+    assert.match(css,/\.map-place-card\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/);
+    assert.match(css,/\.map-place-card\s*>\s*\.map-result-card-content\s*\{[^}]*flex:\s*1 0 auto;/);
+    assert.match(css,/\.map-result-card-content\s*\{[^}]*justify-content:\s*space-between;/);
+}
