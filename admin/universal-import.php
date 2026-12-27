@@ -182,10 +182,10 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             }
             $body=file_get_contents($file['tmp_name'],false,null,0,LLAMA_IMPORT_SOURCE_BYTES+1);
             if ($body===false) throw new InvalidArgumentException('Could not read the uploaded file.');
-            $preview=llama_import_source_inspect($body,basename((string)$file['name']));
+            $preview=llama_import_source_inspect($body,basename((string)$file['name']),'',($_POST['pdf_map']??'')==='1');
         } elseif ($url!=='') {
             $source=llama_import_source_fetch($url);
-            $preview=llama_import_source_inspect($source['body'],$source['label'],$source['mime']);
+            $preview=llama_import_source_inspect($source['body'],$source['label'],$source['mime'],($_POST['pdf_map']??'')==='1');
         } else {
             $preview=llama_import_source_inspect($pasted,'Pasted text');
         }
@@ -193,7 +193,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if (isset($preview['image_info'])) {
             if (($_POST['ai_extract']??'')==='1') {
                 try {
-                    $visual=llama_import_visual_ai($database,$body??$source['body'],$mapParent);
+                    $visual=llama_import_visual_ai($database,$preview['visual_body']??$body??$source['body'],$mapParent?:$focusName);
                     $preview['rows']=$visual['rows'];
                     $preview['warnings']=array_merge($preview['warnings'],$visual['warnings']);
                     $preview['visual_summary']=$visual['visual_summary'];
@@ -228,6 +228,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         } elseif (($_POST['ai_extract']??'')==='1') {
             $preview['warnings'][]='No extracted text to send to AI. No AI request made.';
         }
+        unset($preview['visual_body']); // Never retain rasterized PDF bytes in the workspace/session.
         if ($advanced) $review=llama_import_review_preview($database,$preview);
         $saved=llama_import_workspace_add($workspace,$preview);
         $workspace=$saved['workspace'];$sourceId=$saved['id'];
@@ -286,6 +287,7 @@ require __DIR__.'/_header.php';
         <label>Or upload a file <input name="source_file" type="file" accept=".pdf,.csv,.json,.geojson,.kml,.html,.htm,.txt,.png,.jpg,.jpeg,.webp"></label>
         <label>Or paste source text <textarea name="source_text" rows="5" maxlength="<?= LLAMA_IMPORT_TEXT_LIMIT ?>"><?= moderation_e(mb_strcut($pasted,0,LLAMA_IMPORT_TEXT_LIMIT,'UTF-8')) ?></textarea></label>
         <label>Campground name (recommended) <input name="map_parent" maxlength="200" value="<?= moderation_e($mapParent?:$focusName) ?>" placeholder="Which Place are you importing?"></label>
+        <label><input type="checkbox" name="pdf_map" value="1"> This PDF is a campground map (read its first page visually)</label>
         <label><input type="checkbox" name="ai_extract" value="1" checked> Interpret this source into questionnaire answers using AI</label>
         <small>One request only; uses the existing Research Scout budget and reserves $0.27 before sending (not the estimated actual charge). Up to 30 KB of text or one map image per AI pass. Only send public or authorized source material.</small>
         <button class="admin-button" type="submit">Extract and review</button>

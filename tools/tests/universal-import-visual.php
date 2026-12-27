@@ -39,4 +39,31 @@ $assert($preview['kind']==='Visual map' && $preview['image_info']['mime']==='ima
 $payload=llama_import_visual_payload($png);
 $assert(!isset($payload['tools']) && $payload['store']===false && $payload['max_output_tokens']===8192,'Bounded visual request.');
 $assert(str_starts_with($payload['input'][0]['content'][1]['image_url'],'data:image/png;base64,'),'Correct image content type.');
+$explicit=llama_import_visual_rows(['groups'=>[
+    ['legend'=>'Water & electric 20A | Tent Site','site_ids'=>['201']],
+    ['legend'=>'Water, Electric 30A & Sewer | RV and Popup Site','site_ids'=>['305']],
+    ['legend'=>'Water, Electric 50A & Sewer | RV and Popup Site','site_ids'=>['321','501']],
+    ['legend'=>'Tent Sites | 12’ X 12’ Tent Platform','site_ids'=>['105']],
+    ['legend'=>'Water & Electric 30A','site_ids'=>['326']],
+],'features'=>[],'notes'=>[]],'Bass Harbor Campground');
+$byId=[];foreach($explicit['rows'] as $row) $byId[$row['name']]=$row['fields'];
+$assert($byId['201']['hookup_electric_service']==='20a' && $byId['201']['hookup_water']==='yes' && $byId['201']['tent_camping_suitable']==='yes','Bass Harbor 20A, water and tent evidence retained.');
+$assert($byId['305']['hookup_electric_service']==='30a' && $byId['305']['hookup_sewer']==='yes' && $byId['305']['rv_suitable']==='yes','Bass Harbor 30A full hookup retained.');
+$assert($byId['321']['hookup_electric_service']==='50a' && $byId['501']['hookup_electric_service']==='50a','Explicit 50A exception preserved.');
+$assert($byId['105']['tent_pad']==='yes' && $byId['105']['tent_pad_width_feet']==='12 ft' && $byId['105']['tent_pad_length_feet']==='12 ft','Explicit tent platform dimensions retained.');
+$assert(!isset($byId['326']['hookup_sewer']),'Unstated sewer not guessed.');
+$assert(!isset(llama_import_visual_map_fields('Water Faucet | Restroom')['hookup_water']),'Shared resource not a hookup.');
+if (is_executable('/usr/bin/pdftoppm') && function_exists('proc_open')) {
+    $pdf="%PDF-1.4\n";$offsets=[0];
+    $stream="0 0 1 rg 20 20 60 60 re f\n";
+    $objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>',
+        "<< /Length ".strlen($stream)." >>\nstream\n".$stream."endstream"];
+    foreach ($objects as $i=>$obj) {$offsets[]=strlen($pdf);$pdf.=($i+1)." 0 obj\n".$obj."\nendobj\n";}
+    $xref=strlen($pdf);$pdf.="xref\n0 5\n0000000000 65535 f \n";
+    foreach (array_slice($offsets,1) as $offset) $pdf.=sprintf("%010d 00000 n \n",$offset);
+    $pdf.="trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n";
+    $render=llama_import_source_inspect($pdf,'Campground-Map.pdf','application/pdf');
+    $assert($render['kind']==='PDF map' && $render['image_info']['mime']==='image/png' && str_starts_with($render['visual_body'],"\x89PNG"),'PDF map routed through bounded raster renderer.');
+}
 echo "PASS: 102-Site inventory, electrical legends, parent, duplicates, no invented GPS, image intake and request bounds.\n";
