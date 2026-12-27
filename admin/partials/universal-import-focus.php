@@ -118,8 +118,8 @@ foreach ($focusPlan['place_answers']['rows']??[] as $key=>$answer) {
             </details><?php endif; ?>
             <?php if ($focusPlan['matched_sites']): ?><p class="focus-sub"><?= count($focusPlan['matched_sites']) ?> existing Sites matched; no duplicates will be created.</p><?php endif; ?>
             <?php foreach (['new_groups'=>'focus_new_groups','existing_bulk'=>'focus_existing_groups'] as $bucket=>$inputName):
-                $groups=$bucket==='new_groups'?$focusPlan['new_groups']:($focusPlan['existing_bulk']['groups']??[]);
-                foreach ($groups as $id=>$group): ?>
+                $siteAnswerGroups=$bucket==='new_groups'?$focusPlan['new_groups']:($focusPlan['existing_bulk']['groups']??[]);
+                foreach ($siteAnswerGroups as $id=>$group): ?>
                 <details class="focus-card"><summary><?= moderation_e($group['label']) ?>: <?= moderation_e(implode(' / ',array_map(static fn($v)=>$display($v,llama_report_question($group['key'])),$group['values']))) ?> · <?= (int)$group['ready'] ?> ready / <?= count($group['sites']) ?> Sites</summary>
                     <?php if ($group['ready']): ?><label><input type="checkbox" name="<?= $inputName ?>[]" value="<?= moderation_e($id) ?>" checked> Save all ready answers in this group</label><?php endif; ?>
                     <?php foreach ($group['sites'] as $site): ?><details class="focus-evidence"><summary>Site <?= moderation_e($site['code']) ?> · <?= moderation_e(str_replace('_',' ',$site['status'])) ?></summary>
