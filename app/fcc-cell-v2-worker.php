@@ -8,10 +8,9 @@ require_once __DIR__ . '/fcc-cell-v2.php';
    LLAMA SCOUT
    CELL COVERAGE V2 BACKGROUND FACTORY
 
-   Manual start, server-driven execution. No cron required.
-   Each worker is launched by the authenticated Admin page,
-   detaches from the browser request, and works from durable DB
-   queues until the run finishes.
+   Server-driven execution from durable DB queues. The CLI
+   pipeline prioritizes draining saved files and stops before
+   disk exhaustion; the admin page only observes progress.
    ========================================================= */
 
 const LLAMA_FCC_V2_DOWNLOAD_TIMEOUT = 1800;
@@ -21,6 +20,35 @@ const LLAMA_FCC_V2_PROGRESS_SECONDS = 2.0;
 const LLAMA_FCC_V2_MAX_DOWNLOAD_ATTEMPTS = 5;
 const LLAMA_FCC_V2_STALE_WORKER_SECONDS = 120;
 const LLAMA_FCC_V2_IMPORT_BATCH = 10000;
+const LLAMA_FCC_V2_STORAGE_RESERVE = 8 * 1024 * 1024 * 1024;
+const LLAMA_FCC_V2_IMPORT_HEADROOM = 512 * 1024 * 1024;
+
+final class LlamaFccV2StoragePaused extends RuntimeException {}
+
+function llama_fcc_v2_storage_allowed(float|false $available, int $additional = 0): bool
+{
+    return $available !== false && $additional >= 0
+        && $available >= LLAMA_FCC_V2_STORAGE_RESERVE
+        && $additional <= $available - LLAMA_FCC_V2_STORAGE_RESERVE;
+}
+
+function llama_fcc_v2_require_space(string $path, int $additional, string $stage): void
+{
+    clearstatcache();
+    $available = @disk_free_space($path);
+    if (!llama_fcc_v2_storage_allowed($available, $additional)) {
+        throw new LlamaFccV2StoragePaused(
+            'Paused for disk space before ' . $stage . ': '
+            . ($available === false ? 'available space could not be verified' : llama_fcc_v2_format_bytes((int)$available) . ' free')
+            . '; keeping 8 GiB reserved for the website and database.'
+        );
+    }
+}
+
+function llama_fcc_v2_pipeline_roles(): array
+{
+    return ['cleanup', 'import', 'unpack', 'process', 'download'];
+}
 
 function llama_fcc_v2_worker_roles(): array
 {
@@ -830,6 +858,7 @@ function llama_fcc_v2_download_job(
     );
 
     while ($attempt <= LLAMA_FCC_V2_MAX_DOWNLOAD_ATTEMPTS) {
+        llama_fcc_v2_require_space($paths['run_directory'], 1, 'FCC download');
         @unlink($paths['download']);
 
         $stream = fopen($paths['download'], 'wb');
@@ -845,6 +874,7 @@ function llama_fcc_v2_download_job(
         );
 
         $retryAfter = null;
+        $storagePause = null;
         $lastProgress = microtime(true);
 
         $progressStmt = cell_db()->prepare(
@@ -866,7 +896,17 @@ function llama_fcc_v2_download_job(
                     'username: ' . $config['username'],
                     'hash_value: ' . $config['hash_value'],
                 ],
-                CURLOPT_FILE => $stream,
+                CURLOPT_WRITEFUNCTION => static function (CurlHandle $handle, string $bytes) use ($stream, $paths, &$storagePause): int {
+                    try {
+                        // Enforce the actual received byte count, not just Content-Length.
+                        llama_fcc_v2_require_space($paths['run_directory'], strlen($bytes), 'FCC download write');
+                    } catch (LlamaFccV2StoragePaused $pause) {
+                        $storagePause = $pause;
+                        return 0;
+                    }
+                    $written = fwrite($stream, $bytes);
+                    return $written === false ? 0 : $written;
+                },
                 CURLOPT_TIMEOUT => LLAMA_FCC_V2_DOWNLOAD_TIMEOUT,
                 CURLOPT_LOW_SPEED_LIMIT => LLAMA_FCC_V2_LOW_SPEED_LIMIT,
                 CURLOPT_LOW_SPEED_TIME => LLAMA_FCC_V2_LOW_SPEED_TIME,
@@ -972,6 +1012,12 @@ function llama_fcc_v2_download_job(
         fflush($stream);
         fclose($stream);
         clearstatcache(true, $paths['download']);
+
+        if ($storagePause !== null) {
+            // Only remove this interrupted, unverified download. Saved verified files remain.
+            @unlink($paths['download']);
+            throw $storagePause;
+        }
 
         $downloaded = is_file($paths['download'])
             ? (int) filesize($paths['download'])
@@ -1197,6 +1243,24 @@ function llama_fcc_v2_unpack_job(array $job): void
             );
         }
 
+        try {
+            $expanded = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entry = $zip->statIndex($i);
+                $size = $entry['size'] ?? null;
+                if (!is_int($size) || $size < 0 || $size > PHP_INT_MAX - $expanded) {
+                    throw new RuntimeException('Cannot verify the FCC archive expanded size.');
+                }
+                $expanded += $size;
+            }
+            // The compressed archive remains on disk during extraction.
+            llama_fcc_v2_require_space($paths['run_directory'], $expanded, 'FCC ZIP extraction');
+        } catch (Throwable $exception) {
+            $zip->close();
+            llama_fcc_v2_remove_tree($paths['extract']);
+            throw $exception;
+        }
+
         if (!$zip->extractTo($paths['extract'])) {
             $zip->close();
             llama_fcc_v2_remove_tree($paths['extract']);
@@ -1328,6 +1392,8 @@ function llama_fcc_v2_import_job(
                     : '...')
         );
 
+        // Preserve headroom for MariaDB and keep the committed offset on pause.
+        llama_fcc_v2_require_space(llama_fcc_sync_directory(), LLAMA_FCC_V2_IMPORT_HEADROOM, 'FCC database batch');
         $result = llama_cell_import_batch(
             cell_db(),
             basename($filename),
@@ -1611,6 +1677,10 @@ function llama_fcc_v2_run_worker(
                     $role,
                     $workerSlot
                 );
+            } catch (LlamaFccV2StoragePaused $pause) {
+                llama_fcc_v2_release_job($job, llama_fcc_v2_role_waiting_stage($role), llama_fcc_v2_role_display_state($role), $pause->getMessage());
+                llama_fcc_v2_worker_touch($runId, $role, $workerSlot, 'waiting', null, $pause->getMessage());
+                return;
             } catch (Throwable $jobError) {
                 llama_log_caught_exception(
                     $jobError,

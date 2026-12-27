@@ -1,0 +1,18 @@
+name: FCC durable pipeline
+on:
+  pull_request:
+    paths:
+      - 'app/fcc-cell-v2-worker.php'
+      - 'app/fcc-cell-v2-pipeline.php'
+      - 'tools/tests/fcc-v2-storage-guard.php'
+      - '.github/workflows/fcc-durable-pipeline.yml'
+jobs:
+  storage-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate FCC worker and CLI parser
+        run: |
+          php -l app/fcc-cell-v2-worker.php
+          php -l app/fcc-cell-v2-pipeline.php
+          php tools/tests/fcc-v2-storage-guard.php
