@@ -341,7 +341,8 @@ if (
              */
             } elseif ($action === 'repair_state_index') {
                 $repaired = llama_ridb_catalog_repair_state_index($ridbDb);
-                $notice = number_format($repaired).' facilities assigned a state from cached RIDB addresses. No downloads required.';
+                $repaired += llama_ridb_catalog_repair_linked_state_index($ridbDb,db());
+                $notice = number_format($repaired).' facilities assigned a state from cached RIDB addresses or exactly linked Places. No downloads required.';
             } elseif (
                 $action
                 === 'reconcile_status'
@@ -699,6 +700,7 @@ require __DIR__ . '/_header.php';
             All states
         </option>
 
+        <option value="missing" <?= ($filters['state']??'')==='missing'?'selected':'' ?>>Missing state</option>
         <?php foreach ($states as $state=>$stateName): ?>
             <option
                 value="<?= moderation_e(
@@ -855,7 +857,7 @@ require __DIR__ . '/_header.php';
 <?php if (!$indexedStates): ?><p role="status">No states are indexed yet. Build the state index from the existing cached facility addresses before filtering.</p><?php endif; ?>
 <form method="post" action="<?= moderation_e(llama_ridb_status_catalog_url($filters)) ?>" class="admin-user-form-actions">
     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-    <button class="admin-button is-secondary" type="submit" name="action" value="repair_state_index">Repair state index from cached addresses</button>
+    <button class="admin-button is-secondary" type="submit" name="action" value="repair_state_index">Repair missing states from cached addresses and linked Places</button>
 </form>
 <nav aria-label="Browse facilities alphabetically" class="admin-user-form-actions" style="flex-wrap:wrap;gap:4px">
     <?php foreach (['',...range('A','Z'),'#'] as $letter): ?>

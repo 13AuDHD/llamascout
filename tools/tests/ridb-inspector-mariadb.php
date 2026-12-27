@@ -63,3 +63,31 @@ $detail=llama_ridb_inspector_load_campsite($db,'100','18');
 inspect_check($detail['raw_record']['CampsiteType']==='MANAGEMENT' && count($detail['embedded_media'])===1,
     'Normalized raw record remains available if the optional mirror record is absent');
 echo "RIDB Inspector indexed lookup and timeout regression passed\n";
+
+// State index must recover from a facility-specific address or a linked
+// normalized Place, not silently hide a facility such as Seawall in Maine.
+$db->exec("ALTER TABLE ridb_facilities ADD COLUMN state_code VARCHAR(120) NULL, ADD COLUMN city VARCHAR(120) NULL");
+$db->exec("INSERT INTO ridb_facilities (ridb_facility_id,facility_name,facility_type_description,state_code,city) VALUES
+ ('234674','Seawall','Campground',NULL,NULL),
+ ('200','Linked','Campground',NULL,'Existing City'),
+ ('201','Conflict','Campground',NULL,NULL),
+ ('202','Known','Campground','CO','Existing'),
+ ('203','Conflicting address','Campground',NULL,NULL)");
+inspect_check(llama_ridb_catalog_fill_address_location($db,'234674',[['AddressStateCode'=>'ME','City'=>'Southwest Harbor']])===1,
+    'Direct facility addresses populate the normalized RIDB catalogue.');
+$row=$db->query("SELECT state_code,city FROM ridb_facilities WHERE ridb_facility_id='234674'")->fetch(PDO::FETCH_ASSOC);
+inspect_check($row['state_code']==='ME' && $row['city']==='Southwest Harbor','Seawall can be found by Maine.');
+inspect_check(llama_ridb_catalog_fill_address_location($db,'203',[
+    ['AddressStateCode'=>'CO'],['AddressStateCode'=>'NM']])===0,'Conflicting authoritative addresses are not guessed.');
+inspect_check(llama_ridb_catalog_fill_linked_locations($db,[
+    ['source_external_id'=>'200','place_state'=>'Maine','place_city'=>'New City'],
+    ['source_external_id'=>'201','place_state'=>'Colorado','place_city'=>''],
+    ['source_external_id'=>'201','place_state'=>'New Mexico','place_city'=>''],
+    ['source_external_id'=>'202','place_state'=>'Maine','place_city'=>'New City'],
+])===1,'Only unambiguous missing linked states repaired.');
+$row=$db->query("SELECT state_code,city FROM ridb_facilities WHERE ridb_facility_id='200'")->fetch(PDO::FETCH_ASSOC);
+inspect_check($row['state_code']==='ME' && $row['city']==='Existing City','Preserve existing city and fill state from exact link.');
+inspect_check($db->query("SELECT state_code FROM ridb_facilities WHERE ridb_facility_id='201'")->fetchColumn()===null,'Conflicting linked states remain unresolved.');
+inspect_check($db->query("SELECT state_code FROM ridb_facilities WHERE ridb_facility_id='202'")->fetchColumn()==='CO','Known state never overwritten.');
+inspect_check(llama_ridb_catalog_filter(['state'=>'missing'])['state']==='missing','Missing-state filter survives normalization.');
+echo "PASS: Seawall direct address, linked Place location backfill, conflicts and preservation.\n";

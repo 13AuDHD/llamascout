@@ -26,6 +26,8 @@ function llama_ridb_status_reconcile(
                     pes.synced_at,
                     p.name,
                     p.slug,
+                    p.state AS place_state,
+                    p.city AS place_city,
                     p.status
                  FROM place_external_sources pes
                  INNER JOIN places p
@@ -38,6 +40,10 @@ function llama_ridb_status_reconcile(
                 PDO::FETCH_ASSOC
             )
             ?: [];
+
+    // Import location enrichment was saved in the linked Place, but the
+    // separate RIDB browse index previously never received it.
+    $stateRepaired=llama_ridb_catalog_fill_linked_locations($ridbDb,$rows);
 
     $upsert =
         $ridbDb->prepare(
@@ -235,6 +241,7 @@ function llama_ridb_status_reconcile(
             $updated,
         'missing_source' =>
             $missing,
+        'state_repaired' => $stateRepaired,
     ];
 }
 
@@ -425,7 +432,9 @@ function llama_ridb_status_catalog_facilities(
             )
         );
 
-    if ($state !== '') {
+    if ($state === 'missing') {
+        $where[] = "TRIM(COALESCE(f.state_code,''))=''";
+    } elseif ($state !== '') {
         $where[] = 'UPPER(TRIM(f.state_code)) IN (?, ?)';
         $params[] = $state;
         $params[] = strtoupper(llama_ridb_catalog_state_options()[$state] ?? $state);

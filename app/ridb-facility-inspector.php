@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ridb.php';
 require_once __DIR__ . '/ridb-mirror.php';
+require_once __DIR__ . '/ridb-catalog.php';
 
 /**
  * Local-first RIDB facility/campsite inspection helpers.
@@ -556,6 +557,11 @@ function llama_ridb_inspector_refresh_facility(
         $addresses,
         'FacilityAddressID'
     );
+    // The direct address feed can know the state even when the list feed
+    // did not include it. Make the facility searchable immediately.
+    llama_ridb_catalog_fill_address_location($ridbDb,$facilityId,array_merge(
+        llama_ridb_catalog_embedded_addresses($facility),$addresses
+    ));
 
     $mediaResponse =
         llama_ridb_facility_media(
