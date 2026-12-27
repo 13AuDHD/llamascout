@@ -271,7 +271,7 @@ if ($workspace['sources']) {
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'admin.universal_import.focus');
     }
 }
-$groups=$advanced?llama_import_workspace_groups($workspace):[];
+$workspaceIdentityGroups=$advanced?llama_import_workspace_groups($workspace):[];
 $siteRows=$advanced && $preview?llama_import_workspace_site_rows($preview):[];
 $sourceSaved=$preview && isset($workspace['sources'][$sourceId]);
 require __DIR__.'/_header.php';
@@ -325,10 +325,10 @@ require __DIR__.'/_header.php';
             <button class="admin-button is-secondary" name="action" value="clear_workspace">Clear saved sources</button>
         </form>
     <?php endif; ?>
-    <?php if ($groups): ?>
-        <h3>Possible shared identities across sources (<?= count($groups) ?>)</h3>
+    <?php if ($workspaceIdentityGroups): ?>
+        <h3>Possible shared identities across sources (<?= count($workspaceIdentityGroups) ?>)</h3>
         <p>Compare the evidence; identical names are not proof of identity. No records or answers are merged automatically.</p>
-        <?php foreach ($groups as $group): ?><details>
+        <?php foreach ($workspaceIdentityGroups as $group): ?><details>
             <summary><?= moderation_e($group['name']) ?><?= $group['parent']!==''?' · '.moderation_e($group['parent']):'' ?> · <?= count($group['facts']) ?> answers · <?= (int)$group['conflicts'] ?> conflicting</summary>
             <dl><?php foreach ($group['facts'] as $fact): ?>
                 <dt><?= moderation_e($fact['label']) ?><?= count($fact['values'])>1?' (Conflict)':'' ?></dt>

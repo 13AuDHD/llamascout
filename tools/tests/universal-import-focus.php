@@ -20,4 +20,22 @@ $sites=llama_import_focus_site_candidates($focus['sites']);
 $assert(array_keys($sites['sites'])===[1,2],'Exact individually identified Sites only.');
 $site=llama_import_focus_new_site_plan($sites['sites'][1],'rv-park-resort');
 $assert(isset($site['plan']['input']['hookup_electric_service'],$site['plan']['input']['site_hookups_available']) && !isset($site['plan']['input']['hookup_water']),'Verified utility and its prerequisite, no invented water.');
+// Render the focused partial before advanced source review. Its Site-answer
+// groups must not mutate the caller's independently collected identity groups.
+if (!function_exists('moderation_e')) {function moderation_e($v):string {return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}}
+if (!function_exists('start_llama_session')) {function start_llama_session():void {$_SESSION??=[];}}
+if (!function_exists('moderation_csrf_token')) {function moderation_csrf_token():string {return 'test';}}
+$workspace=$w;$focusName='Alpen Rose RV Park';$focusDestination=1;$focusResult=null;$focusError='';
+$focusNames=$names;$focusMatches=[['id'=>1,'name'=>$focusName,'status'=>'active','city'=>'Durango','state'=>'CO']];
+$focusType='rv-park-resort';$focusUrl='https://example.com/source-0.csv';
+$focusPlan=['sources'=>['other'=>0],'blockers'=>[],'place_answers'=>['rows'=>[],'input'=>[]],
+    'new_sites'=>[],'new_groups'=>[],'existing_bulk'=>['write_count'=>1,'groups'=>['electric'=>[
+        'label'=>'Electrical service','values'=>['30a'],'key'=>'hookup_electric_service','ready'=>1,
+        'sites'=>[['code'=>'1','status'=>'ready','evidence'=>[]]],
+    ]]],'creation'=>null,'existing'=>$focusMatches[0],'matches'=>$focusMatches,'version'=>'test',
+    'matched_sites'=>['1'=>1],'site_held'=>[]];
+$groups=llama_import_workspace_groups($workspace);$workspaceIdentityGroups=$groups;$expectedGroups=$groups;
+ob_start();require dirname(__DIR__,2).'/admin/partials/universal-import-focus.php';$markup=ob_get_clean();
+$assert($groups===$expectedGroups && $workspaceIdentityGroups===$expectedGroups,'Focused partial preserves advanced identity groups.');
+$assert(str_contains($markup,'Electrical service') && str_contains($markup,'existing Sites matched'),'Focused partial renders a real matched Site answer group.');
 echo "PASS: focused Place selection, source reconciliation, canonical questionnaire and individual Site plans.\n";
