@@ -19,6 +19,8 @@ def main():
     factory = osmium.geom.GeoJSONFactory()
     temp = args.output.with_name(args.output.name + ".partial")
     count = 0
+    skipped = 0
+    invalid_examples = []
     try:
         with temp.open("w", encoding="utf-8") as out:
             def emit(row):
@@ -28,19 +30,33 @@ def main():
                   "attribution":"© OpenStreetMap contributors","license_url":"https://www.openstreetmap.org/copyright"})
             class Extract(osmium.SimpleHandler):
                 def area(self, obj):
-                    nonlocal count
+                    nonlocal count, skipped
                     tags = dict(obj.tags)
                     if tags.get("tourism") not in {"camp_site", "caravan_site"}:
                         return
                     # Do not simplify, drop holes, or use representative points.
-                    geometry = json.loads(factory.create_multipolygon(obj))
-                    emit({"type":"way" if obj.from_way() else "relation","id":obj.orig_id(),
+                    kind = "way" if obj.from_way() else "relation"
+                    ident = obj.orig_id()
+                    try:
+                        geometry = json.loads(factory.create_multipolygon(obj))
+                    except (RuntimeError, ValueError):
+                        # A broken source area must not discard all the other
+                        # valid outlines in a state. Never invent a polygon.
+                        skipped += 1
+                        if len(invalid_examples) < 10:
+                            invalid_examples.append(f"{kind}/{ident}")
+                        return
+                    emit({"type":kind,"id":ident,
                           "tags":{key:tags[key] for key in ("tourism","name","official_name","alt_name","operator") if key in tags},
                           "catalog_geometry":geometry})
                     count += 1
             Extract().apply_file(str(args.pbf), locations=True, idx="flex_mem")
+            if skipped and not count:
+                raise RuntimeError("All campground outlines were malformed; previous snapshot retained")
             emit({"end":True,"count":count})
         temp.replace(args.output)
+        print(f"Extracted {count:,} campground outlines; skipped {skipped:,} malformed areas."
+              + (f" Examples: {', '.join(invalid_examples)}" if invalid_examples else ""))
     except Exception:
         temp.unlink(missing_ok=True)
         raise

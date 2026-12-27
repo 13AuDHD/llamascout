@@ -167,8 +167,9 @@ try {
             // Full jobs require both outputs; legacy local jobs may still finish without outlines.
             try {
                 osm_local_update($db,$job,'Extracting campground boundaries');
-                osm_local_command([osm_local_python(),dirname(__DIR__) . '/app/osm-campground-extract.py',$filtered,$boundarySnapshot,
+                $outlineSummary=osm_local_command([osm_local_python(),dirname(__DIR__) . '/app/osm-campground-extract.py',$filtered,$boundarySnapshot,
                     '--region',$region,'--snapshot',$date],$directory,3600,$heartbeat);
+                if ($outlineSummary!=='') fwrite(STDOUT,$region . ': ' . $outlineSummary . "\n");
             } catch (Throwable $e) {
                 if (($job['import_mode']??'')==='full') throw $e;
                 fwrite(STDERR,'Campground catalog extraction failed: '.$e->getMessage()."\n");
