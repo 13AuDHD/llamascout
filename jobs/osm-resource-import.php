@@ -111,6 +111,7 @@ try {
         $runnerLock=null;
         osm_local_status($root,'working','Processing saved data for '.llama_osm_resource_states()[$pendingProcessing['region']].'.');
         $processed=llama_osm_processing_run_full($db,$pendingProcessing);
+        $db->prepare("UPDATE osm_resource_import_jobs SET message=? WHERE region=? AND batch_id=? AND status='complete' AND message LIKE 'Processing stopped:%'")->execute([!empty($processed['done'])?'State processing complete.':'Processing checkpoint saved; next worker run resumes.',$pendingProcessing['region'],$pendingProcessing['batch_id']]);
         osm_local_status($root,'ready',!empty($processed['done'])?'State processing finished.':'State processing checkpoint saved; next worker run resumes.');
         exit(0);
     }
@@ -205,11 +206,12 @@ try {
         $phase='processing saved state data';
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$runnerLock]);
         $runnerLock=null;
+        osm_local_status($root,'working','Processing saved data for '.llama_osm_resource_states()[$region].'.');
         $processed=llama_osm_processing_run_full($db,$job);
         $boundaryResult= !empty($processed['done'])?'State processing complete.':'Processing checkpoint saved; next worker run resumes.';
         osm_local_status($root,'ready',$boundaryResult);
     } else {
-        osm_local_status($root,'ready','Finished ' . llama_osm_resource_states()[$region] . '.');
+        osm_local_status($root,'ready','Source saved for ' . llama_osm_resource_states()[$region] . '; publication has not run.');
     }
     fwrite(STDOUT,$region . ': imported ' . (int)$result['received_rows'] . " reference records.\n");
 } catch (Throwable $e) {
@@ -221,6 +223,12 @@ try {
             $db->prepare("UPDATE osm_resource_import_jobs SET message=? WHERE region=? AND batch_id=? AND status='error'")
                 ->execute(['Local worker failed while ' . $phase . '; see server worker log. Retry this state.',$job['region'],$job['batch_id']]);
             }
+        } catch (Throwable $ignored) {}
+    }
+    if ($db instanceof PDO && $phase==='processing saved state data' && $exit!==0 && ($processingJob=$pendingProcessing??$job)) {
+        try {
+            $db->prepare("UPDATE osm_resource_import_jobs SET message=? WHERE region=? AND batch_id=? AND status='complete'")
+                ->execute(['Processing stopped: see server worker log; saved source retained for automatic retry.',$processingJob['region'],$processingJob['batch_id']]);
         } catch (Throwable $ignored) {}
     }
     if ($root) {

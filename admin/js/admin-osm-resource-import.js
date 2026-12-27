@@ -14,8 +14,54 @@
     }
     if (location.hash) openTarget();
     window.addEventListener('hashchange',openTarget);
+    const overview=document.querySelector('[data-osm-overview]');
+    let overviewPending=false;
+    async function refreshOverview() {
+        if(!overview||overviewPending||document.hidden)return;
+        overviewPending=true;
+        try {
+            const response=await fetch('/resource-map-data-step.php',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'},body:new URLSearchParams({csrf_token:overview.dataset.csrf,region:overview.dataset.region,phase:'overview'})});
+            const payload=await response.json();
+            if(!response.ok||!payload.ok)throw new Error('Queue status unavailable');
+            const data=payload.overview;
+            overview.querySelector('[data-overview-worker]').textContent=data.active?'Server working on '+data.rows[data.active].name+': '+data.rows[data.active].stage:data.running?'Server worker active; checking job':'No active server worker detected';
+            overview.querySelector('[data-overview-report]').textContent=data.worker?data.worker.message+' · '+new Date(data.worker.at).toLocaleString():'No worker report yet';
+            overview.querySelector('[data-overview-summary]').textContent=Object.entries({complete:'Complete',active:'Working',queued:'Waiting',attention:'Needs attention',idle:'Not queued'}).map(([key,label])=>label+': '+data.summary[key]).join(' · ');
+            overview.querySelector('[data-overview-warning]').textContent=!data.processing_ready?'Resource processing setup is incomplete; saved sources cannot publish automatically.':!data.requester_ready?'Publication authorization migration is missing.':'';
+            for(const [region,row] of Object.entries(data.rows)){
+                const tr=overview.querySelector('[data-overview-row="'+region+'"]');
+                if(!tr)continue;
+                tr.querySelector('[data-overview-stage]').textContent=row.stage;
+                tr.querySelector('[data-overview-detail]').textContent=row.detail;
+                tr.querySelector('[data-overview-change]').textContent=row.updated||'—';
+                for(const el of tr.querySelectorAll('[data-overview-count]')) {
+                    const value=row[el.dataset.overviewCount];
+                    el.textContent=value==null?'—':Number(value).toLocaleString();
+                }
+            }
+            overview.querySelector('[data-overview-updated]').textContent='Last checked '+new Date(data.checked_at).toLocaleString()+'. Closing this page does not stop server imports.';
+            const selected=data.rows[overview.dataset.region];
+            if(selected && document.querySelector('[data-osm-import-controls][data-server-job="1"]')){
+                document.querySelector('[data-osm-status]').textContent=selected.stage+' · '+selected.detail;
+                for(const [key,value] of Object.entries({published:selected.published,archived:selected.archived,held:selected.held,boundaries:selected.outlines,reconciled:selected.reconciled,updated:selected.updated_resources})){
+                    const el=document.querySelector('[data-state-metric="'+key+'"]');if(el)el.textContent=value==null?'—':Number(value).toLocaleString();
+                }
+                const bar=document.querySelector('[data-osm-progress]');
+                if(bar){bar.hidden=selected.percent==null;if(!bar.hidden)bar.value=selected.percent;}
+                if(selected.source_date)document.querySelector('[data-state-snapshot]').textContent=selected.source_date;
+                const button=document.querySelector('[data-osm-resume]');
+                if(button&&button.disabled&&(selected.group==='complete'||selected.stage==='Failed')){
+                    button.disabled=false;
+                    button.textContent=selected.group==='complete'?'Refresh state':'Retry import';
+                }
+            }
+        } catch (_) {
+            overview.querySelector('[data-overview-updated]').textContent='Status refresh failed. Displaying last known results; reload to check again.';
+        } finally {overviewPending=false;}
+    }
+    if(overview){setInterval(refreshOverview,30000);document.addEventListener('visibilitychange',refreshOverview);}
     const root = document.querySelector('[data-osm-import-controls]');
-    if (!root) return;
+    if (!root || root.dataset.serverJob==='1') return;
     const resume = document.querySelector('[data-osm-resume]');
     const pause = root.querySelector('[data-osm-pause]');
     const status = root.querySelector('[data-osm-status]');
@@ -108,7 +154,7 @@
                 } else {
                     status.textContent='Identifying properties · '+Number(payload.checked).toLocaleString()+' locations checked · '+Number(payload.matched).toLocaleString()+' matched in this batch';
                 }
-                progress.removeAttribute('value');
+                progress.hidden=true;
                 if(running)schedule(1500);else stop('Paused. Property checks saved.');
                 return;
             }
@@ -129,11 +175,12 @@
                 if (payload.done) {
                     progress.max=100;
                     progress.value=100;
+                    progress.hidden=false;
                     nextLabel='Refresh';
                     stop('Complete · '+totals+'.');
                     window.dispatchEvent(new Event('osm-state-complete'));
                 } else if (running) {
-                    progress.removeAttribute('value');
+                    progress.hidden=true;
                     schedule(1000);
                 } else stop('Paused. '+totals);
                 return;
@@ -143,13 +190,13 @@
             if (payload.done) {
                 if (root.dataset.processingReady==='1') {
                     phase='property';
-                    progress.removeAttribute('value');
+                    progress.hidden=true;
                     if(phaseLabel)phaseLabel.textContent='Processing saved state data';
                     status.textContent='Download finished. Identifying mapped properties…';
                     if (running) schedule(1000);
                     else stop('Paused before processing. Resume when ready.');
                 } else {
-                    progress.removeAttribute('value');
+                    progress.hidden=true;
                     if(phaseLabel)phaseLabel.textContent='Download complete; processing unavailable';
                     window.dispatchEvent(new Event('osm-state-changed'));
                     stop('Download finished. Run the processing SQL migration to enable automatic publication.');
@@ -159,16 +206,17 @@
             const job = payload.job;
             if (!job) throw new Error('State progress unavailable. Resume to check again.');
             serverJob = Boolean(payload.server);
+            if (serverJob) { location.reload(); return; }
             pause.textContent = serverJob ? 'Pause monitoring' : 'Pause';
-            if (job.percent === null) progress.removeAttribute('value');
-            else progress.value = job.percent;
+            if (job.percent === null) progress.hidden=true;
+            else {progress.hidden=false;progress.value = job.percent;}
             const stage = serverJob ? (job.status === 'queued' ? 'waiting for server worker' : 'server import in progress')
                 : (job.status === 'complete' ? 'complete' : job.percent + '% scanned');
             if(phaseLabel)phaseLabel.textContent=stage;
             status.textContent = job.name + ': ' + stage
                 + ' · ' + Number(job.rows).toLocaleString() + ' service records. '
                 + (job.message || '');
-            if(job.status==='complete')progress.removeAttribute('value');
+            if(job.status==='complete')progress.hidden=true;
             if (!running) {
                 stop(serverJob ? 'Monitoring paused. Server job may continue.' : 'Paused after saving the current step. Resume when ready.');
                 return;

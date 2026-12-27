@@ -20,6 +20,9 @@ try {
     $region=(string)($_POST['region'] ?? '');
     if (!isset(llama_osm_resource_states()[$region])) throw new InvalidArgumentException('Select a valid state.');
     $db=db();
+    if (($_POST['phase']??'')==='overview') {
+        admin_osm_step_reply(['ok'=>true,'overview'=>llama_osm_state_overview($db)]);
+    }
     if (($_POST['phase']??'')==='statistics') {
         $snapshot=llama_osm_state_snapshot($db,$region);
         $boundary=null;
@@ -29,6 +32,13 @@ try {
         }
         admin_osm_step_reply(['ok'=>true,'metrics'=>llama_osm_state_metrics($db,$region,$snapshot,null,null,$boundary??[]),
             'snapshot_date'=>$snapshot['snapshot_date'],'boundary_date'=>$boundary['snapshot_date']??null]);
+    }
+    if (in_array($_POST['phase']??'',['property','process'],true)) {
+        $q=$db->prepare('SELECT * FROM osm_resource_import_jobs WHERE region=?');
+        $q->execute([$region]); $current=$q->fetch(PDO::FETCH_ASSOC);
+        if (($current['import_mode']??'')==='full' && (int)($current['requested_by']??0)>0) {
+            admin_osm_step_reply(['ok'=>false,'error'=>'Server processing is authorized. Reload to view progress; no browser processing is needed.'],409);
+        }
     }
     if (($_POST['phase']??'')==='property') {
         admin_osm_step_reply(['ok'=>true]+llama_osm_property_lookup_step($db,$region,false,null,(int)($_POST['attempt']??0)));

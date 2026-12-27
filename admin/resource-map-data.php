@@ -105,6 +105,11 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
             ?llama_osm_processing_status($db,$region):null;
         $resumeProcessing=$action==='selected' && ($current['status']??'')==='complete'
             && llama_osm_processing_ready($db) && ($savedProcessing['phase']??'')!=='complete';
+        if ($resumeProcessing && ($current['import_mode']??'')==='full') {
+            if (!llama_osm_resource_requester_ready($db)) throw new RuntimeException('Run 20261215_osm_import_requester.sql to authorize saved processing.');
+            $db->prepare("UPDATE osm_resource_import_jobs SET requested_by=? WHERE region=? AND batch_id=? AND (requested_by IS NULL OR requested_by=0)")
+                ->execute([(int)$adminUser['id'],$region,$current['batch_id']]);
+        }
         $queued=$resumeProcessing?[]:llama_osm_resource_queue($db,[$region],$action==='restart',$mode==='full',(int)$adminUser['id'],$mode==='browser',$upgrade);
         $autoRun=true;
         $notice=$queued?($mode==='full'?'Full state import queued. Existing snapshots remain available during refresh.':'Browser point import queued. Existing snapshots remain available during refresh.')
@@ -169,6 +174,7 @@ $processing=$processingReady?llama_osm_processing_status($db,$region):null;
 $publicationCounts=$publicationReady?llama_osm_state_publication_totals($db,$region):['published'=>null,'review'=>null,'archived'=>null,'missing'=>null];
 $stateMetrics=$ready?llama_osm_state_metrics($db,$region,$stateSnapshot,$publicationCounts,$processing??[],$stateBoundary??[]):[];
 $stateProgress=llama_osm_state_progress($stateJob,$processing,$processingReady);
+$overview=$ready && $view===''?llama_osm_state_overview($db):null;
 
 $publicationRows = $publicationReady && $view==='publication'
     ? llama_osm_publication_candidates($db,$publicationRegion,$publicationCategory) : [];
@@ -210,12 +216,13 @@ require __DIR__ . '/_header.php';
         <?php
         $activeJob=in_array($stateJob['status']??'',['queued','importing'],true);
         $unfinishedProcessing=($stateJob['status']??'')==='complete' && $processingReady && ($processing['phase']??'')!=='complete';
-        $primaryLabel=($activeJob||$unfinishedProcessing)?'Resume':(($stateJob['status']??'')==='error'?'Retry import':($hasSnapshot?'Refresh state':'Import state'));
+        $automatic=$serverJob && (int)($stateJob['requested_by']??0)>0 && ($activeJob||$unfinishedProcessing);
+        $primaryLabel=$automatic?'Server worker scheduled':($serverJob && $unfinishedProcessing?'Authorize publishing':(($activeJob||$unfinishedProcessing)?'Resume':(($stateJob['status']??'')==='error'?'Retry import':($hasSnapshot?'Refresh state':'Import state'))));
         ?>
         <?php if ($view===''): ?>
         <form method="post" action="<?= $e($stateUrl) ?>" data-state-sync-form>
             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-            <button class="admin-button is-primary" style="width:100%;margin-block:.75rem" data-osm-resume name="action" value="selected" <?= $browserReady?'':'disabled' ?>><?= $e($primaryLabel) ?></button>
+            <button class="admin-button is-primary" style="width:100%;margin-block:.75rem" data-osm-resume name="action" value="selected" <?= $browserReady && !$automatic?'':'disabled' ?>><?= $e($primaryLabel) ?></button>
         </form>
         <?php $metricLabels=['source'=>'Imported sources','published'=>'Published Resources','reconciled'=>'Matched','updated'=>'Updated','archived'=>'Archived','held'=>'Awaiting review','boundaries'=>'Campground outlines','missing'=>'Missing published records']; ?>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.6rem;padding:.5rem 0">
@@ -229,8 +236,8 @@ require __DIR__ . '/_header.php';
         <?php if (!$browserReady): ?><p role="alert">Import setup is incomplete. <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup details</a></p>
         <?php else: ?>
             <div data-osm-import-controls data-server-job="<?= $serverJob?'1':'0' ?>" data-processing-ready="<?= $processingReady?'1':'0' ?>" data-region="<?= $e($region) ?>" data-auto-run="<?= $autoRun?'1':'0' ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
-                <p role="status" aria-live="polite" data-osm-status><?= $e($processing?'Matched '.$processing['reconciled'].' · Updated '.$processing['updated_resources'].' · Published '.$processing['published'].' · Held '.$processing['held']:($stateJob['message']??'Ready.')) ?></p>
-                <progress style="width:100%" data-osm-progress max="100" <?= $stateProgress['percent']===null?'':'value="'.(int)$stateProgress['percent'].'"' ?> aria-label="Import progress"></progress>
+                <p role="status" aria-live="polite" data-osm-status><?= $e($overview['rows'][$region]['stage'].' · '.$overview['rows'][$region]['detail']) ?></p>
+                <progress style="width:100%" data-osm-progress max="100" <?= $stateProgress['percent']===null?'hidden':'value="'.(int)$stateProgress['percent'].'"' ?> aria-label="Import progress"></progress>
                 <button type="button" class="admin-button" data-osm-pause hidden disabled><?= $serverJob?'Pause monitoring':'Pause' ?></button>
                 <?php if (!$processingReady): ?><p>Automatic processing is not installed. <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup details</a></p><?php endif; ?>
             </div>
@@ -273,6 +280,29 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
     <small><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a></small>
 </section>
+<?php if ($overview!==null): ?>
+<section class="admin-panel" data-osm-overview data-region="<?= $e($region) ?>" data-csrf="<?= $e(moderation_csrf_token()) ?>">
+    <header class="admin-panel-header"><div><p>Live status</p><h2>State import queue</h2></div></header>
+    <p data-overview-worker role="status"><?= $e($overview['active']?'Server working on '.$states[$overview['active']].': '.$overview['rows'][$overview['active']]['stage']:($overview['running']?'Server worker active; checking job':'No active server worker detected')) ?></p>
+    <p data-overview-summary><?php foreach (['complete'=>'Complete','active'=>'Working','queued'=>'Waiting','attention'=>'Needs attention','idle'=>'Not queued'] as $key=>$label): ?><?= $e($label) ?>: <?= (int)$overview['summary'][$key] ?> · <?php endforeach; ?></p>
+    <p><small data-overview-report><?= $e($overview['worker']['message']??'No worker report yet') ?> · <?= $e($overview['worker']['at']??'') ?></small></p>
+    <p data-overview-warning role="status"><?= !$overview['processing_ready']?'Resource processing setup is incomplete; saved sources cannot publish automatically.':(!$overview['requester_ready']?'Publication authorization migration is missing.':'') ?></p>
+    <p><small data-overview-updated>Last checked <?= $e($overview['checked_at']) ?>. Updates automatically; closing this page does not stop server imports.</small></p>
+    <div class="admin-table-wrap">
+        <table class="admin-table">
+            <thead><tr><th>State</th><th>Status</th><th>Published</th><th>Archived</th><th>Review</th><th>Outlines</th><th>Last job change (UTC)</th></tr></thead>
+            <tbody><?php foreach ($overview['rows'] as $slug=>$row): ?>
+                <tr data-overview-row="<?= $e($slug) ?>">
+                    <td><a href="/resource-map-data.php?region=<?= $e($slug) ?>"><?= $e($row['name']) ?></a></td>
+                    <td><strong data-overview-stage><?= $e($row['stage']) ?></strong><br><small data-overview-detail><?= $e($row['detail']) ?></small></td>
+                    <?php foreach (['published','archived','held','outlines'] as $key): ?><td data-overview-count="<?= $e($key) ?>"><?= $row[$key]===null?'—':number_format($row[$key]) ?></td><?php endforeach; ?>
+                    <td data-overview-change><?= $e($row['updated']?:'—') ?></td>
+                </tr>
+            <?php endforeach; ?></tbody>
+        </table>
+    </div>
+</section>
+<?php endif; ?>
 <?php if ($view==='diagnostics'): ?>
 <details class="admin-panel" id="boundary-baselines">
     <summary>Boundary source provenance (nationwide)</summary>
@@ -525,7 +555,7 @@ require __DIR__ . '/_header.php';
 <?php if ($ready && $view==='reconcile-review') require __DIR__.'/_state-reconciliation.php'; ?>
 <?php if ($ready && $view==='addresses') require __DIR__.'/_state-address-repair.php'; ?>
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
-<script src="/js/admin-osm-resource-import.js?v=20261215-property" defer></script>
+<script src="/js/admin-osm-resource-import.js?v=20261227-status" defer></script>
 <?php if ($publicationReady): ?>
 <script src="/js/admin-osm-resource-publication.js?v=20261215-cleanup" defer></script>
 <?php endif; ?>
