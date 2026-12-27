@@ -8,7 +8,7 @@ require_once dirname(__DIR__) . '/app/ridb-catalog.php';
 require_once dirname(__DIR__) . '/app/ridb-mirror.php';
 require_once dirname(__DIR__) . '/app/ridb-campsite-extract.php';
 require_once dirname(__DIR__) . '/app/ridb-status.php';
-require_once dirname(__DIR__) . '/app/ridb-refresh.php';
+require_once dirname(__DIR__) . '/app/ridb-refresh-worker.php';
 
 $adminUser =
     moderation_require_admin();
@@ -29,7 +29,6 @@ $mirrorAutoRunning = false;
 $mirrorAutoFeed = '';
 
 $extractAutoRunning = false;
-$facilityRefreshAutoRunning = false;
 
 try {
     $ridbDb =
@@ -72,6 +71,11 @@ if (
 
         try {
             @set_time_limit(45);
+            if (in_array($action,['mirror_auto_start','mirror_auto_tick','mirror_single_batch','extract_auto_start','extract_auto_tick','extract_run_once','repair_state_index'],true)
+                && llama_ridb_refresh_active($ridbDb)) {
+                throw new RuntimeException('Finish the facility source refresh before running another catalog maintenance job.');
+            }
+
 
             /*
              * =========================================================
@@ -316,31 +320,19 @@ if (
              * FACILITY SOURCE REFRESH
              * =========================================================
              */
-            } elseif ($action === 'facility_refresh_start') {
-                $refresh = llama_ridb_refresh_begin($ridbDb);
-                $facilityRefreshAutoRunning = true;
-                $notice = 'Facility source refresh started. ' . number_format((int) ($refresh['baseline_count'] ?? 0)) . ' existing facilities were snapshotted for change detection.';
+            } elseif (in_array($action,['facility_refresh_start','facility_refresh_once','catalog_sync','catalog_restart'],true)) {
+                $refresh = llama_ridb_refresh_queue($ridbDb);
+                $notice = 'Facility source refresh queued for the server. Existing cached facilities and saved progress are retained.';
 
             } elseif ($action === 'facility_refresh_tick') {
-                $result = llama_ridb_refresh_batch($ridbDb, 500);
-                $facilityRefreshAutoRunning = empty($result['complete']);
-                $notice = number_format((int) ($result['seen'] ?? 0)) . ' facilities refreshed. Offset ' . number_format((int) ($result['next_offset'] ?? 0)) . '.';
-
-                if (!empty($result['complete'])) {
-                    $refresh = (array) ($result['refresh'] ?? []);
-                    $notice .= ' Complete: ' . number_format((int) ($refresh['new_count'] ?? 0)) . ' new, ' . number_format((int) ($refresh['changed_count'] ?? 0)) . ' changed, ' . number_format((int) ($refresh['missing_count'] ?? 0)) . ' missing from the current source.';
-                }
-
-            } elseif ($action === 'facility_refresh_once') {
-                if (!llama_ridb_refresh_active($ridbDb)) {
-                    llama_ridb_refresh_begin($ridbDb);
-                }
-                $result = llama_ridb_refresh_batch($ridbDb, 500);
-                $notice = number_format((int) ($result['seen'] ?? 0)) . ' facilities refreshed. Offset ' . number_format((int) ($result['next_offset'] ?? 0)) . '.';
+                // Old cached browser tabs may still post ticks. Never process
+                // facilities inside the web request.
+                $notice = 'Facility refresh is now server-owned. This page only displays progress.';
 
             } elseif ($action === 'facility_refresh_stop') {
-                $facilityRefreshAutoRunning = false;
-                $notice = 'Automatic facility source refresh stopped. Progress is saved.';
+                $refresh=llama_ridb_refresh_active($ridbDb);
+                if ($refresh) llama_ridb_refresh_request_pause((int)$refresh['id']);
+                $notice = 'Pause requested. The current source page can finish; progress is saved.';
 
             /*
              * =========================================================
@@ -350,50 +342,6 @@ if (
             } elseif ($action === 'repair_state_index') {
                 $repaired = llama_ridb_catalog_repair_state_index($ridbDb);
                 $notice = number_format($repaired).' facilities assigned a state from cached RIDB addresses. No downloads required.';
-            } elseif (
-                $action
-                === 'catalog_sync'
-            ) {
-                $result =
-                    llama_ridb_catalog_sync_batch(
-                        $ridbDb,
-                        1000
-                    );
-
-                $notice =
-                    number_format(
-                        (int) (
-                            $result['seen']
-                            ?? 0
-                        )
-                    )
-                    . ' facilities checked and '
-                    . number_format(
-                        (int) (
-                            $result['stored']
-                            ?? 0
-                        )
-                    )
-                    . ' cached locally. '
-                    . (
-                        !empty(
-                            $result['complete']
-                        )
-                            ? 'The facility catalog is complete.'
-                            : 'More facilities remain.'
-                    );
-
-            } elseif (
-                $action
-                === 'catalog_restart'
-            ) {
-                llama_ridb_catalog_reset_sync(
-                    $ridbDb
-                );
-
-                $notice =
-                    'Facility catalog progress was reset. Existing cached facilities were not deleted.';
-
             } elseif (
                 $action
                 === 'reconcile_status'
@@ -474,7 +422,6 @@ $catalogCounts = [
     'attributes' => 0,
 ];
 
-$catalogSyncState = [];
 
 $filters =
     llama_ridb_catalog_filter(
@@ -502,6 +449,7 @@ $importedLookup = [];
 
 $refreshActive = null;
 $refreshLatest = null;
+$refreshStatus = llama_ridb_refresh_describe(null,[],null,false,time());
 $refreshChanges = [];
 $refreshChangeType = trim((string) ($_GET['source_change'] ?? ''));
 $refreshChangeQuery = trim((string) ($_GET['source_q'] ?? ''));
@@ -571,13 +519,9 @@ if ($ridbDb instanceof PDO) {
             'media' => 0,
         ];
 
-        $catalogSyncState =
-            llama_ridb_catalog_sync_state(
-                $ridbDb
-            );
-
         $refreshActive = llama_ridb_refresh_active($ridbDb);
         $refreshLatest = llama_ridb_refresh_latest($ridbDb);
+        $refreshStatus = llama_ridb_refresh_status($ridbDb);
 
         if ($refreshLatest && (int) ($refreshLatest['id'] ?? 0) > 0) {
             $refreshChanges = llama_ridb_refresh_changes(
@@ -640,7 +584,7 @@ if ($ridbDb instanceof PDO) {
 
 $filters['page'] = (int)$catalog['page'];
 $maintenanceOpen = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || isset($_GET['source_change']) || isset($_GET['source_q'])
-    || $mirrorAutoRunning || $extractAutoRunning || $facilityRefreshAutoRunning;
+    || $mirrorAutoRunning || $extractAutoRunning;
 $mirrorCompleteCount = 0;
 
 foreach ($mirrorStates as $state) {
@@ -726,7 +670,7 @@ require __DIR__ . '/_header.php';
     </div>
 </header>
 
-<p>Browse and import facilities directly. <a href="<?= moderation_e(llama_ridb_status_catalog_url($filters)) ?>">Refresh this page</a> · <a href="#ridb-maintenance" onclick="document.getElementById('ridb-maintenance').open=true">Maintenance and source statistics</a></p>
+<p>Browse and import facilities directly. <a href="<?= moderation_e(llama_ridb_status_catalog_url($filters)) ?>">Refresh this page</a> · <a href="#ridb-facility-refresh">Refresh facility source</a> · <a href="#ridb-maintenance" onclick="document.getElementById('ridb-maintenance').open=true">Maintenance and source statistics</a></p>
 <form
     class="admin-user-action-box"
     method="get"
@@ -1197,6 +1141,73 @@ $imported =
     </form>
 </section>
 <script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
+
+<section class="admin-panel" id="ridb-facility-refresh" data-ridb-refresh-monitor data-refresh-active="<?= $refreshStatus['active']?'1':'0' ?>">
+<header class="admin-panel-header">
+    <div><p>Recreation.gov facility feed</p><h2>Facility Source Refresh</h2></div>
+    <span class="admin-status-pill" data-ridb-refresh-state><?= moderation_e(ucfirst((string)$refreshStatus['state'])) ?></span>
+</header>
+
+<div class="admin-integration-summary">
+    <div><strong data-ridb-refresh-count="seen"><?= number_format($refreshStatus['seen']) ?></strong><span>Facilities seen</span></div>
+    <div><strong data-ridb-refresh-count="baseline"><?= number_format($refreshStatus['baseline']) ?></strong><span>Previous catalog</span></div>
+    <div><strong data-ridb-refresh-count="new"><?= number_format($refreshStatus['new']) ?></strong><span>New facilities</span></div>
+    <div><strong data-ridb-refresh-count="changed"><?= number_format($refreshStatus['changed']) ?></strong><span>Source changed</span></div>
+    <div><strong data-ridb-refresh-count="missing"><?= number_format($refreshStatus['missing']) ?></strong><span>Missing from source</span></div>
+    <div><strong data-ridb-refresh-count="unchanged"><?= number_format($refreshStatus['unchanged']) ?></strong><span>Unchanged</span></div>
+</div>
+
+<div class="admin-user-action-box">
+    <p>The server checks the facility catalog in saved batches. You can close this page. Existing Places are not deleted or changed by a catalog refresh.</p>
+    <p role="status" aria-live="polite" data-ridb-refresh-message><?= moderation_e($refreshStatus['message']) ?></p>
+    <p><small>Last source checkpoint: <span data-ridb-refresh-checkpoint><?= moderation_e((string)($refreshStatus['updated_at']??'Not yet')) ?></span></small></p>
+    <div class="admin-user-form-actions">
+        <form method="post" data-ridb-refresh-start <?= $refreshStatus['active']&&!$refreshStatus['paused']?'hidden':'' ?>>
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="action" value="facility_refresh_start">
+            <button class="admin-button" type="submit" data-ridb-refresh-start-label><?= $refreshStatus['active']?'Resume facility refresh':'Start facility source refresh' ?></button>
+        </form>
+        <form method="post" data-ridb-refresh-pause <?= !$refreshStatus['active']||$refreshStatus['paused']?'hidden':'' ?>>
+            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+            <input type="hidden" name="action" value="facility_refresh_stop">
+            <button class="admin-button is-secondary" type="submit">Pause after current page</button>
+        </form>
+        <a class="admin-button is-secondary" href="/ridb.php?status=not_imported">Browse unimported facilities</a>
+        <a class="admin-button is-secondary" href="/ridb.php?source_change=new#ridb-facility-refresh" data-ridb-refresh-results <?= $refreshStatus['state']!=='complete'?'hidden':'' ?>>View new facilities</a>
+    </div>
+</div>
+<script defer src="<?= moderation_e($siteUrl . '/js/admin/ridb-refresh-monitor.js') ?>?v=<?= (int)filemtime(dirname(__DIR__).'/js/admin/ridb-refresh-monitor.js') ?>"></script>
+
+<?php if ($refreshLatest && ($refreshLatest['status'] ?? '') === 'complete'): ?>
+<form class="admin-user-action-box" method="get">
+    <div class="admin-integration-summary">
+        <label><span>Source change</span><select name="source_change">
+            <option value="">All changes</option>
+            <option value="new" <?= $refreshChangeType === 'new' ? 'selected' : '' ?>>New</option>
+            <option value="changed" <?= $refreshChangeType === 'changed' ? 'selected' : '' ?>>Changed</option>
+            <option value="missing" <?= $refreshChangeType === 'missing' ? 'selected' : '' ?>>Missing</option>
+        </select></label>
+        <label><span>Search changes</span><input type="search" name="source_q" value="<?= moderation_e($refreshChangeQuery) ?>" placeholder="Facility name or RIDB ID"></label>
+    </div>
+    <div class="admin-user-form-actions"><button class="admin-button" type="submit">Filter source changes</button><a class="admin-button is-secondary" href="/ridb.php">Clear</a></div>
+</form>
+
+<?php if ($refreshChanges): ?>
+<div class="admin-integration-table-wrap"><table class="admin-integration-table"><thead><tr><th>Change</th><th>Facility</th><th>Type</th><th>Location</th><th>RIDB updated</th><th></th></tr></thead><tbody>
+<?php foreach ($refreshChanges as $change): ?>
+<tr>
+<td data-label="Change"><strong><?= moderation_e(ucfirst((string) ($change['change_type'] ?? ''))) ?></strong></td>
+<td data-label="Facility"><strong><?= moderation_e((string) ($change['facility_name'] ?: $change['ridb_facility_id'])) ?></strong><small>RIDB <?= moderation_e((string) ($change['ridb_facility_id'] ?? '')) ?></small></td>
+<td data-label="Type"><?= moderation_e((string) ($change['facility_type_description'] ?? '')) ?></td>
+<td data-label="Location"><?= moderation_e(trim(implode(', ', array_filter([(string) ($change['city'] ?? ''), (string) ($change['state_code'] ?? '')])))) ?></td>
+<td data-label="RIDB updated"><?= moderation_e((string) ($change['source_last_updated'] ?? '')) ?></td>
+<td data-label="Action"><a class="admin-button is-secondary" href="/ridb-facility.php?id=<?= rawurlencode((string) ($change['ridb_facility_id'] ?? '')) ?>&amp;return_url=<?= rawurlencode(llama_ridb_status_catalog_url($filters)) ?>" target="_blank" rel="noopener">Inspect</a></td>
+</tr>
+<?php endforeach; ?>
+</tbody></table></div>
+<?php endif; ?>
+<?php endif; ?>
+</section>
 
 <details class="admin-panel" id="ridb-maintenance" <?= $maintenanceOpen ? 'open' : '' ?>>
     <summary style="cursor:pointer"><strong>RIDB maintenance and source statistics</strong> · Source mirror, extraction, refresh and normalization</summary>
@@ -1793,177 +1804,11 @@ $complete =
 </div>
 </section>
 
-<section class="admin-panel">
-<header class="admin-panel-header">
-    <div>
-        <p>Recreation.gov facility feed</p>
-        <h2>Facility Source Refresh</h2>
-    </div>
-    <span class="admin-status-pill">
-        <?= $refreshActive ? 'In progress' : (($refreshLatest && ($refreshLatest['status'] ?? '') === 'complete') ? 'Complete' : 'Not run') ?>
-    </span>
-</header>
-
-<?php if ($refreshLatest): ?>
-<div class="admin-integration-summary">
-    <div><strong><?= number_format((int) ($refreshLatest['seen_count'] ?? 0)) ?></strong><span>Facilities seen</span></div>
-    <div><strong><?= number_format((int) ($refreshLatest['new_count'] ?? 0)) ?></strong><span>New facilities</span></div>
-    <div><strong><?= number_format((int) ($refreshLatest['changed_count'] ?? 0)) ?></strong><span>Source changed</span></div>
-    <div><strong><?= number_format((int) ($refreshLatest['missing_count'] ?? 0)) ?></strong><span>Missing from source</span></div>
-    <div><strong><?= number_format((int) ($refreshLatest['unchanged_count'] ?? 0)) ?></strong><span>Unchanged</span></div>
-</div>
-<?php endif; ?>
-
-<div class="admin-user-action-box">
-    <p>Recheck the full Recreation.gov facility catalog without deleting cached rows. Llama Scout snapshots the current facility records first, then reports new, changed, and missing facilities when the pass completes.</p>
-    <p>Automatic refresh handles 500 facilities per request, fully exits PHP, waits 3 seconds, then continues.</p>
-    <div class="admin-user-form-actions">
-        <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="action" value="facility_refresh_start">
-            <button class="admin-button" type="submit"><?= $refreshActive ? 'Resume automatic refresh' : 'Start facility source refresh' ?></button>
-        </form>
-        <?php if ($refreshActive): ?>
-        <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="action" value="facility_refresh_once">
-            <button class="admin-button is-secondary" type="submit">Run 500 once</button>
-        </form>
-        <?php endif; ?>
-        <?php if ($facilityRefreshAutoRunning): ?>
-        <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="action" value="facility_refresh_stop">
-            <button class="admin-button is-secondary" type="submit">Stop after this batch</button>
-        </form>
-        <?php endif; ?>
-    </div>
-</div>
-
-<?php if ($refreshLatest && ($refreshLatest['status'] ?? '') === 'complete'): ?>
-<form class="admin-user-action-box" method="get">
-    <div class="admin-integration-summary">
-        <label><span>Source change</span><select name="source_change">
-            <option value="">All changes</option>
-            <option value="new" <?= $refreshChangeType === 'new' ? 'selected' : '' ?>>New</option>
-            <option value="changed" <?= $refreshChangeType === 'changed' ? 'selected' : '' ?>>Changed</option>
-            <option value="missing" <?= $refreshChangeType === 'missing' ? 'selected' : '' ?>>Missing</option>
-        </select></label>
-        <label><span>Search changes</span><input type="search" name="source_q" value="<?= moderation_e($refreshChangeQuery) ?>" placeholder="Facility name or RIDB ID"></label>
-    </div>
-    <div class="admin-user-form-actions"><button class="admin-button" type="submit">Filter source changes</button><a class="admin-button is-secondary" href="/ridb.php">Clear</a></div>
-</form>
-
-<?php if ($refreshChanges): ?>
-<div class="admin-integration-table-wrap"><table class="admin-integration-table"><thead><tr><th>Change</th><th>Facility</th><th>Type</th><th>Location</th><th>RIDB updated</th><th></th></tr></thead><tbody>
-<?php foreach ($refreshChanges as $change): ?>
-<tr>
-<td data-label="Change"><strong><?= moderation_e(ucfirst((string) ($change['change_type'] ?? ''))) ?></strong></td>
-<td data-label="Facility"><strong><?= moderation_e((string) ($change['facility_name'] ?: $change['ridb_facility_id'])) ?></strong><small>RIDB <?= moderation_e((string) ($change['ridb_facility_id'] ?? '')) ?></small></td>
-<td data-label="Type"><?= moderation_e((string) ($change['facility_type_description'] ?? '')) ?></td>
-<td data-label="Location"><?= moderation_e(trim(implode(', ', array_filter([(string) ($change['city'] ?? ''), (string) ($change['state_code'] ?? '')])))) ?></td>
-<td data-label="RIDB updated"><?= moderation_e((string) ($change['source_last_updated'] ?? '')) ?></td>
-<td data-label="Action"><a class="admin-button is-secondary" href="/ridb-facility.php?id=<?= rawurlencode((string) ($change['ridb_facility_id'] ?? '')) ?>&amp;return_url=<?= rawurlencode(llama_ridb_status_catalog_url($filters)) ?>" target="_blank" rel="noopener">Inspect</a></td>
-</tr>
-<?php endforeach; ?>
-</tbody></table></div>
-<?php endif; ?>
-<?php endif; ?>
-</section>
-
-<section class="admin-panel">
-<header class="admin-panel-header">
-    <div>
-        <p>Searchable facility index</p>
-        <h2>Facility Catalog</h2>
-    </div>
-
-    <?php if (
-        !empty(
-            $catalogSyncState['complete']
-        )
-    ): ?>
-        <span class="admin-status-pill">
-            Complete
-        </span>
-    <?php endif; ?>
-</header>
-
-<div class="admin-user-action-box">
-    <p>
-        This normalized facility index powers RIDB search and production
-        imports. Re-running it updates existing cached facilities and discovers
-        newly-added source facilities.
-    </p>
-
-    <div class="admin-user-form-actions">
-        <form method="post">
-            <input
-                type="hidden"
-                name="csrf_token"
-                value="<?= moderation_e(
-                    moderation_csrf_token()
-                ) ?>"
-            >
-            <input
-                type="hidden"
-                name="action"
-                value="catalog_sync"
-            >
-
-            <button
-                class="admin-button"
-                type="submit"
-                <?= !empty(
-                    $catalogSyncState['complete']
-                )
-                    ? 'disabled'
-                    : '' ?>
-            >
-                <?= (int) (
-                    $catalogSyncState['next_offset']
-                    ?? 0
-                ) > 0
-                    ? 'Continue facility catalog'
-                    : 'Start facility catalog' ?>
-            </button>
-        </form>
-
-        <form method="post">
-            <input
-                type="hidden"
-                name="csrf_token"
-                value="<?= moderation_e(
-                    moderation_csrf_token()
-                ) ?>"
-            >
-            <input
-                type="hidden"
-                name="action"
-                value="catalog_restart"
-            >
-
-            <button
-                class="admin-button is-secondary"
-                type="submit"
-            >
-                Recheck catalog from beginning
-            </button>
-        </form>
-    </div>
-</div>
-</section>
 
 
 </details>
 
-<?php if ($facilityRefreshAutoRunning): ?>
-<form id="ridb-auto-next" method="post" hidden>
-    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-    <input type="hidden" name="action" value="facility_refresh_tick">
-</form>
-<script>window.setTimeout(function(){var form=document.getElementById('ridb-auto-next');if(form){form.submit();}},3000);</script>
-<?php elseif (
+<?php if (
     $mirrorAutoRunning
     && $mirrorAutoFeed !== ''
 ): ?>

@@ -1,0 +1,23 @@
+name: RIDB server refresh
+on:
+  pull_request:
+    paths:
+      - 'admin/ridb.php'
+      - 'admin/api/ridb-refresh-status.php'
+      - 'app/ridb-refresh*.php'
+      - 'js/admin/ridb-refresh-monitor.js'
+      - 'tools/tests/ridb-refresh-worker.php'
+      - '.github/workflows/ridb-refresh-worker.yml'
+jobs:
+  server-refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate server refresh and monitoring
+        run: |
+          php -l admin/ridb.php
+          php -l admin/api/ridb-refresh-status.php
+          php -l app/ridb-refresh-worker.php
+          php -l app/ridb-refresh-cli.php
+          php tools/tests/ridb-refresh-worker.php
+          node --check js/admin/ridb-refresh-monitor.js
