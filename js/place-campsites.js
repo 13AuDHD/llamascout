@@ -266,9 +266,11 @@
 
     // Public season selection is a viewing preference, never proof of
     // availability or a bypass for Complete Access permissions.
-    const seasonId = new URLSearchParams(window.location.search).get('season') || '';
+    const seasonParams = new URLSearchParams(window.location.search);
+    const seasonId = seasonParams.get('season') || '';
+    const seasonDate = seasonParams.get('season_date') || '';
     const seasonQuery = /^(0|[1-9][0-9]*)$/.test(seasonId)
-        ? `&season=${encodeURIComponent(seasonId)}`
+        ? `&season=${encodeURIComponent(seasonId)}` + (/^\d{4}-\d{2}-\d{2}$/.test(seasonDate) ? `&season_date=${encodeURIComponent(seasonDate)}` : '')
         : '';
 
     const escapeHtml = (value) => {

@@ -36,15 +36,35 @@ $calendarState = static fn(array $segment): string => $segment['state'] === 'sch
     ? (in_array($segment['type'], ['peak', 'off_peak', 'fcfs'], true)
         ? $segment['type'] : ($segment['method'] ?? 'scheduled')) : $segment['state'];
 $calendarDateLabel = static fn(string $date): string => (new DateTimeImmutable($date))->format('M j');
-$calendarHref = static function (int $year) use ($place): string {
-    $query = ['slug' => $place['slug'], 'calendar_year' => $year];
+$calendarSelection=llama_public_season_from_schedule($calendarSeasons,$_GET['season']??null,$calendarToday,$_GET['season_date']??null);
+$calendarSelectedId=(int)($calendarSelection['selected']['id']??0);
+$calendarPreviewDate=$calendarSelection['preview_date'];
+$calendarNormal=($_GET['season']??null)==='0' && $calendarPreviewDate===null;
+$calendarQuery=static function (int $year) use ($place): array {
+    $query=['slug'=>$place['slug'],'calendar_year'=>$year];
     foreach (['season','site'] as $key) {
-        if (isset($_GET[$key]) && is_string($_GET[$key]) && preg_match('/^\d{1,10}$/D', $_GET[$key])) {
-            $query[$key] = $_GET[$key];
-        }
+        if (isset($_GET[$key]) && is_string($_GET[$key]) && preg_match('/^\d{1,10}$/D',$_GET[$key])) $query[$key]=$_GET[$key];
     }
-    return '/place.php?' . http_build_query($query) . '#operating-calendar';
+    if (($date=llama_public_calendar_date($_GET['season_date']??null))!==null) $query['season_date']=$date;
+    return $query;
 };
+$calendarHref = static fn(int $year): string => '/place.php?'.http_build_query($calendarQuery($year)).'#operating-calendar';
+$calendarReportHref=static function (int $id,?string $date=null) use ($calendarQuery,$calendarYear): string {
+    $query=$calendarQuery($calendarYear);
+    $query['season']=$id;
+    unset($query['season_date']);
+    if ($date!==null) $query['season_date']=$date;
+    return '/place.php?'.http_build_query($query).'#operating-calendar';
+};
+$isCalendarPeriodSelected=static function(array $segment) use ($calendarNormal,$calendarSelectedId,$calendarPreviewDate,$calendarToday): bool {
+    if ($calendarNormal || (int)$segment['season_id']!==$calendarSelectedId) return false;
+    $date=$calendarPreviewDate??$calendarToday;
+    if ($calendarPreviewDate!==null || !isset($_GET['season'])) return $date>=$segment['start'] && $date<=$segment['end'];
+    return $calendarSelectedId>0;
+};
+?>
+<div data-place-operating-calendar data-calendar-year="<?= $calendarYear ?>">
+<?php
 foreach ($calendarViews as $view):
     $calendar=$view['calendar'];$roadAccessCalendar=$view['road'];$calendarId=$view['id'];
 ?>
@@ -52,9 +72,9 @@ foreach ($calendarViews as $view):
     <header class="oc-header">
         <h2 id="<?= place_h($calendarId) ?>-heading"><?= $roadAccessCalendar?'Road Access Calendar':'Operating Calendar' ?></h2>
         <nav class="oc-year" aria-label="Calendar year">
-            <?php if ($calendarYear > 1900): ?><a href="<?= place_h($calendarHref($calendarYear - 1)) ?>" aria-label="Previous calendar year">&#8249;</a><?php endif; ?>
+            <?php if ($calendarYear > 1900): ?><a href="<?= place_h($calendarHref($calendarYear - 1)) ?>" data-calendar-year-link aria-label="Previous calendar year">&#8249;</a><?php endif; ?>
             <strong><?= $calendarYear ?></strong>
-            <?php if ($calendarYear < 2100): ?><a href="<?= place_h($calendarHref($calendarYear + 1)) ?>" aria-label="Next calendar year">&#8250;</a><?php endif; ?>
+            <?php if ($calendarYear < 2100): ?><a href="<?= place_h($calendarHref($calendarYear + 1)) ?>" data-calendar-year-link aria-label="Next calendar year">&#8250;</a><?php endif; ?>
         </nav>
     </header>
     <div class="oc-summary">
@@ -83,8 +103,11 @@ foreach ($calendarViews as $view):
             <text x="<?= $center ?>" y="16" text-anchor="middle"><?= place_h($monthDate->format('M')) ?></text>
             <line x1="<?= $x ?>" x2="<?= $x ?>" y1="22" y2="53"/>
         <?php endfor; ?>
-        <?php foreach ($calendar['segments'] as $segment): if ($segment['state'] === 'unreported') continue; ?>
-            <rect class="oc-<?= place_h($calendarState($segment)) ?>" x="<?= $segment['offset'] ?>" y="25" width="<?= $segment['days'] ?>" height="20"/>
+        <?php foreach ($calendar['segments'] as $segment):
+            $periodLink=($calendarId==='road-access-calendar' && !$segment['season_id'])?null:$calendarReportHref((int)$segment['season_id'],$segment['start']); ?>
+            <?php if ($periodLink): ?><a href="<?= place_h($periodLink) ?>" data-calendar-season-link tabindex="-1" aria-label="<?= place_h($segment['name'].' '.$calendarDateLabel($segment['start'])) ?>"><?php endif; ?>
+            <rect class="oc-<?= place_h($calendarState($segment)) ?>" x="<?= $segment['offset'] ?>" y="25" width="<?= $segment['days'] ?>" height="20" <?= $isCalendarPeriodSelected($segment)?'data-calendar-selected="true"':'' ?>/>
+            <?php if ($periodLink): ?></a><?php endif; ?>
         <?php endforeach; ?>
     </svg>
     <div class="oc-legend">
@@ -92,19 +115,40 @@ foreach ($calendarViews as $view):
             <span><i class="oc-<?= place_h($state) ?>" aria-hidden="true"></i><?= place_h($calendarLabels[$state]) ?></span>
         <?php endforeach; ?>
     </div>
+    <?php if ($calendarId==='operating-calendar'): ?>
+        <div class="oc-selection">
+            <small>Tap a period to view its Scout Report.</small>
+            <a href="<?= place_h($calendarReportHref(0)) ?>" data-calendar-season-link <?= $calendarNormal?'aria-current="true"':'' ?>>Normal report</a>
+        </div>
+    <?php endif; ?>
     <div class="oc-periods">
-        <?php foreach ($calendar['segments'] as $segment): $state = $calendarState($segment); ?>
-            <div class="oc-period">
+        <?php foreach ($calendar['segments'] as $segment):
+            $state=$calendarState($segment);
+            $periodLink=($calendarId==='road-access-calendar' && !$segment['season_id'])?null:$calendarReportHref((int)$segment['season_id'],$segment['start']);
+            $selectedPeriod=$isCalendarPeriodSelected($segment);
+        ?>
+            <?php if ($periodLink): ?>
+                <a class="oc-period" href="<?= place_h($periodLink) ?>" data-calendar-season-link <?= $selectedPeriod?'aria-current="true"':'' ?>>
+            <?php else: ?><div class="oc-period"><?php endif; ?>
                 <i class="oc-<?= place_h($state) ?>" aria-hidden="true"></i>
                 <div>
                     <strong><?= place_h($segment['name']) ?></strong>
                     <small><?= place_h($calendarDateLabel($segment['start'])) ?><?= $segment['start'] !== $segment['end'] ? ' to ' . place_h($calendarDateLabel($segment['end'])) : '' ?></small>
                 </div>
-                <?php if ($segment['name'] !== $calendarLabels[$state]): ?><span><?= place_h($calendarLabels[$state]) ?></span><?php endif; ?>
-            </div>
+                <span><?= $segment['name']!==$calendarLabels[$state]?place_h($calendarLabels[$state]).($selectedPeriod?' · ':''):'' ?><?= $selectedPeriod?'Viewing':($segment['name']===$calendarLabels[$state] && $periodLink?'View report':'') ?></span>
+            <?php if ($periodLink): ?></a><?php else: ?></div><?php endif; ?>
         <?php endforeach; ?>
     </div>
+    <?php if ($calendarId==='operating-calendar'): ?>
+        <?php foreach ($calendarSeasons as $manualSeason):
+            $dated=llama_season_calendar_repeats($manualSeason)?(!empty($manualSeason['start_mmdd'])&&!empty($manualSeason['end_mmdd'])):(!empty($manualSeason['starts_on'])&&!empty($manualSeason['ends_on']));
+            if ($dated) continue;
+        ?>
+            <a class="oc-manual-view" data-calendar-season-link href="<?= place_h($calendarReportHref((int)$manualSeason['id'])) ?>" <?= $calendarSelectedId===(int)$manualSeason['id']?'aria-current="true"':'' ?>><?= place_h($manualSeason['name']) ?> · Undated report</a>
+        <?php endforeach; ?>
+    <?php endif; ?>
     <p class="oc-note"><?= $roadAccessCalendar?'Official vehicle access dates do not establish camping permission or actual road conditions. Check vehicle restrictions and current closures.':'Normal operating dates, not live booking availability. Individual Sites may have different rates, reservation methods or closures.' ?></p>
 </section>
 <?php endforeach; ?>
 
+</div>

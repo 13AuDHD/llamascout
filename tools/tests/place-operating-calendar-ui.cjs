@@ -1,0 +1,42 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {JSDOM}=require('jsdom');
+const script=fs.readFileSync('js/place-report-seasons.js','utf8');
+const fragment=year=>`<div data-place-operating-calendar data-calendar-year="${year}"><section id="operating-calendar"><a data-calendar-year-link aria-label="Previous calendar year" href="/place.php?slug=hastings&calendar_year=${year-1}#operating-calendar">Previous</a><strong>${year}</strong><a data-calendar-year-link aria-label="Next calendar year" href="/place.php?slug=hastings&calendar_year=${year+1}#operating-calendar">Next</a><a data-calendar-season-link href="/place.php?slug=hastings&calendar_year=${year}&season=22&season_date=${year}-05-01#operating-calendar">Peak Season</a></section></div>`;
+const dom=new JSDOM(`<main><div id="unchanged">Scout Report, map and gallery</div>${fragment(2026)}</main>`,{url:'https://llamascout.com/place.php?slug=hastings&site=3',runScripts:'outside-only'});
+const w=dom.window,d=w.document;
+const original=d.querySelector('#unchanged');
+let requests=0;
+w.fetch=async url=>{
+    requests++;
+    assert.equal(url.pathname,'/api/place-operating-calendar.php');
+    assert.equal(url.searchParams.get('slug'),'hastings');
+    assert.equal(url.searchParams.get('site'),'3');
+    return {ok:true,json:async()=>({ok:true,html:fragment(Number(url.searchParams.get('calendar_year')))})};
+};
+w.eval(script);
+const click=node=>node.dispatchEvent(new w.MouseEvent('click',{button:0,bubbles:true,cancelable:true}));
+const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
+(async()=>{
+    click(d.querySelector('[aria-label="Next calendar year"]'));
+    await settle();
+    assert.equal(requests,1);
+    assert.equal(d.querySelector('[data-place-operating-calendar]').dataset.calendarYear,'2027');
+    assert.strictEqual(d.querySelector('#unchanged'),original,'Only calendar markup changes');
+    assert.equal(new w.URL(w.location.href).searchParams.get('site'),'3');
+    assert.equal(new w.URL(w.location.href).searchParams.get('calendar_year'),'2027');
+    click(d.querySelector('[aria-label="Previous calendar year"]'));
+    await settle();
+    assert.equal(requests,1,'A visited year returns from the in-page cache');
+    assert.equal(d.querySelector('[data-place-operating-calendar]').dataset.calendarYear,'2026');
+    const next=new w.URL(w.location.href); next.searchParams.set('site','9'); w.history.replaceState(null,'',next);
+    d.addEventListener('click',e=>e.preventDefault()); // inspect the link without navigating jsdom
+    const season=d.querySelector('[data-calendar-season-link]');click(season);
+    const selected=new w.URL(season.href);
+    assert.equal(selected.searchParams.get('site'),'9','Preserve the currently selected Site');
+    assert.equal(selected.searchParams.get('season'),'22');
+    assert.equal(selected.searchParams.get('season_date'),'2026-05-01');
+    dom.window.close();
+    console.log('PASS: calendar-only year navigation, cache, and selected Site/date');
+})().catch(e=>{console.error(e);process.exitCode=1;});

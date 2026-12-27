@@ -6335,9 +6335,15 @@ $check('Season selector uses authorized existing Place and Site APIs', static fu
     $browser = file_get_contents(dirname(__DIR__) . '/js/place-campsites.js');
     $assert(is_string($index) && is_string($catalog)
         && is_string($detail) && is_string($browser), 'Public season files missing');
-    $assert(strpos($index, 'data-scout-season-form') !== false
-        && strpos($index, 'llama_public_season_project_place(') !== false,
-        'Place report season dropdown or projection missing');
+    $calendar=file_get_contents(dirname(__DIR__).'/partials/place/operating-calendar.php');
+    $yearApi=file_get_contents(dirname(__DIR__).'/api/place-operating-calendar.php');
+    $assert(strpos($index,'data-scout-season-form')===false
+        && strpos($index,'llama_public_season_project_place(')!==false
+        && strpos($calendar,'data-calendar-season-link')!==false
+        && strpos($calendar,'data-calendar-year-link')!==false,
+        'Calendar must replace the report dropdown and preserve canonical projection');
+    $assert(strpos($yearApi,'place_public_by_slug(')<strpos($yearApi,'/partials/place/operating-calendar.php'),
+        'Calendar-only endpoint must enforce public Place visibility before rendering');
     $assert(strpos($catalog, 'llama_site_can_read(') !== false
         && strpos($catalog, 'llama_public_effective_site_schedule(') !== false,
         'Site catalog must apply visibility before seasonal status');
@@ -6350,6 +6356,27 @@ $check('Season selector uses authorized existing Place and Site APIs', static fu
         'Site browser missing selected-season requests');
     $assert(strpos($browser, 'site?.is_closed !== true') !== false,
         'Verified Site closure precedence missing');
+});
+
+$check('Calendar date previews distinguish normal reports, closed gaps and dated seasons', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/place-report/season-public.php';
+    require_once dirname(__DIR__).'/app/place-pricing.php';
+    $seasons=[['id'=>22,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-01','ends_on'=>'2027-10-15']];
+    $today='2027-07-01';
+    $normal=llama_public_season_from_schedule($seasons,'0',$today);
+    $assert($normal['selected']===null && $normal['preview_date']===null,'Normal report must not auto-select a season');
+    $gap=llama_public_season_from_schedule($seasons,'0',$today,'2027-01-01');
+    $assert($gap['selected']===null && $gap['preview_date']==='2027-01-01'
+        && llama_season_place_closed($gap['selected'],true),'Managed gap is normally closed, not a fabricated named season');
+    $named=llama_public_season_from_schedule($seasons,'22',$today,'2027-05-01');
+    $assert($named['selected']['id']===22 && $named['preview_date']==='2027-05-01','Named season calendar selection retains date');
+    [$doc,$priceDay]=llama_pricing_public_night(llama_pricing_empty(),$named['selected'],'22',$named['preview_date']);
+    $assert($priceDay==='2027-05-01' && $doc['_season_id']===22,'Selected calendar date drives published pricing');
+    $invalid=llama_public_season_from_schedule($seasons,'22',$today,'2027-01-01');
+    $assert($invalid['preview_date']===null && $invalid['selected']['id']===22,'Unrelated date cannot change the chosen season');
+    $unknown=llama_public_season_from_schedule([],'0',$today,'2027-01-01');
+    $assert(!llama_season_place_closed($unknown['selected'],false),'Unreported schedule is not an invented closure');
+    $assert(llama_public_calendar_date('2027-02-30')===null && llama_public_calendar_date('2200-01-01')===null,'Reject invalid or out-of-range dates');
 });
 
 $check('Bulk Site season status accepts only selected canonical Site IDs', static function () use ($assert): void {

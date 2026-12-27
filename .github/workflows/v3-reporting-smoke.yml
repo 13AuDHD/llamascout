@@ -75,6 +75,10 @@ on:
       - 'css/site/features/place-campsites.css'
       - 'js/place-campsite-detail-media.js'
       - 'js/place-report-seasons.js'
+      - 'api/place-operating-calendar.php'
+      - 'partials/place/operating-calendar.php'
+      - 'tools/tests/place-operating-calendar-ui.cjs'
+      - 'css/site/features/operating-calendar.css'
       - 'js/admin/place-map.js'
       - 'js/admin/place-report-save.js'
       - 'js/admin/place-report-photos.js'
@@ -102,6 +106,12 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'js/place-report-seasons.js'
+      - 'js/place-campsite-points.js'
+      - 'api/place-operating-calendar.php'
+      - 'partials/place/operating-calendar.php'
+      - 'tools/tests/place-operating-calendar-ui.cjs'
+      - 'css/site/features/operating-calendar.css'
       - 'api/place-campsites.php'
       - 'js/place-campsites.js'
       - 'css/site/features/place-campsites.css'
@@ -202,6 +212,8 @@ jobs:
           php -l admin/partials/place-map.php
           php -l api/place-campsites.php
           php -l api/place-campsite-points.php
+          php -l api/place-operating-calendar.php
+          php -l partials/place/operating-calendar.php
           php -l app/place-campsites.php
           php -l api/place-campsite-detail.php
           php -l partials/place/scout-report/index.php
@@ -214,6 +226,7 @@ jobs:
           node --check js/place-report-warnings.js
           node --check js/place-report-section-completion.js
           node --check js/place-campsites.js
+          node --check js/place-campsite-points.js
           node --check js/place-explorer.js
           node --check js/place-stay-selection-map.js
           node --check js/place-campsite-detail-media.js
@@ -247,6 +260,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/llama-season-ui-tests"
           npm install --prefix "$RUNNER_TEMP/llama-season-ui-tests" --no-save --no-package-lock jsdom@26
+      - name: Verify calendar-only year navigation and season links
+        env:
+          NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules
+        run: node tools/tests/place-operating-calendar-ui.cjs
       - name: Verify Site occupancy rendering
         env:
           NODE_PATH: ${{ runner.temp }}/llama-season-ui-tests/node_modules

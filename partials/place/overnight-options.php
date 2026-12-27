@@ -21,9 +21,10 @@ $stayViewerHasCompleteAccess =
 
 require_once dirname(__DIR__, 2) . '/app/place-report/season-public.php';
 $stayRequestedSeason = $_GET['season'] ?? null;
-$staySeason = llama_public_season_selection(db(), $placeId, $stayRequestedSeason)['selected'];
+$staySelection=llama_public_season_selection(db(),$placeId,$stayRequestedSeason,llama_closure_local_today((string)($place['state']??'')),$_GET['season_date']??null);
+$staySeason=$staySelection['selected'];
 [$stayPricing, $stayRateDate] = llama_pricing_public_night(
-    llama_pricing_document(db(), $place), $staySeason, $stayRequestedSeason
+    llama_pricing_document(db(), $place), $staySeason, $stayRequestedSeason,$staySelection['preview_date']
 );
 
 $stayFeatures = [];

@@ -821,6 +821,7 @@ require
 <script src="/js/place-gallery.js?v=<?= (int) filemtime(__DIR__ . '/js/place-gallery.js') ?>"></script>
 <script src="/js/place.js?v=<?= (int) filemtime(__DIR__ . '/js/place.js') ?>"></script>
 <script src="/js/place-campsites.js?v=<?= (int) filemtime(__DIR__ . '/js/place-campsites.js') ?>"></script>
+<script src="/js/place-report-seasons.js?v=<?= (int) filemtime(__DIR__ . '/js/place-report-seasons.js') ?>"></script>
 
 <?php
 require

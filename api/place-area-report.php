@@ -57,7 +57,7 @@ try {
 
     $seasonSources = [];
     $seasonSelection = llama_public_season_selection(
-        $db, $placeId, $_GET['season'] ?? null
+        $db, $placeId, $_GET['season'] ?? null, null, $_GET['season_date'] ?? null
     );
     $season = $seasonSelection['selected'] ?? null;
     if (is_array($season)) {
