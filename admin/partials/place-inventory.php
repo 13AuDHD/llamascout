@@ -151,6 +151,9 @@
             <?php if ($row['view_url'] !== ''): ?>
                 <a class="admin-button is-muted" href="<?= moderation_e($row['view_url']) ?>" target="_blank" rel="noopener">View</a>
             <?php endif; ?>
+            <?php if (!empty($row['rates_closures_url'])): ?>
+                <a class="admin-button is-muted" href="<?= moderation_e($row['rates_closures_url']) ?>">Rates &amp; Closures</a>
+            <?php endif; ?>
             <?php if (!empty($row['archive_url'])): ?>
                 <form method="post" action="<?= moderation_e($row['archive_url']) ?>"
                     onsubmit="return confirm('Archive this Resource? You can restore it from Archived Resources.');">

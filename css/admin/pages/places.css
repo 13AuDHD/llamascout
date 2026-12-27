@@ -237,6 +237,7 @@
         grid-column: 2;
 
         flex-direction: row;
+        flex-wrap: wrap;
         justify-content: flex-start;
     }
 }
