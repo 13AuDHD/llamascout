@@ -23,6 +23,7 @@ $assert(isset($site['plan']['input']['hookup_electric_service'],$site['plan']['i
 // Render the focused partial before advanced source review. Its Site-answer
 // groups must not mutate the caller's independently collected identity groups.
 if (!function_exists('moderation_e')) {function moderation_e($v):string {return htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');}}
+if (!function_exists('start_llama_session')) {function start_llama_session():void {$_SESSION??=[];}}
 if (!function_exists('moderation_csrf_token')) {function moderation_csrf_token():string {return 'test';}}
 $workspace=$w;$focusName='Alpen Rose RV Park';$focusDestination=1;$focusResult=null;$focusError='';
 $focusNames=$names;$focusMatches=[['id'=>1,'name'=>$focusName,'status'=>'active','city'=>'Durango','state'=>'CO']];
