@@ -2400,6 +2400,46 @@
         b.type='button'; b.className='cpr-ghost'; b.addEventListener('click',action);
         return b;
     };
+    // Occupancy rates can be dated, with no year-round base price. Show the
+    // actual saved amounts instead of misleadingly saying "Not set".
+    const occupancyScheduleSummary = (schedule, unit) => {
+        const fields = [['price',''], ['weekend_price','Weekend '], ['holiday_price','Holiday ']];
+        return fields.filter(([key]) => schedule[key] != null && schedule[key] !== '')
+            .map(([key,label]) => label + money(schedule[key]) + ' / ' + unit).join(' · ');
+    };
+    const occupancyTierSummary = (tier, unit, seasons, holidays) => {
+        const entries = [];
+        const base = occupancyScheduleSummary(tier, unit);
+        if (base) entries.push((tier.seasons?.length ? 'Base: ' : '') + base);
+        const periods = new Map();
+        for (const period of tier.seasons || []) {
+            const amount = occupancyScheduleSummary(period, unit);
+            if (!amount) continue;
+            const season = seasons.find(s => Number(s.id) === Number(period.season_id));
+            const name = season?.name || period.name || (period.season_id ? 'Season #' + period.season_id : 'Dated rate');
+            const start = season ? (season.recurring ? season.start : season.starts_on) : period.start;
+            const end = season ? (season.recurring ? season.end : season.ends_on) : period.end;
+            const recurring = Boolean(season?.recurring ?? period.recurring);
+            const key = JSON.stringify([name, amount]);
+            if (!periods.has(key)) periods.set(key, {name, amount, dates: []});
+            periods.get(key).dates.push({start, end, recurring});
+        }
+        for (const {name, amount, dates} of periods.values()) {
+            const years = dates.map(d => !d.recurring && /^\d{4}-/.test(d.start || '') ? d.start.slice(0,4) : '');
+            const uniqueYears = new Set(years);
+            // Collapse identical prices in distinct years, but retain dates
+            // when separate periods within a year need to be distinguished.
+            const short = dates.length > 1 && years.every(Boolean) && uniqueYears.size === dates.length
+                ? [...uniqueYears].sort().join(', ')
+                : dates.map(d => d.start && d.end ? dateLabel(d.start) + ' to ' + dateLabel(d.end) : '').filter(Boolean).join('; ');
+            entries.push(name + (short ? ' (' + short + ')' : '') + ': ' + amount);
+        }
+        for (const [id, amount] of Object.entries(tier.holiday_prices || {})) {
+            if (amount == null || amount === '') continue;
+            entries.push((holidays.find(h => String(h.id) === id)?.name || 'Holiday') + ': ' + money(amount) + ' / ' + unit);
+        }
+        return entries.length ? entries.join(' · ') : 'Not set / ' + unit;
+    };
     const renderOccupancyPricing = () => {
         if (!occupancyDialog) return;
         const snapshot=state.occupancyPricing;
@@ -2407,7 +2447,7 @@
         $('occupancy-add').disabled=!snapshot?.editable;
         if ($('extended-add')) $('extended-add').disabled=!snapshot?.editable;
         const selected=selectedIds();
-        const renderKey=JSON.stringify([state.place?.id,snapshot?.version,snapshot?.editable,selected]);
+        const renderKey=JSON.stringify([state.place?.id,snapshot?.version,snapshot?.editable,selected,state.allSeasons,state.pricingHolidays]);
         if(renderKey===occupancyRenderKey) return;
         occupancyRenderKey=renderKey;
         const list=$('occupancy-list');
@@ -2435,7 +2475,7 @@
             words.append(occupancyLabel('strong',row.name),occupancyLabel('small',ruleTargetLabel(row.match.site_ids)));
             for(const tier of row.occupancy_tiers) {
                 const bounds=tier.min_people+' to '+(tier.max_people??'Site capacity');
-                words.append(occupancyLabel('small',bounds+' people · '+money(tier.price)+' / '+row.unit));
+                words.append(occupancyLabel('small',bounds+' people · '+occupancyTierSummary(tier,row.unit,state.allSeasons,state.pricingHolidays)));
             }
             card.append(words,occupancyButton('Edit',()=>openOccupancy(row)),occupancyButton('Remove',()=>{
                 if (occupancyCanEdit() && window.confirm('Remove these group-size rates? Inherited rates may apply again.')) {

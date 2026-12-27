@@ -498,3 +498,16 @@ async function verifyBulkSaveRetention() {
     console.log('PASS: bulk save retains selection, season, loop, sort and scroll; fresh revisions and failure handling');
 }
 verifyBulkSaveRetention().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Occupancy preview must show dated prices, even when the base is absent.
+{
+    const body=browser.slice(browser.indexOf('    const occupancyScheduleSummary ='),browser.indexOf('    const renderOccupancyPricing ='));
+    const summarize=new Function('money','dateLabel',body+'return occupancyTierSummary;')(v=>v==null?'Not set':'$'+Number(v).toFixed(2),v=>v);
+    const seasons=[{id:1,name:'Peak Season',recurring:false,starts_on:'2027-05-20',ends_on:'2027-10-14'},
+        {id:2,name:'Peak Season',recurring:false,starts_on:'2028-05-18',ends_on:'2028-10-13'}];
+    assert.equal(summarize({price:null,seasons:[{season_id:1,price:50},{season_id:2,price:50}]},'night',seasons,[]),'Peak Season (2027, 2028): $50.00 / night');
+    assert.equal(summarize({price:0},'night',[],[]),'$0.00 / night');
+    assert.ok(summarize({seasons:[{season_id:1,price:61,weekend_price:66}]},'night',seasons,[]).includes('Weekend $66.00'));
+    assert.equal(summarize({},'night',[],[]),'Not set / night');
+    has(browser,'occupancyTierSummary(tier,row.unit,state.allSeasons,state.pricingHolidays)','Render actual group-size seasonal rates');
+}
