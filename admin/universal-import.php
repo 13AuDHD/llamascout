@@ -193,7 +193,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if (isset($preview['image_info'])) {
             if (($_POST['ai_extract']??'')==='1') {
                 try {
-                    $visual=llama_import_visual_ai($database,$preview['visual_body']??$body??$source['body'],$mapParent?:$focusName);
+                    $visual=llama_import_visual_ai($database,$preview['visual_body']??$body??$source['body'],$mapParent?:$focusName,$preview['image_info']&&$preview['kind']==='PDF map'?$preview['text']:'');
                     $preview['rows']=$visual['rows'];
                     $preview['warnings']=array_merge($preview['warnings'],$visual['warnings']);
                     $preview['visual_summary']=$visual['visual_summary'];
