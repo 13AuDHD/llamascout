@@ -502,7 +502,7 @@ verifyBulkSaveRetention().catch(error=>{console.error(error);process.exitCode=1;
 // Occupancy preview must show dated prices, even when the base is absent.
 {
     const body=browser.slice(browser.indexOf('    const occupancyScheduleSummary ='),browser.indexOf('    const renderOccupancyPricing ='));
-    const summarize=new Function('money','dateLabel',body+'\\nreturn occupancyTierSummary;')(v=>v==null?'Not set':'$'+Number(v).toFixed(2),v=>v);
+    const summarize=new Function('money','dateLabel',body+'return occupancyTierSummary;')(v=>v==null?'Not set':'$'+Number(v).toFixed(2),v=>v);
     const seasons=[{id:1,name:'Peak Season',recurring:false,starts_on:'2027-05-20',ends_on:'2027-10-14'},
         {id:2,name:'Peak Season',recurring:false,starts_on:'2028-05-18',ends_on:'2028-10-13'}];
     assert.equal(summarize({price:null,seasons:[{season_id:1,price:50},{season_id:2,price:50}]},'night',seasons,[]),'Peak Season (2027, 2028): $50.00 / night');
