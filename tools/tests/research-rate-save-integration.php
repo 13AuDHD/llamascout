@@ -106,6 +106,7 @@ echo "PASS: native rate form to MariaDB, partial and complete save, invalid subm
 // Recreation.gov uses the same editor document, but no Research Scout run.
 require dirname(__DIR__,2).'/tests/recreation-inventory.php';
 require_once dirname(__DIR__,2).'/app/recreation-refresh.php';
+llama_rec_storage($db); // Explicit schema installation in the isolated fixture.
 $db->exec('ALTER TABLE place_seasons MODIFY id BIGINT AUTO_INCREMENT, ADD created_by BIGINT, ADD updated_by BIGINT');
 $db->exec('CREATE TEMPORARY TABLE place_external_sources (place_id BIGINT, source_provider VARCHAR(30), source_type VARCHAR(30), source_external_id VARCHAR(32))');
 $db->exec("INSERT INTO places VALUES (24,'campground','Provider test')");
