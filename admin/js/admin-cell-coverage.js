@@ -25,7 +25,6 @@
 
     let polling = false;
     let snapshot = window.LLAMA_CELL_V2_INITIAL || null;
-    const startingWorkers = new Set();
 
     const number = (value) => new Intl.NumberFormat().format(Number(value) || 0);
 
@@ -281,7 +280,7 @@
                 progressParts.push(`${number(missing)} missing`);
             }
 
-            progressParts.push(`${percent}% checked`);
+            progressParts.push(`${percent}% checked · ${Math.round((complete / total) * 100)}% current`);
             progressText.textContent = progressParts.join(' · ') + timing;
         } else {
             progressText.textContent = 'No V2 sync has been started';
@@ -304,61 +303,6 @@
         messageNode.classList.toggle('is-error', Boolean(isError));
     };
 
-    const startWorker = async (runId, role, workerSlot, quiet = true) => {
-        const key = `${runId}:${role}:${workerSlot}`;
-        if (startingWorkers.has(key)) return;
-
-        startingWorkers.add(key);
-
-        try {
-            await post('worker', {
-                run_id: String(runId),
-                role,
-                worker_slot: String(workerSlot),
-            });
-        } catch (error) {
-            if (!quiet) {
-                setMessage(error.message || `Could not start ${role} worker ${workerSlot}.`, true);
-            }
-        } finally {
-            window.setTimeout(() => startingWorkers.delete(key), 2500);
-        }
-    };
-
-    const ensureWorkers = async (data, quiet = true) => {
-        if (!data || document.hidden) return;
-
-        const run = data.run || null;
-        if (!run || String(run.status || '') !== 'running') return;
-
-        const runId = Number(run.id || 0);
-        if (!runId) return;
-
-        const configured = data.worker_config || {};
-        const workers = Array.isArray(data.workers) ? data.workers : [];
-        const starts = [];
-
-        for (const role of ['download', 'process', 'unpack', 'import', 'cleanup']) {
-            const limit = Math.max(0, Number(configured[role]) || 0);
-
-            for (let slot = 1; slot <= limit; slot++) {
-                const existing = workers.find((worker) =>
-                    Number(worker.run_id || 0) === runId
-                    && worker.role === role
-                    && Number(worker.worker_slot || 0) === slot
-                );
-
-                if (!workerAlive(existing)) {
-                    starts.push(startWorker(runId, role, slot, quiet));
-                }
-            }
-        }
-
-        if (starts.length) {
-            await Promise.allSettled(starts);
-        }
-    };
-
     const poll = async () => {
         if (polling || document.hidden) return;
         polling = true;
@@ -366,7 +310,6 @@
         try {
             const data = await post('status');
             render(data.snapshot);
-            await ensureWorkers(data.snapshot, true);
         } catch (error) {
             setMessage(error.message || 'Unable to refresh V2 status.', true);
         } finally {
@@ -397,19 +340,18 @@
 
     syncButton?.addEventListener('click', async () => {
         syncButton.disabled = true;
-        setMessage('Building the V2 sync run and starting the background factory...');
+        setMessage('Queueing the FCC coverage update for the server worker...');
 
         try {
             const data = await post('sync');
             render(data.snapshot);
-            await ensureWorkers(data.snapshot, false);
 
             const run = data.snapshot?.run || {};
             const already = Boolean(data.run_result?.already_running);
             setMessage(
                 already
-                    ? `V2 run ${run.id || ''} was already running. Missing workers have been restarted.`
-                    : `V2 run ${run.id || ''} started. The background workers now own the sync; this page may be closed.`
+                    ? `V2 run ${run.id || ''} is already queued or running.`
+                    : `V2 run ${run.id || ''} queued for server workers. This page only monitors progress.`
             );
         } catch (error) {
             setMessage(error.message || 'V2 sync could not be started.', true);
@@ -425,7 +367,6 @@
         try {
             const data = await post('check_errors');
             render(data.snapshot);
-            await ensureWorkers(data.snapshot, false);
 
             const result = data.recovery || {};
             const unavailable = Math.max(0, Number(result.not_published) || 0)
@@ -472,6 +413,5 @@
     });
 
     render(snapshot);
-    ensureWorkers(snapshot, true);
-    window.setInterval(poll, 2000);
+    window.setInterval(poll, 10000);
 })();
