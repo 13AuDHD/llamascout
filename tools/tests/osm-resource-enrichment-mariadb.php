@@ -216,6 +216,23 @@ $assert(llama_osm_state_progress(['status'=>'importing','import_mode'=>'full','e
 $assert(llama_osm_state_progress(['status'=>'complete'],['phase'=>'publish'],true)['percent']===null,'Finished download does not mean completed pipeline');
 $assert(llama_osm_state_progress(['status'=>'complete'],['phase'=>'complete'],true)['percent']===100,'Completed processing reports 100 percent');
 echo "PASS: selected-state totals, missing-record detection and honest pipeline progress.\n";
+$queued=['status'=>'queued','import_mode'=>'full','requested_by'=>42,'message'=>'Downloading state extract locally'];
+$assert(llama_osm_overview_stage($queued,null,true,true,false)['group']==='queued','Queued row never claims active extraction without worker evidence');
+$assert(llama_osm_overview_stage($queued,null,true,true,true)['stage']==='Downloading','Active worker identifies downloading even before source rows arrive');
+$saved=['status'=>'complete','import_mode'=>'full','requested_by'=>42];
+$assert(llama_osm_overview_stage($saved,null,true,true,false)['stage']==='Waiting to reconcile','Saved source is not completed publication');
+$assert(llama_osm_overview_stage($saved,['phase'=>'publish'],true,true,false)['stage']==='Waiting to publish','Publication waiting behind another state is not marked active');
+$assert(llama_osm_overview_stage($saved,['phase'=>'publish'],true,true,true)['stage']==='Publishing eligible Resources','Active publication gets its real stage');
+$assert(llama_osm_overview_stage($saved,null,false,true,false)['group']==='attention','Missing processing setup is visible');
+$assert(llama_osm_overview_stage($saved,null,true,false,false)['group']==='attention','Missing requester migration is visible');
+$assert(llama_osm_overview_stage($saved,['phase'=>'complete'],true,true,false)['group']==='complete','Completion requires matching completed processing');
+$assert(llama_osm_overview_worker_region(['state'=>'working','message'=>'Processing Idaho.'],true)==='idaho','Worker heartbeat identifies one state');
+$assert(llama_osm_overview_worker_region(['state'=>'working','message'=>'Processing Idaho.'],false)===null,'Exited worker cannot look active');
+$overview=llama_osm_state_overview($db);
+$assert(count($overview['rows'])===count(llama_osm_resource_states()),'Overview lists every state');
+$assert($overview['rows']['alaska']['group']==='complete' && $overview['rows']['alaska']['published']===llama_osm_state_publication_totals($db,'alaska')['published'],'Overview reflects actual completed publication and ledger totals');
+echo "PASS: state queue overview distinguishes active, waiting, blocked and completed jobs.\n";
+
 
 require_once dirname(__DIR__,2).'/app/resource-reconcile-jobs.php';
 $db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261215_resource_reconcile_jobs.sql'));

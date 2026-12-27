@@ -115,3 +115,16 @@ function llama_osm_local_directory(): string
     if (!is_dir($root) && !mkdir($root,0700,true) && !is_dir($root)) throw new RuntimeException('Cannot create private OSM working directory.');
     return $root;
 }
+
+/** Observe the existing worker lock without creating it or blocking a job. */
+function llama_osm_local_worker_running(): bool {
+    $file=dirname(__DIR__,2).'/private/osm-resource-import/worker.lock';
+    if (!is_readable($file)) return false;
+    $handle=fopen($file,'r');
+    if (!$handle) return false;
+    try {
+        if (!flock($handle,LOCK_SH|LOCK_NB,$wouldBlock)) return (bool)$wouldBlock;
+        flock($handle,LOCK_UN);
+        return false;
+    } finally { fclose($handle); }
+}

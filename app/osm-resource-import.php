@@ -179,7 +179,7 @@ function llama_osm_resource_queue(PDO $db, array $regions, bool $restart = false
                 $switch=$switchQueued && $current['status']==='queued' && ($current['import_mode']??'')!==$mode;
                 if ((!$restart && !$switch) || (!$full && ($current['import_mode']??'')==='full')) {
                     if ($requesterReady && $actor!==null && ($current['import_mode']??'')==='full') {
-                        $db->prepare('UPDATE osm_resource_import_jobs SET requested_by=? WHERE region=? AND requested_by IS NULL')->execute([$actor,$region]);
+                        $db->prepare('UPDATE osm_resource_import_jobs SET requested_by=? WHERE region=? AND (requested_by IS NULL OR requested_by=0)')->execute([$actor,$region]);
                     }
                     continue;
                 }
