@@ -958,6 +958,7 @@
             const data = await api({ajax: 'place', place_id: item.id});
             if (request !== state.placeRequest) return;
             state.place = data.place;
+            $('place-search').value = data.place.name;
             state.reservationRules = data.reservation_rules || null;
             state.feePolicies = data.fee_policies || null;
             state.occupancyPricing = data.occupancy_pricing || null;
@@ -2842,16 +2843,15 @@
     const params = new URLSearchParams(window.location.search);
     const placeId = Number(params.get('place_id') || 0);
     const siteId = Number(params.get('site_id') || 0);
-    if (placeId > 0) {
-        api({ajax: 'search', q: String(placeId)}).then(data => {
-            const place = (data.places || []).find(p => Number(p.id) === placeId);
-            if (!place) return;
-            return loadPlace(place).then(() => {
-                if (siteId > 0 && state.sites.some(s => Number(s.id) === siteId)) {
-                    $('site').value = String(siteId);
-                    $('site').dispatchEvent(new Event('change'));
-                }
-            });
+    if (Number.isSafeInteger(placeId) && placeId > 0) {
+        // Direct links already identify the exact Place. A fuzzy search can
+        // omit its ID from the first page of matching names or locations.
+        loadPlace({id: placeId, name: 'Place #' + placeId}).then(() => {
+            if (Number(state.place?.id) === placeId && siteId > 0
+                && state.sites.some(s => Number(s.id) === siteId)) {
+                $('site').value = String(siteId);
+                $('site').dispatchEvent(new Event('change'));
+            }
         }).catch(() => {});
     }
     renderSeasons();

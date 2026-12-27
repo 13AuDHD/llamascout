@@ -98,6 +98,7 @@ $inventoryRows = array_map(static fn (array $place): array => [
             : 'Never')],
     ],
     'manage_url' => '/place.php?id=' . (int) $place['id'],
+    'rates_closures_url' => '/campsite-pricing.php?place_id=' . (int) $place['id'],
     'view_url' => in_array($place['status'], ['active', 'featured'], true)
         ? 'https://llamascout.com/place.php?slug=' . rawurlencode((string) $place['slug'])
         : '',
