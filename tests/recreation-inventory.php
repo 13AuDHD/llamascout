@@ -77,10 +77,11 @@ rec_expect(llama_rec_download($brickHouse,'rates',$brickFetch,static function ()
 
 // Tom Merrill has a verified Louisiana place link even if upstream blanks both fields.
 $tom='10052170';
+$tomSite=array_replace($site,['facility_id'=>$tom]);
 $tomFetch=static fn($path)=>match($path) {
     "campgrounds/$tom"=>['campground'=>['facility_id'=>$tom,'state'=>'','facility_time_zone'=>'']],
     "campgrounds/$tom/rates"=>['rates_list'=>[]],
-    "campgrounds/$tom/campsites"=>['campsites'=>[]],
+    "campgrounds/$tom/campsites"=>['campsites'=>[$tomSite]],
 };
 rec_expect(llama_rec_download($tom,'rates',$tomFetch,static fn()=> 'Louisiana')['zone']==='America/Chicago');
 foreach (['','Florida'] as $linkedState) {
