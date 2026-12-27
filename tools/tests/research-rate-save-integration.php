@@ -18,7 +18,7 @@ $ddl=[
     'place_campsite_features'=>'id BIGINT PRIMARY KEY AUTO_INCREMENT, campsite_id BIGINT, feature_key VARCHAR(100), feature_value VARCHAR(100), qualifier VARCHAR(100), source_provider VARCHAR(40), source_external_id VARCHAR(100), source_updated_at DATETIME, is_active TINYINT, sort_order INT',
     'place_report_current_answers'=>'place_id BIGINT, target_scope VARCHAR(30), target_source VARCHAR(40), target_id BIGINT, question_key VARCHAR(100), answer_state VARCHAR(30), value_json LONGTEXT',
     'place_seasons'=>'id BIGINT PRIMARY KEY, place_id BIGINT, name VARCHAR(50), start_mmdd VARCHAR(5), end_mmdd VARCHAR(5), is_default TINYINT, is_active TINYINT, sort_order INT, notes TEXT, source_url VARCHAR(255), is_recurring TINYINT, starts_on DATE, ends_on DATE',
-    'place_rules'=>'place_id BIGINT PRIMARY KEY, rate_cards_json LONGTEXT',
+    'place_rules'=>'place_id BIGINT PRIMARY KEY, rate_cards_json LONGTEXT, fee DECIMAL(10,2) NULL',
     'research_scout_runs'=>'run_id CHAR(32) PRIMARY KEY, place_id BIGINT, model_id VARCHAR(40), status VARCHAR(20), result_json LONGTEXT',
     'admin_audit_log'=>'id BIGINT PRIMARY KEY AUTO_INCREMENT, actor_user_id BIGINT CHECK(actor_user_id<>999), target_user_id BIGINT NULL, action VARCHAR(100), summary TEXT, metadata LONGTEXT, ip_address VARCHAR(45)'
 ];
@@ -106,6 +106,7 @@ echo "PASS: native rate form to MariaDB, partial and complete save, invalid subm
 // Recreation.gov uses the same editor document, but no Research Scout run.
 require dirname(__DIR__,2).'/tests/recreation-inventory.php';
 require_once dirname(__DIR__,2).'/app/recreation-refresh.php';
+llama_rec_storage($db); // Explicit schema installation in the isolated fixture.
 $db->exec('ALTER TABLE place_seasons MODIFY id BIGINT AUTO_INCREMENT, ADD created_by BIGINT, ADD updated_by BIGINT');
 $db->exec('CREATE TEMPORARY TABLE place_external_sources (place_id BIGINT, source_provider VARCHAR(30), source_type VARCHAR(30), source_external_id VARCHAR(32))');
 $db->exec("INSERT INTO places VALUES (24,'campground','Provider test')");
@@ -141,6 +142,7 @@ $assert(($receipt['prices']??0)===2 && $receipt['seasons']===1 && $receipt['cale
 $calendar=llama_seasons_for_place($db,24);
 $assert(count($calendar)===1 && $calendar[0]['name']==='Peak Season' && !$calendar[0]['is_recurring'],'Dated season readback');
 $doc=llama_pricing_document($db,['id'=>24]);
+$assert($doc['profile']['fee_status']==='mixed','Automatic classification preserves both free and paid camping.');
 foreach ([501=>0.0,502=>22.5,503=>null] as $id=>$expected) {
     $weekday=(new DateTimeImmutable(gmdate('Y-m-01'),new DateTimeZone('UTC')))->modify('next Monday')->format('Y-m-d');
     $quote=llama_pricing_for_site($doc+['_season_id'=>(int)$calendar[0]['id']],['id'=>$id],$weekday);
@@ -263,3 +265,30 @@ $bulkReceipt=null;
 $jobs=llama_rec_refresh($db,1,'456',$bulkReceipt,$annualFetch,true);
 $assert(($bulkReceipt['annual']??false) && $bulkReceipt['seasons']===0 && $bulkReceipt['prices']===0,'Consume bulk job '.json_encode($jobs));
 echo "PASS: Prior year conversion, Site protection and linked bulk queue.\n";
+
+// Group fees apply to exact site capacity; FCFS price is not inferred from the
+// booking template. Fee classification remains paid even without an FCFS amount.
+$db->exec("INSERT INTO places VALUES(27,'developed-campground','Barnes Field fixture')");
+$db->exec("INSERT INTO place_external_sources VALUES(27,'ridb','facility','1')");
+$db->exec("INSERT INTO place_campsites(id,place_id,is_active,source_provider,source_external_id) VALUES (801,27,1,'ridb','11')");
+$groupSeason['season_start']=$yearStart.'T00:00:00Z';
+$groupSeason['season_end']=$year.'-09-30T00:00:00Z';
+$walk=array_replace($groupSeason,['season_type'=>'Walk In','season_start'=>$year.'-10-01T00:00:00Z','season_end'=>$yearEnd.'T00:00:00Z']);
+$source=['sites'=>llama_rec_rates('1',[$groupSite],[$groupSeason,$walk]),'periods'=>llama_rec_periods('1',[$groupSeason,$walk])];
+$receipt=llama_rec_apply($db,27,1,'1',$source,$yearStart);
+$assert($receipt['fee_status']==='paid' && $receipt['prices']===4,'Group fee pricing and paid classification saved. '.json_encode($receipt));
+$rateDoc=llama_pricing_document($db,['id'=>27]);
+$assert(count($rateDoc['rows'])===1 && count($rateDoc['rows'][0]['occupancy_tiers'])===4 && $rateDoc['profile']['fee_status']==='paid','Canonical group tiers and paid status.');
+$peak=array_values(array_filter(llama_seasons_for_place($db,27),static fn($x)=>$x['name']==='Peak Season'))[0];
+$resolved=llama_pricing_for_site($rateDoc+['_season_id'=>(int)$peak['id']],['id'=>801,'max_people'=>40],$yearStart,'night',21);
+$assert($resolved['amount']===72.0,'21-person nightly rate is cumulative $72.');
+$before=$rateDoc;
+$repeat=llama_rec_apply($db,27,1,'1',$source,$yearStart);
+$assert($repeat['prices']===0 && llama_pricing_document($db,['id'=>27])===$before,'Repeated sync does not duplicate group rates or overwrite profile.');
+echo "PASS: Barnes Field group increments, automatic paid classification and repeat import.\n";
+
+$db->exec("INSERT INTO places VALUES(28,'developed-campground','Owner classification fixture')");
+$db->exec("INSERT INTO place_rules(place_id,fee) VALUES(28,0)");
+$db->beginTransaction();
+$assert(!llama_rec_fill_fee_profile($db,28,'paid',$origin,$yearStart),'Explicit legacy fee is not overwritten by imported classification.');
+$db->commit();
