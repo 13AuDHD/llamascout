@@ -76,4 +76,9 @@ $confirmed=llama_import_visual_confirm_fields('321','Water & electric 50A & Sewe
 $assert(!isset($confirmed['fields']['hookup_electric_service']) && $confirmed['notes'],'Conflict between printed range and visually observed exception held, not flattened.');
 $withText=llama_import_visual_rows(['groups'=>[['legend'=>'','site_ids'=>['117']]],'features'=>[],'notes'=>[]],'Example', "101-145 Tent Sites");
 $assert(count($withText['rows'])===1 && $withText['rows'][0]['fields']['tent_camping_suitable']==='yes','Range supplies facts only for already identified sites, never creates inventory.');
+$footnotes=llama_import_visual_rows(['groups'=>[['legend'=>'50A Water & Sewer','site_ids'=>['321*','B-27†','1-9*']]],'features'=>[],'notes'=>[]],'Example');
+$assert(array_column($footnotes['rows'],'name')===['321','B-27'],'Footnote markers retained as evidence, not rejected or stored as part of Site code.');
+$assert($footnotes['rows'][0]['fields']['Map printed site label']==='321*','Original footnoted label preserved.');
+$duplicates=llama_import_visual_rows(['groups'=>[['legend'=>'30A','site_ids'=>['321*']],['legend'=>'50A','site_ids'=>['321']]],'features'=>[],'notes'=>[]],'Example');
+$assert(!$duplicates['rows'],'Conflicting bare and footnoted Site identifiers held as duplicates.');
 echo "PASS: 102-Site inventory, electrical legends, parent, duplicates, no invented GPS, image intake and request bounds.\n";
