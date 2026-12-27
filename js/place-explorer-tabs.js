@@ -1,5 +1,8 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     const section = document.querySelector('[data-stay-options]');
     const tabs = section?.querySelector('[data-explorer-tabs]');
@@ -135,7 +138,7 @@
         request = controller;
         try {
             const query = new URLSearchParams({ slug, inline: '1', parent });
-            const response = await fetch('/resource.php?' + query, {
+            const response = await requestFetch('/resource.php?' + query, {
                 credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
             });
             if (!response.ok) throw new Error('Resource unavailable');
@@ -181,13 +184,13 @@
         paint();
     }
 
-    window.addEventListener('llama:explorer-selection', event => {
+    listen(window, 'llama:explorer-selection', event => {
         reflect(event.detail?.kind, event.detail?.id, event.detail?.origin);
     });
-    window.addEventListener('llama:explorer-browser-site-selected', event => {
+    listen(window, 'llama:explorer-browser-site-selected', event => {
         if (event.detail?.id) reflect('site', event.detail.id);
     });
-    window.addEventListener('llama:explorer-browser-ready', event => {
+    listen(window, 'llama:explorer-browser-ready', event => {
         catalogCount = Number(event.detail?.count || 0);
         if (mode === 'sites' && !hasSites()) switchTab('place');
         if (mode === 'place' && event.detail?.selectedSite) reflect('site', event.detail.selectedSite);
@@ -195,7 +198,7 @@
     });
 
     // Capture linked popup clicks before Leaflet's own propagation guard.
-    document.addEventListener('click', event => {
+    listen(document, 'click', event => {
         const link = event.target.closest?.('[data-explorer-resource]');
         if (link && (section.contains(link) || link.closest('.place-map-card'))
             && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -205,7 +208,7 @@
         }
     }, true);
 
-    document.addEventListener('click', event => {
+    listen(document, 'click', event => {
         const area = event.target.closest?.('[data-stay-area-id]');
         if (area && section.contains(area) && !window.LlamaScoutExplorer) {
             window.dispatchEvent(new CustomEvent('llama:explorer-selection', {

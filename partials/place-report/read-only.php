@@ -838,7 +838,7 @@ $renderContributionPrompt =
     };
 ?>
 <script
-    src="/js/place-report-warnings.js"
+    src="/js/place-report-warnings.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-report-warnings.js') ?>"
     defer
 ></script>
 <?php

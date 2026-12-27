@@ -614,13 +614,13 @@ $placeMapEditorUrl =
     Complete Access map layer. Guests and free Members need it so selecting a
     Site still leaves the parent Place button available to return to Place details.
 -->
-<script src="/js/place-explorer.js" defer></script>
+<script src="/js/place-explorer.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-explorer.js') ?>" defer></script>
 
 <?php if ($placeMapHasLayerAccess): ?>
     <script src="/js/place-campsite-points.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-campsite-points.js') ?>"></script>
-    <script src="/js/map-land-overlays.js"></script>
-    <script src="/js/map-weather-overlays.js"></script>
+    <script src="/js/map-land-overlays.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-land-overlays.js') ?>"></script>
+    <script src="/js/map-weather-overlays.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-weather-overlays.js') ?>"></script>
     <script src="https://unpkg.com/h3-js@4.2.1"></script>
-    <script src="/js/place-map-cell-overlays.js"></script>
-    <script src="/js/map-tools.js"></script>
+    <script src="/js/place-map-cell-overlays.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-map-cell-overlays.js') ?>"></script>
+    <script src="/js/map-tools.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/map-tools.js') ?>"></script>
 <?php endif; ?>

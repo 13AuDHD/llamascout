@@ -1,5 +1,8 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
 
     const control = document.getElementById('map-layer-control');
 
@@ -110,7 +113,7 @@
         landSlot.appendChild(landControl);
 
         landObserver?.disconnect();
-        landObserver = new MutationObserver(syncLandCount);
+        landObserver = observe(syncLandCount);
 
         landObserver.observe(landControl, {
             subtree: true,
@@ -155,7 +158,7 @@
             });
         });
 
-    document.addEventListener('click', (event) => {
+    listen(document, 'click', (event) => {
         if (
             openTool &&
             event.target instanceof Node &&
@@ -165,7 +168,7 @@
         }
     });
 
-    document.addEventListener('keydown', (event) => {
+    listen(document, 'keydown', (event) => {
         if (event.key !== 'Escape' || !openTool) {
             return;
         }
@@ -178,7 +181,7 @@
     });
 
     if (mapCard) {
-        const mapCardObserver = new MutationObserver(() => {
+        const mapCardObserver = observe(() => {
             findLandControl();
         });
 
@@ -188,7 +191,7 @@
         });
     }
 
-    const mapButtonObserver = new MutationObserver(syncMapValue);
+    const mapButtonObserver = observe(syncMapValue);
 
     control
         .querySelectorAll('[data-map-layer]')
@@ -200,34 +203,34 @@
         });
 
 
-    document.addEventListener(
+    listen(document,
         'click',
         (event) => {
             const target = event.target;
-    
+
             if (!(target instanceof Element)) {
                 return;
             }
-    
+
             const closeButton =
                 target.closest(
                     '[data-map-overlay-popup-close]'
                 );
-    
+
             if (!closeButton) {
                 return;
             }
-    
+
             event.preventDefault();
             event.stopPropagation();
-    
+
             window.LlamaScoutMap
                 ?.map
                 ?.closePopup();
         }
     );
 
-    
+
     syncMapValue();
     findLandControl();
     closePanels();

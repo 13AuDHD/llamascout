@@ -1,5 +1,9 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     const mapElement =
         document.getElementById(
@@ -454,7 +458,7 @@
             );
         });
 
-    window.addEventListener('pageshow', (event) => {
+    listen(window, 'pageshow', (event) => {
         if (!event.persisted) return;
         const rememberedLayer = readMapStyle();
         if (rememberedLayer !== selectedLayer) {
@@ -464,7 +468,7 @@
     });
 
     const themeObserver =
-        new MutationObserver(
+        observe(
             () => {
                 if (
                     hasLayerAccess
@@ -504,6 +508,8 @@
                 applyTileLayer();
             }
         };
+
+    scope?.cleanup(() => { colorSchemeQuery?.removeEventListener?.('change', handleSystemThemeChange); colorSchemeQuery?.removeListener?.(handleSystemThemeChange); });
 
     if (
         colorSchemeQuery
@@ -1414,14 +1420,19 @@
             if (mappedAreasApi !== '') {
                 try {
                     const url = new URL(mappedAreasApi, window.location.href);
-                    const season = new URLSearchParams(window.location.search).get('season');
+                    const params = new URLSearchParams(window.location.search);
+                    const season = params.get('season');
+                    const date = params.get('season_date');
+                    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) url.searchParams.set('season_date', date);
                     if (season && /^\d+$/.test(season)) url.searchParams.set('season', season);
-                    const response = await fetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+                    const response = await requestFetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
                     if (response.ok) {
                         const payload = await response.json();
+                        if (scope?.signal.aborted) return;
                         if (payload?.ok === true && Array.isArray(payload.features)) legacy = payload.features;
                     }
                 } catch (error) {
+                    if (scope?.signal.aborted) return;
                     console.error('Llama Scout mapped area request error:', error);
                 }
             }
@@ -1525,7 +1536,7 @@
                         }
                     );
 
-                fitMappedAreas();
+                if (!scope?.restoringView) fitMappedAreas();
 
             } catch (error) {
                 console.error(

@@ -161,6 +161,6 @@ $onxMapsUrl =
     </div>
 </section>
 
-<?php require __DIR__ . '/map.php'; ?>
+<?php require __DIR__ . '/season-map.php'; ?>
 
 <script src="/js/place-actions.js"></script>

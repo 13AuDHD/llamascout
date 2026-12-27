@@ -747,10 +747,23 @@ if ($heroImage) {
     }
 }
 
+// The same authorized rendering path serves a small seasonal fragment.
+if (($_GET['fragment'] ?? '') === 'season') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store');
+    ob_start();
+    require __DIR__ . '/partials/place/season-map.php';
+    require __DIR__ . '/partials/place/season-content.php';
+    $seasonHtml = ob_get_clean();
+    echo json_encode(['ok'=>true, 'slug'=>(string)$place['slug'], 'html'=>$seasonHtml], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    exit;
+}
+
 require
     __DIR__
     . '/partials/header.php';
 ?>
+<script src="/js/place-season-scope.js?v=<?= (int) filemtime(__DIR__ . '/js/place-season-scope.js') ?>"></script>
 
 <article class="place-page">
 
@@ -780,19 +793,7 @@ require
     require __DIR__ . '/partials/place/gallery.php';
     ?>
 
-    <div
-        data-place-campsites-mount
-        data-place-slug="<?= place_h((string) $place['slug']) ?>"
-        data-complete-access="<?= $hasCompleteAccess ? '1' : '0' ?>"
-    ></div>
-
-    <?php require __DIR__ . '/partials/place/operating-calendar.php'; ?>
-
-    <?php
-    require
-        __DIR__
-        . '/partials/place/member-content.php';
-    ?>
+    <?php require __DIR__ . '/partials/place/season-content.php'; ?>
 
     <?php
     require

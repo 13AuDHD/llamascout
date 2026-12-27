@@ -620,7 +620,7 @@ $hasSupplementalStayOptions = (bool) $stayMappedSites;
 ?>
 
 
-<script src="/js/place-campsite-horizontal-scroll.js"></script>
+<script src="/js/place-campsite-horizontal-scroll.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-campsite-horizontal-scroll.js') ?>"></script>
 
 <link
     rel="stylesheet"
@@ -818,7 +818,7 @@ $hasSupplementalStayOptions = (bool) $stayMappedSites;
 ></script>
 
 <script
-    src="/js/place-stay-selection-map.js"
+    src="/js/place-stay-selection-map.js?v=<?= (int) filemtime(dirname(__DIR__, 2) . '/js/place-stay-selection-map.js') ?>"
     defer
 ></script>
 

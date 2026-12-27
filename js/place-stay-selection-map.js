@@ -1,5 +1,9 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     const section =
         document.querySelector(
@@ -507,9 +511,12 @@
 
     const getJson =
         async (url) => {
+            const target = new URL(url, window.location.href);
+            const params = new URLSearchParams(window.location.search);
+            for (const key of ['season', 'season_date']) if (params.has(key)) target.searchParams.set(key, params.get(key));
             const response =
-                await fetch(
-                    url,
+                await requestFetch(
+                    target.pathname + target.search,
                     {
                         credentials:
                             'same-origin',
@@ -1244,7 +1251,7 @@
             }
         };
 
-    window.addEventListener(
+    listen(window,
         'llama:explorer-selection',
         (event) => {
             const kind =
@@ -1263,7 +1270,7 @@
     );
 
     const observer =
-        new MutationObserver(
+        observe(
             () =>
                 requestAnimationFrame(
                     reflectSelection

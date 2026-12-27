@@ -1,41 +1,129 @@
-/* Calendar is the season picker. Year navigation updates only the calendar. */
+/* Calendar years and report seasons navigate in place. */
 (() => {
     'use strict';
     const selector = '[data-place-operating-calendar]';
+    const mapSelector = '[data-place-season-map]';
+    const contentSelector = '[data-place-season-content]';
     if (!document.querySelector(selector)) return;
     let pending = null;
+    let applying = false;
     const cache = new Map();
-    const currentSite = () => new URL(window.location.href).searchParams.get('site');
-    const withSite = target => {
-        const site = currentSite();
-        if (site && /^[1-9][0-9]*$/.test(site)) target.searchParams.set('site', site);
-        else target.searchParams.delete('site');
+    const selectionKeys = ['site','area','resource'];
+    const withSelection = target => {
+        const current = new URL(window.location.href);
+        for (const key of selectionKeys) {
+            const value = current.searchParams.get(key);
+            if (value && (key === 'resource' || /^[1-9][0-9]*$/.test(value))) target.searchParams.set(key,value);
+            else target.searchParams.delete(key);
+        }
         return target;
     };
     const fragmentKey = url => {
         const key = new URL(url);
         key.hash = '';
-        key.searchParams.delete('site'); // current Site is preserved at click time
+        for (const field of selectionKeys) key.searchParams.delete(field);
         key.searchParams.sort();
         return key.href;
     };
-    const initial = document.querySelector(selector);
-    const current = new URL(window.location.href);
-    current.searchParams.set('calendar_year', initial.dataset.calendarYear);
-    cache.set(fragmentKey(current), initial.outerHTML);
-
+    const rememberCalendar = () => {
+        const root = document.querySelector(selector);
+        const url = new URL(window.location.href);
+        if (!root) return;
+        url.searchParams.set('calendar_year',root.dataset.calendarYear);
+        cache.set(fragmentKey(url),root.outerHTML);
+    };
+    rememberCalendar();
+    // Only these already trusted Place scripts initialize the replaced DOM.
+    // Library scripts (Leaflet, H3, markers and preferences) remain loaded.
+    const modules = new Set([
+        'place-map.js','place-campsite-points.js','map-land-overlays.js',
+        'map-weather-overlays.js','place-map-cell-overlays.js','map-tools.js',
+        'place-dispersed-roads.js','place-campsites.js','place-explorer.js',
+        'place-overnight-options.js','place-stay-selection-map.js',
+        'place-campsite-detail-media.js','place-campsite-horizontal-scroll.js',
+        'place-explorer-tabs.js','place-report-warnings.js'
+    ]);
+    function moduleUrl(script) {
+        const value = script.getAttribute('src');
+        if (!value) return null;
+        const url = new URL(value,window.location.origin);
+        if (url.origin !== window.location.origin || !url.pathname.startsWith('/js/')
+            || !modules.has(url.pathname.slice(4))) return null;
+        return url.href;
+    }
+    function runModule(src) {
+        return new Promise((resolve,reject) => {
+            const script = document.createElement('script');
+            script.src = src;
+            script.onload = () => { script.remove(); resolve(); };
+            script.onerror = () => { script.remove(); reject(new Error('Unable to initialize seasonal report')); };
+            document.head.append(script);
+        });
+    }
+    async function replaceSeason(target, controller) {
+        const endpoint = new URL(target);
+        endpoint.hash = '';
+        endpoint.searchParams.set('fragment','season');
+        const response = await fetch(endpoint,{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+        const data = await response.json();
+        if (!response.ok || !data.ok || data.slug !== target.searchParams.get('slug') || typeof data.html !== 'string') {
+            throw new Error('Season unavailable');
+        }
+        const template = document.createElement('template');
+        template.innerHTML = data.html;
+        const nextMap = template.content.querySelector(mapSelector);
+        const nextContent = template.content.querySelector(contentSelector);
+        const nextCalendar = nextContent?.querySelector(selector);
+        const oldMap = document.querySelector(mapSelector);
+        const oldContent = document.querySelector(contentSelector);
+        if (!nextMap || !nextContent || !oldMap || !oldContent || !nextCalendar
+            || nextCalendar.dataset.calendarYear !== target.searchParams.get('calendar_year')
+            || !window.LlamaScoutSeasonScope) throw new Error('Invalid season response');
+        if (controller.signal.aborted) return;
+        // If a Site/Resource was selected during the request, use that current
+        // identity; the new browser will load its authorized seasonal details.
+        withSelection(target);
+        const oldInstance = window.LlamaScoutMap?.map;
+        let view = null;
+        try { if (oldInstance) view = {center:oldInstance.getCenter(),zoom:oldInstance.getZoom()}; } catch {}
+        const hasFocus = document.activeElement?.matches('[data-calendar-season-link]');
+        const focusHref = document.activeElement?.getAttribute('href');
+        const scripts = [...template.content.querySelectorAll('script[src]')];
+        const browserScript = [...document.querySelectorAll('script[src]')]
+            .find(script => moduleUrl(script)?.includes('/js/place-campsites.js'));
+        const immediate = scripts.filter(s => !s.defer).map(moduleUrl).filter(Boolean);
+        if (browserScript) immediate.push(moduleUrl(browserScript));
+        const deferred = scripts.filter(s => s.defer).map(moduleUrl).filter(Boolean);
+        // Remove executable script tags; explicitly run only the allowed
+        // modules, in their original synchronous/deferred order.
+        scripts.forEach(script => script.remove());
+        applying = true;
+        window.LlamaScoutSeasonScope.reset(!!view);
+        if (oldInstance) oldInstance.remove();
+        for (const name of ['LlamaScoutMap','LlamaScoutSiteMap','LlamaScoutCampsiteBrowser',
+            'LlamaScoutExplorer','LlamaScoutSiteCatalogCount','LlamaScoutReportWarnings','LlamaScoutReportWarningsState']) {
+            delete window[name];
+        }
+        window.history.replaceState(null,'',target);
+        oldMap.replaceWith(nextMap);
+        oldContent.replaceWith(nextContent);
+        nextCalendar.setAttribute('aria-busy','true');
+        cache.clear();
+        rememberCalendar();
+        for (const src of [...new Set([...immediate,...deferred])]) await runModule(src);
+        if (view && window.LlamaScoutMap?.map) window.LlamaScoutMap.map.setView(view.center,view.zoom,{animate:false});
+        if (hasFocus && focusHref) {
+            [...nextCalendar.querySelectorAll('[data-calendar-season-link]')]
+                .find(link => link.getAttribute('href')===focusHref)?.focus({preventScroll:true});
+        }
+    }
     document.addEventListener('click', async event => {
         const link = event.target.closest?.('[data-calendar-year-link],[data-calendar-season-link]');
         if (!link || !link.closest(selector) || event.defaultPrevented || event.button !== 0
             || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        const target = withSite(new URL(link.getAttribute('href'), window.location.href));
-        // Season selection reloads the canonical report and its authorized Site
-        // details. The year alone is presentation and never reloads the page.
-        if (link.hasAttribute('data-calendar-season-link')) {
-            link.setAttribute('href',target.pathname+target.search+target.hash);
-            return;
-        }
+        const target = withSelection(new URL(link.getAttribute('href'),window.location.href));
         event.preventDefault();
+        if (applying) return;
         if (pending) pending.abort();
         const controller = new AbortController();
         pending = controller;
@@ -43,6 +131,10 @@
         root.setAttribute('aria-busy','true');
         const focusDirection=link.getAttribute('aria-label');
         try {
+            if (link.hasAttribute('data-calendar-season-link')) {
+                await replaceSeason(target,controller);
+                return;
+            }
             const key=fragmentKey(target);
             let html=cache.get(key);
             if (!html) {
@@ -63,14 +155,20 @@
             root.replaceWith(next);
             const updated=new URL(window.location.href);
             updated.searchParams.set('calendar_year',next.dataset.calendarYear);
-            // No page reload, no scroll jump, and no loss of selected Site.
             window.history.replaceState(null,'',updated);
             if (hadFocus) [...next.querySelectorAll('[data-calendar-year-link]')]
                 .find(a=>a.getAttribute('aria-label')===focusDirection)?.focus({preventScroll:true});
         } catch (error) {
-            if (!controller.signal.aborted) window.location.assign(target.href);
+            if (!controller.signal.aborted) {
+                // Canonical URL still works if a request fails or an older
+                // cached page lacks the new markup. Never show stale prices.
+                window.location.assign(target.href);
+            }
         } finally {
-            if (pending===controller) { pending=null; document.querySelector(selector)?.removeAttribute('aria-busy'); }
+            if (pending===controller) {
+                applying=false; pending=null;
+                document.querySelector(selector)?.removeAttribute('aria-busy');
+            }
         }
     });
 })();

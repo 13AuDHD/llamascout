@@ -1,5 +1,8 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     // V3 report context: Place, Area and Site are separate record levels.
     // Reuse the existing explorer/browser selection events; no second selector.
@@ -176,7 +179,7 @@
                     : 'place'
         );
 
-        window.addEventListener(
+        listen(window,
             'llama:explorer-selection',
             (event) => {
                 const kind =
@@ -202,7 +205,7 @@
             }
         );
 
-        window.addEventListener(
+        listen(window,
             'llama:explorer-browser-site-selected',
             () => {
                 showReportScope('site');
@@ -241,7 +244,7 @@
 
     // Other map/explorer controls can switch back to the Place without
     // calling the campsite browser's clearSelection method.
-    window.addEventListener('llama:explorer-selection', (event) => {
+    listen(window, 'llama:explorer-selection', (event) => {
         const kind = String(event.detail?.kind || 'place');
         if (kind === 'place' || kind === 'area') {
             syncHistoryLink();
@@ -1360,6 +1363,7 @@
     const updateScoutReport = (
         site
     ) => {
+        if (scope?.signal.aborted) return;
         updateCommunityActivity(site);
         // Areas have no campsite baseline. Their displayed answers must
         // come exclusively from the verified canonical Area target model.
@@ -1774,7 +1778,7 @@
         updateTargetContributionPrompts();
     };
     let areaReportRequest = 0;
-    window.addEventListener('llama:explorer-selection', (event) => {
+    listen(window, 'llama:explorer-selection', (event) => {
         const token = ++areaReportRequest;
         const kind = String(event.detail?.kind || 'place');
         if (kind === 'place') {
@@ -1805,7 +1809,7 @@
             return;
         }
 
-        fetch(
+        requestFetch(
             `/api/place-area-report.php?slug=${encodeURIComponent(slug)}&area=${encodeURIComponent(areaId)}${seasonQuery}`,
             { cache: 'no-store', credentials: 'same-origin' }
         )
@@ -1814,14 +1818,14 @@
                 return response.json();
             })
             .then((payload) => {
-                if (token !== areaReportRequest) return;
+                if (scope?.signal.aborted || token !== areaReportRequest) return;
                 if (!payload.ok || !payload.area) {
                     throw new Error('Invalid Area report');
                 }
                 updateScoutReport(payload.area);
             })
             .catch((error) => {
-                if (token === areaReportRequest) {
+                if (!scope?.signal.aborted && token === areaReportRequest) {
                     console.error('Llama Scout Area report error:', error);
                     const status = document.querySelector('[data-area-report-status]');
                     if (status) status.textContent = 'The Resource report could not be loaded. Place answers are not shown instead.';
@@ -2060,7 +2064,7 @@
                     report_warnings: {},
                 });
                 const activeId = selectedId;
-                fetch(
+                requestFetch(
                     `/api/place-campsite-detail.php?slug=${encodeURIComponent(slug)}&site=${encodeURIComponent(activeId)}&mode=report${seasonQuery}`,
                     { cache: 'no-store', credentials: 'same-origin' }
                 )
@@ -2075,7 +2079,7 @@
                             throw new Error('Site details unavailable');
                         }
                         siteDetails.set(activeId, payload.site);
-                        if (selectionRequest === request && selectedId === activeId) {
+                        if (!scope?.signal.aborted && selectionRequest === request && selectedId === activeId) {
                             updateScoutReport(payload.site);
                             const requirements = mount.querySelector('[data-site-reservation-requirements]');
                             if (requirements) requirements.innerHTML = renderReservationRequirements(payload.site);
@@ -2097,7 +2101,7 @@
                     })
                     .catch((error) => {
                         console.error('Llama Scout Site detail error:', error);
-                        if (selectionRequest === request && selectedId === activeId) {
+                        if (!scope?.signal.aborted && selectionRequest === request && selectedId === activeId) {
                             const status = document.querySelector('[data-site-report-status]');
                             if (status) {
                                 status.textContent = 'This Site report could not be loaded. Select the Site again to retry.';
@@ -2300,7 +2304,7 @@
                 if (!picker.disabled && (!picker.value || !picker.validity.valid)) return;
                 refresh.disabled = true;
                 try {
-                    const response = await fetch('/api/place-campsites.php?mode=catalog&slug='
+                    const response = await requestFetch('/api/place-campsites.php?mode=catalog&slug='
                         + encodeURIComponent(slug) + seasonQuery + '&inventory_month=' + picker.value.slice(0,7),
                         {cache:'no-store',credentials:'same-origin'});
                     if (!response.ok) throw new Error();
@@ -2323,6 +2327,7 @@
             picker.addEventListener('change', sync);
             refresh.addEventListener('click', sync);
             let timer;
+            scope?.cleanup(() => { clearInterval(timer); sequence++; });
             panel.addEventListener('toggle', () => {
                 clearInterval(timer);
                 if (panel.open) {
@@ -2597,7 +2602,7 @@
 
         try {
             const response =
-                await fetch(
+                await requestFetch(
                     `/api/place-campsites.php?slug=${encodeURIComponent(slug)}&mode=catalog${seasonQuery}`,
                     {
                         cache:
@@ -2620,9 +2625,10 @@
                 return;
             }
 
-            renderBrowser(payload);
+            if (!scope?.signal.aborted) renderBrowser(payload);
 
         } catch (error) {
+            if (scope?.signal.aborted) return;
             console.error(
                 'Llama Scout Site browser error:',
                 error
