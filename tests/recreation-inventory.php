@@ -105,3 +105,30 @@ try {
 } catch (UnexpectedValueException $expected) {
     rec_expect($expected->getMessage()==='Missing or mismatched campground');
 }
+
+// Barnes Field provider values are increments, not total tier prices.
+// Forest Service fee description confirms 50, 61, 72, 83, 94 per group.
+$groupSite=array_replace($site,['campsite_type'=>'GROUP STANDARD NONELECTRIC',
+    'fee_templates'=>['Peak'=>'group','Walk In'=>'group'],
+    'attributes'=>[['attribute_code'=>'max_num_people','attribute_value'=>'40'],
+                   ['attribute_code'=>'min_num_people','attribute_value'=>'1']]]);
+$groupRate=['template_id'=>'group','site_type'=>'GROUP STANDARD NONELECTRIC','per_night'=>0,'per_person'=>0,
+    'group_fees'=>[1=>50,11=>11,21=>11,31=>11,41=>11]];
+$groupSeason=array_replace($season,['season_type'=>'Peak','price_map'=>['group'=>0],'rate_map'=>['group'=>$groupRate]]);
+$groupData=llama_rec_rates('1',[$groupSite],[$groupSeason]);
+rec_expect(!$groupData[11]['rates'] && array_column($groupData[11]['group_rates'][0]['tiers'],'cents')===[5000,6100,7200,8300]);
+rec_expect(array_column($groupData[11]['group_rates'][0]['tiers'],'max_people')===[10,20,30,40]);
+$short=$groupSite;$short['attributes'][0]['attribute_value']='10';
+rec_expect(llama_rec_rates('1',[$short],[$groupSeason])[11]['group_rates'][0]['tiers']===[['min_people'=>1,'max_people'=>10,'cents'=>5000]]);
+$walk=array_replace($groupSeason,['season_type'=>'Walk In']);
+$walkData=llama_rec_rates('1',[$groupSite],[$walk]);
+rec_expect(!$walkData[11]['rates'] && !$walkData[11]['group_rates'] && $walkData[11]['fee_evidence'][0][2]==='paid');
+rec_expect(llama_rec_import_fee_status($walkData,llama_rec_periods('1',[$walk]))==='paid');
+rec_expect(llama_rec_import_fee_status($walkData,[])===null);
+rec_expect(llama_rec_camping_rate_status(['per_night'=>0,'per_person'=>12])==='paid');
+rec_expect(llama_rec_camping_rate_status(['per_night'=>0,'group_fees'=>[2=>10]])===null);
+rec_expect(llama_rec_import_fee_status([['unit'=>'day','fee_evidence'=>[['2027-04-01','2027-04-30','paid']]]],llama_rec_periods('1',[$walk]))===null);
+rec_expect(llama_rec_import_fee_status([['unit'=>'night','fee_evidence'=>[['2027-04-01','2027-04-30','free']]]],llama_rec_periods('1',[$walk]))===null);
+$groupSchedule=llama_rec_tier_schedule([['period'=>['season_id'=>42],'tiers'=>$groupData[11]['group_rates'][0]['tiers']]], [['season_id'=>43,'price'=>25]]);
+rec_expect(count($groupSchedule)===4 && $groupSchedule[2]['seasons'][1]==['season_id'=>42,'price'=>72]);
+echo "Recreation group fees and classification OK\n";

@@ -114,6 +114,79 @@ function llama_rec_protected(array $doc, int $id, int $season, string $unit, arr
     return false;
 }
 
+/** Read only positive overnight fees matched to current, recognized operating dates. */
+function llama_rec_import_fee_status(array $local,array $periods): ?string
+{
+    $valid=[];
+    foreach ($periods as $p) if ($p['name'] && $p['name']!=='Closed') $valid[$p['start'].'/'.$p['end']]=true;
+    $paid=$free=false;
+    foreach ($local as $info) {
+        if (($info['unit']??'')!=='night' || !empty($info['unavailable'])) continue;
+        foreach ($info['fee_evidence']??[] as [$start,$end,$status]) {
+            if (!isset($valid[$start.'/'.$end])) continue;
+            $paid=$paid || in_array($status,['paid','mixed'],true);
+            $free=$free || in_array($status,['free','mixed'],true);
+        }
+    }
+    // Never turn missing data (or merely a zero template) into free camping.
+    return $paid ? ($free?'mixed':'paid') : null;
+}
+
+/** Assemble a single occupancy row across dates, including explicit flat dates
+ * where the same Site genuinely has a flat fee. Do not create competing rows. */
+function llama_rec_tier_schedule(array $groupRates,array $flatRates): array
+{
+    if (!$groupRates) return [];
+    $starts=[1=>true]; $capacity=null;
+    foreach ($groupRates as $entry) {
+        $tiers=$entry['tiers'];
+        $last=$tiers[count($tiers)-1]['max_people'];
+        if ($capacity!==null && $last!==$capacity) return [];
+        $capacity=$last;
+        foreach ($tiers as $tier) $starts[$tier['min_people']]=true;
+    }
+    $thresholds=array_keys($starts); sort($thresholds,SORT_NUMERIC);
+    if (count($thresholds)>20 || count($groupRates)+count($flatRates)>30) return [];
+    $out=[];
+    foreach ($thresholds as $i=>$min) {
+        $schedule=$flatRates;
+        foreach ($groupRates as $entry) {
+            foreach ($entry['tiers'] as $tier) {
+                if ($min<$tier['min_people'] || $min>$tier['max_people']) continue;
+                $schedule[]=$entry['period']+['price'=>$tier['cents']/100];
+                break;
+            }
+        }
+        $out[]=['min_people'=>$min,'max_people'=>($thresholds[$i+1]??($capacity+1))-1,'seasons'=>$schedule];
+    }
+    return $out;
+}
+
+/** Populate the existing classification only if an owner has not chosen one.
+ * Retain explicit/manual overrides and existing pricing details. */
+function llama_rec_fill_fee_profile(PDO $db,int $place,?string $fee,string $url,string $today): bool
+{
+    if ($fee===null) return false;
+    $doc=llama_pricing_document($db,['id'=>$place]);
+    if (!empty($doc['invalid']) || ($doc['profile']['fee_status']??null)!==null) return false;
+    $q=$db->prepare('SELECT fee FROM place_rules WHERE place_id=? FOR UPDATE');
+    $q->execute([$place]);
+    $legacy=$q->fetch(PDO::FETCH_ASSOC);
+    if ($legacy && $legacy['fee']!==null) return false;
+    $doc['profile']['fee_status']=$fee;
+    if ($doc['profile']['source_url']==='') $doc['profile']['source_url']=$url;
+    if ($doc['profile']['verified_on']==='') $doc['profile']['verified_on']=$today;
+    try { $doc=llama_pricing_validate($doc); }
+    catch (InvalidArgumentException) { return false; }
+    $json=json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    $q=$db->prepare('SELECT place_id FROM place_rules WHERE place_id=? FOR UPDATE');
+    $q->execute([$place]);
+    if ($q->fetchColumn()) $db->prepare('UPDATE place_rules SET rate_cards_json=? WHERE place_id=?')->execute([$json,$place]);
+    else $db->prepare('INSERT INTO place_rules(place_id,rate_cards_json) VALUES(?,?)')->execute([$place,$json]);
+    if (llama_pricing_document($db,['id'=>$place])!==$doc) throw new RuntimeException('Camping fee classification readback failed');
+    return true;
+}
+
 function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, array $data, string $today): array
 {
     require_once __DIR__.'/admin-campsite-pricing.php';
@@ -140,6 +213,7 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
         $existing = llama_seasons_for_place($db,$place,true);
         $url = 'https://www.recreation.gov/camping/campgrounds/'.$facility;
         $groups = [];
+        $groupSchedules = [];
         $added = $prices = $held = 0;
         $current=array_values(array_filter($data['periods'],static fn($p)=>$p['end'] >= $today));
         $annual=$local && count($facilities)===1 && llama_rec_annual($current,$today)
@@ -175,6 +249,24 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
             }
             if ($p['name']==='Closed' || !empty($doc['invalid'])) continue;
             foreach ($local as $id=>$info) {
+                $period=$annual ? ['name'=>$p['name'],'start'=>$p['start'],'end'=>$p['end'],'recurring'=>false]
+                    : ['season_id'=>$season];
+                $unit=$info['unit'];
+                $groupQuotes=[];
+                foreach ($info['group_rates']??[] as $quote) {
+                    if ($quote['start']===$p['start'] && $quote['end']===$p['end']) $groupQuotes[json_encode($quote['tiers'],JSON_THROW_ON_ERROR)]=$quote['tiers'];
+                }
+                if ($groupQuotes) {
+                    if (count($groupQuotes)!==1 || ($doc['profile']['fee_status']??null)==='free') { ++$held; continue; }
+                    // Occupancy rows must be exclusive for this Site/unit. Keep
+                    // existing owner rates even if they use a different season.
+                    foreach ($doc['rows'] as $row) {
+                        $ids=$row['match']['site_ids']??[];
+                        if ($row['unit']===$unit && (!$ids || in_array($id,$ids,true))) { ++$held; continue 2; }
+                    }
+                    $groupSchedules[$unit][$id][]=['period'=>$period,'tiers'=>reset($groupQuotes)];
+                    continue;
+                }
                 $amounts = [];
                 foreach ($info['rates'] as $quote) {
                     [$from,$to,$cents]=$quote;
@@ -193,9 +285,7 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
                 if ($unit==='night' && (($status==='free' && $price>0) || ($status==='paid' && $price==0))) continue;
                 if (llama_rec_protected($doc,$id,$season,$unit,$p)) continue;
                 // The operating calendar repeats. A future price still requires a dated quote.
-                $groups[$unit][$id][] = $annual
-                    ? ['name'=>$p['name'],'start'=>$p['start'],'end'=>$p['end'],'recurring'=>false]+$amount
-                    : ['season_id'=>$season]+$amount;
+                $groups[$unit][$id][] = $period+$amount;
             }
         }
         // Group identical complete schedules, never infer a price from a Site type.
@@ -208,15 +298,40 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
                 $rows[$key]['seasons'] = $schedule;
             }
         }
+        $occupancyRows=[];
+        foreach ($groupSchedules as $unit=>$bySite) {
+            foreach ($bySite as $id=>$schedule) {
+                $tiers=llama_rec_tier_schedule($schedule,$groups[$unit][$id]??[]);
+                if (!$tiers) { ++$held; continue; }
+                $key=$unit.json_encode($tiers,JSON_THROW_ON_ERROR);
+                $occupancyRows[$key]['ids'][]=$id;
+                $occupancyRows[$key]['unit']=$unit;
+                $occupancyRows[$key]['tiers']=$tiers;
+                // Remove this Site from the flat grouping above: the unified
+                // occupancy schedule includes any flat seasonal amounts.
+                foreach ($rows as &$row) $row['ids']=array_values(array_diff($row['ids'],[$id]));
+                unset($row);
+            }
+        }
         $count = 0;
         foreach ($rows as $group) {
             $ids = $group['ids'];
+            if (!$ids) continue;
             if (count($doc['rows'])>=500 || $count>=60 || count($ids)>1000 || count($group['seasons'])>30) { ++$held; continue; }
             $doc['rows'][] = ['id'=>'rec-'.bin2hex(random_bytes(12)), 'name'=>'Recreation.gov '.$group['unit'].' rate',
                 'match'=>['site_ids'=>$ids,'site_selection'=>true], 'unit'=>$group['unit'],
                 'seasons'=>$group['seasons'],'source_url'=>$url,'verified_on'=>$today];
             ++$count;
             $prices += count($ids)*count($group['seasons']);
+        }
+        foreach ($occupancyRows as $group) {
+            $ids=$group['ids'];
+            if (count($doc['rows'])>=500 || $count>=60 || count($ids)>250) { ++$held; continue; }
+            $doc['rows'][]=['id'=>'rec-'.bin2hex(random_bytes(12)),'name'=>'Recreation.gov group-size rate',
+                'match'=>['site_ids'=>$ids,'site_selection'=>true],'unit'=>$group['unit'],
+                'occupancy_tiers'=>$group['tiers'],'source_url'=>$url,'verified_on'=>$today];
+            ++$count;
+            foreach ($group['tiers'] as $tier) $prices+=count($ids)*count($tier['seasons']);
         }
         if ($count) {
             try { admin_cpr_insert_research_document($db,$place,$doc,$count); }
@@ -228,8 +343,13 @@ function llama_rec_apply(PDO $db, int $place, int $actor, string $facility, arra
                 if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($e,'recreation.pricing');
             }
         }
+        // A confirmed charge is useful even when the precise schedule could
+        // not safely be represented. A combined Place needs all its sources.
+        $fee=count($facilities)===1 ? llama_rec_import_fee_status($local,$current) : null;
+        $classified=llama_rec_fill_fee_profile($db,$place,$fee,$url,$today);
         $db->commit();
-        return ['annual'=>$annual,'matched'=>count($local),'seasons'=>$added,'prices'=>$prices,'held'=>$held,'invalid'=>!empty($doc['invalid'])];
+        return ['annual'=>$annual,'matched'=>count($local),'seasons'=>$added,'prices'=>$prices,'held'=>$held,
+            'fee_status'=>$classified?$fee:null,'invalid'=>!empty($doc['invalid'])];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         throw $e;

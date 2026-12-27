@@ -9,6 +9,71 @@ function llama_rec_day(string $stamp): ?string
     return substr($stamp, 0, 10);
 }
 
+/** The provider publishes cumulative increments at occupancy thresholds. */
+function llama_rec_group_fee_increments(mixed $raw): array
+{
+    if (!is_array($raw) || !$raw || count($raw)>20) return [];
+    $fees=[];
+    foreach ($raw as $threshold=>$amount) {
+        if (!preg_match('/^[1-9][0-9]{0,4}$/D',(string)$threshold)
+            || (!is_int($amount) && !is_float($amount)) || !is_finite($amount) || $amount<0 || $amount>999999.99) return [];
+        $fees[(int)$threshold]=(int)round($amount*100);
+    }
+    ksort($fees,SORT_NUMERIC);
+    return array_key_first($fees)===1 ? $fees : [];
+}
+
+/** Only an actual overnight fee counts: never a reservation, deposit or parking charge. */
+function llama_rec_camping_rate_status(array $rate): ?string
+{
+    $base=$rate['per_night']??null;
+    if ((!is_int($base) && !is_float($base)) || !is_finite($base) || $base<0) return null;
+    $group=llama_rec_group_fee_increments($rate['group_fees']??null);
+    $person=$rate['per_person']??0;
+    if ((!is_int($person) && !is_float($person)) || !is_finite($person) || $person<0) return null;
+    if ($base>0 || $person>0 || array_sum($group)>0) return 'paid';
+    // A zero placeholder alongside an unsupported conditional fee is not free.
+    if (!empty($rate['group_fees']) || !empty($rate['increment_fees'])) return null;
+    foreach (['weekend','holiday'] as $field) {
+        $amount=$rate[$field]??0;
+        if ((!is_int($amount) && !is_float($amount)) || !is_finite($amount) || $amount<0) return null;
+        if ($amount>0) return 'mixed';
+    }
+    return 'free';
+}
+
+/** Preserve the group schedule only for reservable seasons and known capacity.
+ * Walk-in rates can use a different charging basis (e.g. per vehicle).
+ * Do not apply those reservation templates to first-come stays.
+ */
+function llama_rec_group_tiers(array $rate,array $site,string $seasonType): array
+{
+    if ($site['type_of_use']!=='Overnight' || !str_starts_with(strtoupper($site['campsite_type']),'GROUP ')
+        || !in_array(strtolower(trim($seasonType)),['peak','peak season','off peak','off-peak','off peak season'],true)
+        || ($rate['per_night']??null)!=0 || !empty($rate['per_person']) || !empty($rate['increment_fees'])
+        || !empty($rate['weekend']) || !empty($rate['holiday'])) return [];
+    $fees=llama_rec_group_fee_increments($rate['group_fees']??null);
+    if (!$fees || $fees[1]<=0) return [];
+    $max=[]; $min=[];
+    foreach (($site['attributes']??[]) as $attribute) {
+        $code=$attribute['attribute_code']??'';
+        $value=filter_var($attribute['attribute_value']??null,FILTER_VALIDATE_INT);
+        if (!$value || $value<1 || $value>100000) continue;
+        if ($code==='max_num_people') $max[$value]=$value;
+        if ($code==='min_num_people') $min[$value]=$value;
+    }
+    if (count($max)!==1 || ($min && $min!==[1=>1])) return [];
+    $capacity=reset($max);
+    $thresholds=array_keys($fees); $tiers=[]; $total=0;
+    foreach ($thresholds as $i=>$start) {
+        if ($start>$capacity) break;
+        $total+=$fees[$start];
+        if ($total>99999999) return [];
+        $tiers[]=['min_people'=>$start,'max_people'=>min($capacity,($thresholds[$i+1]??($capacity+1))-1),'cents'=>$total];
+    }
+    return $tiers;
+}
+
 function llama_rec_rates(string $facility, array $sites, array $seasons): array
 {
     if (!$sites) throw new UnexpectedValueException('Missing sites');
@@ -20,7 +85,7 @@ function llama_rec_rates(string $facility, array $sites, array $seasons): array
             || !in_array($site['type_of_use'] ?? '', ['Overnight','Day'], true)
             || strtoupper($site['campsite_type'] ?? 'MANAGEMENT') === 'MANAGEMENT') continue;
         if (isset($out[$id])) throw new UnexpectedValueException('Duplicate campsite');
-        $out[$id] = ['unavailable'=>($site['campsite_status'] ?? '') === 'Not Available', 'unit'=>$site['type_of_use'] === 'Day' ? 'day' : 'night', 'rates'=>[]];
+        $out[$id] = ['unavailable'=>($site['campsite_status'] ?? '') === 'Not Available', 'unit'=>$site['type_of_use'] === 'Day' ? 'day' : 'night', 'rates'=>[], 'group_rates'=>[], 'fee_evidence'=>[]];
         foreach ($seasons as $season) {
             if ((string)($season['facility_id'] ?? '') !== $facility) continue;
             $key = $site['fee_templates'][$season['season_type'] ?? ''] ?? null;
@@ -44,8 +109,15 @@ function llama_rec_rates(string $facility, array $sites, array $seasons): array
             }
             $price=$rate['per_night']??null;
             if (($rate['template_id'] ?? null) !== $key || ($rate['site_type'] ?? '') !== $site['campsite_type']
-                || (!is_int($price) && !is_float($price)) || $price < 0 || !is_finite($price)
-                || !empty($rate['per_person']) || !empty($rate['group_fees']) || !empty($rate['increment_fees'])) continue;
+                || (!is_int($price) && !is_float($price)) || $price < 0 || !is_finite($price)) continue;
+            if ($out[$id]['unit']==='night' && ($status=llama_rec_camping_rate_status($rate))!==null) {
+                $out[$id]['fee_evidence'][]=[$start,$end,$status];
+            }
+            if ($tiers=llama_rec_group_tiers($rate,$site,(string)($season['season_type']??''))) {
+                $out[$id]['group_rates'][]=['start'=>$start,'end'=>$end,'tiers'=>$tiers];
+                continue;
+            }
+            if (!empty($rate['per_person']) || !empty($rate['group_fees']) || !empty($rate['increment_fees'])) continue;
             $quote=[$start,$end,(int)round($price*100)];
             foreach (['weekend','holiday'] as $field) {
                 $extra=$rate[$field]??0;
