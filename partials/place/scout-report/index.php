@@ -48,6 +48,7 @@ if (empty($isDemoScoutReport) && !empty($placeReportSource['id'])) {
  */
 $publicReportSeasons = [];
 $publicReportSeason = null;
+$publicReportDate = null;
 $publicSeasonAttribution = [];
 $seasonAnswers = [];
 if (empty($isDemoScoutReport) && !empty($placeReportSource['id'])) {
@@ -56,10 +57,13 @@ if (empty($isDemoScoutReport) && !empty($placeReportSource['id'])) {
         $seasonState = llama_public_season_selection(
             db(),
             (int) $placeReportSource['id'],
-            $_GET['season'] ?? null
+            $_GET['season'] ?? null,
+            llama_closure_local_today((string)($placeReportSource['state']??'')),
+            $_GET['season_date'] ?? null
         );
         $publicReportSeasons = (array) ($seasonState['seasons'] ?? []);
         $publicReportSeason = $seasonState['selected'] ?? null;
+        $publicReportDate = $seasonState['preview_date'] ?? null;
         if (is_array($publicReportSeason)) {
             $seasonAnswers = llama_season_answers_for_target(
                 db(),
@@ -82,6 +86,7 @@ if (empty($isDemoScoutReport) && !empty($placeReportSource['id'])) {
     } catch (Throwable $exception) {
         llama_log_caught_exception($exception, 'scout-report.public-season');
         $publicReportSeason = null;
+        $publicReportDate = null;
         $publicReportSeasons = [];
         $publicSeasonAttribution = [];
     }
@@ -187,47 +192,27 @@ $compareReportHistoryUrl =
         <p data-area-report-status role="status" aria-live="polite">Loading this Resource’s Scout Report...</p>
     </section>
 
-    <?php if ($publicReportSeasons): ?>
-        <form class="scout-report-season-picker" method="get"
-              action="/place.php" data-scout-season-form>
-            <input type="hidden" name="slug"
-                   value="<?= htmlspecialchars((string) $placeReportSource['slug'], ENT_QUOTES, 'UTF-8') ?>">
-            <input type="hidden" name="site" data-season-selected-site
-                   value="<?= (int) ($_GET['site'] ?? 0) ?: '' ?>">
-            <label for="scout-report-season">
-                <strong>Viewing season</strong>
-                <span>See which services and rules change through the year.</span>
-            </label>
-            <div class="scout-report-season-inputs">
-                <select id="scout-report-season" name="season">
-                    <option value="0" <?= !is_array($publicReportSeason) ? 'selected' : '' ?>>
-                        Normal report
-                    </option>
-                    <?php foreach ($publicReportSeasons as $season): ?>
-                        <?php
-                        $from = (string) ($season['start_mmdd'] ?? '');
-                        $to = (string) ($season['end_mmdd'] ?? '');
-                        $dates = $from !== '' && $to !== ''
-                            ? ' (' . $from . ' to ' . $to . ')' : '';
-                        ?>
-                        <option value="<?= (int) $season['id'] ?>"
-                            <?= (int) ($publicReportSeason['id'] ?? 0) === (int) $season['id'] ? 'selected' : '' ?>>
-                            <?= htmlspecialchars((string) $season['name'] . $dates, ENT_QUOTES, 'UTF-8') ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-                <button type="submit">View season</button>
-            </div>
-            <small>
-                Seasonal details describe normal operations, not real-time availability.
-                Verified closures and current fire restrictions still apply.
-                Staying across seasons? Check both.
-            </small>
-        </form>
-        <?php if (($seasonAnswers['seasonal_place_closed']['value'] ?? null) === true): ?>
-            <p role="status">The entire Place is normally closed this season.</p>
-        <?php endif; ?>
-        <script defer src="/js/place-report-seasons.js"></script>
+    <?php if ($publicReportSeasons || $publicReportDate):
+        $reportViewLabel=$publicReportSeason['name']??'Normal report';
+        $closedView=is_array($publicReportSeason)
+            ? llama_season_place_closed($publicReportSeason,false,($seasonAnswers['seasonal_place_closed']['value']??null)===true)
+            : ($publicReportDate!==null && llama_operating_calendar_has_dated_seasons($publicReportSeasons));
+        $verifiedView=$publicReportDate!==null && !empty($calendarClosure)
+            && llama_closure_is_active($calendarClosure,$publicReportDate)
+            && (!empty($calendarClosure['closure_began']) || $publicReportDate>=($calendarToday??date('Y-m-d')));
+        if ($verifiedView) $reportViewLabel='Verified closure'.(is_array($publicReportSeason)?' · '.$reportViewLabel:'');
+        elseif ($closedView && !$publicReportSeason) $reportViewLabel='Closed period · Normal report';
+        elseif ($closedView && $publicReportSeason && $reportViewLabel!=='Closed') $reportViewLabel.=' · Closed';
+    ?>
+        <div class="scout-report-season-context">
+            <strong>Viewing <?= htmlspecialchars($reportViewLabel,ENT_QUOTES,'UTF-8') ?><?= $publicReportDate!==null?' · '.htmlspecialchars((new DateTimeImmutable($publicReportDate))->format('M j, Y'),ENT_QUOTES,'UTF-8'):'' ?></strong>
+            <?php if (isset($calendarSeasons)): ?><a href="#operating-calendar">Change in calendar</a><?php endif; ?>
+            <?php if ($closedView || $verifiedView): ?>
+                <small><?= $publicReportSeason?'The Place is closed during this selected period.':'No published season-specific report for this period; normal answers are shown.' ?></small>
+            <?php elseif ($publicReportDate!==null && !is_array($publicReportSeason)): ?>
+                <small>No published season for this date; normal answers are shown.</small>
+            <?php endif; ?>
+        </div>
     <?php endif; ?>
 
     <?php

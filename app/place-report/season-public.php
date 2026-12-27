@@ -12,35 +12,44 @@ require_once __DIR__ . '/site-booking.php';
  * A selection changes the presentation of a canonical Scout Report.
  * It never changes verified closure/visibility decisions or stored answers.
  */
+function llama_public_calendar_date(mixed $value): ?string
+{
+    if (!is_string($value) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D',$value,$m)
+        || (int)$m[1]<1900 || (int)$m[1]>2100 || !checkdate((int)$m[2],(int)$m[3],(int)$m[1])) return null;
+    return $value;
+}
+
+/** Resolve a calendar click against the canonical schedule, not a client-claimed closure. */
+function llama_public_season_from_schedule(array $seasons,mixed $requestedSeason=null,?string $today=null,mixed $requestedDate=null): array
+{
+    $selected=null;
+    $requested=is_scalar($requestedSeason)?trim((string)$requestedSeason):'';
+    $preview=llama_public_calendar_date($requestedDate);
+    if ($requested==='0') {
+        // A normal report stays normal. A dated calendar gap is a distinct
+        // preview, and must not fall back to today's operating season.
+        if ($preview!==null && llama_season_for_date($seasons,$preview)!==null) $preview=null;
+        return ['seasons'=>$seasons,'selected'=>null,'preview_date'=>$preview];
+    }
+    if (preg_match('/^[1-9][0-9]*$/D',$requested)===1) {
+        foreach ($seasons as $season) if ((int)$season['id']===(int)$requested) {
+            $selected=$season;
+            break;
+        }
+    }
+    if ($preview!==null && (!$selected || !llama_season_applies_on($selected,$preview))) $preview=null;
+    if ($selected===null && $seasons) $selected=llama_season_for_date($seasons,$today??date('Y-m-d'));
+    return ['seasons'=>$seasons,'selected'=>$selected,'preview_date'=>$preview];
+}
+
 function llama_public_season_selection(
     PDO $db,
     int $placeId,
-    mixed $requestedSeason = null,
-    ?string $today = null
+    mixed $requestedSeason=null,
+    ?string $today=null,
+    mixed $requestedDate=null
 ): array {
-    $seasons = llama_seasons_for_place($db, $placeId);
-    $selected = null;
-
-    $requested = trim((string) ($requestedSeason ?? ''));
-    // A deliberate "Normal report" selection must not be replaced by
-    // automatic date matching on the next page load.
-    if ($requested === '0') {
-        return ['seasons' => $seasons, 'selected' => null];
-    }
-    if (preg_match('/^[1-9][0-9]*$/D', $requested) === 1) {
-        foreach ($seasons as $season) {
-            if ((int) $season['id'] === (int) $requested) {
-                $selected = $season;
-                break;
-            }
-        }
-    }
-    if ($selected === null && $seasons) {
-        $selected = llama_season_for_date(
-            $seasons, $today ?? date('Y-m-d')
-        );
-    }
-    return ['seasons' => $seasons, 'selected' => $selected];
+    return llama_public_season_from_schedule(llama_seasons_for_place($db,$placeId),$requestedSeason,$today,$requestedDate);
 }
 
 /** Source marker for a season-specific answer, not an invented Scout visit. */
@@ -208,10 +217,17 @@ function llama_public_effective_site_schedule(PDO $db, int $placeId, array $sele
     array $visibleSiteIds, string $today): array
 {
     $seasons = $selection['seasons'] ?? [];
-    $season = $selection['selected'] ?? llama_season_for_date($seasons, $today);
+    $preview = $selection['preview_date'] ?? null;
+    $season = $preview !== null ? ($selection['selected'] ?? null)
+        : ($selection['selected'] ?? llama_season_for_date($seasons, $today));
     $dated = llama_operating_calendar_has_dated_seasons($seasons);
     $facts = $season ? llama_operating_calendar_facts($db, $placeId) : [];
     $reportedClosed = $season && !empty($facts[(int) $season['id']]['closed']);
+    if ($preview !== null) {
+        $closure = llama_public_place_closure_record($db,$placeId);
+        $reportedClosed = $reportedClosed || ($closure && llama_closure_is_active($closure,$preview)
+            && (!empty($closure['closure_began']) || $preview >= $today));
+    }
     $raw = $season ? llama_public_season_site_statuses($db, $placeId,
         (int) $season['id'], $visibleSiteIds) : [];
     $statuses = [];

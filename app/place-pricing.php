@@ -855,11 +855,12 @@ function llama_pricing_public_place_overview(PDO $db, array $place, array $doc):
 }
 
 /** Keep public price and booking lookups on the same selected operating season. */
-function llama_pricing_public_night(array $doc, ?array $season, mixed $requested): array
+function llama_pricing_public_night(array $doc, ?array $season, mixed $requested, ?string $previewDate=null): array
 {
     $date = date('Y-m-d');
     $doc['_base_only'] = (string) $requested === '0';
     $doc['_season_id'] = isset($season['id']) ? (int) $season['id'] : null;
+    if ($previewDate!==null) return [$doc,$previewDate];
     if ($season !== null && (string) $requested === (string) $season['id']) {
         if ((int) ($season['is_recurring'] ?? 1) === 0
             && !empty($season['starts_on']) && !empty($season['ends_on'])) {
@@ -1031,22 +1032,16 @@ function llama_pricing_enrich_features(PDO $db, array $place, array $features): 
     require_once __DIR__ . '/place-report/season-public.php';
     $placeId = (int) $place['id'];
     $requested = $_GET['season'] ?? null;
-    $seasonSelection = llama_public_season_selection($db, $placeId, $requested);
+    $today=llama_closure_local_today((string)($place['state']??''));
+    $seasonSelection = llama_public_season_selection($db,$placeId,$requested,$today,$_GET['season_date']??null);
     $season = $seasonSelection['selected'] ?? null;
     [$doc, $date] = llama_pricing_public_night(
-        llama_pricing_document($db, $place), $season, $requested
+        llama_pricing_document($db, $place), $season, $requested,$seasonSelection['preview_date']
     );
     $byMap = [];
     $sites = llama_place_campsites($db, $placeId);
-    $seasonId = (int) ($season['id'] ?? 0);
-    $status = $seasonId
-        ? llama_public_season_site_statuses(
-            $db, $placeId, $seasonId, array_column($sites, 'id')
-        ) : [];
-    if (!$seasonId && !empty($seasonSelection['seasons'])
-        && (string) $requested !== '0') {
-        $status = array_fill_keys(array_map('intval', array_column($sites, 'id')), 'closed');
-    }
+    $schedule=llama_public_effective_site_schedule($db,$placeId,$seasonSelection,array_column($sites,'id'),$today);
+    $status=$schedule['statuses'];
     $placeClosed = llama_public_place_verified_closed($db, $placeId);
     foreach ($sites as &$site) {
         if ($placeClosed || ($status[(int) ($site['id'] ?? 0)] ?? '') === 'closed') {

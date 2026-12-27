@@ -285,7 +285,7 @@ try {
     $seasonSpecificSources = [];
     $today = llama_closure_local_today((string) ($place['state'] ?? ''));
     $seasonState = llama_public_season_selection(
-        $db, $placeId, $_GET['season'] ?? null, $today
+        $db, $placeId, $_GET['season'] ?? null, $today, $_GET['season_date'] ?? null
     );
     $activeSeason = $seasonState['selected'] ?? null;
     if (is_array($activeSeason)) {
@@ -356,7 +356,7 @@ try {
         );
 
     [$rateDoc, $rateDate] = llama_pricing_public_night(
-        llama_pricing_document($db, $place), $activeSeason, $_GET['season'] ?? null
+        llama_pricing_document($db, $place), $activeSeason, $_GET['season'] ?? null, $seasonState['preview_date']
     );
     // Only Complete Access reaches this report response. Include inherited
     // Place requirements and this Site's exceptions, never other Site IDs.

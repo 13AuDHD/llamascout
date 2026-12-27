@@ -139,14 +139,17 @@ try {
     $heroImages = $canRead ? llama_place_campsite_hero_images($db, $placeId, array_column($rows, 'id')) : [];
 
     $requestedSeason = $_GET['season'] ?? null;
-    $season = llama_public_season_selection($db, $placeId, $requestedSeason)['selected'];
+    $today=llama_closure_local_today((string)($place['state']??''));
+    $selection=llama_public_season_selection($db,$placeId,$requestedSeason,$today,$_GET['season_date']??null);
+    $season=$selection['selected'];
     [$rateDoc, $rateDate] = llama_pricing_public_night(
-        llama_pricing_document($db, $place), $season, $requestedSeason
+        llama_pricing_document($db, $place), $season, $requestedSeason,$selection['preview_date']
     );
     $rows = llama_pricing_enrich_sites($db, $place, $rows, $rateDoc, $rateDate);
-    $seasonId = isset($season['id']) ? (int) $season['id'] : null;
     $siteIds = array_column($rows, 'id');
-    $statuses = $seasonId ? llama_public_season_site_statuses($db, $placeId, $seasonId, $siteIds) : [];
+    $schedule=llama_public_effective_site_schedule($db,$placeId,$selection,$siteIds,$today);
+    $statuses=$schedule['statuses'];
+    $seasonId=isset($schedule['season']['id'])?(int)$schedule['season']['id']:null;
     $methods = llama_public_site_booking_methods($db, $placeId, $seasonId, $siteIds);
     // Closure metadata is added only to the already-authorized Site rows.
     $rows = llama_campsite_closure_enrich($db, $placeId, $rows);
@@ -179,7 +182,7 @@ try {
                 ? $row['pricing_summary'] : '',
             'seasonal_operating_status' => $statuses[$id] ?? null,
             'place_verified_closed' => $placeClosed,
-            'reservation_method' => $methods[$id] ?? null,
+            'reservation_method' => llama_season_effective_booking_method($schedule['season'],$statuses[$id]??null,$methods[$id]??null,$siteClosed||$placeClosed),
         ];
         if (!$canRead) {
             // Reviewed public developed Sites: map location and identity only.

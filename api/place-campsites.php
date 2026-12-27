@@ -85,7 +85,7 @@ try {
     // remain on the original is_closed / operating_status fields.
     $today = llama_closure_local_today((string) ($place['state'] ?? ''));
     $seasonSelection = llama_public_season_selection(
-        $db, $placeId, $_GET['season'] ?? null, $today
+        $db, $placeId, $_GET['season'] ?? null, $today, $_GET['season_date'] ?? null
     );
     $season = $seasonSelection['selected'] ?? null;
     $schedule = llama_public_effective_site_schedule(
@@ -97,7 +97,7 @@ try {
     unset($site);
 
     [$rateDoc, $rateDate] = llama_pricing_public_night(
-        llama_pricing_document($db, $place), $season, $_GET['season'] ?? null
+        llama_pricing_document($db, $place), $season, $_GET['season'] ?? null, $seasonSelection['preview_date']
     );
     $pricingContexts = $canRead && ($_GET['mode'] ?? '') === 'catalog'
         ? llama_pricing_effective_site_contexts($db,$placeId,$sites,$rateDoc)
