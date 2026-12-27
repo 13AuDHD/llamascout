@@ -68,9 +68,6 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             else unset($workspace['sources'][$sourceId]);
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php',true,303);exit;
-        }
-        if (in_array($action,['road_discover','road_publish'],true)) {
-            // This reviewed source has its own bounded publication path.
         } elseif (in_array($action,['preview_pricing','publish_pricing'],true)) {
             $placeId=filter_var($_POST['pricing_place']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
             if (!$placeId) throw new InvalidArgumentException('Choose the destination Place.');

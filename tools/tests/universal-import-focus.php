@@ -38,4 +38,8 @@ $groups=llama_import_workspace_groups($workspace);$workspaceIdentityGroups=$grou
 ob_start();require dirname(__DIR__,2).'/admin/partials/universal-import-focus.php';$markup=ob_get_clean();
 $assert($groups===$expectedGroups && $workspaceIdentityGroups===$expectedGroups,'Focused partial preserves advanced identity groups.');
 $assert(str_contains($markup,'Electrical service') && str_contains($markup,'existing Sites matched'),'Focused partial renders a real matched Site answer group.');
+// Publishing the focused review is a terminal branch, not a second action
+// dispatcher that can report "Unknown importer action" after a committed save.
+$controller=file_get_contents(dirname(__DIR__,2).'/admin/universal-import.php');
+$assert(str_contains($controller,"} elseif (\$action==='focus_publish')") && str_contains($controller,"} elseif (in_array(\$action,['preview_pricing','publish_pricing'],true))") && !str_contains($controller,"// This reviewed source has its own bounded publication path."),'Single action dispatcher prevents post-save fallthrough.');
 echo "PASS: focused Place selection, source reconciliation, canonical questionnaire and individual Site plans.\n";
