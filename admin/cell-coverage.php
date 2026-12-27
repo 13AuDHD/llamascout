@@ -237,7 +237,7 @@ window.LLAMA_CELL_V2_INITIAL = <?= json_encode(
     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
 ) ?>;
 </script>
-<script src="/js/admin-cell-coverage.js?v=20260928-1"></script>
+<script src="/js/admin-cell-coverage.js?v=20261227-1"></script>
 
 <?php endif; ?>
 

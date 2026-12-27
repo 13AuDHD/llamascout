@@ -11,7 +11,7 @@ require_once __DIR__ . '/cell-coverage-import.php';
    ========================================================= */
 
 const LLAMA_FCC_PUBLIC_API_BASE =
-    'https://bdc.fcc.gov/api/public/map';
+    'https://broadbandmap.fcc.gov/api/public/map';
 
 const LLAMA_FCC_DOWNLOAD_FORMAT_GEOPACKAGE = 2;
 

@@ -869,13 +869,17 @@ function llama_fcc_v2_snapshot(): array
      * Keep the V2 matrix synchronized with the already-installed V1
      * ledger until a future V2 worker actively owns a slot.
      */
-    llama_fcc_v2_refresh_slots(
-        $latestDate !== '' ? $latestDate : null,
-        null
-    );
+    $run = llama_fcc_v2_latest_run();
+    // Active workers maintain their own slots: a status request must not
+    // rewrite the matrix or contend with the importer.
+    if (!$run) {
+        llama_fcc_v2_refresh_slots(
+            $latestDate !== '' ? $latestDate : null,
+            null
+        );
+    }
 
     $slots = llama_fcc_v2_slot_rows();
-    $run = llama_fcc_v2_latest_run();
     $stats = llama_fcc_v2_table_stats();
     $runId = is_array($run) ? (int) ($run['id'] ?? 0) : 0;
 
