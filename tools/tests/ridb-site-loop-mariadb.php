@@ -726,3 +726,26 @@ check(llama_ridb_canonical_presence('unknown','Accessible Restrooms')===null,'Un
 check(!llama_ridb_canonical_name_contains([['name'=>'Accessible Toilets','value'=>'Unknown']],['accessible toilets']),'Never publish an unknown accessible toilet as present');
 check(llama_ridb_canonical_presence('Not working','Water Hookup')===null,'Unrecognized nonempty text is not a positive hookup');
 echo "PASS: Place amenity promotion requires affirmative source evidence.\n";
+
+// Florida Campground (CO): generic standard type is not Site size. The
+// group's 25-vehicle limit appears on 8/16-person individual records.
+foreach ([['Single','8'],['Double','16']] as [$size,$people]) {
+    $raw=['CampsiteName'=>'Florida fixture','CampsiteType'=>'STANDARD NONELECTRIC'];
+    $attrs=[['AttributeName'=>'Capacity/Size Rating','AttributeValue'=>$size],
+        ['AttributeName'=>'Max Num of People','AttributeValue'=>$people],
+        ['AttributeName'=>'Max Num of Vehicles','AttributeValue'=>'25']];
+    $extracted=llama_ridb_site_answer_extract([['raw'=>$raw,'attrs'=>$attrs]]);
+    check(($extracted['facts']['capacity_size_rating']['value']??null)===$size,'Explicit capacity rating outweighs generic standard type');
+    check(isset($extracted['blocked']['vehicle_capacity'])&&!isset($extracted['facts']['vehicle_capacity']),'Hold inconsistent source vehicle count');
+    $payload=llama_ridb_import_site_payload($raw,$attrs);
+    check($payload['facts']['max_vehicles']===null,'No implausible normalized vehicle capacity');
+    check(count(array_filter($payload['features'],static fn($row)=>($row['feature_key']??'')==='max_vehicles'&&($row['feature_value']??'')==='25'))===1,'Raw vehicle evidence retained for review');
+    $older=['source_provider'=>'Recreation.gov / RIDB','raw_site_type'=>'STANDARD NONELECTRIC','max_people'=>(int)$people,'max_vehicles'=>25];
+    check(llama_ridb_site_vehicle_capacity_suspicious($older),'Previously imported official summary is held');
+    $values=llama_place_report_campsite_answers($older,['vehicle_capacity'=>'3']);
+    check(($values['vehicle_capacity']??null)==='3','Explicit human correction wins');
+}
+check(!llama_ridb_vehicle_capacity_suspicious(75,25,'Group','GROUP STANDARD NONELECTRIC'),'Keep confirmed group parking');
+check(!llama_ridb_vehicle_capacity_suspicious(2,3,'Single','STANDARD NONELECTRIC'),'Modest equipment counts are not held');
+check(!llama_ridb_site_vehicle_capacity_suspicious(['source_provider'=>'Llama Scout','raw_site_type'=>'STANDARD NONELECTRIC','max_people'=>8,'max_vehicles'=>25]),'Never suppress a human-verified capacity based on the source heuristic');
+echo "PASS: Florida capacity rating and implausible RIDB vehicle counts.\n";

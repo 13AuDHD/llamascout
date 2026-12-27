@@ -99,6 +99,7 @@ try {
             cf.max_vehicle_length_ft,
             cf.max_people,
             cf.max_vehicles,
+            COALESCE(cf.source_provider, cs.source_provider) AS source_provider,
             cf.electric_hookup,
             cf.water_hookup,
             cf.sewer_hookup
@@ -225,7 +226,7 @@ try {
             'max_people' => isset($row['max_people']) && $row['max_people'] !== ''
                 ? (int) $row['max_people']
                 : null,
-            'max_vehicles' => isset($row['max_vehicles']) && $row['max_vehicles'] !== ''
+            'max_vehicles' => !llama_ridb_site_vehicle_capacity_suspicious($row) && isset($row['max_vehicles']) && $row['max_vehicles'] !== ''
                 ? (int) $row['max_vehicles']
                 : null,
             'accessible' => strtolower(trim((string) ($row['accessible_status'] ?? ''))) === 'yes',

@@ -854,6 +854,13 @@ function llama_ridb_import_site_payload(
         'internal_map_placed' => llama_ridb_import_bool(llama_ridb_import_first($mapped, 'placed_on_map')),
     ];
 
+    if (llama_ridb_vehicle_capacity_suspicious($facts['max_people'],$facts['max_vehicles'],
+        $number('capacity_size_rating','capacity_size'),$rawType)) {
+        // Keep the original attribute in features for review, but do not
+        // populate an authoritative normalized vehicle capacity.
+        $facts['max_vehicles']=null;
+    }
+
     return [
         'identity' => [
             'site_code' => $siteName !== '' ? $siteName : null,

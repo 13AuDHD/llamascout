@@ -28,6 +28,34 @@ function llama_ridb_site_attribute_rows(array $raw,array $rows): array
     return array_values($unique);
 }
 
+/** Keep obviously contradictory ordinary-site vehicle counts as raw source
+ * evidence, not a normalized capacity. Never infer a replacement number.
+ * Group parking and modest vehicle/trailer combinations are not suppressed. */
+function llama_ridb_vehicle_capacity_suspicious(mixed $people,mixed $vehicles,mixed $size=null,string $rawType=''): bool
+{
+    if (!is_numeric($people)||!is_numeric($vehicles)||(float)$people<=0
+        ||(float)$vehicles<10||(float)$vehicles<=(float)$people) return false;
+    $size=strtolower(trim((string)$size));
+    if ($size==='group'||preg_match('/\bGROUP\b/i',$rawType)) return false;
+    return in_array($size,['single','double','triple'],true)
+        ||preg_match('/\b(?:STANDARD|TENT|RV|EQUESTRIAN)\b/i',$rawType)===1;
+}
+
+/** Guard older summaries only when the recorded provider is RIDB. */
+function llama_ridb_site_vehicle_capacity_suspicious(array $site): bool
+{
+    $provider=strtolower(trim((string)($site['source_provider']??'')));
+    if (!in_array($provider,['ridb','recreation.gov / ridb','recreation.gov'],true)) return false;
+    $size=null;
+    foreach ($site['features']??[] as $feature) {
+        if (($feature['feature_key']??'')==='capacity_size_rating' && (int)($feature['is_active']??1)===1) {
+            $size=$feature['feature_value']??null;
+            if (strtolower(trim((string)$size))==='group') break;
+        }
+    }
+    return llama_ridb_vehicle_capacity_suspicious($site['max_people']??null,$site['max_vehicles']??null,$size,(string)($site['raw_site_type']??''));
+}
+
 /** Exact mapped structured attributes; do not interpret free-text observations. */
 function llama_ridb_site_answer_map(): array
 {
@@ -302,6 +330,12 @@ function llama_ridb_site_answer_extract(array $records): array
         }
         $facts[$key]=$rows[0];
     }
+    if (llama_ridb_vehicle_capacity_suspicious($facts['max_people']['value']??null,
+        $facts['vehicle_capacity']['value']??null,$facts['capacity_size_rating']['value']??null,implode(' ',$siteTypes))) {
+        unset($facts['vehicle_capacity']);
+        $blocked['vehicle_capacity']=true;
+        $reasons['vehicle_capacity']='implausible_vehicle_capacity';
+    }
     // Resolve utilities jointly, rather than treating Yes and a separate
     // exact amperage as conflicting answers to the same question.
     $typeEvidence=array_values(array_unique(array_filter(array_map('llama_ridb_site_type_electric',$siteTypes),static fn($v)=>$v!==null)));
@@ -403,7 +437,13 @@ function llama_ridb_site_feature_answers(array $site): array
         $accessible=strtolower(trim((string)($site['accessible_status']??'')));
         if (in_array($accessible,['yes','no'],true)) $raw['CampsiteAccessible']=$accessible;
     }
+    $raw['CampsiteType']=(string)($site['raw_site_type']??'');
     $result=llama_ridb_site_answer_extract([['attrs'=>$attrs,'raw'=>$raw]]);
+    if (!isset($result['facts']['vehicle_capacity']) && llama_ridb_site_vehicle_capacity_suspicious($site)) {
+        $result['blocked']['vehicle_capacity']=true;
+        $result['reasons']['vehicle_capacity']='implausible_vehicle_capacity';
+    }
+
     $keys=array_fill_keys(llama_ridb_site_feature_answer_keys(),true);
     foreach (['facts','blocked','reasons'] as $part) $result[$part]=array_intersect_key($result[$part],$keys);
     return $result;

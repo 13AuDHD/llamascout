@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ridb-site-answers.php';
+
 /**
  * Sensitive Place types are absent from public discovery unless the viewer
  * has Complete Access or durable access to that specific Place.
@@ -211,6 +213,7 @@ function llama_site_public_catalog_details(array $site): array
         'tent_pad_length_ft' => 'Tent pad length',
         'tent_pad_width_ft' => 'Tent pad width',
     ] as $key => $label) {
+        if ($key==='max_vehicles' && llama_ridb_site_vehicle_capacity_suspicious($site)) continue;
         $raw = $site[$key] ?? null;
         if ($raw === null || !is_numeric($raw)) {
             continue;
