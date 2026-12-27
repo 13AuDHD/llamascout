@@ -4,6 +4,12 @@ const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
 const script=fs.readFileSync('js/place-report-seasons.js','utf8');
 const scopeScript=fs.readFileSync('js/place-season-scope.js','utf8');
+for (const name of ['season-map.php','season-content.php']) {
+    const source=fs.readFileSync('partials/place/'+name,'utf8');
+    for (const match of source.matchAll(/__DIR__\s*\.\s*'\/([^']+\.php)'/g)) {
+        assert.ok(fs.existsSync('partials/place/'+match[1]),'Shared Place partial must resolve: '+match[1]);
+    }
+}
 const fragment=(year,selected='')=>`<div data-place-operating-calendar data-calendar-year="${year}"><section id="operating-calendar"><a data-calendar-year-link aria-label="Previous calendar year" href="/place.php?slug=hastings&calendar_year=${year-1}#operating-calendar">Previous</a><strong>${year}</strong><a data-calendar-year-link aria-label="Next calendar year" href="/place.php?slug=hastings&calendar_year=${year+1}#operating-calendar">Next</a><a data-calendar-season-link href="/place.php?slug=hastings&calendar_year=${year}&season=22&season_date=${year}-05-01#operating-calendar">Peak Season</a><a data-calendar-season-link href="/place.php?slug=hastings&calendar_year=${year}#operating-calendar">Normal report</a><span data-selected>${selected}</span></section></div>`;
 const seasonal=(year,value)=>`<div data-place-season-map>Map ${value}</div><div data-place-season-content>${fragment(year,value)}<div id="report">Report ${value}</div></div>`;
 const dom=new JSDOM(`<main><div id="unchanged">Weather and gallery</div>${seasonal(2026,'normal')}</main>`,{url:'https://llamascout.com/place.php?slug=hastings&site=3',runScripts:'outside-only'});
