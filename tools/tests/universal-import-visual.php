@@ -66,4 +66,14 @@ if (is_executable('/usr/bin/pdftoppm') && function_exists('proc_open')) {
     $render=llama_import_source_inspect($pdf,'Campground-Map.pdf','application/pdf');
     $assert($render['kind']==='PDF map' && $render['image_info']['mime']==='image/png' && str_starts_with($render['visual_body'],"\x89PNG"),'PDF map routed through bounded raster renderer.');
 }
+$ranges=llama_import_visual_printed_ranges("101-145 Tent Sites\n201-218 Water & electric 20A\n301-325 Water, Electric 30A & Sewer\n501-508 Water, Electric 50A* & Sewer");
+$assert(count($ranges)===4,'Recognize independent PDF legend ranges.');
+$confirmed=llama_import_visual_confirm_fields('117','12’ X 12’ Tent Platform',$ranges);
+$assert($confirmed['fields']['tent_camping_suitable']==='yes' && $confirmed['fields']['tent_pad_width_feet']==='12 ft','Printed range corroborates a dedicated tent platform.');
+$confirmed=llama_import_visual_confirm_fields('219','Water & electric 20A | 12’ X 12’ Tent Platform',$ranges);
+$assert(isset($confirmed['fields']['hookup_water']) && !isset($confirmed['fields']['tent_pad_width_feet']) && $confirmed['notes'],'Ambiguous hookup-platform symbol holds dimensions.');
+$confirmed=llama_import_visual_confirm_fields('321','Water & electric 50A & Sewer',$ranges);
+$assert(!isset($confirmed['fields']['hookup_electric_service']) && $confirmed['notes'],'Conflict between printed range and visually observed exception held, not flattened.');
+$withText=llama_import_visual_rows(['groups'=>[['legend'=>'','site_ids'=>['117']]],'features'=>[],'notes'=>[]],'Example', "101-145 Tent Sites");
+$assert(count($withText['rows'])===1 && $withText['rows'][0]['fields']['tent_camping_suitable']==='yes','Range supplies facts only for already identified sites, never creates inventory.');
 echo "PASS: 102-Site inventory, electrical legends, parent, duplicates, no invented GPS, image intake and request bounds.\n";

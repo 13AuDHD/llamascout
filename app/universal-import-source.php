@@ -260,7 +260,7 @@ function llama_import_source_kml(string $body): array
 }
 
 /** Local, shell-free text extraction: no paid calls or retained uploaded files. */
-function llama_import_source_pdf(string $body): array
+function llama_import_source_pdf(string $body,bool $mapText=false): array
 {
     if (!function_exists('proc_open') || !function_exists('proc_get_status')) {
         throw new RuntimeException('PDF text extraction is unavailable on this host. Copy and paste the PDF text instead.');
@@ -270,7 +270,7 @@ function llama_import_source_pdf(string $body): array
     $proc=null;$pipes=[];
     try {
         fwrite($tmp,$body);$path=stream_get_meta_data($tmp)['uri'];
-        $proc=@proc_open(['pdftotext','-f','1','-l','30','-layout','-enc','UTF-8',$path,'-'],
+        $proc=@proc_open(['pdftotext','-f','1','-l',$mapText?'1':'30',$mapText?'-raw':'-layout','-enc','UTF-8',$path,'-'],
             [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
         if (!is_resource($proc)) throw new RuntimeException('PDF extractor is unavailable. Paste the text instead.');
         fclose($pipes[0]);unset($pipes[0]);stream_set_blocking($pipes[1],false);stream_set_blocking($pipes[2],false);
@@ -335,8 +335,9 @@ function llama_import_source_pdf_map(string $body): array
         if ($exit!==0 || strlen($image)>LLAMA_IMPORT_SOURCE_BYTES || !($info=llama_import_source_image_info($image))) {
             throw new RuntimeException('Could not render the first PDF map page. Upload a PNG/JPEG instead.');
         }
-        return ['rows'=>[],'warnings'=>['Only the first PDF page was rendered. Review the map against the original; upload additional pages separately.'],
-            'text'=>'','links'=>[],'image_info'=>$info,'visual_body'=>$image];
+        $text='';$warnings=['Only the first PDF page was rendered. Review the map against the original; upload additional pages separately.'];
+        try {$text=llama_import_source_pdf($body,true)['text'];} catch (RuntimeException $e) {$warnings[]='Selectable PDF text unavailable; visual review still works.';}
+        return ['rows'=>[],'warnings'=>$warnings,'text'=>$text,'links'=>[],'image_info'=>$info,'visual_body'=>$image];
     } finally {
         foreach ($pipes as $pipe) if (is_resource($pipe)) fclose($pipe);
         if (is_resource($proc)) proc_close($proc);
