@@ -1,5 +1,7 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
 
     const section =
         document.querySelector(
@@ -221,7 +223,7 @@
         restore,
     };
 
-    window.addEventListener(
+    listen(window,
         'llama:report-warnings-change',
         (event) =>
             applyState(

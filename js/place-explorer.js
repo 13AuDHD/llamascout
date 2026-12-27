@@ -1,5 +1,7 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
 
     const mapCard = document.querySelector('.place-map-card[data-explorer-name]');
     const section = document.querySelector('[data-stay-options]');
@@ -239,7 +241,7 @@
         return true;
     };
 
-    window.addEventListener('llama:explorer-browser-site-selected', (event) => {
+    listen(window, 'llama:explorer-browser-site-selected', (event) => {
         const id = String(event.detail?.id || '');
         if (!id) return;
         const origin = mapSelectionInProgress ? 'map' : 'card';
@@ -248,7 +250,7 @@
         window.LlamaScoutSiteMap?.focusSite(id, false);
     });
 
-    window.addEventListener('llama:explorer-browser-ready', (event) => {
+    listen(window, 'llama:explorer-browser-ready', (event) => {
         if (pendingMapSite) {
             const pending = pendingMapSite;
             pendingMapSite = null;
@@ -263,13 +265,13 @@
         }
     });
 
-    window.addEventListener('llama:explorer-markers-ready', () => {
+    listen(window, 'llama:explorer-markers-ready', () => {
         if (selection.kind === 'site' && selection.id) {
             window.LlamaScoutSiteMap?.focusSite(selection.id, false);
         }
     });
 
-    window.addEventListener('llama:explorer-map-site', (event) => {
+    listen(window, 'llama:explorer-map-site', (event) => {
         const id = Number(event.detail?.id);
         if (Number.isSafeInteger(id) && id > 0) selectSite(id, 'map');
     });
@@ -500,7 +502,7 @@
                 }
             };
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', restoreAreaRow, { once: true });
+                listen(document, 'DOMContentLoaded', restoreAreaRow, { once: true });
             } else {
                 queueMicrotask(restoreAreaRow);
             }

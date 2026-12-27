@@ -1,5 +1,9 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
+    const repeat = (...args) => scope ? scope.interval(...args) : window.setInterval(...args);
 
     const MAP_GLOBAL = window.LlamaScoutMap;
     const map = MAP_GLOBAL?.map;
@@ -556,7 +560,7 @@
         clearRefreshTimer(key);
 
         state[key].refreshTimer =
-            window.setInterval(
+            repeat(
                 () => {
                     if (
                         key === 'radar' &&
@@ -2026,7 +2030,7 @@
 
         try {
             const response =
-                await fetch(
+                await requestFetch(
                     url,
                     {
                         method: 'GET',
@@ -2140,7 +2144,7 @@
         }
     );
 
-    document.addEventListener(
+    listen(document,
         'visibilitychange',
         handleVisibilityChange
     );

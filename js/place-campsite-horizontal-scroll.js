@@ -1,5 +1,8 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
 
     // The older campsite browser calls scrollIntoView for every selection.
     // Keep that movement inside its horizontal list, without scrolling the page.
@@ -221,7 +224,7 @@
                 }
             );
 
-            window.addEventListener(
+            listen(window,
                 'resize',
                 update,
                 {
@@ -234,7 +237,7 @@
             }
 
             observed =
-                new MutationObserver(
+                observe(
                     () =>
                         requestAnimationFrame(
                             update
@@ -255,7 +258,7 @@
         };
 
         const observer =
-            new MutationObserver(
+            observe(
                 detect
             );
 
@@ -274,7 +277,7 @@
         document.readyState
         === 'loading'
     ) {
-        document.addEventListener(
+        listen(document,
             'DOMContentLoaded',
             init
         );

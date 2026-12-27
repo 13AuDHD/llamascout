@@ -1,5 +1,8 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     const mapCard = document.querySelector('.place-map-card');
     const handle = window.LlamaScoutMap;
@@ -274,7 +277,7 @@
         clearSelection: () => highlightMarker(0),
     });
 
-    document.addEventListener('click', (event) => {
+    listen(document, 'click', (event) => {
         const target = event.target;
         if (!(target instanceof Element)) {
             return;
@@ -313,7 +316,7 @@
             const season = params.get('season');
             const date = params.get('season_date') || '';
             const seasonQuery = season && /^\d+$/.test(season) ? `&season=${encodeURIComponent(season)}` + (/^\d{4}-\d{2}-\d{2}$/.test(date) ? `&season_date=${encodeURIComponent(date)}` : '') : '';
-            const response = await fetch(
+            const response = await requestFetch(
                 `/api/place-campsite-points.php?slug=${encodeURIComponent(slug)}${seasonQuery}`,
                 { credentials: 'same-origin', headers: { Accept: 'application/json' } }
             );
@@ -323,7 +326,7 @@
             }
 
             const payload = await response.json();
-            if (payload?.ok !== true || !Array.isArray(payload.sites)
+            if (scope?.signal.aborted || payload?.ok !== true || !Array.isArray(payload.sites)
                 || payload.sites.length === 0) {
                 return;
             }
@@ -406,7 +409,7 @@
 
             layer.addTo(map);
             const bounds = layer.getBounds();
-            if (bounds.isValid() && layer.getLayers().length > 1) {
+            if (!scope?.restoringView && bounds.isValid() && layer.getLayers().length > 1) {
                 map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16 });
             }
             window.dispatchEvent(new CustomEvent('llama:explorer-markers-ready'));

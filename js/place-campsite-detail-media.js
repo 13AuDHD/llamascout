@@ -1,5 +1,9 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
+    const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     const mount =
         document.querySelector(
@@ -567,13 +571,16 @@
             loading.className = 'place-campsite-photo-loading';
             loading.textContent = 'Loading Site photos…';
             loading.setAttribute('role', 'status');
-        
+
         detail.appendChild(loading);
 
         try {
+            const params = new URLSearchParams(window.location.search);
+            const query = new URLSearchParams({slug,site:campsiteId});
+            for (const key of ['season', 'season_date']) if (params.has(key)) query.set(key, params.get(key));
             const response =
-                await fetch(
-                    `/api/place-campsite-detail.php?slug=${encodeURIComponent(slug)}&site=${encodeURIComponent(campsiteId)}`,
+                await requestFetch(
+                    `/api/place-campsite-detail.php?${query}`,
                     {
                         cache: 'no-store',
                         credentials: 'same-origin'
@@ -587,7 +594,7 @@
             const payload =
                 await response.json();
 
-            if (!payload.ok) {
+            if (scope?.signal.aborted || !payload.ok) {
                 return;
             }
 
@@ -613,17 +620,17 @@
                 'Llama Scout campsite detail error:',
                 error
             );
-            
+
         } finally {
             loading.remove();
         }
-        
+
     };
 
     // The Scout Report and the Site-media request can finish in either
     // order. Reapply the same imported fallback only after the canonical
     // answer renderer has finished, and only for the currently selected Site.
-    window.addEventListener('llama:site-report-updated', (event) => {
+    listen(window, 'llama:site-report-updated', (event) => {
         if (event.detail?.scope !== 'site') return;
         const siteId = clean(event.detail?.siteId);
         if (!siteId || !cache.has(siteId)) return;
@@ -649,7 +656,7 @@
         if (!campsiteId) {
             return;
         }
-        
+
         if (
             campsiteId === activeId
             && detail.querySelector(
@@ -668,7 +675,7 @@
     };
 
     const observer =
-        new MutationObserver(
+        observe(
             refresh
         );
 

@@ -1,5 +1,7 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
 
     const MAP_GLOBAL = window.LlamaScoutMap;
     const map = MAP_GLOBAL?.map;
@@ -598,7 +600,7 @@
         bounds,
         signal
     ) {
-        const response = await fetch(
+        const response = await requestFetch(
             buildQueryUrl(
                 endpoint,
                 key,

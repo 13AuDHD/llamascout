@@ -1,5 +1,7 @@
 (() => {
     'use strict';
+    const scope = window.LlamaScoutSeasonScope?.current;
+    const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
 
     const section =
         document.querySelector(
@@ -151,7 +153,7 @@
 
         if (!listObserver) {
             listObserver =
-                new MutationObserver(
+                observe(
                     refresh
                 );
 
@@ -181,7 +183,7 @@
     };
 
     if (mount) {
-        new MutationObserver(
+        observe(
             refresh
         ).observe(
             mount,
