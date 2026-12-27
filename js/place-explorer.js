@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const scope = window.LlamaScoutSeasonScope?.current;
     const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
@@ -518,4 +519,7 @@
         selectPlace: (origin = 'card') => placeView(origin),
         selectSite: (id) => selectSite(id, 'map'),
     });
+    };
+    window.LlamaScoutSeasonScope?.register?.('place-explorer.js', initialize);
+    initialize();
 })();

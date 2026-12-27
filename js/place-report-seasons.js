@@ -7,6 +7,7 @@
     if (!document.querySelector(selector)) return;
     let pending = null;
     let applying = false;
+    let queued = null;
     const cache = new Map();
     const selectionKeys = ['site','area','resource'];
     const withSelection = target => {
@@ -52,13 +53,34 @@
         return url.href;
     }
     function runModule(src) {
+        // Modules already loaded on the Place page retain their initializer.
+        // No sequential network reloads or unbounded script-load wait.
+        const name=new URL(src).pathname.split('/').pop();
+        if (window.LlamaScoutSeasonScope.initialize(name)) return Promise.resolve();
         return new Promise((resolve,reject) => {
             const script = document.createElement('script');
             script.src = src;
-            script.onload = () => { script.remove(); resolve(); };
-            script.onerror = () => { script.remove(); reject(new Error('Unable to initialize seasonal report')); };
+            const timer=window.setTimeout(()=>finish(false),6000);
+            function finish(ok) {
+                window.clearTimeout(timer);
+                script.remove();
+                if (ok) resolve();
+                else reject(new Error('Unable to initialize seasonal report'));
+            }
+            script.onload = () => finish(true);
+            script.onerror = () => finish(false);
             document.head.append(script);
         });
+    }
+    function showPending(root, link) {
+        root.querySelector('[data-calendar-update-status]')?.remove();
+        const status=document.createElement('span');
+        status.dataset.calendarUpdateStatus='1';
+        status.setAttribute('role','status');
+        const label=link.querySelector('strong')?.textContent?.trim() || link.getAttribute('aria-label') || link.textContent.trim();
+        status.textContent=link.hasAttribute('data-calendar-season-link')
+            ? 'Loading '+(label || 'report')+'…' : 'Loading calendar…';
+        (root.querySelector('.oc-selection') || root.querySelector('.oc-header') || root).append(status);
     }
     async function replaceSeason(target, controller) {
         const endpoint = new URL(target);
@@ -123,12 +145,18 @@
             || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const target = withSelection(new URL(link.getAttribute('href'),window.location.href));
         event.preventDefault();
-        if (applying) return;
+        if (applying) {
+            queued=target.href;
+            showPending(document.querySelector(selector),link);
+            return;
+        }
         if (pending) pending.abort();
         const controller = new AbortController();
         pending = controller;
+        const deadline=window.setTimeout(()=>{ if (pending===controller && !applying) { controller.abort(); window.location.assign(target.href); } },15000);
         const root = document.querySelector(selector);
         root.setAttribute('aria-busy','true');
+        showPending(root,link);
         const focusDirection=link.getAttribute('aria-label');
         try {
             if (link.hasAttribute('data-calendar-season-link')) {
@@ -165,9 +193,20 @@
                 window.location.assign(target.href);
             }
         } finally {
+            window.clearTimeout(deadline);
             if (pending===controller) {
                 applying=false; pending=null;
-                document.querySelector(selector)?.removeAttribute('aria-busy');
+                const calendar=document.querySelector(selector);
+                calendar?.removeAttribute('aria-busy');
+                calendar?.querySelector('[data-calendar-update-status]')?.remove();
+                // If a tap arrived during initialization, honor the latest one.
+                if (queued) {
+                    const url=new URL(queued);
+                    queued=null;
+                    const next=[...calendar?.querySelectorAll('[data-calendar-season-link],[data-calendar-year-link]') || []]
+                        .find(a=>fragmentKey(new URL(a.getAttribute('href'),window.location.href))===fragmentKey(url));
+                    next?.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0}));
+                }
             }
         }
     });

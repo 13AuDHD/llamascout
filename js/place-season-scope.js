@@ -42,7 +42,16 @@
             }
         };
     }
-    window.LlamaScoutSeasonScope = {current:create(), reset(restoringView) {
+    const initializers = new Map();
+    window.LlamaScoutSeasonScope = {current:create(),
+        register(name, initialize) { initializers.set(name,initialize); },
+        initialize(name) {
+            const init=initializers.get(name);
+            if (!init) return false;
+            init();
+            return true;
+        },
+        reset(restoringView) {
         this.current.dispose();
         this.current = create(restoringView);
         return this.current;

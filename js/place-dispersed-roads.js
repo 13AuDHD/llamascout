@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const data=document.getElementById('place-dispersed-road-data');
     const map=window.LlamaScoutMap?.map;
@@ -19,4 +20,7 @@
         if(s.land)map.attributionControl.addAttribution('Surface management: Bureau of Land Management');
     }
     if(bounds.isValid())map.fitBounds(bounds,{padding:[20,20],maxZoom:16});
+    };
+    window.LlamaScoutSeasonScope?.register?.('place-dispersed-roads.js', initialize);
+    initialize();
 })();
