@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const scope = window.LlamaScoutSeasonScope?.current;
     const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
@@ -2639,4 +2640,7 @@
     };
 
     load();
+    };
+    window.LlamaScoutSeasonScope?.register?.('place-campsites.js', initialize);
+    initialize();
 })();

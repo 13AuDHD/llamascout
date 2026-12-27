@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const scope = window.LlamaScoutSeasonScope?.current;
     const requestFetch = (...args) => scope ? scope.fetch(...args) : window.fetch(...args);
@@ -942,4 +943,7 @@
     });
 
     scheduleRefresh(0);
+    };
+    window.LlamaScoutSeasonScope?.register?.('map-land-overlays.js', initialize);
+    initialize();
 })();

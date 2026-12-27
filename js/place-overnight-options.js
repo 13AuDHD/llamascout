@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const scope = window.LlamaScoutSeasonScope?.current;
     const observe = callback => scope ? scope.observe(callback) : new MutationObserver(callback);
@@ -239,4 +240,7 @@
             }
         }
     );
+    };
+    window.LlamaScoutSeasonScope?.register?.('place-overnight-options.js', initialize);
+    initialize();
 })();

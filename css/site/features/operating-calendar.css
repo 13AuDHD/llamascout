@@ -52,3 +52,5 @@
 .scout-report-season-context strong { font-size:.9rem; }
 .scout-report-season-context a { margin-inline-start:auto; color:inherit; font-size:.84rem; }
 .scout-report-season-context small { flex-basis:100%; opacity:.8; }
+
+[data-calendar-update-status] { font-size:.84rem; font-weight:600; color:inherit; }

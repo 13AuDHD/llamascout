@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const scope = window.LlamaScoutSeasonScope?.current;
     const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
@@ -234,4 +235,7 @@
     applyState(
         window.LlamaScoutReportWarningsState
     );
+    };
+    window.LlamaScoutSeasonScope?.register?.('place-report-warnings.js', initialize);
+    initialize();
 })();

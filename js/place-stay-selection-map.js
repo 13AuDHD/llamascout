@@ -1,4 +1,5 @@
 (() => {
+    const initialize = () => {
     'use strict';
     const scope = window.LlamaScoutSeasonScope?.current;
     const listen = (target, ...args) => scope ? scope.listen(target, ...args) : target.addEventListener(...args);
@@ -1293,4 +1294,7 @@
     );
 
     reflectSelection();
+    };
+    window.LlamaScoutSeasonScope?.register?.('place-stay-selection-map.js', initialize);
+    initialize();
 })();
