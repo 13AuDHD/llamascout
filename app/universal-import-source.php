@@ -299,6 +299,51 @@ function llama_import_source_pdf(string $body): array
     }
 }
 
+/** Render a single map page locally, with bounded pixels, time and output.
+ * The public PDF is never stored in the review session. */
+function llama_import_source_pdf_map(string $body): array
+{
+    if (!function_exists('proc_open') || !function_exists('proc_get_status') || !is_executable('/usr/bin/pdftoppm')) {
+        throw new RuntimeException('PDF map rendering is unavailable. Install poppler-utils on the server, or upload a PNG/JPEG of the map.');
+    }
+    $tmp=tmpfile();
+    if (!$tmp) throw new RuntimeException('Could not create temporary PDF input.');
+    $proc=null;$pipes=[];$image='';$error='';
+    try {
+        fwrite($tmp,$body);$path=stream_get_meta_data($tmp)['uri'];
+        // Without an output prefix Poppler writes exactly one rendered image to stdout.
+        $proc=@proc_open(['/usr/bin/pdftoppm','-f','1','-l','1','-singlefile','-scale-to','3200','-png',$path],
+            [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
+        if (!is_resource($proc)) throw new RuntimeException('PDF map renderer could not start.');
+        fclose($pipes[0]);unset($pipes[0]);stream_set_blocking($pipes[1],false);stream_set_blocking($pipes[2],false);
+        $deadline=microtime(true)+15;$exit=-1;
+        do {
+            $image.=stream_get_contents($pipes[1],65536);
+            stream_get_contents($pipes[2],65536);
+            $status=proc_get_status($proc);
+            if (!$status['running']) {
+                $exit=$status['exitcode'];
+                $image.=stream_get_contents($pipes[1],LLAMA_IMPORT_SOURCE_BYTES+1);
+                break;
+            }
+            if (strlen($image)>LLAMA_IMPORT_SOURCE_BYTES || microtime(true)>$deadline) {
+                proc_terminate($proc,9);
+                throw new RuntimeException('PDF map exceeded the rendering budget. Upload a smaller image of the map.');
+            }
+            usleep(20000);
+        } while (true);
+        if ($exit!==0 || strlen($image)>LLAMA_IMPORT_SOURCE_BYTES || !($info=llama_import_source_image_info($image))) {
+            throw new RuntimeException('Could not render the first PDF map page. Upload a PNG/JPEG instead.');
+        }
+        return ['rows'=>[],'warnings'=>['Only the first PDF page was rendered. Review the map against the original; upload additional pages separately.'],
+            'text'=>'','links'=>[],'image_info'=>$info,'visual_body'=>$image];
+    } finally {
+        foreach ($pipes as $pipe) if (is_resource($pipe)) fclose($pipe);
+        if (is_resource($proc)) proc_close($proc);
+        fclose($tmp);
+    }
+}
+
 /** Inspect raster headers without decoding full pixels on shared hosting. */
 function llama_import_source_image_info(string $body): ?array
 {
@@ -312,7 +357,7 @@ function llama_import_source_image_info(string $body): ?array
     return ['mime'=>$info['mime'],'width'=>$w,'height'=>$h];
 }
 
-function llama_import_source_inspect(string $body,string $label='',string $mime=''): array
+function llama_import_source_inspect(string $body,string $label='',string $mime='',bool $pdfMap=false): array
 {
     if ($body==='' || strlen($body)>LLAMA_IMPORT_SOURCE_BYTES) throw new InvalidArgumentException('Select a nonempty source up to 5 MB.');
     $extension=strtolower(pathinfo((string)(parse_url($label,PHP_URL_PATH)??$label),PATHINFO_EXTENSION));
@@ -321,7 +366,10 @@ function llama_import_source_inspect(string $body,string $label='',string $mime=
     if ($image) {
         $kind='Visual map';
         $result=['rows'=>[],'warnings'=>[],'text'=>'','links'=>[],'image_info'=>$image];
-    } elseif (str_starts_with($body,'%PDF-')) {$kind='PDF';$result=llama_import_source_pdf($body);}
+    } elseif (str_starts_with($body,'%PDF-')) {
+        $map=$pdfMap || (bool)preg_match('/(?:map|siteplan|site-plan|site_plan)/i',basename((string)(parse_url($label,PHP_URL_PATH)??$label)));
+        $kind=$map?'PDF map':'PDF';$result=$map?llama_import_source_pdf_map($body):llama_import_source_pdf($body);
+    }
     elseif (str_starts_with($prefix,'{') || str_starts_with($prefix,'[') || in_array($extension,['json','geojson'],true) || str_contains($mime,'json')) {
         $kind='JSON / GIS';$result=llama_import_source_json(preg_replace('/^\xEF\xBB\xBF/','',$body));
     } elseif ($extension==='csv' || str_contains($mime,'text/csv')) {$kind='CSV';$result=llama_import_source_csv($body);}
