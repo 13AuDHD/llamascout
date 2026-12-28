@@ -174,6 +174,31 @@ $q=$db->prepare('SELECT notes FROM resources WHERE id=?'); $q->execute([$protect
 $assert($q->fetchColumn()==='Keep my notes','Manual archive retains details');
 admin_resource_restore($db,42,$protectedNotes);
 $assert($active($protectedNotes)===1,'Individual archive is reversible through existing restore');
+
+$manualPreview=llama_osm_published_property_preview($db,$region,$property);
+try {
+    llama_osm_published_property_archive($db,$region,$property,$manualPreview['token'],42,[$protectedUpdated,$stale]);
+    throw new LogicException('Selected out-of-preview Resource accepted');
+} catch (InvalidArgumentException $e) {
+    $assert($active($protectedUpdated)===1 && $active($stale)===1,'Invalid selection changes no Resources');
+}
+try {
+    llama_osm_published_property_archive($db,$region,$property,$preview['token'],42,[$protectedUpdated,$protectedNotes]);
+    throw new LogicException('Stale manual group accepted');
+} catch (RuntimeException $e) {
+    $assert(str_contains($e->getMessage(),'changed') && $active($protectedUpdated)===1,'Stale manual preview rejected');
+}
+$assert(llama_osm_published_property_archive($db,$region,$property,$manualPreview['token'],42,[$protectedUpdated,$protectedNotes])===2,'Explicit selected archive includes protected but reviewed rows');
+$assert($active($protectedUpdated)===0 && $active($protectedNotes)===0,'Both selected Resources archived');
+foreach ([$protectedPhoto,$protectedVerified,$protectedService,$protectedMoved,$protectedPlace,$stale] as $id)
+    $assert($active($id)===1,'Unselected protected or outside Resource stays active');
+$q->execute([$protectedNotes]);
+$assert($q->fetchColumn()==='Keep my notes','Explicit selected archive preserves Resource details');
+admin_resource_restore($db,42,$protectedUpdated);
+admin_resource_restore($db,42,$protectedNotes);
+$assert($active($protectedUpdated)===1 && $active($protectedNotes)===1,'Selected archives are reversible');
+echo "PASS: explicit multi-select archive, stale preview safety, outside selection rejection and restore.\n";
+
 echo "PASS: published property preview, stale-token rejection and protected group archiving.\n";
 
 require_once $root.'/app/osm-property-lookup.php';
