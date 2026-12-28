@@ -73,7 +73,25 @@ function llama_state_park_cpw_camping_facts(string $text): array {
     if (isset($fields['Reservation required'])) $description[]='Reservations are required for camping.';
     if ($amenities) $description[]='Campground amenities include '.implode(', ',$amenities).'. Seasonal availability may vary.';
     if (isset($fields['Pets allowed'])) $description[]='Leashed pets are welcome at campsites.';
-    return ['fields'=>$fields,'notes'=>$notes,'description'=>implode(' ',$description)];
+    // Explicit, bounded loop ranges identify Sites; a count never does.
+    // Only the official camping page is eligible for this extraction.
+    $siteRows=[];$ambiguous=[];
+    if (preg_match_all('/\\b([A-Z])[- ]Loop\\s*\\(sites?\\s+(\\d{1,4})\\s*[-–—]\\s*(\\d{1,4})\\)/iu',$text,$ranges,PREG_SET_ORDER)) {
+        foreach ($ranges as $range) {
+            $loop=strtoupper($range[1]);$first=(int)$range[2];$last=(int)$range[3];
+            if ($first<1 || $last<$first || $last-$first>=250) continue;
+            for ($i=$first;$i<=$last;$i++) {
+                if (isset($siteRows[$i]) && $siteRows[$i]!==$loop) $ambiguous[$i]=true;
+                $siteRows[$i]=$loop;
+            }
+        }
+    }
+    foreach ($ambiguous as $number=>$_) unset($siteRows[$number]);
+    if (count($siteRows)>250) {$siteRows=[];$notes[]='Official numbered ranges exceed the bounded Site review; use a smaller inventory.';}
+    ksort($siteRows,SORT_NUMERIC);
+    $reportedTotal=null;
+    if (preg_match('/\\b(?:four|[1-9][0-9]?) camping areas offer (\\d{1,4}) campsites\\b/i',$text,$total)) $reportedTotal=(int)$total[1];
+    return ['fields'=>$fields,'notes'=>$notes,'description'=>implode(' ',$description),'site_rows'=>$siteRows,'reported_total'=>$reportedTotal];
 }
 
 function llama_state_park_cpw_official_details(string $park,?callable $fetch=null): array {
@@ -103,7 +121,9 @@ function llama_state_park_cpw_official_details(string $park,?callable $fetch=nul
         $camping=$fetch($campingUrl);
         $text=llama_state_park_official_document($camping['body'],$park)['text'];
         $facts=llama_state_park_cpw_camping_facts($text);
-        if ($facts['fields']) $detail['sources'][]=['url'=>$campingUrl,'fields'=>$facts['fields']];
+        if ($facts['fields'] || $facts['site_rows']) $detail['sources'][]=['url'=>$campingUrl,'fields'=>$facts['fields'],'site_rows'=>$facts['site_rows']];
+        $detail['site_rows']=$facts['site_rows'];
+        $detail['reported_total']=$facts['reported_total'];
         $detail['notes']=$facts['notes'];$detail['description']=$facts['description'];
     } catch (Throwable $e) {$detail['notes'][]='Official camping page was unavailable; GIS and verified park details remain usable.';}
     return $detail;
@@ -113,8 +133,14 @@ function llama_state_park_official_previews(string $park,array $detail): array {
     $out=[];
     foreach ($detail['sources']??[] as $page) {
         $row=llama_import_source_row(['Record type'=>'Campground','Campground name'=>$park]+$page['fields'],'Official state park page');
-        $out[]=['kind'=>'State park official facts','label'=>$page['url'],'sha256'=>hash('sha256',json_encode($row,JSON_THROW_ON_ERROR)),
-            'rows'=>[$row],'warnings'=>$detail['notes']??[],'links'=>[],'text'=>''];
+        $rows=[$row];
+        foreach ($page['site_rows']??[] as $number=>$loop) {
+            $site=llama_import_source_row(['Record type'=>'Campsite','Site number'=>(string)$number,'Parent place'=>$park,'Site loop'=>$loop],'Officially numbered Site '.$number);
+            $site['state_park_verified_loop']=true;
+            $rows[]=$site;
+        }
+        $out[]=['kind'=>'State park official facts','label'=>$page['url'],'sha256'=>hash('sha256',json_encode($rows,JSON_THROW_ON_ERROR)),
+            'rows'=>$rows,'warnings'=>$detail['notes']??[],'links'=>[],'text'=>''];
     }
     return $out;
 }

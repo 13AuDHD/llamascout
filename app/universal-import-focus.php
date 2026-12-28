@@ -89,7 +89,7 @@ function llama_import_focus_site_candidates(array $sources): array
     foreach ($sources as $ref=>$source) {
         $c=$source['candidate'];$code=$c['answers']['site_number']['value']??null;
         if (!is_string($code) || $code==='' || strlen($code)>64 || !preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/uD',$code)
-            || preg_match('/\d\s*[-–]\s*(?:[A-Za-z]*\s*)?\d/u',$code) || isset($c['answers']['site_loop'])
+            || preg_match('/\d\s*[-–]\s*(?:[A-Za-z]*\s*)?\d/u',$code) || (isset($c['answers']['site_loop']) && empty($source['row']['state_park_verified_loop']))
             || array_filter($c['held'],static fn($h)=>in_array($h['key']??'',['site_loop','site_number'],true))) {
             $held[]=['name'=>$c['name'],'reason'=>'Site identifier or loop needs review'];continue;
         }

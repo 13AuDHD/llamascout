@@ -8254,6 +8254,8 @@ $check('State parks use one registry with verified source identities and no inve
     $cp=llama_state_park_preview('colorado',$co,0);
     $assert(count($cp['rows'])===1 && $cp['rows'][0]['kind']==='place','Colorado campground is one reviewed Place, not loops misclassified as Sites');
     $assert(str_contains(urldecode($cp['label']),"PARK_ID='CHA'"),'Park-specific source identity');
+    $existing=llama_state_park_preview('colorado',$co+['official'=>['site_rows'=>[103=>'C']]],-1);
+    $assert(count($existing['rows'])===1 && !llama_import_review_candidate($existing['rows'][0])['coordinates'],'Existing campground review does not require or invent a new pin');
     $site=static fn($code,$type,$extra=[])=>['attributes'=>['UNIT_ID'=>'S00059','SITE_NAME'=>'Ochlockonee River State Park','SITE_ID'=>$code,'TYPE'=>$type]+$extra,
         'geometry'=>['x'=>-84.4772,'y'=>30.0024]];
     $fl=llama_state_park_rows('florida',$sources['florida'],[
@@ -8281,7 +8283,7 @@ $check('State Park official-page enrichment maps explicit facts without inventin
     require_once dirname(__DIR__).'/app/state-park-official-details.php';
     $park='Chatfield State Park';
     $main='<html><head><title>Chatfield State Park | Colorado Parks and Wildlife</title></head><body><div>State Park in Littleton, CO</div><div>Contact: 303-791-7275</div><div>Park Address: 11500 N Roxborough Park Road, Littleton, CO 80125 United States</div><a href="/state-parks/chatfield-state-park/chatfield-state-park-camping-and-lodging">Camping &amp; Lodging</a></body></html>';
-    $camp='<html><head><title>Chatfield State Park - Camping and Lodging | Colorado Parks and Wildlife</title></head><body><p>A reservation is required to camp at Chatfield State Park. Book through cpwshop.com.</p><h3>Typical Amenities</h3><ul><li>Flush toilets</li><li>Dump station</li><li>Coin-operated showers and laundry facilities</li></ul><h3>Occupancy &amp; Duration</h3><p>When you camp at Chatfield, check-in time is 1 p.m. and check-out time is 12 p.m. Campers may camp only in designated sites.</p><h3>Pet Policy</h3><p>Leashed pets are allowed at campsites. Maximum six-foot leash.</p><p>Water hookups are turned off mid-October.</p><p>Campsite Description Single campsite Duration 1 Night Cost $36 - $41</p></body></html>';
+    $camp='<html><head><title>Chatfield State Park - Camping and Lodging | Colorado Parks and Wildlife</title></head><body><p>A reservation is required to camp at Chatfield State Park. Book through cpwshop.com.</p><h3>Typical Amenities</h3><ul><li>Flush toilets</li><li>Dump station</li><li>Coin-operated showers and laundry facilities</li></ul><h3>Occupancy &amp; Duration</h3><p>When you camp at Chatfield, check-in time is 1 p.m. and check-out time is 12 p.m. Campers may camp only in designated sites.</p><h3>Pet Policy</h3><p>Leashed pets are allowed at campsites. Maximum six-foot leash.</p><p>Four camping areas offer 197 campsites. During winter, C-Loop (sites 103–153) is open. Water hookups are turned off mid-October.</p><p>Campsite Description Single campsite Duration 1 Night Cost $36 - $41</p></body></html>';
     $fetch=static function(string $url) use($main,$camp):array {
         if (str_ends_with($url,'/chatfield-state-park')) return ['body'=>$main];
         if (str_ends_with($url,'/chatfield-state-park-camping-and-lodging')) return ['body'=>$camp];
@@ -8299,6 +8301,12 @@ $check('State Park official-page enrichment maps explicit facts without inventin
     $assert(str_contains($detail['description'],'Reservations are required'),'Original description derives from structured facts');
     $previews=llama_state_park_official_previews($park,$detail);
     $assert(count($previews)===2 && $previews[1]['rows'][0]['kind']==='place','Official facts use existing Place review, not a separate publisher');
+    $assert(count($detail['site_rows'])===51 && $detail['site_rows'][103]==='C' && $detail['site_rows'][153]==='C' && $detail['reported_total']===197,'Explicit published identities only, not inferred from total');
+    $candidate=llama_import_review_candidate($previews[1]['rows'][1]);
+    $assert($candidate['parent']===$park && $candidate['answers']['site_number']['value']==='103' && $candidate['answers']['site_loop']['value']==='C' && !$candidate['coordinates'],'Officially numbered Site has loop but no fabricated pin');
+    $inventory=llama_import_focus_site_candidates([['candidate'=>$candidate,'row'=>$previews[1]['rows'][1]]]);
+    $assert(count($inventory['sites'])===1 && !$inventory['held'],'Verified explicit loop identity passes canonical review');
+    $assert(!llama_state_park_cpw_camping_facts('Four camping areas offer 197 campsites.')['site_rows'],'A count alone creates no Sites');
     try {llama_state_park_official_document($camp,'Unrelated Park');throw new LogicException('Wrong park accepted');}
     catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'did not match'),'Wrong park rejected');}
 });
