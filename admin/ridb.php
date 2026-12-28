@@ -675,6 +675,7 @@ require __DIR__ . '/_header.php';
 <form
     class="admin-user-action-box"
     method="get"
+    action="/ridb.php#ridb-catalog"
 >
 <input type="hidden" name="letter" value="<?= moderation_e($filters['letter']) ?>">
 <div class="admin-integration-summary">
@@ -1181,7 +1182,7 @@ $imported =
 <script defer src="<?= moderation_e($siteUrl . '/js/admin/ridb-refresh-monitor.js') ?>?v=<?= (int)filemtime(dirname(__DIR__).'/js/admin/ridb-refresh-monitor.js') ?>"></script>
 
 <?php if ($refreshLatest && ($refreshLatest['status'] ?? '') === 'complete'): ?>
-<form class="admin-user-action-box" method="get">
+<form class="admin-user-action-box" method="get" action="/ridb.php#ridb-facility-refresh">
     <div class="admin-integration-summary">
         <label><span>Source change</span><select name="source_change">
             <option value="">All changes</option>
