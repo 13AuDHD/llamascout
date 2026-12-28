@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
 require_once dirname(__DIR__).'/app/state-park-source-import.php';
+require_once dirname(__DIR__).'/app/state-park-official-details.php';
 require_once dirname(__DIR__).'/app/universal-import-workspace.php';
 require_once dirname(__DIR__).'/app/osm-resource-import.php';
 $admin=moderation_require_admin();
@@ -26,6 +27,10 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         } elseif ($action==='inspect') {
             $park=(string)($_POST['park_id']??'');
             $inspection=llama_state_park_inspect($state,$park);
+            if ($state==='colorado') {
+                try {$inspection['official']=llama_state_park_cpw_official_details($inspection['name']);}
+                catch (Throwable $e) {$inspection['warnings'][]='Official park-page facts unavailable. GIS source remains usable.';}
+            }
             $_SESSION['state_park_import_review']=['actor'=>$actor,'state'=>$state,'expires'=>time()+1800,'inspection'=>$inspection];
         } elseif ($action==='review') {
             $saved=$_SESSION['state_park_import_review']??[];
@@ -37,13 +42,28 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             if ($reference===false || $reference< -1 || $offset===false) throw new InvalidArgumentException('Choose a Place reference and Site batch.');
             $preview=llama_state_park_preview($state,$inspection,$reference,$offset);
             $workspace=llama_import_workspace_load($_SESSION['universal_import_workspace']??null,$actor);
+            $extra=llama_state_park_official_previews($inspection['name'],$inspection['official']??[]);
+            if (!empty($inspection['official']['description'])) {
+                foreach ($preview['rows'] as &$row) {
+                    if (($row['kind']??'')==='place') $row['state_park_description']=$inspection['official']['description'];
+                }
+                unset($row);
+                $preview['sha256']=hash('sha256',json_encode($preview['rows'],JSON_THROW_ON_ERROR));
+            }
             // Replace only this adapter's previous review of the same park.
             // Do not discard other sources or any saved database records.
             foreach ($workspace['sources'] as $id=>$old) {
                 if (($old['kind']??'')==='State park GIS' && ($old['label']??'')===$preview['label']) unset($workspace['sources'][$id]);
             }
             $savedWorkspace=llama_import_workspace_add($workspace,$preview);
-            $workspace=$savedWorkspace['workspace'];$workspace['focus_name']=$inspection['name'];
+            $workspace=$savedWorkspace['workspace'];
+            foreach ($extra as $factSource) {
+                foreach ($workspace['sources'] as $id=>$old) {
+                    if (($old['kind']??'')==='State park official facts' && ($old['label']??'')===$factSource['label']) unset($workspace['sources'][$id]);
+                }
+                $workspace=llama_import_workspace_add($workspace,$factSource)['workspace'];
+            }
+            $workspace['focus_name']=$inspection['name'];
             $_SESSION['universal_import_workspace']=$workspace;
             header('Location: /universal-import.php?'.http_build_query(['focus_name'=>$inspection['name'],'focus_type'=>'camping-area','focus_url'=>$preview['label']],'','&',PHP_QUERY_RFC3986));
             exit;
@@ -93,6 +113,16 @@ require __DIR__.'/_header.php';
             <h3><?= $e($inspection['name']) ?></h3>
             <p><?= number_format(count($inspection['places'])) ?> campground or loop records · <?= number_format(count($inspection['sites'])) ?> individually identified guest Sites · <?= number_format(count($inspection['held'])) ?> held</p>
             <?php foreach ($inspection['warnings'] as $warning): ?><p role="status"><?= $e($warning) ?></p><?php endforeach; ?>
+            <?php if (!empty($inspection['official']['sources'])): ?>
+                <h4>Verified official park details</h4>
+                <?php foreach ($inspection['official']['sources'] as $page): ?>
+                    <p><a href="<?= $e($page['url']) ?>" target="_blank" rel="noopener noreferrer">Official source</a></p>
+                    <ul><?php foreach ($page['fields'] as $label=>$value): ?><li><?= $e($label.': '.$value) ?></li><?php endforeach; ?></ul>
+                <?php endforeach; ?>
+                <?php foreach ($inspection['official']['notes'] as $note): ?><p><?= $e($note) ?></p><?php endforeach; ?>
+                <?php if ($inspection['official']['description']!==''): ?><p><strong>Proposed description:</strong> <?= $e($inspection['official']['description']) ?></p><?php endif; ?>
+                <p><small>Photos are not copied automatically; review image reuse permission before adding a hero.</small></p>
+            <?php endif; ?>
             <?php if ($inspection['places']): ?>
                 <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source campground / loop</th><th>Reported count (not added across loops)</th></tr></thead>
                     <tbody><?php foreach ($inspection['places'] as $place): ?><tr><td><?= $e($place['label']) ?></td><td><?= $e($place['count']??'Not reported') ?></td></tr><?php endforeach; ?></tbody></table></div>
