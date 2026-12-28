@@ -1,0 +1,23 @@
+name: Privacy and Analytics Consent
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'js/privacy.js'
+      - 'js/privacy-choices.js'
+      - 'partials/footer.php'
+      - 'privacy-choices.php'
+      - 'tools/tests/privacy-analytics.cjs'
+      - '.github/workflows/privacy-analytics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analytics-consent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check consent gating and redacted analytics page views
+        run: |
+          node --check js/privacy.js
+          node tools/tests/privacy-analytics.cjs

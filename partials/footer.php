@@ -203,7 +203,7 @@ $footerUser = current_user();
 
 </footer>
 
-<script src="<?= htmlspecialchars($footerSiteBase . '/js/privacy.js', ENT_QUOTES, 'UTF-8') ?>"></script>
+<script src="<?= htmlspecialchars($footerSiteBase . '/js/privacy.js?v=' . (int) filemtime(dirname(__DIR__) . '/js/privacy.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
 <script src="<?= htmlspecialchars($footerSiteBase . '/js/accessibility.js?v='
     . (int) filemtime(dirname(__DIR__) . '/js/accessibility.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
 <script src="<?= htmlspecialchars($footerSiteBase . '/js/mobile-menu.js', ENT_QUOTES, 'UTF-8') ?>"></script>

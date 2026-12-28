@@ -122,8 +122,8 @@ require __DIR__ . '/partials/header.php';
             </p>
 
             <p>
-              If you reject analytics, Llama Scout will tell supported
-              Google tags that analytics storage is denied.
+              If you reject analytics, Llama Scout will not load the optional
+              Google Analytics tag.
             </p>
 
           </div>
@@ -162,17 +162,14 @@ require __DIR__ . '/partials/header.php';
         </h2>
 
         <p>
-          Llama Scout will save your preference and configure supported
-          Google analytics storage as denied.
+          Llama Scout saves your preference and does not load the optional
+          Google Analytics tag while analytics are rejected.
         </p>
 
         <p>
-          Google Consent Mode may still allow limited cookieless measurement
-          or modeled reporting depending on how Google Analytics is
-          configured. Rejecting analytics storage prevents Google Analytics
-          from reading or writing first-party analytics cookies, but does not
-          necessarily mean that absolutely no network request is made to
-          Google.
+          If you previously allowed analytics and change your choice, Llama Scout
+          disables analytics and reloads the page without the analytics tag.
+          Essential website functionality remains available.
         </p>
 
       </section>
