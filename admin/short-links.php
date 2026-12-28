@@ -13,6 +13,9 @@ $notice = '';
 $error = '';
 $created = null;
 $links = [];
+$searchKind = ($_GET['kind'] ?? '') === 'resource' ? 'resource' : 'place';
+$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$searchResults = [];
 $page = max(1, min(1000000, (int) ($_GET['page'] ?? 1)));
 try {
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -22,8 +25,13 @@ try {
         $created = llama_short_link_create($db, (string) ($_POST['destination'] ?? ''), (int) $adminUser['id']);
         $notice = 'Short link ready. Copy it and use it anywhere.';
     }
+    if ($searchQuery !== '') $searchResults = llama_short_link_search($db, $searchQuery, $searchKind);
     $offset = ($page - 1) * 50;
-    $links = $db->query("SELECT * FROM short_links ORDER BY created_at DESC, code DESC LIMIT 51 OFFSET $offset")->fetchAll(PDO::FETCH_ASSOC);
+    $links = $db->query("SELECT l.*, CASE WHEN l.target_kind = 'place' THEN p.name
+        WHEN l.target_kind = 'resource' THEN r.name ELSE l.target_path END AS destination_name
+        FROM short_links l LEFT JOIN places p ON l.target_kind = 'place' AND l.entity_id = p.id
+        LEFT JOIN resources r ON l.target_kind = 'resource' AND l.entity_id = r.id
+        ORDER BY l.created_at DESC, l.code DESC LIMIT 51 OFFSET $offset")->fetchAll(PDO::FETCH_ASSOC);
 } catch (InvalidArgumentException $exception) {
     $error = $exception->getMessage();
 } catch (Throwable $exception) {
@@ -36,12 +44,52 @@ require __DIR__ . '/_header.php';
 <?php if ($error): ?><div class="admin-user-notice is-error"><?= moderation_e($error) ?></div><?php endif; ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>Social media and sharing</p><h2>Create Short Link</h2></div></header>
-    <form method="post" style="padding:1rem;display:grid;gap:.75rem">
+    <form method="get" style="padding:1rem;display:grid;gap:.75rem">
+        <label for="short-kind">Find</label>
+        <select id="short-kind" name="kind">
+            <option value="place" <?= $searchKind === 'place' ? 'selected' : '' ?>>Places</option>
+            <option value="resource" <?= $searchKind === 'resource' ? 'selected' : '' ?>>Resources</option>
+        </select>
+        <label for="short-search">Search by name</label>
+        <input id="short-search" type="search" name="q" required minlength="2" maxlength="100"
+               placeholder="<?= $searchKind === 'resource' ? 'e.g. Dump Station' : 'e.g. Airport Park' ?>"
+               value="<?= moderation_e($searchQuery) ?>">
+        <div><button type="submit" class="admin-button">Search</button></div>
+    </form>
+    <?php if ($searchQuery !== ''): ?>
+        <div style="padding:0 1rem 1rem">
+            <?php if (!$searchResults): ?><p>No matching public <?= $searchKind === 'place' ? 'Places' : 'Resources' ?>.</p><?php endif; ?>
+            <?php foreach ($searchResults as $result): ?>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:.75rem 0;border-bottom:1px solid var(--border)">
+                    <div><strong><?= moderation_e($result['name']) ?></strong><br>
+                        <?= moderation_e(implode(', ', array_filter([$result['city'], $result['region']]))) ?>
+                    </div>
+                    <?php if ($result['code']): ?>
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem">
+                            <input type="text" readonly id="result-<?= moderation_e($result['code']) ?>"
+                                   value="<?= moderation_e(llama_short_link_url($result['code'])) ?>" onclick="this.select()">
+                            <button type="button" data-copy-link="result-<?= moderation_e($result['code']) ?>" class="admin-button is-secondary">Copy</button>
+                        </div>
+                    <?php else: ?>
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="destination" value="<?= moderation_e('/' . $searchKind . '.php?slug=' . rawurlencode($result['slug'])) ?>">
+                            <button type="submit" class="admin-button">Create short link</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+    <details style="padding:1rem">
+        <summary>Paste a public URL instead</summary>
+    <form method="post" style="display:grid;gap:.75rem;padding-top:.75rem">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <label for="destination">Public Llama Scout URL</label>
         <input id="destination" type="text" name="destination" required maxlength="1024" placeholder="https://llamascout.com/place.php?slug=airport-park">
         <div><button type="submit" class="admin-button">Create or find link</button></div>
     </form>
+    </details>
     <?php if ($created): ?>
         <div style="padding:1rem;display:grid;gap:.75rem">
             <label for="new-link">Your short link</label>
@@ -59,7 +107,7 @@ require __DIR__ . '/_header.php';
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.75rem 0;border-bottom:1px solid currentColor">
                 <input type="text" readonly id="<?= moderation_e($inputId) ?>" value="<?= moderation_e(llama_short_link_url($link['code'])) ?>" onclick="this.select()">
                 <button type="button" data-copy-link="<?= moderation_e($inputId) ?>" class="admin-button is-secondary">Copy</button>
-                <span><?= moderation_e($link['target_kind'] === 'page' ? $link['target_path'] : ucfirst($link['target_kind']) . ' #' . $link['entity_id']) ?></span>
+                <span><?= moderation_e($link['destination_name'] ?: ucfirst($link['target_kind']) . ' #' . $link['entity_id']) ?></span>
             </div>
         <?php endforeach; ?>
         <p>
