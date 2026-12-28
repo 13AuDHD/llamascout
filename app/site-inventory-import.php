@@ -104,11 +104,11 @@ function llama_site_inventory_import(PDO $db,int $placeId,int $actor,string $rv,
 
 /** Apply a reviewed canonical inventory plan inside the caller's transaction.
  * Universal imports are attributed separately from official agency data. */
-function llama_site_inventory_apply(PDO $db,int $placeId,int $actor,array $plan,string $provider): array
+function llama_site_inventory_apply(PDO $db,int $placeId,int $actor,array $plan,string $provider,array $coordinates=[]): array
 {
     if (!$db->inTransaction() || $actor<1 || !in_array($provider,['Official website','Universal Importer'],true)) throw new InvalidArgumentException('Locked Site inventory transaction required.');
         $q=$db->prepare('INSERT INTO place_campsites (place_id,site_code,site_name,raw_site_type,site_type,latitude,longitude,source_provider,source_external_id,is_active)
-            VALUES (?,?,?,?,?,NULL,NULL,?,?,1)');
+            VALUES (?,?,?,?,?,?,?,?,?,1)');
         // New dispersed inventory has no installed hookups by default. Keep these
         // as imported baseline facts, not authoritative Scout/Admin overrides.
         $type=$db->prepare('SELECT type FROM places WHERE id=?');
@@ -124,7 +124,16 @@ function llama_site_inventory_apply(PDO $db,int $placeId,int $actor,array $plan,
                 continue;
             }
             $externalId=($provider==='Official website'?'official-map:':'universal-map:').hash('sha256',$placeId.'|'.$row['key']);
-            $q->execute([$placeId,$row['code'],$row['code'],match($row['type']){'rv_site'=>'RV Site','tent_site'=>'Tent Site',default=>null},$row['type'],$provider,$externalId]);
+            $lat=null;$lon=null;
+            if (isset($coordinates[$row['code']])) {
+                $point=$coordinates[$row['code']];
+                if (!is_array($point)||!isset($point['latitude'],$point['longitude'])||!is_numeric($point['latitude'])||!is_numeric($point['longitude']))
+                    throw new InvalidArgumentException('Invalid reviewed Site coordinate.');
+                $lat=(float)$point['latitude'];$lon=(float)$point['longitude'];
+                if (!is_finite($lat)||!is_finite($lon)||abs($lat)>90||abs($lon)>180||($lat===0.0&&$lon===0.0))
+                    throw new InvalidArgumentException('Invalid reviewed Site coordinate.');
+            }
+            $q->execute([$placeId,$row['code'],$row['code'],match($row['type']){'rv_site'=>'RV Site','tent_site'=>'Tent Site',default=>null},$row['type'],$lat,$lon,$provider,$externalId]);
             $siteId=(int)$db->lastInsertId();
             if ($siteId<1) throw new RuntimeException('Site creation failed.');
             $facts->execute([$siteId,$provider,$externalId,$plan['url']]);
