@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/v3-premerge-php.yml'
       - '**/*.php'
+      - 'css/privacy-banner.css'
+      - 'css/legal.css'
       - 'js/place-report-warnings.js'
       - 'css/site/features/scout-warning-compact.css'
       - 'tools/tests/quick-warning-ui.cjs'
@@ -66,6 +68,8 @@ jobs:
           php tools/tests/picnic-site-type.php
           node --check js/place-campsites.js
           node --check js/place-map-editor/site-fields.js
+      - name: Verify global privacy banner layout
+        run: php tools/tests/privacy-banner-layout.php
       - name: Verify public and Account theme preference
         run: node tools/tests/shared-theme-preference.cjs
       - name: Verify scheduled header pins

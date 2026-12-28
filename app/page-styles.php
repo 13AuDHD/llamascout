@@ -20,6 +20,7 @@ function llama_page_styles(string $scriptName = ''): array
         'mobile-menu.css',
         'footer.css',
         'promotion-banner.css',
+        'privacy-banner.css',
     ];
 
     $requestHost = strtolower(
