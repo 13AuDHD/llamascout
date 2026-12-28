@@ -172,6 +172,12 @@ function llama_state_park_preview(string $state,array $inspection,int $reference
         $row['state_park_mapped_point']=true;
         $rows[]=$row;
     }
+    if (!$rows && $reference===-1 && !empty($inspection['official']['site_rows'])) {
+        // Existing-only allows official numbered Sites even when GIS has no
+        // individual points. A new Place still needs an explicit mapped pin.
+        $rows[]=llama_import_source_row(['Record type'=>'Campground','Campground name'=>$name,'State'=>$source['state'],
+            'Land manager'=>$source['agency']],'Existing campground identity');
+    }
     if (!$rows) throw new InvalidArgumentException('Choose an official mapped Place reference or an existing Place with identified Sites.');
     $label=$source['url'].'/query?'.http_build_query(['where'=>$source['id']."='".$inspection['park_id']."'",'outFields'=>$source['fields'],'outSR'=>4326,'f'=>'json'],'','&',PHP_QUERY_RFC3986);
     return ['kind'=>'State park GIS','label'=>$label,'sha256'=>hash('sha256',json_encode([$state,$name,$rows],JSON_THROW_ON_ERROR)),
