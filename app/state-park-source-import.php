@@ -167,7 +167,11 @@ function llama_state_park_preview(string $state,array $inspection,int $reference
         'Land manager'=>$source['agency'],'Source point'=>$pointLabel]+$point,'State data: '.$pointLabel);
     if ($offset<0 || $offset%250!==0 || ($offset>0 && $offset>=count($inspection['sites']))) throw new InvalidArgumentException('Choose an available Site batch.');
     if (count($inspection['sites'])>250) $warnings[]='Use the State Parks Importer to review the next batch after saving this one.';
-    foreach (array_slice($inspection['sites'],$offset,250) as $site) $rows[]=llama_import_source_row($site,'State data Site '.$site['Site number']);
+    foreach (array_slice($inspection['sites'],$offset,250) as $site) {
+        $row=llama_import_source_row($site,'State data Site '.$site['Site number']);
+        $row['state_park_mapped_point']=true;
+        $rows[]=$row;
+    }
     if (!$rows) throw new InvalidArgumentException('Choose an official mapped Place reference or an existing Place with identified Sites.');
     $label=$source['url'].'/query?'.http_build_query(['where'=>$source['id']."='".$inspection['park_id']."'",'outFields'=>$source['fields'],'outSR'=>4326,'f'=>'json'],'','&',PHP_QUERY_RFC3986);
     return ['kind'=>'State park GIS','label'=>$label,'sha256'=>hash('sha256',json_encode([$state,$name,$rows],JSON_THROW_ON_ERROR)),
