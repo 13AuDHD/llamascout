@@ -30,14 +30,23 @@ if (!$dsn) throw new RuntimeException('Missing isolated test database DSN.');
 $db = new PDO($dsn, getenv('LLAMA_SHORT_LINK_TEST_USER'), getenv('LLAMA_SHORT_LINK_TEST_PASSWORD'), [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false,
 ]);
-$db->exec('CREATE TABLE places (id BIGINT PRIMARY KEY, slug VARCHAR(191) NOT NULL, status VARCHAR(32) NOT NULL, type VARCHAR(50) NOT NULL)');
+$db->exec('CREATE TABLE places (id BIGINT PRIMARY KEY, slug VARCHAR(191) NOT NULL, status VARCHAR(32) NOT NULL, type VARCHAR(50) NOT NULL, name VARCHAR(191), city VARCHAR(100), state VARCHAR(100))');
 $db->exec('CREATE TABLE place_partners (place_id BIGINT, relationship_type VARCHAR(32))');
-$db->exec('CREATE TABLE resources (id BIGINT PRIMARY KEY, slug VARCHAR(191) NOT NULL, parent_place_id BIGINT NULL, is_active TINYINT NOT NULL)');
-$db->exec("INSERT INTO places VALUES (1,'airport-park','active','developed-campground'), (2,'secret-camp','active','dispersed-camping'), (3,'demo-camp','active','developed-campground')");
+$db->exec('CREATE TABLE resources (id BIGINT PRIMARY KEY, slug VARCHAR(191) NOT NULL, parent_place_id BIGINT NULL, is_active TINYINT NOT NULL, name VARCHAR(191), city VARCHAR(100), state_region VARCHAR(100))');
+$db->exec("INSERT INTO places (id,slug,status,type) VALUES (1,'airport-park','active','developed-campground'), (2,'secret-camp','active','dispersed-camping'), (3,'demo-camp','active','developed-campground')");
 $db->exec("INSERT INTO place_partners VALUES (3,'demo')");
-$db->exec("INSERT INTO resources VALUES (5,'water-tap',NULL,1), (6,'secret-facility',2,1)");
+$db->exec("INSERT INTO resources (id,slug,parent_place_id,is_active) VALUES (5,'water-tap',NULL,1), (6,'secret-facility',2,1)");
 $db->exec(file_get_contents(dirname(__DIR__) . '/migrations/20261227_short_links.sql'));
+$db->exec("UPDATE places SET name='Airport Park', city='Waco', state='Texas' WHERE id=1");
+$db->exec("UPDATE places SET name='Airport Park secret' WHERE id=2");
+$db->exec("UPDATE resources SET name='Water Tap', city='Waco', state_region='Texas' WHERE id=5");
+$db->exec("UPDATE resources SET name='Water Tap private' WHERE id=6");
+$search = llama_short_link_search($db, 'Airport', 'place');
+check(count($search) === 1 && (int) $search[0]['id'] === 1 && !$search[0]['code'], 'Place search returns only public named matches.');
+check(count(llama_short_link_search($db, 'Water Tap', 'resource')) === 1, 'Resource search does not expose private parent facilities.');
+check(llama_short_link_search($db, '%_', 'place') === [], 'Search treats wildcards literally.');
 $airport = llama_short_link_create($db, 'https://llamascout.com/place.php?slug=airport-park', 10);
+check(llama_short_link_search($db, 'Airport Park', 'place')[0]['code'] === $airport['code'], 'Search includes the existing code after creation.');
 check($airport['code'] === llama_short_link_create($db, '/place.php?slug=airport-park', 10)['code'], 'Same target reuses alias.');
 check(llama_short_link_resolve($db, strtoupper($airport['code'])) === '/place.php?slug=airport-park', 'Case-insensitive lookup.');
 $db->exec("UPDATE places SET slug='airport-park-waco' WHERE id=1");
