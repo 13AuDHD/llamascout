@@ -52,7 +52,7 @@ function llama_state_park_cpw_camping_facts(string $text): array {
         // Negated or conditional phrases are held rather than turned into Yes.
         foreach ([
             'flush toilets'=>['Shared toilets','Flush toilets','flush toilets'],
-            'dump station'=>['Shared dump station','Yes','a dump station'],
+            'dump station'=>['Dump station','Yes','a dump station'],
             'showers'=>['Shared showers','Yes','showers'],
             'laundry facilities'=>['Shared laundry','Yes','laundry facilities'],
         ] as $term=>[$column,$value,$label]) {
@@ -62,7 +62,7 @@ function llama_state_park_cpw_camping_facts(string $text): array {
             }
         }
     }
-    if (preg_match('/\bCampsites?\s+(?:Single campsite[^$]{0,100})?\$?\s*(\d+)\s*[-–]\s*\$?\s*(\d+)\b/i',$text,$m))
+    if (preg_match('/\bCampsite\b\s*(?:Description\s*)?Single campsite[^$]{0,140}\$\s*(\d+)\s*[-–]\s*\$\s*(\d+)\b/i',$text,$m))
         $notes[]='Published nightly campsite rate range: $'.$m[1].'–$'.$m[2].'. Exact seasonal rates still require review.';
     if (preg_match('/\b(?:winter[^.]{0,120}only loop open for camping[^.]{0,100}|only loop open for camping[^.]{0,100})\./i',$text))
         $notes[]='Winter camping is restricted to the loop specified on the official camping page.';
