@@ -111,7 +111,10 @@ require __DIR__.'/_header.php';
         <?php elseif (($_POST['action']??'')==='search' && $error===''): ?><p>No matching mapped camping records found.</p><?php endif; ?>
         <?php if ($inspection): ?>
             <h3><?= $e($inspection['name']) ?></h3>
-            <p><?= number_format(count($inspection['places'])) ?> campground or loop records · <?= number_format(count($inspection['sites'])) ?> individually identified guest Sites · <?= number_format(count($inspection['held'])) ?> held</p>
+            <?php $officialSites=$inspection['official']['site_rows']??[]; $mappedCodes=array_column($inspection['sites'],'Site number'); $allCodes=array_unique(array_merge($mappedCodes,array_map('strval',array_keys($officialSites)))); ?>
+            <p>One campground Place · <?= number_format(count($inspection['places'])) ?> mapped campground/loop references · <?= number_format(count($allCodes)) ?> individually identified guest Sites · <?= number_format(count($inspection['held'])) ?> held</p>
+            <?php if ($officialSites): ?><p><?= number_format(count($officialSites)) ?> officially numbered Sites (coordinates not supplied by the official page). Loop assignments will be reviewed with the Sites.</p><?php endif; ?>
+            <?php if (!empty($inspection['official']['reported_total'])): ?><p>Campground-wide reported individual Site total: <?= number_format($inspection['official']['reported_total']) ?>. This is not a generated inventory.</p><?php endif; ?>
             <?php foreach ($inspection['warnings'] as $warning): ?><p role="status"><?= $e($warning) ?></p><?php endforeach; ?>
             <?php if (!empty($inspection['official']['sources'])): ?>
                 <h4>Verified official park details</h4>
@@ -124,20 +127,21 @@ require __DIR__.'/_header.php';
                 <p><small>Photos are not copied automatically; review image reuse permission before adding a hero.</small></p>
             <?php endif; ?>
             <?php if ($inspection['places']): ?>
-                <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source campground / loop</th><th>Reported count (not added across loops)</th></tr></thead>
-                    <tbody><?php foreach ($inspection['places'] as $place): ?><tr><td><?= $e($place['label']) ?></td><td><?= $e($place['count']??'Not reported') ?></td></tr><?php endforeach; ?></tbody></table></div>
+                <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source campground / loop</th><th>Reference only</th></tr></thead>
+                    <tbody><?php foreach ($inspection['places'] as $place): ?><tr><td><?= $e($place['label']) ?></td><td>Mapped point; not a separate Place</td></tr><?php endforeach; ?></tbody></table></div>
             <?php endif; ?>
             <form method="post" action="/state-parks-import.php" class="admin-form">
                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="state" value="<?= $e($state) ?>">
-                <label>Place reference point <select name="reference">
-                    <option value="-1">Existing Place only (do not create a new pin)</option>
+                <label>Choose one campground Place pin <select name="reference">
+                    <option value="-1">Existing Place only (keep its pin)</option>
                     <?php if ($inspection['places']): ?>
-                        <?php foreach ($inspection['places'] as $i=>$place): ?><option value="<?= $i ?>"><?= $e($place['label']) ?> — mapped campground point</option><?php endforeach; ?>
+                        <?php foreach ($inspection['places'] as $i=>$place): ?><option value="<?= $i ?>"><?= $e($place['label']) ?> — reference point for the entire campground</option><?php endforeach; ?>
                     <?php else: ?>
                         <?php foreach ($inspection['sites'] as $i=>$site): ?><option value="<?= $i ?>">Site <?= $e($site['Site number']) ?> — provisional Place reference</option><?php endforeach; ?>
                     <?php endif; ?>
                 </select></label>
+                <p><small>Loops are reference records, not additional Places. A chosen loop locates the single campground; it is not a verified entrance pin.</small></p>
                 <?php if (count($inspection['sites'])>250): ?><label>Site batch <select name="offset">
                     <?php for ($offset=0;$offset<count($inspection['sites']);$offset+=250): ?><option value="<?= $offset ?>"><?= $offset+1 ?>–<?= min($offset+250,count($inspection['sites'])) ?></option><?php endfor; ?>
                 </select></label><?php endif; ?>
