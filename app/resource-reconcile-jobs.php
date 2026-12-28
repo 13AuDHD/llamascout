@@ -47,3 +47,52 @@ function llama_reconcile_job_step(PDO $db,string $region,int $actor,bool $start=
         $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
     }
 }
+
+/** Read persisted work for all states in two queries, without creating jobs,
+ * spending address credits or loading coordinate/provider result payloads. */
+function llama_reconcile_state_markers(PDO $db,array $states): array {
+    try {
+        $jobs=array_column($db->query('SELECT region,status,checked,total,updated_at FROM resource_reconcile_jobs')->fetchAll(PDO::FETCH_ASSOC),null,'region');
+    } catch (PDOException $e) {
+        if (in_array((string)$e->getCode(),['42S02','42S22'],true)) return [];
+        throw $e;
+    }
+    $byName=array_flip($states);
+    $repairs=[];
+    try {
+        // Current batches carry their original state on every input. Ignore
+        // older unscoped or mixed-state jobs rather than guessing their scope.
+        $rows=$db->query("SELECT status,updated_at,JSON_LENGTH(inputs) AS input_count,
+            JSON_EXTRACT(inputs,'$[*].state_region') AS state_names
+            FROM resource_address_batch_jobs ORDER BY id DESC");
+        while ($row=$rows->fetch(PDO::FETCH_ASSOC)) {
+            $names=json_decode((string)$row['state_names'],true);
+            if (!is_array($names) || !$names || count($names)!==(int)$row['input_count']) continue;
+            $unique=array_values(array_unique($names));
+            if (count($unique)!==1 || !isset($byName[$unique[0]])) continue;
+            $region=$byName[$unique[0]];
+            if (!isset($repairs[$region])) $repairs[$region]=$row;
+        }
+    } catch (PDOException $e) {
+        if (!in_array((string)$e->getCode(),['42S02','42S22'],true)) throw $e;
+    }
+    $out=[];
+    foreach ($states as $region=>$name) {
+        $job=$jobs[$region]??null;
+        $repair=$repairs[$region]??null;
+        $repaired=($repair['status']??'')==='complete';
+        if ($repair && !$repaired) {
+            $label=($repair['status']==='blocked')?'Address repair blocked':'Address repair pending';
+        } elseif (($job['status']??'')==='running') {
+            $label='Reconciliation in progress';
+        } elseif ($repaired && (!$job || (string)$repair['updated_at']>(string)$job['updated_at'])) {
+            $label='Address batch saved · reconcile next';
+        } elseif (($job['status']??'')==='complete') {
+            $label=$repaired?'✓ Reconciled after address repair':'✓ Saved data reconciled';
+        } else {
+            $label='Not reconciled';
+        }
+        $out[$region]=['label'=>$label,'address_repaired'=>$repaired];
+    }
+    return $out;
+}
