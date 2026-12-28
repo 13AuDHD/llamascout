@@ -84,4 +84,8 @@ check(strpos($routes, 'RewriteRule ^go/') < strpos($routes, 'RewriteRule ^([A-Za
 $map = file_get_contents(dirname(__DIR__, 2) . '/map.php');
 check(str_contains($map, 'Find by code') && str_contains($map, 'action="/go/" method="get"') && str_contains($map, 'id="map-search"'), 'Dedicated code form preserves original search.');
 check(str_contains($routes, 'RewriteRule ^go/?$ go.php [L]'), 'Code form route accepts a GET query.');
+$lookup = file_get_contents(dirname(__DIR__, 2) . '/go.php');
+check(str_contains($lookup, "/partials/header.php") && str_contains($lookup, "/partials/footer.php"), 'Lookup uses the real site shell.');
+check(strpos($lookup, "header('Location: '") < strpos($lookup, "/partials/header.php"), 'Successful redirect happens before page rendering.');
+check(str_contains($lookup, 'noindex,nofollow') && str_contains($lookup, "http_response_code(404)"), 'Lookup remains unindexed and restricted codes return unavailable.');
 echo "Short links: permanent aliases, public access, renames, safe targets, and repeat creates passed.\n";

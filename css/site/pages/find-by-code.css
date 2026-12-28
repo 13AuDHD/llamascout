@@ -1,0 +1,42 @@
+/* Public Find by code: same site shell and accessible theme as the map. */
+.find-code-shell {
+    width: min(620px, calc(100% - 32px));
+    margin: clamp(24px, 6vw, 72px) auto;
+}
+.find-code-card {
+    display: grid;
+    gap: 14px;
+    padding: clamp(18px, 4vw, 32px);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--text);
+}
+.find-code-card h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); }
+.find-code-card p { margin: 0; color: var(--text-muted); line-height: 1.5; }
+.find-code-card .find-code-alert {
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--place-accent);
+    color: var(--text);
+    background: var(--background);
+}
+.find-code-form { display: grid; gap: 8px; }
+.find-code-form label { font-weight: 800; }
+.find-code-row { display: flex; gap: 8px; align-items: stretch; }
+.find-code-row input {
+    min-width: 0; flex: 1 1 auto; min-height: 48px;
+    padding: 10px 14px; font: inherit; background: var(--background);
+    border: 1px solid var(--border); border-radius: 10px; color: var(--text);
+}
+.find-code-row button {
+    flex: 0 0 auto; min-height: 48px; padding: 10px 22px; border: 1px solid transparent;
+    border-radius: 10px; background: var(--place-accent); color: #fff;
+    font: inherit; font-weight: 800; cursor: pointer;
+}
+.find-code-row input:focus-visible, .find-code-row button:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+}
+@media (max-width: 320px) {
+    .find-code-row { flex-direction: column; }
+}
