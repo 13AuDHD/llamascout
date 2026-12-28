@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/app/osm-published-property-cleanup.php';
 require_once dirname(__DIR__) . '/app/osm-resource-local.php';
 require_once dirname(__DIR__) . '/app/osm-campground-catalog.php';
 require_once dirname(__DIR__) . '/app/osm-place-boundary.php';
+require_once dirname(__DIR__) . '/app/resource-reconcile-jobs.php';
 
 $adminUser = moderation_require_admin();
 $adminPageTitle = 'Resources';
@@ -194,6 +195,7 @@ if ($publicationReady && $view==='cleanup') {
     $reviewStmt->execute($reviewParams);
     $reviewRows=$reviewStmt->fetchAll(PDO::FETCH_ASSOC);
 }
+$stateMarkers=$ready?llama_reconcile_state_markers($db,$states):[];
 $e = static fn($value)=>moderation_e((string)$value);
 require __DIR__ . '/_header.php';
 ?>
@@ -206,9 +208,13 @@ require __DIR__ . '/_header.php';
         <?php if ($view!==''): ?><input type="hidden" name="view" value="<?= $e($view) ?>"><?php endif; ?>
         <label for="resource-state">State</label>
         <select id="resource-state" name="region" data-resource-state style="width:100%">
-            <?php foreach ($states as $slug=>$name): ?><option value="<?= $e($slug) ?>" <?= $slug===$region?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?>
+            <?php foreach ($states as $slug=>$name):
+                $marker=$stateMarkers[$slug]??null; ?>
+                <option value="<?= $e($slug) ?>" data-state-name="<?= $e($name) ?>" data-state-address-repaired="<?= !empty($marker['address_repaired'])?'1':'0' ?>" <?= $slug===$region?'selected':'' ?>><?= $e($name.($marker?' — '.$marker['label']:'')) ?></option>
+            <?php endforeach; ?>
         </select>
         <noscript><button class="admin-button">View state</button></noscript>
+        <?php if ($stateMarkers): ?><p><small>✓ marks saved-data reconciliation; property checks may still be pending.</small></p><?php endif; ?>
     </form>
     <?php if (!$ready): ?>
         <p>Run the primary database migrations 20261127_osm_resource_import.sql and 20261213_osm_address_tags.sql first.</p>
