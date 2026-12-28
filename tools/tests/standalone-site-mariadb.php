@@ -732,3 +732,25 @@ $check((int)$db->query("SELECT COUNT(*) FROM place_campsites WHERE place_id=902 
 $againRange=llama_site_inventory_plan($db,902,'','',$url,$range);
 $check(llama_site_inventory_import($db,902,9,'','',$url,$againRange['signature'],true,$range)===['added'=>0,'held'=>13],'Repeat range import creates no duplicates.');
 echo "PASS: reviewed official Site inventory import and duplicate protection.\n";
+
+$mappedPlan=llama_site_inventory_plan($db,901,'','',$url,'GIS-001');
+$db->beginTransaction();
+try {
+    $mapped=llama_site_inventory_apply($db,901,9,$mappedPlan,'Universal Importer',['GIS-001'=>['latitude'=>30.0024,'longitude'=>-84.4772]]);
+    $db->commit();
+} catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
+$check(count($mapped['added'])===1,'Mapped new Site created');
+$mappedId=(int)$mapped['added'][0]['id'];
+$pin=$db->query('SELECT latitude,longitude FROM place_campsites WHERE id='.$mappedId)->fetch(PDO::FETCH_ASSOC);
+$check(abs((float)$pin['latitude']-30.0024)<0.00001 && abs((float)$pin['longitude']+84.4772)<0.00001,'Reviewed coordinates stored in canonical Site');
+$mappedAgain=llama_site_inventory_plan($db,901,'','',$url,'GIS-001');
+$db->beginTransaction();
+try {
+    $repeat=llama_site_inventory_apply($db,901,9,$mappedAgain,'Universal Importer',['GIS-001'=>['latitude'=>31,'longitude'=>-85]]);
+    $db->commit();
+} catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}
+$check(!$repeat['added'] && count($repeat['held'])===1,'Existing mapped Site not duplicated or overwritten');
+$pin=$db->query('SELECT latitude,longitude FROM place_campsites WHERE id='.$mappedId)->fetch(PDO::FETCH_ASSOC);
+$check(abs((float)$pin['latitude']-30.0024)<0.00001,'Existing Site pin preserved');
+echo "PASS: reviewed Site coordinates applied only to new identities.\n";
+

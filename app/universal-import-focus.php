@@ -106,6 +106,23 @@ function llama_import_focus_site_candidates(array $sources): array
     return ['sites'=>$sites,'held'=>$held];
 }
 
+/** Coordinates supplied by a verified state GIS adapter must agree with
+ * every other mapped source for this exact new Site. Existing pins are never
+ * touched here. A missing or conflicting point is left unplaced. */
+function llama_import_focus_state_park_point(array $sources): array {
+    $verified=false;$points=[];
+    foreach ($sources as $source) {
+        if (!empty($source['row']['state_park_mapped_point'])) $verified=true;
+        $point=$source['candidate']['coordinates']??[];
+        if (isset($point['latitude'],$point['longitude'])) $points[]=$point;
+    }
+    if (!$verified || !$points) return [];
+    foreach ($points as $point) {
+        if (abs($point['latitude']-$points[0]['latitude'])>0.00001 || abs($point['longitude']-$points[0]['longitude'])>0.00001) return [];
+    }
+    return $points[0];
+}
+
 function llama_import_focus_new_site_plan(array $sources,string $type): array
 {
     $facts=llama_import_answer_collect($sources,'site');
@@ -165,7 +182,7 @@ function llama_import_focus_preview(PDO $db,array $workspace,string $name,string
             $draft=llama_import_focus_new_site_plan($siteSources,$type);
             $first=reset($siteSources);
             $new[$code]=['code'=>$code,'sources'=>$siteSources,'facts'=>$draft['facts'],'plan'=>$draft['plan'],
-                'url'=>str_starts_with($first['label'],'https://')?$first['label']:$url];
+                'url'=>str_starts_with($first['label'],'https://')?$first['label']:$url,'coordinates'=>llama_import_focus_state_park_point($siteSources)];
             foreach ($draft['plan']['rows'] as $key=>$answer) {
                 $gid=llama_import_bulk_group_id($key,$answer);
                 $groups[$gid]??=['key'=>$key,'label'=>$answer['label'],'values'=>$answer['values'],'sites'=>[],'ready'=>0];
@@ -254,7 +271,9 @@ function llama_import_focus_publish(PDO $db,array $workspace,int $actor,string $
         foreach ($batches as $sourceUrl=>$codes) foreach (array_chunk($codes,100) as $chunk) {
             $inventoryPlan=llama_site_inventory_plan($db,$placeId,'','',$sourceUrl,implode("\n",$chunk));
             foreach ($inventoryPlan['rows'] as $row) if ($row['matches']) throw new InvalidArgumentException('Site inventory changed. Review again.');
-            $applied=llama_site_inventory_apply($db,$placeId,$actor,$inventoryPlan,'Universal Importer');
+            $coordinates=[];
+            foreach ($chunk as $code) if (!empty($plan['new_sites'][$code]['coordinates'])) $coordinates[$code]=$plan['new_sites'][$code]['coordinates'];
+            $applied=llama_site_inventory_apply($db,$placeId,$actor,$inventoryPlan,'Universal Importer',$coordinates);
             foreach ($applied['added'] as $site) $created[$site['code']]=$site['id'];
         }
         foreach ($created as $code=>$id) {

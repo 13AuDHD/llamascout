@@ -114,7 +114,7 @@ foreach ($focusPlan['place_answers']['rows']??[] as $key=>$answer) {
             </div><?php endforeach; ?>
             <h3>Sites</h3>
             <?php if ($focusPlan['new_sites']): ?><details class="focus-card"><summary><?= count($focusPlan['new_sites']) ?> individually identified new Sites (selected)</summary>
-                <div class="focus-sites"><?php foreach ($focusPlan['new_sites'] as $code=>$site): ?><label><input type="checkbox" name="focus_site_codes[]" value="<?= moderation_e((string)$code) ?>" checked><?= moderation_e((string)$code) ?></label><?php endforeach; ?></div>
+                <div class="focus-sites"><?php foreach ($focusPlan['new_sites'] as $code=>$site): ?><label><input type="checkbox" name="focus_site_codes[]" value="<?= moderation_e((string)$code) ?>" checked><?= moderation_e((string)$code) ?><?= !empty($site['coordinates'])?' · mapped pin':'' ?></label><?php endforeach; ?></div>
             </details><?php endif; ?>
             <?php if ($focusPlan['matched_sites']): ?><p class="focus-sub"><?= count($focusPlan['matched_sites']) ?> existing Sites matched; no duplicates will be created.</p><?php endif; ?>
             <?php foreach (['new_groups'=>'focus_new_groups','existing_bulk'=>'focus_existing_groups'] as $bucket=>$inputName):

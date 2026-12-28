@@ -8240,6 +8240,42 @@ $check('RIDB name-as-value amenities are affirmative site facts, not unsupported
     $assert(isset($none['blocked']['hookup_electric_service']),'Nonelectric type and explicitly listed electricity are a genuine conflict');
 });
 
+
+$check('State parks use one registry with verified source identities and no invented sites', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/state-park-source-import.php';
+    require_once dirname(__DIR__).'/app/universal-import-focus.php';
+    $sources=llama_state_park_sources();
+    $point=['x'=>-105.0658,'y'=>39.5401];
+    $co=llama_state_park_rows('colorado',$sources['colorado'],[
+        ['attributes'=>['PARK_ID'=>'CHA','PROPNAME'=>'Chatfield State Park','FAC_TYPE'=>1220,'FAC_NAME'=>'A Loop','SITE_COUNT'=>197],'geometry'=>$point],
+        ['attributes'=>['PARK_ID'=>'CHA','PROPNAME'=>'Chatfield State Park','FAC_TYPE'=>1220,'FAC_NAME'=>'B Loop','SITE_COUNT'=>197],'geometry'=>$point],
+    ],'CHA')+['park_id'=>'CHA'];
+    $assert(count($co['places'])===2 && !$co['sites'],'Repeated park-level counts are not individual Site identities');
+    $cp=llama_state_park_preview('colorado',$co,0);
+    $assert(count($cp['rows'])===1 && $cp['rows'][0]['kind']==='place','Colorado campground is one reviewed Place, not loops misclassified as Sites');
+    $assert(str_contains(urldecode($cp['label']),"PARK_ID='CHA'"),'Park-specific source identity');
+    $site=static fn($code,$type,$extra=[])=>['attributes'=>['UNIT_ID'=>'S00059','SITE_NAME'=>'Ochlockonee River State Park','SITE_ID'=>$code,'TYPE'=>$type]+$extra,
+        'geometry'=>['x'=>-84.4772,'y'=>30.0024]];
+    $fl=llama_state_park_rows('florida',$sources['florida'],[
+        $site('001','RV/Tent',['WATER_SERV'=>'Yes','ELEC_SERV'=>'30A','SEWER_SERV'=>'No','PICNIC_TAB'=>'Yes','RESERVABLE'=>'Yes']),
+        $site('Host','Campground Host'),$site('002','RV'),$site('002','Tent'),
+        $site('004','RV',['RESTRICTED_USE'=>'Staff only']),
+        ['attributes'=>['UNIT_ID'=>'OTHER','SITE_NAME'=>'Other','SITE_ID'=>'005','TYPE'=>'RV'],'geometry'=>$point],
+    ],'S00059')+['park_id'=>'S00059'];
+    $assert(count($fl['sites'])===1 && count($fl['held'])===3,'Host, ambiguous duplicates and restricted site are held; other parks excluded');
+    $preview=llama_state_park_preview('florida',$fl,0);
+    $assert(count($preview['rows'])===2 && $preview['rows'][0]['kind']==='place' && $preview['rows'][1]['kind']==='site','Existing canonical review accepts selected mapped Place and site');
+    $row=$preview['rows'][1];$candidate=llama_import_review_candidate($row);
+    $assert($candidate['parent']==='Ochlockonee River State Park' && $candidate['coordinates']['latitude']===30.0024,'Exact parent and source coordinates retained');
+    $assert(!isset($candidate['answers']['reservation_required']),'Reservable does not mean reservation required');
+    $src=['row'=>$row,'candidate'=>$candidate];
+    $assert(llama_import_focus_state_park_point([$src])===$candidate['coordinates'],'Verified state GIS site coordinates retained');
+    $other=$src;$other['candidate']['coordinates']['latitude']+=0.1;
+    $assert(llama_import_focus_state_park_point([$src,$other])===[],'Conflicting mapped coordinates not applied');
+    unset($src['row']['state_park_mapped_point']);
+    $assert(llama_import_focus_state_park_point([$src])===[],'Unmarked external rows do not automatically set Site pins');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');

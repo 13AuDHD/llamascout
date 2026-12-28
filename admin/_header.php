@@ -692,10 +692,10 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>Public Lands Importer</span>
         </a>
 
-        <a class="<?= admin_shell_nav_class('state-park-probe', $adminActiveNav) ?>"
-           href="<?= moderation_e($adminUrl . '/state-park-probe.php') ?>">
+        <a class="<?= admin_shell_nav_class('state-parks-importer', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/state-parks-import.php') ?>">
             <i aria-hidden="true"><?= llama_icon('database') ?></i>
-            <span>State Park Source Test</span>
+            <span>State Parks Importer</span>
         </a>
 
         <a class="<?= admin_shell_nav_class('research-scout', $adminActiveNav) ?>"
