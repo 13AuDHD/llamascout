@@ -2,6 +2,9 @@
 declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/app/places.php';
 require_once dirname(__DIR__, 2) . '/app/short-links.php';
+// Isolated authentication fixtures exercise the existing real visibility SQL.
+function user_has_member_access(int $userId): bool { return $userId === 42; }
+function user_original_contributed_place_ids(int $userId): array { return $userId === 43 ? [2] : []; }
 function check(bool $ok, string $message): void {
     if (!$ok) throw new RuntimeException($message);
 }
@@ -42,8 +45,8 @@ $db->exec("UPDATE places SET name='Airport Park secret' WHERE id=2");
 $db->exec("UPDATE resources SET name='Water Tap', city='Waco', state_region='Texas' WHERE id=5");
 $db->exec("UPDATE resources SET name='Water Tap private' WHERE id=6");
 $search = llama_short_link_search($db, 'Airport', 'place');
-check(count($search) === 1 && (int) $search[0]['id'] === 1 && !$search[0]['code'], 'Place search returns only public named matches.');
-check(count(llama_short_link_search($db, 'Water Tap', 'resource')) === 1, 'Resource search does not expose private parent facilities.');
+check(count($search) === 2 && (int) $search[0]['id'] === 1 && !$search[0]['code'] && !(int) $search[0]['member_only'] && (int) $search[1]['member_only'] === 1, 'Admin sees public and restricted results with access labels.');
+check(count(llama_short_link_search($db, 'Water Tap', 'resource')) === 2, 'Admin can allocate a restricted parent Facility alias.');
 check(llama_short_link_search($db, '%_', 'place') === [], 'Search treats wildcards literally.');
 $airport = llama_short_link_create($db, 'https://llamascout.com/place.php?slug=airport-park', 10);
 check(llama_short_link_search($db, 'Airport Park', 'place')[0]['code'] === $airport['code'], 'Search includes the existing code after creation.');
@@ -52,7 +55,14 @@ check(llama_short_link_resolve($db, strtoupper($airport['code'])) === '/place.ph
 $db->exec("UPDATE places SET slug='airport-park-waco' WHERE id=1");
 check(llama_short_link_resolve($db, $airport['code']) === '/place.php?slug=airport-park-waco', 'Rename preserves link.');
 check($airport['code'] === llama_short_link_create($db, '/place.php?slug=airport-park-waco', 10)['code'], 'Renamed target retains code.');
-foreach (['/place.php?slug=secret-camp', '/place.php?slug=demo-camp', '/resource.php?slug=secret-facility'] as $private) {
+$secret = llama_short_link_create($db, '/place.php?slug=secret-camp', 10);
+$facility = llama_short_link_create($db, '/resource.php?slug=secret-facility', 10);
+check(llama_short_link_resolve($db, $secret['code']) === null, 'Anonymous viewer cannot resolve a restricted Place.');
+check(llama_short_link_resolve($db, $secret['code'], 44) === null, 'Other free viewer cannot resolve a restricted Place.');
+check(llama_short_link_resolve($db, $secret['code'], 42) === '/place.php?slug=secret-camp', 'Complete Access viewer can resolve Place.');
+check(llama_short_link_resolve($db, $secret['code'], 43) === '/place.php?slug=secret-camp', 'Original contributor with durable access can resolve Place.');
+check(llama_short_link_resolve($db, $facility['code']) === null && llama_short_link_resolve($db, $facility['code'], 42) === '/resource.php?slug=secret-facility', 'Facility alias follows Parent Place access.');
+foreach (['/place.php?slug=demo-camp'] as $private) {
     try {
         llama_short_link_create($db, $private, 10);
         throw new RuntimeException('Nonpublic destination accepted.');
@@ -68,7 +78,7 @@ check(llama_short_link_resolve($db, $water['code']) === null, 'Inactive Resource
 $page = llama_short_link_create($db, 'https://llamascout.com/membership', 10);
 check(llama_short_link_resolve($db, $page['code']) === '/membership', 'Public landing-page alias.');
 check($page['code'] !== $airport['code'] && $page['code'] !== $water['code'], 'Distinct targets receive distinct aliases.');
-check(llama_short_link_resolve($db, 'aaaaaa') === null || in_array('aaaaaa', [$page['code'],$airport['code'],$water['code']], true), 'Unknown code safely returns null.');
+check(llama_short_link_resolve($db, 'aaaaaa') === null || in_array('aaaaaa', [$page['code'],$airport['code'],$water['code'],$secret['code'],$facility['code']], true), 'Unknown code safely returns null.');
 $routes = file_get_contents(dirname(__DIR__, 2) . '/.htaccess');
 check(strpos($routes, 'RewriteRule ^go/') < strpos($routes, 'RewriteRule ^([A-Za-z0-9_]{4,16})'), 'Dedicated go route before profile aliases.');
 $map = file_get_contents(dirname(__DIR__, 2) . '/map.php');
