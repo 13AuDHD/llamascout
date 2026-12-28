@@ -30,7 +30,7 @@ function llama_import_place_identity(array $workspace,string $ref,string $type,s
     // source keys. A later source edit does not create a second link.
     $id=hash('sha256',serialize([$url,mb_strtolower($name)]));
     return ['name'=>$name,'placeType'=>$type,'source'=>['record_id'=>$id,'source_url'=>$url,'source_hash'=>$source['hash']],
-        'fields'=>['places'=>['description'=>null,'latitude'=>$lat,'longitude'=>$lon,
+        'fields'=>['places'=>['description'=>!empty($source['row']['state_park_description'])?mb_strcut(trim((string)$source['row']['state_park_description']),0,1000):null,'latitude'=>$lat,'longitude'=>$lon,
             'public_latitude'=>round($lat,1),'public_longitude'=>round($lon,1),'city'=>$city,'state'=>$state]],
         'candidate'=>$c,'original'=>$source,'ref'=>$ref];
 }
