@@ -91,3 +91,12 @@ inspect_check($db->query("SELECT state_code FROM ridb_facilities WHERE ridb_faci
 inspect_check($db->query("SELECT state_code FROM ridb_facilities WHERE ridb_facility_id='202'")->fetchColumn()==='CO','Known state never overwritten.');
 inspect_check(llama_ridb_catalog_filter(['state'=>'missing'])['state']==='missing','Missing-state filter survives normalization.');
 echo "PASS: Seawall direct address, linked Place location backfill, conflicts and preservation.\n";
+
+
+// The two GET filters must not inherit each other's URL fragment.
+$ridbPage=file_get_contents(__DIR__.'/../../admin/ridb.php');
+inspect_check(is_string($ridbPage) && preg_match('~<form\s+class="admin-user-action-box"\s+method="get"\s+action="/ridb\.php#ridb-catalog"\s*>\s*<input type="hidden" name="letter"~',$ridbPage)===1,
+    'Facility filters explicitly return to the catalog, even after visiting source refresh.');
+inspect_check(preg_match('~<form class="admin-user-action-box" method="get" action="/ridb\.php#ridb-facility-refresh">\s*<div class="admin-integration-summary">\s*<label><span>Source change~',$ridbPage)===1,
+    'Source-change filters retain their own distinct destination.');
+echo "PASS: RIDB catalog and source refresh forms have independent anchors.\n";
