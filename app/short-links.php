@@ -183,14 +183,14 @@ function llama_short_link_search(PDO $db, string $query, string $kind): array
     $visible = llama_short_link_place_visibility();
     if ($kind === 'place') {
         $sql = "SELECT p.id, p.name, p.slug, p.city, p.state AS region, l.code
-            FROM places p LEFT JOIN short_links l ON l.target_key = SHA2(CONCAT('place:', p.id), 256)
+            FROM places p LEFT JOIN short_links l ON l.target_key = CONVERT(SHA2(CONCAT('place:', p.id), 256) USING ascii) COLLATE ascii_bin
             WHERE $visible AND p.name LIKE ? ESCAPE '!'
               AND p.slug <> ''
             ORDER BY CASE WHEN p.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.name, p.id LIMIT 24";
     } else {
         $sql = "SELECT r.id, r.name, r.slug, r.city, r.state_region AS region, l.code
             FROM resources r LEFT JOIN places p ON p.id = r.parent_place_id
-            LEFT JOIN short_links l ON l.target_key = SHA2(CONCAT('resource:', r.id), 256)
+            LEFT JOIN short_links l ON l.target_key = CONVERT(SHA2(CONCAT('resource:', r.id), 256) USING ascii) COLLATE ascii_bin
             WHERE r.is_active = 1 AND (COALESCE(r.parent_place_id, 0) = 0 OR ($visible))
               AND r.name LIKE ? ESCAPE '!' AND r.slug <> ''
             ORDER BY CASE WHEN r.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, r.name, r.id LIMIT 24";
