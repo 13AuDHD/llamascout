@@ -62,4 +62,7 @@ check($page['code'] !== $airport['code'] && $page['code'] !== $water['code'], 'D
 check(llama_short_link_resolve($db, 'aaaaaa') === null || in_array('aaaaaa', [$page['code'],$airport['code'],$water['code']], true), 'Unknown code safely returns null.');
 $routes = file_get_contents(dirname(__DIR__, 2) . '/.htaccess');
 check(strpos($routes, 'RewriteRule ^go/') < strpos($routes, 'RewriteRule ^([A-Za-z0-9_]{4,16})'), 'Dedicated go route before profile aliases.');
+$map = file_get_contents(dirname(__DIR__, 2) . '/map.php');
+check(str_contains($map, 'Find by code') && str_contains($map, 'action="/go/" method="get"') && str_contains($map, 'id="map-search"'), 'Dedicated code form preserves original search.');
+check(str_contains($routes, 'RewriteRule ^go/?$ go.php [L]'), 'Code form route accepts a GET query.');
 echo "Short links: permanent aliases, public access, renames, safe targets, and repeat creates passed.\n";

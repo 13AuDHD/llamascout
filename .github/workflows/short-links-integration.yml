@@ -6,6 +6,8 @@ on:
       - '.github/workflows/short-links-integration.yml'
       - '.htaccess'
       - 'go.php'
+      - 'map.php'
+      - 'css/map.css'
       - 'app/short-links.php'
       - 'admin/short-links.php'
       - 'admin/_communications-nav.php'
@@ -48,4 +50,5 @@ jobs:
           php -l app/short-links.php
           php -l admin/short-links.php
           php -l go.php
+          php -l map.php
           php tools/tests/short-links-mariadb.php
