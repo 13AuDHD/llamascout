@@ -82,6 +82,7 @@ foreach ($focusPlan['place_answers']['rows']??[] as $key=>$answer) {
         <?php if ($focusPlan['creation']): $identity=$focusPlan['creation']['fields']['places']; ?>
             <div class="focus-card"><h3>New Place identity</h3><p><?= moderation_e(llama_place_report_place_types()[$focusType]??$focusType) ?> · <?= moderation_e(($identity['city']??'').' '.($identity['state']??'')) ?></p>
                 <p class="focus-sub">Coordinates: <?= moderation_e($identity['latitude'].', '.$identity['longitude']) ?> · Verify before importing.</p>
+                <?php if (!empty($identity['description'])): ?><p><strong>Reviewed description:</strong> <?= moderation_e($identity['description']) ?></p><?php endif; ?>
             </div>
         <?php elseif ($focusPlan['existing']): ?><div class="focus-card"><h3>Existing Place</h3><p><?= moderation_e($focusPlan['existing']['name']) ?> · <?= moderation_e(($focusPlan['existing']['city']??'').' '.($focusPlan['existing']['state']??'')) ?></p></div><?php endif; ?>
         <?php foreach ($focusPlan['blockers'] as $blocker): ?><p class="admin-user-notice is-error"><?= moderation_e($blocker) ?></p><?php endforeach; ?>
