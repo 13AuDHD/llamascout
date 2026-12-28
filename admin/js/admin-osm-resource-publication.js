@@ -211,3 +211,32 @@ for (const form of document.querySelectorAll('[data-published-property-archive]'
         if (!window.confirm('Archive the eligible published Resources in this preview? Protected Resources will remain active.')) event.preventDefault();
     });
 }
+
+for (const form of document.querySelectorAll('[data-published-property-selected]')) {
+    const rows=Array.from(document.querySelectorAll('[data-property-resource-select]')).filter(input=>input.form===form);
+    const counter=form.querySelector('[data-property-selection-count]');
+    const archive=form.querySelector('[data-property-archive-selected]');
+    function selection() {
+        const checked=rows.filter(input=>input.checked);
+        return {count:checked.length,protectedCount:checked.filter(input=>input.dataset.protected==='1').length};
+    }
+    function refreshSelection() {
+        const {count,protectedCount}=selection();
+        archive.disabled=count===0;
+        counter.textContent=count.toLocaleString()+' selected'+(protectedCount?' · '+protectedCount.toLocaleString()+' protected by automatic cleanup':'')+'.';
+    }
+    for (const row of rows) row.addEventListener('change',refreshSelection);
+    form.querySelector('[data-property-select-all]').addEventListener('click',()=>{
+        for (const row of rows) row.checked=true;
+        refreshSelection();
+    });
+    form.querySelector('[data-property-clear]').addEventListener('click',()=>{
+        for (const row of rows) row.checked=false;
+        refreshSelection();
+    });
+    form.addEventListener('submit',event=>{
+        const {count,protectedCount}=selection();
+        if (!count || !window.confirm('Archive '+count.toLocaleString()+' explicitly selected Resources'+(protectedCount?', including '+protectedCount.toLocaleString()+' protected from automatic cleanup':'')+'? They can be restored from Archived Resources.')) event.preventDefault();
+    });
+    refreshSelection();
+}

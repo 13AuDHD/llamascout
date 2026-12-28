@@ -35,7 +35,7 @@ $view=(string)($_GET['view']??'');
 $actionView=match((string)($_POST['action']??'')) {
     'reconcile'=>'reconcile-review',
     'preview_publication','publish_resources'=>'publication',
-    'preview_published_property','archive_published_property','archive_published_resource','archive_property_review','decide_review'=>'cleanup',
+    'preview_published_property','archive_published_property','archive_published_selected','archive_published_resource','archive_property_review','decide_review'=>'cleanup',
     'recover_boundary_baseline'=>'diagnostics',
     default=>'',
 };
@@ -71,12 +71,18 @@ if ($ready && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action']
             $autoRun=true;
         } elseif ($action === 'preview_publication') {
             // Preview changes filters only; it never queues or publishes anything.
-        } elseif ($action === 'preview_published_property' || $action === 'archive_published_property' || $action === 'archive_published_resource') {
+        } elseif ($action === 'preview_published_property' || $action === 'archive_published_property' || $action === 'archive_published_selected' || $action === 'archive_published_resource') {
             if (!$publishedPropertyReady) throw new RuntimeException('Resource cleanup protection tables are unavailable.');
             $previewProperty=(string)($_POST['property_id']??'');
             if ($action==='archive_published_resource') {
                 $publishedPropertyPreview=llama_osm_published_property_archive_one($db,$region,$previewProperty,(int)($_POST['resource_id']??0),(int)($adminUser['id']??0));
                 $notice='Resource archived. You can restore it from Archived Resources.';
+            } elseif ($action==='archive_published_selected') {
+                $selection=$_POST['selected_resource_ids']??[];
+                if (!is_array($selection)) throw new InvalidArgumentException('Select Resources from this property preview.');
+                $count=llama_osm_published_property_archive($db,$region,$previewProperty,(string)($_POST['preview_token']??''),(int)($adminUser['id']??0),$selection);
+                $publishedPropertyPreview=llama_osm_published_property_preview($db,$region,$previewProperty);
+                $notice=number_format($count).' selected Resources archived. You can restore them from Archived Resources.';
             } elseif ($action==='archive_published_property') {
                 $count=llama_osm_published_property_archive($db,$region,$previewProperty,(string)($_POST['preview_token']??''),(int)($adminUser['id']??0));
                 $notice=number_format($count).' published Resources archived. Protected records were left active.';
@@ -428,12 +434,25 @@ require __DIR__ . '/_header.php';
         <?php if ($publishedPropertyPreview!==null):
             $eligibleCount=count($publishedPropertyPreview['eligible']); ?>
             <h4>Cleanup preview: <?= $e($previewProperty) ?></h4>
-            <?php if (($_POST['action']??'')==='archive_published_resource' && $notice!==''): ?><p role="status"><?= $e($notice) ?></p><?php endif; ?>
+            <?php if (in_array($_POST['action']??'',['archive_published_resource','archive_published_selected'],true) && $notice!==''): ?><p role="status"><?= $e($notice) ?></p><?php endif; ?>
             <p><strong><?= number_format($eligibleCount) ?> eligible for automatic cleanup</strong> · <?= number_format(count($publishedPropertyPreview['rows'])-$eligibleCount) ?> protected from automatic cleanup.</p>
+            <?php if ($publishedPropertyPreview['rows']): ?>
+            <form id="published-property-selection" method="post" action="<?= $e($stateUrl) ?>#published-property-preview" data-published-property-selected>
+                <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                <input type="hidden" name="property_id" value="<?= $e($previewProperty) ?>">
+                <input type="hidden" name="preview_token" value="<?= $e($publishedPropertyPreview['token']) ?>">
+                <div class="admin-user-form-actions">
+                    <button type="button" class="admin-button is-muted" data-property-select-all>Select all shown</button>
+                    <button type="button" class="admin-button is-muted" data-property-clear>Clear selection</button>
+                    <button class="admin-button" name="action" value="archive_published_selected" data-property-archive-selected>Archive selected</button>
+                </div>
+                <small data-property-selection-count role="status">0 selected. Protected records require explicit selection.</small>
+            </form>
+            <?php endif; ?>
             <div class="admin-table-wrap"><table class="admin-table">
-                <thead><tr><th>Resource</th><th>Proposed action</th><th>Action</th></tr></thead>
+                <thead><tr><th>Select</th><th>Resource</th><th>Proposed action</th><th>Action</th></tr></thead>
                 <tbody><?php foreach ($publishedPropertyPreview['rows'] as $row): ?>
-                    <tr><td><a href="/resources.php?id=<?= (int)$row['id'] ?>"><?= $e($row['name']) ?></a></td><td><?= $row['reason']===''?'Archive':$e('Preserve: '.$row['reason']) ?></td>
+                    <tr><td><input type="checkbox" name="selected_resource_ids[]" value="<?= (int)$row['id'] ?>" form="published-property-selection" data-property-resource-select data-protected="<?= $row['reason']!==''?'1':'0' ?>" aria-label="Select <?= $e($row['name']) ?>"></td><td><a href="/resources.php?id=<?= (int)$row['id'] ?>"><?= $e($row['name']) ?></a></td><td><?= $row['reason']===''?'Archive':$e('Preserve: '.$row['reason']) ?></td>
                         <td><form method="post" action="<?= $e($stateUrl) ?>#published-property-preview" onsubmit="return confirm('Archive this Resource? You can restore it from Archived Resources.');">
                             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                             <input type="hidden" name="property_id" value="<?= $e($previewProperty) ?>">
@@ -563,6 +582,6 @@ require __DIR__ . '/_header.php';
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261227-status" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261215-cleanup" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261228-selection" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>

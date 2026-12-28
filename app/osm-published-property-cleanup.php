@@ -137,7 +137,7 @@ SQL;
     return ['rows'=>$out,'eligible'=>$eligible,'token'=>hash_final($hash)];
 }
 
-function llama_osm_published_property_archive(PDO $db,string $region,string $property,string $token,int $actor): int {
+function llama_osm_published_property_archive(PDO $db,string $region,string $property,string $token,int $actor,?array $selected=null): int {
     if ($actor<1 || !preg_match('/^[a-f0-9]{64}$/D',$token)) throw new InvalidArgumentException('Preview this group before archiving.');
     $hash=substr(hash('sha256',(string)$db->query('SELECT DATABASE()')->fetchColumn()),0,32); $locks=[];
     try {
@@ -148,15 +148,30 @@ function llama_osm_published_property_archive(PDO $db,string $region,string $pro
         }
         $db->beginTransaction();
         $preview=llama_osm_published_property_preview($db,$region,$property,true);
-        if (!hash_equals($preview['token'],$token) || !$preview['eligible']) throw new RuntimeException('Property group changed. Preview it again.');
+        if (!hash_equals($preview['token'],$token)) throw new RuntimeException('Property group changed. Preview it again.');
+        // Automatic cleanup keeps every protection rule. An explicit admin
+        // selection is the equivalent of individual reversible archive actions.
+        $ids=$preview['eligible'];
+        if ($selected!==null) {
+            if (!$selected || count($selected)>LLAMA_OSM_PROPERTY_CLEANUP_LIMIT) throw new InvalidArgumentException('Select Resources from this preview.');
+            $shown=array_column($preview['rows'],'id');
+            $ids=[];
+            foreach ($selected as $value) {
+                $id=filter_var($value,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+                if ($id===false || !in_array($id,$shown,true)) throw new InvalidArgumentException('A selected Resource is outside this property preview.');
+                $ids[]=$id;
+            }
+            $ids=array_values(array_unique($ids));
+        }
+        if (!$ids) throw new RuntimeException('No eligible Resources. Preview the group again.');
         $write=$db->prepare('UPDATE resources SET is_active=0,updated_by=? WHERE id=? AND is_active=1');
         $record=$db->prepare("UPDATE osm_resource_publications SET reason=? WHERE region=? AND resource_id=? AND disposition='published'");
-        foreach ($preview['eligible'] as $id) {
+        foreach ($ids as $id) {
             $write->execute([$actor,$id]);
             if ($write->rowCount()!==1) throw new RuntimeException('Resource changed. Preview again.');
-            $record->execute(['Archived by admin during published property review: '.$property,$region,$id]);
+            $record->execute([($selected===null?'Archived by admin during published property review: ':'Manually selected for archival during published property review: ').$property,$region,$id]);
         }
-        $db->commit(); return count($preview['eligible']);
+        $db->commit(); return count($ids);
     } finally {
         if ($db->inTransaction()) $db->rollBack();
         foreach (array_reverse($locks) as $name) $db->prepare('SELECT RELEASE_LOCK(?)')->execute([$name]);
