@@ -58,11 +58,12 @@ require __DIR__ . '/_header.php';
     </form>
     <?php if ($searchQuery !== ''): ?>
         <div style="padding:0 1rem 1rem">
-            <?php if (!$searchResults): ?><p>No matching public <?= $searchKind === 'place' ? 'Places' : 'Resources' ?>.</p><?php endif; ?>
+            <?php if (!$searchResults): ?><p>No matching active <?= $searchKind === 'place' ? 'Places' : 'Resources' ?>.</p><?php endif; ?>
             <?php foreach ($searchResults as $result): ?>
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:.75rem 0;border-bottom:1px solid var(--border)">
                     <div><strong><?= moderation_e($result['name']) ?></strong><br>
                         <?= moderation_e(implode(', ', array_filter([$result['city'], $result['region']]))) ?>
+                        <?php if (!empty($result['member_only'])): ?> · <strong>Access required</strong><?php endif; ?>
                     </div>
                     <?php if ($result['code']): ?>
                         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem">
@@ -85,7 +86,7 @@ require __DIR__ . '/_header.php';
         <summary>Paste a public URL instead</summary>
     <form method="post" style="display:grid;gap:.75rem;padding-top:.75rem">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-        <label for="destination">Public Llama Scout URL</label>
+        <label for="destination">Llama Scout page URL</label>
         <input id="destination" type="text" name="destination" required maxlength="1024" placeholder="https://llamascout.com/place.php?slug=airport-park">
         <div><button type="submit" class="admin-button">Create or find link</button></div>
     </form>

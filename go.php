@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-// No logged-in privileges: this resolver may expose only an anonymous public target.
-// Its destination still runs the normal access controls on the canonical page.
+// Public aliases use the fast anonymous path. Restricted aliases use the normal viewer session.
+// The destination still runs original access controls; inaccessible codes reveal no slug.
 require_once __DIR__ . '/app/database.php';
 require_once __DIR__ . '/app/error-logging.php';
 require_once __DIR__ . '/app/places.php';
@@ -20,7 +20,20 @@ $message = '';
 $code = is_string($_GET['code'] ?? null) ? trim($_GET['code']) : '';
 try {
     if (array_key_exists('code', $_GET)) {
-        $target = llama_short_link_code($code) === null ? null : llama_short_link_resolve(db(), $code);
+        $row = llama_short_link_code($code) === null ? null : llama_short_link_find(db(), $code);
+        $target = $row ? llama_short_link_destination(db(), $row) : null;
+        if (!$target && $row && in_array($row['target_kind'], ['place', 'resource'], true)) {
+            // Verify the exact active shareable target before initializing authenticated access.
+            // No session work for a random, malformed, removed or nonexistent code.
+            $candidate = llama_short_link_entity(db(), (string) $row['target_kind'],
+                (int) $row['entity_id'], true, 0, true);
+            if ($candidate) {
+                require_once __DIR__ . '/app/bootstrap.php';
+                $viewer = current_user();
+                $viewerId = is_array($viewer) ? (int) ($viewer['id'] ?? 0) : 0;
+                if ($viewerId > 0) $target = llama_short_link_destination(db(), $row, $viewerId);
+            }
+        }
         if ($target !== null) {
             header('Location: ' . $target, true, 302);
             exit;

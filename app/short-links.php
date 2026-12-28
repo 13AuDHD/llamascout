@@ -45,7 +45,7 @@ function llama_short_link_parse(string $input): array
     $query = (string) ($parts['query'] ?? '');
     if (in_array($path, ['/place.php', '/resource.php'], true)) {
         if (!preg_match('/\Aslug=([a-z0-9][a-z0-9_-]{0,190})\z/iD', $query, $match)) {
-            throw new InvalidArgumentException('Use the public Place or Resource URL with just its slug.');
+            throw new InvalidArgumentException('Use the canonical Place or Resource URL with just its slug.');
         }
         return ['kind' => $path === '/place.php' ? 'place' : 'resource', 'slug' => $match[1]];
     }
@@ -64,19 +64,20 @@ function llama_short_link_parse(string $input): array
         && preg_match('/\Aslug=[a-z0-9][a-z0-9_-]{0,190}\z/iD', $query)) {
         return ['kind' => 'page', 'path' => $path . '?' . $query];
     }
-    throw new InvalidArgumentException('Choose a public Place, Resource, or supported public page.');
+    throw new InvalidArgumentException('Choose a Place, Resource, or supported public page.');
 }
 
-/** An anonymous viewer must be able to discover this Place. */
-function llama_short_link_place_visibility(): string
+/** Admins may allocate aliases for active member-only Places; resolution uses the viewer's normal access. */
+function llama_short_link_place_visibility(int $viewerId = 0, bool $adminAllocation = false): string
 {
-    return llama_partner_demo_visibility_sql(false, 'p') . ' AND ' . llama_place_visibility_sql('p', 0);
+    $published = llama_partner_demo_visibility_sql(false, 'p');
+    return $adminAllocation ? $published : $published . ' AND ' . llama_place_visibility_sql('p', $viewerId);
 }
 
-function llama_short_link_entity(PDO $db, string $kind, string|int $identity, bool $byId): ?array
+function llama_short_link_entity(PDO $db, string $kind, string|int $identity, bool $byId, int $viewerId = 0, bool $adminAllocation = false): ?array
 {
     $column = $byId ? 'id' : 'slug';
-    $visible = llama_short_link_place_visibility();
+    $visible = llama_short_link_place_visibility($viewerId, $adminAllocation);
     if ($kind === 'place') {
         $sql = "SELECT p.id, p.slug FROM places p WHERE p.$column = ? AND $visible LIMIT 1";
     } elseif ($kind === 'resource') {
@@ -102,8 +103,8 @@ function llama_short_link_target(PDO $db, string $input): array
         return ['kind' => 'page', 'entity_id' => null, 'path' => $path,
             'target_key' => hash('sha256', 'page:' . $path)];
     }
-    $row = llama_short_link_entity($db, $kind, $parsed['slug'], false);
-    if (!$row) throw new InvalidArgumentException('That Place or Resource is not publicly available.');
+    $row = llama_short_link_entity($db, $kind, $parsed['slug'], false, 0, true);
+    if (!$row) throw new InvalidArgumentException('That Place or Resource is not available for sharing.');
     $id = (int) $row['id'];
     return ['kind' => $kind, 'entity_id' => $id, 'path' => null,
         'target_key' => hash('sha256', $kind . ':' . $id)];
@@ -138,7 +139,7 @@ function llama_short_link_create(PDO $db, string $input, int $actor): array
     throw new RuntimeException('Could not allocate a short link. Try again.');
 }
 
-function llama_short_link_destination(PDO $db, array $row): ?string
+function llama_short_link_destination(PDO $db, array $row, int $viewerId = 0): ?string
 {
     $kind = (string) ($row['target_kind'] ?? '');
     if ($kind === 'page') {
@@ -150,18 +151,23 @@ function llama_short_link_destination(PDO $db, array $row): ?string
         }
     }
     if (!in_array($kind, ['place', 'resource'], true) || (int) ($row['entity_id'] ?? 0) < 1) return null;
-    $target = llama_short_link_entity($db, $kind, (int) $row['entity_id'], true);
+    $target = llama_short_link_entity($db, $kind, (int) $row['entity_id'], true, $viewerId);
     return $target ? '/' . $kind . '.php?slug=' . rawurlencode((string) $target['slug']) : null;
 }
 
-function llama_short_link_resolve(PDO $db, string $input): ?string
+function llama_short_link_find(PDO $db, string $input): ?array
 {
     $code = llama_short_link_code($input);
     if ($code === null) return null;
     $stmt = $db->prepare('SELECT * FROM short_links WHERE code = ? LIMIT 1');
     $stmt->execute([$code]);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    return $row ? llama_short_link_destination($db, $row) : null;
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+function llama_short_link_resolve(PDO $db, string $input, int $viewerId = 0): ?string
+{
+    $row = llama_short_link_find($db, $input);
+    return $row ? llama_short_link_destination($db, $row, $viewerId) : null;
 }
 
 function llama_short_link_url(string $code): string
@@ -171,7 +177,7 @@ function llama_short_link_url(string $code): string
     return rtrim($base, '/') . '/' . $code;
 }
 
-/** Admin name lookup; bounded, explicit searches, no coordinates or member-only targets. */
+/** Bounded admin-only search: private Places may receive codes, but never anonymous access. */
 function llama_short_link_search(PDO $db, string $query, string $kind): array
 {
     $query = trim($query);
@@ -180,15 +186,16 @@ function llama_short_link_search(PDO $db, string $query, string $kind): array
     $escaped = strtr($query, ['!' => '!!', '%' => '!%', '_' => '!_']);
     $contains = '%' . $escaped . '%';
     $prefix = $escaped . '%';
-    $visible = llama_short_link_place_visibility();
+    $visible = llama_short_link_place_visibility(0, true);
+    $anonymous = llama_place_visibility_sql('p', 0);
     if ($kind === 'place') {
-        $sql = "SELECT p.id, p.name, p.slug, p.city, p.state AS region, l.code
+        $sql = "SELECT p.id, p.name, p.slug, p.city, p.state AS region, l.code, CASE WHEN $anonymous THEN 0 ELSE 1 END AS member_only
             FROM places p LEFT JOIN short_links l ON l.target_key = CONVERT(SHA2(CONCAT('place:', p.id), 256) USING ascii) COLLATE ascii_bin
             WHERE $visible AND p.name LIKE ? ESCAPE '!'
               AND p.slug <> ''
             ORDER BY CASE WHEN p.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.name, p.id LIMIT 24";
     } else {
-        $sql = "SELECT r.id, r.name, r.slug, r.city, r.state_region AS region, l.code
+        $sql = "SELECT r.id, r.name, r.slug, r.city, r.state_region AS region, l.code, CASE WHEN $anonymous THEN 0 ELSE 1 END AS member_only
             FROM resources r LEFT JOIN places p ON p.id = r.parent_place_id
             LEFT JOIN short_links l ON l.target_key = CONVERT(SHA2(CONCAT('resource:', r.id), 256) USING ascii) COLLATE ascii_bin
             WHERE r.is_active = 1 AND (COALESCE(r.parent_place_id, 0) = 0 OR ($visible))
