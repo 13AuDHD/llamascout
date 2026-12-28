@@ -8276,6 +8276,33 @@ $check('State parks use one registry with verified source identities and no inve
     $assert(llama_import_focus_state_park_point([$src])===[],'Unmarked external rows do not automatically set Site pins');
 });
 
+
+$check('State Park official-page enrichment maps explicit facts without inventing fees or amenities', static function () use ($assert): void {
+    require_once dirname(__DIR__).'/app/state-park-official-details.php';
+    $park='Chatfield State Park';
+    $main='<html><head><title>Chatfield State Park | Colorado Parks and Wildlife</title></head><body><div>State Park in Littleton, CO</div><div>Contact: 303-791-7275</div><div>Park Address: 11500 N Roxborough Park Road, Littleton, CO 80125 United States</div><a href="/state-parks/chatfield-state-park/chatfield-state-park-camping-and-lodging">Camping &amp; Lodging</a></body></html>';
+    $camp='<html><head><title>Chatfield State Park - Camping and Lodging | Colorado Parks and Wildlife</title></head><body><p>A reservation is required to camp at Chatfield State Park. Book through cpwshop.com.</p><h3>Typical Amenities</h3><ul><li>Flush toilets</li><li>Dump station</li><li>Coin-operated showers and laundry facilities</li></ul><h3>Occupancy &amp; Duration</h3><p>When you camp at Chatfield, check-in time is 1 p.m. and check-out time is 12 p.m. Campers may camp only in designated sites.</p><h3>Pet Policy</h3><p>Leashed pets are allowed at campsites. Maximum six-foot leash.</p><p>Water hookups are turned off mid-October.</p><p>Campsite Description Single campsite Duration 1 Night Cost $36 - $41</p></body></html>';
+    $fetch=static function(string $url) use($main,$camp):array {
+        if (str_ends_with($url,'/chatfield-state-park')) return ['body'=>$main];
+        if (str_ends_with($url,'/chatfield-state-park-camping-and-lodging')) return ['body'=>$camp];
+        throw new RuntimeException('Unapproved URL '.$url);
+    };
+    $detail=llama_state_park_cpw_official_details($park,$fetch);
+    $assert(count($detail['sources'])===2,'Separate official park and camping evidence preserved');
+    $facts=$detail['sources'][1]['fields'];
+    $assert($detail['sources'][0]['fields']['City']==='Littleton' && $detail['sources'][0]['fields']['Contact phone']==='303-791-7275','Official contact facts');
+    $assert($facts['Reservation required']==='Yes' && $facts['Check in begins']==='13:00' && $facts['Checkout ends']==='12:00','Reservation and times extracted');
+    $assert($facts['Shared toilets']==='Flush toilets' && $facts['Dump station']==='Yes' && $facts['Shared showers']==='Yes','Campground amenities extracted in scope');
+    $assert($facts['Pets allowed']==='Yes' && $facts['Designated sites only']==='Yes','Explicit camping policies extracted');
+    $assert(!isset($facts['Water hookup'])&&!isset($facts['Entrance fee'])&&!isset($facts['Base rate']),'Seasonal or ranged data must not become guessed fixed site answers');
+    $assert(str_contains(implode(' ',$detail['notes']),'$36–$41'),'Rate range displayed for review only');
+    $assert(str_contains($detail['description'],'Reservations are required'),'Original description derives from structured facts');
+    $previews=llama_state_park_official_previews($park,$detail);
+    $assert(count($previews)===2 && $previews[1]['rows'][0]['kind']==='place','Official facts use existing Place review, not a separate publisher');
+    try {llama_state_park_official_document($camp,'Unrelated Park');throw new LogicException('Wrong park accepted');}
+    catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'did not match'),'Wrong park rejected');}
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
