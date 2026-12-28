@@ -138,6 +138,19 @@ require __DIR__ . '/partials/cell-coverage-update-banner.php';
             </div>
 
 
+            <details class="map-code-lookup">
+                <summary>Find by code</summary>
+                <form action="/go/" method="get">
+                    <label for="map-short-code">Enter a Llama Scout code</label>
+                    <div class="map-code-lookup-row">
+                        <input id="map-short-code" name="code" type="text" required
+                               placeholder="e.g. m7x4kf" minlength="6" maxlength="12"
+                               pattern="[A-Za-z0-9]{6,12}" autocapitalize="none" autocomplete="off" spellcheck="false">
+                        <button type="submit" class="map-filter-toggle">Go</button>
+                    </div>
+                </form>
+            </details>
+
             <div
                 id="map-filter-panel"
                 class="map-filter-panel"

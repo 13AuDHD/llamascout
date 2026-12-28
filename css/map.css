@@ -1675,3 +1675,33 @@ html[data-reduced-motion="true"] .map-locate-button.is-locating .map-locate-icon
 .map-place-cluster.is-state { background:#176740; }
 .map-place-cluster-state { font-size:.65rem; letter-spacing:.04em; }
 .map-results-summary { color:var(--text-muted); font-size:.8rem; margin:0 0 8px; }
+
+/* Share-code lookup is separate from normal text and location search. */
+.map-code-lookup {
+    margin: 0 0 12px;
+    color: var(--text);
+    font-size: .9rem;
+}
+.map-code-lookup summary {
+    width: fit-content;
+    cursor: pointer;
+    font-weight: 800;
+    padding: 4px 0;
+}
+.map-code-lookup form {
+    display: grid;
+    gap: 6px;
+    max-width: 420px;
+    padding: 8px 0 2px;
+}
+.map-code-lookup-row { display: flex; gap: 8px; }
+.map-code-lookup-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--text);
+    background: var(--surface);
+    font: inherit;
+}

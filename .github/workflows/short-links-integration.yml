@@ -1,0 +1,54 @@
+name: Short Links Integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/short-links-integration.yml'
+      - '.htaccess'
+      - 'go.php'
+      - 'map.php'
+      - 'css/map.css'
+      - 'app/short-links.php'
+      - 'admin/short-links.php'
+      - 'admin/_communications-nav.php'
+      - 'tools/migrations/20261227_short_links.sql'
+      - 'tools/tests/short-links-mariadb.php'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  short-links:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: short-link-test-only
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_short_link_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PHP MySQL adapter if required
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql
+          fi
+      - name: Verify short link syntax and permanent destinations
+        env:
+          LLAMA_SHORT_LINK_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_short_link_test;charset=utf8mb4
+          LLAMA_SHORT_LINK_TEST_USER: root
+          LLAMA_SHORT_LINK_TEST_PASSWORD: short-link-test-only
+        run: |
+          php -l app/short-links.php
+          php -l admin/short-links.php
+          php -l go.php
+          php -l map.php
+          php tools/tests/short-links-mariadb.php

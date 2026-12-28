@@ -35,6 +35,10 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
 RewriteRule ^$ index.php [L]
 
+# Public short links are separate from username/profile routing. Discard incoming query keys.
+RewriteRule ^go/([A-Za-z0-9]{6,12})/?$ go.php?code=$1 [L]
+RewriteRule ^go/?$ go.php [L]
+
 RewriteRule ^field-guides/?$ field-guides.php [L]
 RewriteRule ^field-guides/([a-z0-9-]+)/?$ field-guide.php?slug=$1 [QSA,L]
 RewriteRule ^membership/?$ membership.php [L]

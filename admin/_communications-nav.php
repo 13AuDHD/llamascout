@@ -58,3 +58,11 @@
         <b><?= $adminNewsletterQueueCount ?></b>
     <?php endif; ?>
 </a>
+
+<a
+    class="<?= admin_shell_nav_class('short-links', $adminActiveNav) ?>"
+    href="<?= moderation_e($adminUrl . '/short-links.php') ?>"
+>
+    <i aria-hidden="true"><?= llama_icon('link') ?></i>
+    <span>Short Links</span>
+</a>
