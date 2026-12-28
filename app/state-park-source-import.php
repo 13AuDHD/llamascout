@@ -128,7 +128,7 @@ function llama_state_park_rows(string $state,array $source,array $features,strin
     if ($title==='') throw new RuntimeException('No matching mapped campground or site records were returned.');
     usort($places,static fn($a,$b)=>strnatcasecmp($a['label'],$b['label']));
     usort($unique,static fn($a,$b)=>strnatcasecmp($a['Site number'],$b['Site number']));
-    if ($state==='colorado' && !$unique) $warnings[]='This park has campground/loop records, but no individually identified guest sites in this feed. Counts are not Site numbers.';
+    if ($state==='colorado' && !$unique) $warnings[]='The GIS feed has no individually identified guest Sites. Official numbered inventory may be available separately; counts are not Site numbers.';
     if ($state==='florida') $warnings[]='Park/source point is a mapped guest campsite, not a confirmed campground entrance. Review the Place pin before publication.';
     if ($held) $warnings[]=count($held).' ambiguous, non-guest or restricted source records held. They will not be published.';
     return ['name'=>$title,'places'=>$places,'sites'=>$unique,'held'=>$held,'warnings'=>$warnings];
