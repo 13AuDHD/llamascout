@@ -8254,6 +8254,8 @@ $check('State parks use one registry with verified source identities and no inve
     $cp=llama_state_park_preview('colorado',$co,0);
     $assert(count($cp['rows'])===1 && $cp['rows'][0]['kind']==='place','Colorado campground is one reviewed Place, not loops misclassified as Sites');
     $assert(str_contains(urldecode($cp['label']),"PARK_ID='CHA'"),'Park-specific source identity');
+    $existing=llama_state_park_preview('colorado',$co+['official'=>['site_rows'=>[103=>'C']]],-1);
+    $assert(count($existing['rows'])===1 && !llama_import_review_candidate($existing['rows'][0])['coordinates'],'Existing campground review does not require or invent a new pin');
     $site=static fn($code,$type,$extra=[])=>['attributes'=>['UNIT_ID'=>'S00059','SITE_NAME'=>'Ochlockonee River State Park','SITE_ID'=>$code,'TYPE'=>$type]+$extra,
         'geometry'=>['x'=>-84.4772,'y'=>30.0024]];
     $fl=llama_state_park_rows('florida',$sources['florida'],[
