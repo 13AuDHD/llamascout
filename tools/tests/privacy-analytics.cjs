@@ -8,7 +8,7 @@ function start(choice, pathname = '/place.php', hostname = 'llamascout.com') {
     let cookie = choice ? 'llamaScoutPrivacy=' + choice : '';
     const scripts = [], events = [];
     let reloads = 0;
-    const fake = { querySelector: () => ({addEventListener(){}}), remove(){} };
+    const fake = { setAttribute(){}, querySelector: () => ({addEventListener(){}}), remove(){} };
     const document = {
         get cookie(){return cookie;}, set cookie(v){cookie=v;},
         referrer:'https://example.org/private?email=secret@example.org',
