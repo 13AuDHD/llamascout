@@ -143,10 +143,10 @@ function llama_state_park_inspect(string $state,string $parkId,?callable $fetch=
         'orderByFields'=>'OBJECTID','resultRecordCount'=>500,
     ],$fetch);
     if (!empty($data['exceededTransferLimit'])) throw new RuntimeException('This park has more than 500 source records. Review a smaller official source before importing.');
-    return llama_state_park_rows($state,$source,$data['features'],$parkId);
+    return llama_state_park_rows($state,$source,$data['features'],$parkId)+['park_id'=>$parkId];
 }
 
-function llama_state_park_preview(string $state,array $inspection,int $reference): array {
+function llama_state_park_preview(string $state,array $inspection,int $reference,int $offset=0): array {
     $source=llama_state_park_sources()[$state]??null;
     if (!$source) throw new InvalidArgumentException('Choose a supported state.');
     $rows=[];$name=$inspection['name'];
@@ -165,10 +165,11 @@ function llama_state_park_preview(string $state,array $inspection,int $reference
     }
     if ($point) $rows[]=llama_import_source_row(['Record type'=>'Campground','Campground name'=>$name,'State'=>$source['state'],
         'Land manager'=>$source['agency'],'Source point'=>$pointLabel]+$point,'State data: '.$pointLabel);
-    if (count($inspection['sites'])>250) $warnings[]='The first 250 uniquely identified sites are available for this review; additional sites require a smaller source review.';
-    foreach (array_slice($inspection['sites'],0,250) as $site) $rows[]=llama_import_source_row($site,'State data Site '.$site['Site number']);
+    if ($offset<0 || $offset%250!==0 || ($offset>0 && $offset>=count($inspection['sites']))) throw new InvalidArgumentException('Choose an available Site batch.');
+    if (count($inspection['sites'])>250) $warnings[]='Use the State Parks Importer to review the next batch after saving this one.';
+    foreach (array_slice($inspection['sites'],$offset,250) as $site) $rows[]=llama_import_source_row($site,'State data Site '.$site['Site number']);
     if (!$rows) throw new InvalidArgumentException('Choose an official mapped Place reference or an existing Place with identified Sites.');
-    $label=$source['url'];
+    $label=$source['url'].'/query?'.http_build_query(['where'=>$source['id']."='".$inspection['park_id']."'",'outFields'=>$source['fields'],'outSR'=>4326,'f'=>'json'],'','&',PHP_QUERY_RFC3986);
     return ['kind'=>'State park GIS','label'=>$label,'sha256'=>hash('sha256',json_encode([$state,$name,$rows],JSON_THROW_ON_ERROR)),
-        'rows'=>$rows,'warnings'=>$warnings,'links'=>[$source['catalog']],'text'=>''];
+        'rows'=>$rows,'warnings'=>$warnings,'links'=>[],'text'=>''];
 }
