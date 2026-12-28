@@ -24,7 +24,7 @@ try {
         $target = $row ? llama_short_link_destination(db(), $row) : null;
         if (!$target && $row && in_array($row['target_kind'], ['place', 'resource'], true)) {
             // Verify the exact active shareable target before initializing authenticated access.
-            // No session work for a random, malformed, removed or nonexistent code.
+            // Do not initialize authenticated access unless a restricted target could exist.
             $candidate = llama_short_link_entity(db(), (string) $row['target_kind'],
                 (int) $row['entity_id'], true, 0, true);
             if ($candidate) {
@@ -48,29 +48,48 @@ try {
 }
 header('Content-Type: text/html; charset=UTF-8');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
+
+// Only the lookup/error page needs the regular shell; redirects above stay fast.
+$status = (int) (http_response_code() ?: 200);
+if ($status === 503) {
+    // The safety page intentionally does not require a working database.
+    $_GET['reason'] = '503';
+    require __DIR__ . '/safety.php';
+    exit;
+}
+try {
+    require_once __DIR__ . '/app/bootstrap.php';
+} catch (Throwable $exception) {
+    llama_log_caught_exception($exception, 'short_link_lookup_page');
+    $_GET['reason'] = '503';
+    require __DIR__ . '/safety.php';
+    exit;
+}
+http_response_code($status);
+header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex, nofollow');
+$pageTitle = 'Find by code | Llama Scout';
+$pageDescription = 'Look up a Llama Scout code to open the matching Place or Resource.';
+$canonicalUrl = 'https://llamascout.com/go/';
+$pageRobots = 'noindex,nofollow';
+$pageStyles = ['site/pages/find-by-code.css'];
+require __DIR__ . '/partials/header.php';
 ?>
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>Find by code | Llama Scout</title>
-<link rel="stylesheet" href="/css/site.css">
-</head>
-<body>
-<main style="max-width:36rem;margin:3rem auto;padding:1.25rem">
-    <h1>Find by code</h1>
-    <p>Enter the Llama Scout code you saw on a post or card.</p>
-    <?php if ($message !== ''): ?><p role="alert"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
-    <form action="/go/" method="get" style="display:grid;gap:.75rem;max-width:22rem">
-        <label for="code">Llama Scout code</label>
-        <input id="code" name="code" type="text" required minlength="6" maxlength="12"
-               pattern="[A-Za-z0-9]{6,12}" placeholder="m7x4kf" autocapitalize="none" autocomplete="off" spellcheck="false"
-               value="<?= htmlspecialchars($code, ENT_QUOTES, 'UTF-8') ?>">
-        <button type="submit">Go</button>
-    </form>
-    <p><a href="/map.php">Return to the map</a></p>
-</main>
-</body>
-</html>
+<section class="find-code-shell" aria-labelledby="find-code-heading">
+    <div class="find-code-card">
+        <h1 id="find-code-heading">Find by code</h1>
+        <p>Enter the Llama Scout code you saw on a post or card.</p>
+        <?php if ($message !== ''): ?><p class="find-code-alert" role="alert"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
+        <form action="/go/" method="get" class="find-code-form">
+            <label for="code">Llama Scout code</label>
+            <div class="find-code-row">
+                <input id="code" name="code" type="text" required minlength="6" maxlength="12"
+                       pattern="[A-Za-z0-9]{6,12}" placeholder="m7x4kf" autocapitalize="none" autocomplete="off" spellcheck="false"
+                       value="<?= htmlspecialchars($code, ENT_QUOTES, 'UTF-8') ?>">
+                <button type="submit">Go</button>
+            </div>
+        </form>
+        <p><a href="/map.php">Return to the map</a></p>
+    </div>
+</section>
+<?php require __DIR__ . '/partials/footer.php'; ?>
