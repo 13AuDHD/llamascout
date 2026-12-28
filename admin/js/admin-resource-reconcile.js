@@ -56,6 +56,13 @@
             const summary=Number(j.checked).toLocaleString()+' checked · '+Number(j.updated).toLocaleString()+' updated · '+Number(j.review_count).toLocaleString()+' unchanged';
             progress.max=Math.max(1,Number(j.total),Number(j.checked));
             progress.value=newRun?progress.max:Number(j.checked);
+            const option=Array.from(document.querySelectorAll('[data-resource-state] option')).find(o=>o.value===root.dataset.region);
+            if(option&&option.dataset.stateName){
+                const marker=newRun
+                    ? (option.dataset.stateAddressRepaired==='1'?'✓ Reconciled after address repair':'✓ Saved data reconciled')
+                    : 'Reconciliation in progress';
+                option.textContent=option.dataset.stateName+' — '+marker;
+            }
             if(newRun){stop((propertyDeferred?'Saved-data reconciliation complete. Property checks still pending. ':'Complete. ')+summary);return;}
             status.textContent=(propertyDeferred?'Property checks pending · ':'')+summary;
             if(running)schedule(750);else stop('Paused. '+summary);
