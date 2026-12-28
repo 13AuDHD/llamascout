@@ -1,0 +1,40 @@
+name: Ubuntu 26.04 compatibility (isolated)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ubuntu-2604-compatibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test official Ubuntu 26.04 runtime and database
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD:/workspace" -w /workspace ubuntu:26.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y --no-install-recommends php8.5-cli php8.5-fpm php8.5-mysql php8.5-mbstring php8.5-xml php8.5-curl php8.5-gd php8.5-intl php8.5-zip php8.5-sqlite3 mariadb-server mariadb-client
+            php -v
+            php -m
+            mariadb --version
+            apt-cache policy php8.5-imap php-imap || true
+            find . -type f -name "*.php" -not -path "./.git/*" -print0 | xargs -0 -n1 php -l >/tmp/lint.log || { tail -100 /tmp/lint.log; exit 1; }
+            echo "PASS: PHP 8.5 repository-wide syntax"
+            php tools/v3-launch-smoke.php
+            php tools/tests/connection-workload.php
+            php tools/tests/ridb-location-autofill.php
+            php tools/tests/place-pricing.php
+            php tools/tests/privacy-banner-layout.php
+            php tools/coordinate-visibility-smoke.php
+            php tools/place-page-access-smoke.php
+            php tools/place-photo-access-smoke.php
+            service mariadb start
+            mariadb -e "CREATE DATABASE llama_ridb_loop_test"
+            LLAMA_RIDB_LOOP_TEST_DSN="mysql:unix_socket=/run/mysqld/mysqld.sock;dbname=llama_ridb_loop_test" LLAMA_RIDB_LOOP_TEST_PASSWORD="" php tools/tests/ridb-inspector-mariadb.php
+          '
