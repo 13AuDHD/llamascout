@@ -279,3 +279,33 @@ foreach ($venueIds as $i=>$rid) {
     $assert((int)$activeStmt->fetchColumn()===($i===3?1:0),'Venue cleanup actually removes public-map eligibility and preserves verified records');
 }
 echo "PASS: existing venue cleanup after automatic renaming, source-derived public access, and verification protection.\n";
+
+$db->exec(file_get_contents(dirname(__DIR__,2).'/tools/migrations/20261213_resource_address_batch.sql'));
+$db->beginTransaction();
+try {
+    $states=['massachusetts'=>'Massachusetts','maine'=>'Maine','vermont'=>'Vermont','alaska'=>'Alaska','delaware'=>'Delaware'];
+    $db->exec("DELETE FROM resource_reconcile_jobs WHERE region IN ('massachusetts','maine','vermont','alaska','delaware')");
+    $job=$db->prepare("INSERT INTO resource_reconcile_jobs (region,run_id,through_id,total,checked,status,updated_at) VALUES (?,?,100,10,10,?,?)");
+    foreach ([
+        ['massachusetts','complete','2026-12-28 13:00:00'],
+        ['maine','complete','2026-12-28 15:00:00'],
+        ['vermont','running','2026-12-28 15:00:00'],
+    ] as [$region,$status,$when]) $job->execute([$region,str_repeat('f',32),$status,$when]);
+    $batch=$db->prepare('INSERT INTO resource_address_batch_jobs (status,inputs,updated_at) VALUES (?,?,?)');
+    foreach ([
+        ['complete',[['id'=>1,'state_region'=>'Massachusetts'],['id'=>2,'state_region'=>'Massachusetts']],'2026-12-28 14:00:00'],
+        ['complete',[['id'=>3,'state_region'=>'Maine']],'2026-12-28 14:00:00'],
+        ['pending',[['id'=>4,'state_region'=>'Alaska']],'2026-12-28 16:00:00'],
+        ['complete',[['id'=>5,'state_region'=>'Maine'],['id'=>6,'state_region'=>'Delaware']],'2026-12-28 16:00:00'],
+        ['complete',[['id'=>7,'state_region'=>'Maine'],['id'=>8]],'2026-12-28 17:00:00'],
+    ] as [$status,$inputs,$when]) $batch->execute([$status,json_encode($inputs,JSON_THROW_ON_ERROR),$when]);
+    $markers=llama_reconcile_state_markers($db,$states);
+    $assert($markers['massachusetts']['label']==='Address batch saved · reconcile next','Newer address repair invalidates previous reconcile marker');
+    $assert($markers['maine']['label']==='✓ Reconciled after address repair','Completed reconcile after repair is identified; mixed/legacy jobs ignored');
+    $assert($markers['vermont']['label']==='Reconciliation in progress','Existing run is indicated');
+    $assert($markers['alaska']['label']==='Address repair pending','Pending address repair is indicated');
+    $assert($markers['delaware']['label']==='Not reconciled','Unstarted state is indicated without guessing legacy batch scope');
+    $db->exec("UPDATE resource_reconcile_jobs SET updated_at='2026-12-28 15:00:00' WHERE region='massachusetts'");
+    $assert(llama_reconcile_state_markers($db,$states)['massachusetts']['label']==='✓ Reconciled after address repair','Marker follows newly completed reconciliation');
+} finally { $db->rollBack(); }
+echo "PASS: state dropdown markers persist, separate address repair, and flag reconciliation after new address results.\n";

@@ -17,7 +17,7 @@ $reconcileJob=$reconcileInstalled?llama_reconcile_job_status($db,$region):null;
             <p role="status" aria-live="polite" data-reconcile-status><?= $reconcileJob?number_format((int)$reconcileJob['checked']).' checked · '.number_format((int)$reconcileJob['updated']).' updated · '.number_format((int)$reconcileJob['review_count']).' unchanged'.($reconcileJob['status']==='complete'?' · Complete':' · Resume available'):'Ready.' ?></p>
             <progress data-reconcile-progress style="width:100%" max="<?= max(1,(int)($reconcileJob['total']??0)) ?>" value="<?= ($reconcileJob['status']??'')==='complete'?max(1,(int)$reconcileJob['total']):(int)($reconcileJob['checked']??0) ?>"></progress>
         </div>
-        <script src="/js/admin-resource-reconcile.js?v=20261215-nonblocking" defer></script>
+        <script src="/js/admin-resource-reconcile.js?v=20261228-state-markers" defer></script>
     <?php endif; ?>
     <p><a href="<?= $e($stateUrl.'&view=reconcile-review#state-reconciliation') ?>">Inspect or manually review individual changes</a></p>
 </section>
