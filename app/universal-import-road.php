@@ -71,7 +71,7 @@ function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?c
 function llama_road_discovery_source(array $plan): array {
     $key=$plan['route_key'];
     return ['record_id'=>hash('sha256','USFS road:'.$key),
-        'source_url'=>'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0'];
+        'source_url'=>!empty($plan['catalog_mvum'])?llama_usfs_catalog_source_url($key):'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0'];
 }
 function llama_road_discovery_conflicts(PDO $db,array $plan): array {
     $source=llama_road_discovery_source($plan);
@@ -140,7 +140,7 @@ function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys
         $lat=$plan['latitude'];$lon=$plan['longitude'];
         $id=llama_reviewed_external_place_insert($db,['name'=>$plan['name'],'placeType'=>'dispersed-camping',
             'source'=>llama_road_discovery_source($plan),'fields'=>['places'=>['description'=>null,'latitude'=>$lat,'longitude'=>$lon,
-            'public_latitude'=>round($lat,1),'public_longitude'=>round($lon,1),'city'=>null,'state'=>null]]],$actor,'universal','USFS road');
+            'public_latitude'=>round($lat,1),'public_longitude'=>round($lon,1),'city'=>null,'state'=>$plan['state']??null]]],$actor,'universal','USFS road');
         llama_dispersed_road_write_locked($db,$id,$actor,$sections,hash('sha256','[]'));
         $mvum=llama_mvum_apply($db,$id,$actor,$plan['mvum']??[]);
         llama_site_creation_lock($db,$id);
