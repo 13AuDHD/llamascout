@@ -17,6 +17,20 @@ declare(strict_types=1);
  *   photo swapped into position 1 the new primary.
  */
 
+/** Synchronize the stored cover with the gallery's canonical first image. */
+function admin_shop_sync_product_photo_cover(PDO $db, int $productId): void
+{
+    $stmt = $db->prepare(
+        'UPDATE shop_products SET primary_image_url = (
+            SELECT image_url FROM shop_product_images
+            WHERE product_id = ?
+            ORDER BY is_primary DESC, sort_order ASC, id ASC
+            LIMIT 1
+        ) WHERE id = ?'
+    );
+    $stmt->execute([$productId, $productId]);
+}
+
 function admin_shop_swap_product_photo_position(
     PDO $db,
     int $actorUserId,
@@ -109,6 +123,7 @@ function admin_shop_swap_product_photo_position(
         }
 
         if ($currentPosition === $requestedPosition) {
+            admin_shop_sync_product_photo_cover($db, $productId);
             $db->commit();
             return;
         }
@@ -202,6 +217,8 @@ function admin_shop_swap_product_photo_position(
         $primaryStmt->execute([
             $productId,
         ]);
+
+        admin_shop_sync_product_photo_cover($db, $productId);
 
         if (function_exists('admin_users_audit')) {
             admin_users_audit(
