@@ -47,9 +47,8 @@ function public_shop_products(
         SELECT
             p.*,
             COALESCE(
-                NULLIF(p.primary_image_url, ""),
                 (
-                    SELECT spi.image_url
+                    SELECT NULLIF(spi.image_url, "")
                     FROM shop_product_images spi
                     WHERE spi.product_id = p.id
                     ORDER BY
@@ -57,7 +56,8 @@ function public_shop_products(
                         spi.sort_order ASC,
                         spi.id ASC
                     LIMIT 1
-                )
+                ),
+                NULLIF(p.primary_image_url, "")
             ) AS display_image,
             (
                 SELECT MIN(v.price_cents)
