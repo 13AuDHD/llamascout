@@ -8319,6 +8319,35 @@ $check('State Park official-page enrichment maps explicit facts without inventin
     catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'did not match'),'Wrong park rejected');}
 });
 
+
+$check('Provider product drafts preserve exact variants and retail prices',static function()use($assert):void {
+    require_once dirname(__DIR__).'/app/shop-provider-import.php';
+    $pf=['sync_product'=>['id'=>900,'name'=>'Embroidered Scout Hat','thumbnail_url'=>'https://files.cdn.printful.com/mockup/hat.png'],
+        'sync_variants'=>[
+            ['id'=>901,'sync_product_id'=>900,'variant_id'=>10,'name'=>'Hat Black','sku'=>'PF-HAT-B','retail_price'=>'24.95','currency'=>'USD','synced'=>true,'availability_status'=>'active'],
+            ['id'=>902,'sync_product_id'=>900,'variant_id'=>11,'name'=>'Hat Navy','sku'=>'PF-HAT-N','retail_price'=>'25.00','currency'=>'USD','synced'=>true,'availability_status'=>'out_of_stock'],
+            ['id'=>903,'sync_product_id'=>900,'variant_id'=>12,'name'=>'Hat White','retail_price'=>'25.00','currency'=>'USD','synced'=>false],
+        ]];
+    $plan=llama_shop_import_plan('printful','900',$pf,[901=>['Color'=>'Black','Size'=>'One size'],902=>['Color'=>'Navy','Size'=>'One size']]);
+    $assert(count($plan['rows'])===2&&count($plan['held'])===1,'Only synced variants with a positive retail price are imported');
+    $assert($plan['rows'][0]['price_cents']===2495&&$plan['rows'][0]['id']==='901'&&$plan['rows'][0]['active']&&!$plan['rows'][1]['active'],'Exact price, sync id, availability preserved');
+    $assert($plan['type']==='Hat'&&$plan['thumbnail']!=='','Provider mockup and suggested category retained');
+    $assert(llama_shop_import_thumbnail('printful','https://bad.example/printful.com/x')==='','Unrecognized image URL held');
+    $assert(llama_shop_import_price_cents('24.955')===null&&llama_shop_import_price_cents('0')===null,'No guessed or zero retail price');
+    $pf['sync_variants'][0]['currency']='';
+    $assert(llama_shop_import_plan('printful','900',$pf,[901=>['Color'=>'Black'],902=>['Color'=>'Navy']])['currency_review'],'Missing currency needs explicit review');
+    $py=['id'=>'abc123','title'=>'Scout Jacket','options'=>[
+        ['name'=>'Color','values'=>[['id'=>1,'title'=>'Black'],['id'=>2,'title'=>'Navy']]],
+        ['name'=>'Size','values'=>[['id'=>5,'title'=>'S'],['id'=>6,'title'=>'M']]],
+    ],'variants'=>[
+        ['id'=>100,'title'=>'Black / S','price'=>5995,'sku'=>'J-B-S','is_enabled'=>true,'is_available'=>true,'options'=>[1,5]],
+        ['id'=>101,'title'=>'Navy / M','price'=>6095,'sku'=>'J-N-M','is_enabled'=>true,'is_available'=>true,'options'=>[2,6]],
+        ['id'=>102,'title'=>'Navy / S','price'=>6095,'is_enabled'=>false,'options'=>[2,5]],
+    ]];
+    $q=llama_shop_import_plan('printify','abc123',$py);
+    $assert(count($q['rows'])===2&&$q['rows'][1]['options']===['Color'=>'Navy','Size'=>'M']&&$q['rows'][1]['price_cents']===6095,'Printify exact linked options, no invented combinations');
+});
+
 $check('Canonical field contract', static function () use ($assert): void {
     $issues = llama_place_report_contract_issues();
     $assert(!$issues, 'Contract issues: ' . implode(' | ', array_slice($issues, 0, 12)) . ' (total ' . count($issues) . ')');
