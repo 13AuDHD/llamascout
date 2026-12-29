@@ -780,3 +780,34 @@ $check((int)$db->query('SELECT COUNT(*) FROM shop_product_variant_values')->fetc
 $failure(static fn()=>llama_shop_import_create($db,9,$plan,'Outerwear',false),'Duplicate provider product blocked');
 $check((int)$db->query('SELECT COUNT(*) FROM shop_products')->fetchColumn()===1,'Second import creates no duplicate');
 echo "PASS: provider draft transaction, exact variant mapping and duplicate protection.\n";
+
+ 
+// Catalog ordering uses the complete active/draft order, protects archived
+// products, and cannot be overwritten by a regular product-detail save.
+$db->exec("ALTER TABLE shop_products ADD short_description VARCHAR(500) NULL, ADD is_featured TINYINT DEFAULT 0");
+$second = admin_shop_create_product($db, 9, ['name' => 'Second product']);
+$archived = admin_shop_create_product($db, 9, ['name' => 'Retired product']);
+$db->exec("UPDATE shop_products SET status='archived',sort_order=40 WHERE id=" . $archived);
+$third = admin_shop_create_product($db, 9, ['name' => 'Third product']);
+$check((int) admin_shop_product($db, $third)['sort_order'] === 41, 'New draft appends to existing catalog');
+$initialOrder = admin_shop_catalog_order_ids($db);
+$check($initialOrder === [$import, $second, $third], 'Current order contains active and draft products, not archived products');
+$token = admin_shop_catalog_order_token($initialOrder);
+$failure(static fn() => admin_shop_reorder_products($db, 9, [$import, $second, $second], $token), 'Duplicate or missing product rejected');
+$failure(static fn() => admin_shop_reorder_products($db, 9, [$import, $second, $archived], $token), 'Archived product rejected');
+$check(admin_shop_catalog_order_ids($db) === $initialOrder, 'Invalid reorder never modifies catalog');
+admin_shop_reorder_products($db, 9, [$third, $import, $second], $token);
+$check(admin_shop_catalog_order_ids($db) === [$third, $import, $second], 'Reviewed order saved');
+$check((int) admin_shop_product($db, $archived)['sort_order'] === 40, 'Archived product remains untouched');
+$failure(static fn() => admin_shop_reorder_products($db, 9, $initialOrder, $token), 'Stale reorder rejected');
+admin_shop_save_product($db, 9, $import, ['name' => 'Edited jacket', 'status' => 'draft', 'product_type' => 'Outerwear', 'requires_shipping' => 1, 'sort_order' => 999]);
+$check(admin_shop_catalog_order_ids($db) === [$third, $import, $second], 'Product details cannot reset catalog order');
+echo "PASS: catalog ordering, append, stale and duplicate protection.\n";
+
+$db->exec("UPDATE shop_products SET is_featured=1 WHERE id=" . $second);
+$featuredOrder = admin_shop_catalog_order_ids($db);
+$check($featuredOrder === [$second, $third, $import], 'Featured precedence matches public storefront');
+$featuredToken = admin_shop_catalog_order_token($featuredOrder);
+$failure(static fn() => admin_shop_reorder_products($db, 9, [$third, $second, $import], $featuredToken), 'Cannot move regular product ahead of featured product');
+admin_shop_reorder_products($db, 9, [$second, $import, $third], $featuredToken);
+$check(admin_shop_catalog_order_ids($db) === [$second, $import, $third], 'Can reorder within featured and regular groups');

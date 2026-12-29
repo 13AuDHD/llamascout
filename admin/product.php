@@ -440,15 +440,9 @@ document.addEventListener('DOMContentLoaded', () => {
     ) ?></textarea>
 </label>
 
-<label>
-    <span>Sort order</span>
-    <input
-        type="number"
-        name="sort_order"
-        step="1"
-        value="<?= (int) $product['sort_order'] ?>"
-    >
-</label>
+<div>
+    <a class="admin-button is-secondary" href="/products.php?reorder=1#product-order">Reorder products</a>
+</div>
 
 <div class="admin-commerce-checks">
     <label>

@@ -77,11 +77,72 @@ function admin_shop_products(PDO $db): array
             ON v.product_id = p.id
          GROUP BY p.id
          ORDER BY
+            p.is_featured DESC,
             p.sort_order ASC,
-            p.name ASC'
+            p.name ASC,
+            p.id ASC'
     );
 
     return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+/** Catalog order includes active products and drafts, never archived items. */
+function admin_shop_catalog_order_ids(PDO $db, bool $lock = false): array
+{
+    $sql = "SELECT id FROM shop_products WHERE status <> 'archived'
+            ORDER BY is_featured DESC, sort_order ASC, name ASC, id ASC" . ($lock ? ' FOR UPDATE' : '');
+    return array_map('intval', $db->query($sql)->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function admin_shop_catalog_order_token(array $ids): string
+{
+    return hash('sha256', implode(',', $ids));
+}
+
+function admin_shop_reorder_products(PDO $db, int $actorUserId, array $submitted, string $token): void
+{
+    if ($actorUserId < 1 || $db->inTransaction()) {
+        throw new InvalidArgumentException('Invalid catalog order request.');
+    }
+    $ids = [];
+    foreach ($submitted as $id) {
+        if ((!is_int($id) && !is_string($id)) || !ctype_digit((string) $id) || (int) $id < 1) {
+            throw new InvalidArgumentException('Invalid product selection.');
+        }
+        $ids[] = (int) $id;
+    }
+    $db->beginTransaction();
+    try {
+        $current = admin_shop_catalog_order_ids($db, true);
+        $expected = $current;
+        $actual = $ids;
+        sort($expected, SORT_NUMERIC);
+        sort($actual, SORT_NUMERIC);
+        if (!hash_equals(admin_shop_catalog_order_token($current), $token) || $expected !== $actual) {
+            throw new InvalidArgumentException('The catalog changed. Review the current order and try again.');
+        }
+        // Featured products remain first, as on the public Shop.
+        $featuredCount = (int) $db->query("SELECT COUNT(*) FROM shop_products WHERE status <> 'archived' AND is_featured = 1")->fetchColumn();
+        $currentFeatured = array_slice($current, 0, $featuredCount);
+        $newFeatured = array_slice($ids, 0, $featuredCount);
+        sort($currentFeatured, SORT_NUMERIC);
+        sort($newFeatured, SORT_NUMERIC);
+        if ($currentFeatured !== $newFeatured) {
+            throw new InvalidArgumentException('Featured products must stay before regular products.');
+        }
+        if ($ids !== $current) {
+            $update = $db->prepare('UPDATE shop_products SET sort_order = ? WHERE id = ?');
+            foreach ($ids as $position => $id) {
+                $update->execute([$position + 1, $id]);
+            }
+            admin_users_audit($db, $actorUserId, null, 'shop.catalog_reordered', 'Reordered shop products.',
+                ['before' => $current, 'after' => $ids]);
+        }
+        $db->commit();
+    } catch (Throwable $exception) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $exception;
+    }
 }
 
 function admin_shop_product(
@@ -1385,6 +1446,8 @@ function admin_shop_create_product(
             $name
         );
 
+    $nextSortOrder = (int) $db->query('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM shop_products')->fetchColumn();
+
     $stmt = $db->prepare(
         'INSERT INTO shop_products (
             slug,
@@ -1394,7 +1457,7 @@ function admin_shop_create_product(
             requires_shipping,
             sort_order
          ) VALUES (
-            ?, ?, "draft", ?, ?, 0
+            ?, ?, "draft", ?, ?, ?
          )'
     );
 
@@ -1405,6 +1468,7 @@ function admin_shop_create_product(
             ? $productType
             : null,
         $requiresShipping,
+        $nextSortOrder,
     ]);
 
     $productId =
@@ -1474,10 +1538,6 @@ function admin_shop_save_product(
             ? 1
             : 0;
 
-    $sortOrder = (int) (
-        $data['sort_order'] ?? 0
-    );
-
     if ($name === '') {
         throw new RuntimeException(
             'Product name is required.'
@@ -1505,8 +1565,7 @@ function admin_shop_save_product(
             status = ?,
             product_type = ?,
             is_featured = ?,
-            requires_shipping = ?,
-            sort_order = ?
+            requires_shipping = ?
          WHERE id = ?'
     );
 
@@ -1524,7 +1583,6 @@ function admin_shop_save_product(
             : null,
         $isFeatured,
         $requiresShipping,
-        $sortOrder,
         $productId,
     ]);
 
