@@ -60,7 +60,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ||($saved['expires']??0)<time()||!hash_equals((string)($saved['token']??''),(string)($_POST['preview_token']??'')))
                         throw new InvalidArgumentException('Product review expired. Review the product again.');
                     $providerPlan=llama_shop_import_preview($provider,$remoteId);
-                    if (!hash_equals($saved['hash'],hash('sha256',serialize($providerPlan)))) throw new InvalidArgumentException('Provider product changed. Review the new details before importing.');
+                    $newHash=hash('sha256',serialize($providerPlan));
+                    if (!hash_equals($saved['hash'],$newHash)) {
+                        $providerToken=bin2hex(random_bytes(16));
+                        $_SESSION['shop_provider_preview']=array_replace($saved,['token'=>$providerToken,'hash'=>$newHash,'expires'=>time()+1800]);
+                        throw new InvalidArgumentException('Provider product changed. Review the new details before importing.');
+                    }
                     $providerToken=$saved['token'];
                     $productId=llama_shop_import_create($db,$actorUserId,$providerPlan,(string)($_POST['product_type']??''),($_POST['confirm_usd']??'')==='1');
                     unset($_SESSION['shop_provider_preview']);
