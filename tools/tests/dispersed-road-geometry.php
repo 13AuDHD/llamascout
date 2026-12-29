@@ -428,3 +428,23 @@ check($plan['mvum']['season']['start_mmdd']==='01-01'&&$plan['mvum']['season']['
 check($plan['sites']===[]&&$plan['sections'][0]['status']==='unknown','Road catalog creates no assumed campsites or camping permission');
 check(llama_road_discovery_source($plan)['record_id']===llama_road_discovery_source(array_replace($plan,['catalog_mvum'=>false]))['record_id'],'Old and new road imports share duplicate identity');
 echo "Nationwide state road catalog, exact route selection and calendar review passed\n";
+
+
+$scopes=llama_usfs_catalog_scopes($stateGeometry,static function($params) {
+    check($params['returnDistinctValues']==='true'&&$params['outFields']==='forestname,districtname','Forest and district options use the entire selected state');
+    return ['features'=>[
+        ['attributes'=>['forestname'=>'San Juan National Forest','districtname'=>'Columbine Ranger District']],
+        ['attributes'=>['forestname'=>'San Juan National Forest','districtname'=>'Mancos-Dolores Ranger District']],
+    ]];
+});
+$key=hash('sha256','San Juan National Forest|Columbine Ranger District');
+check(count($scopes)===3&&isset($scopes[$key]),'Combined dropdown offers whole forest and ranger districts');
+$filtered=llama_usfs_catalog_batch($stateGeometry,'',static function($params)use($catalogResponse) {
+    check(str_contains($params['where'],"forestname='San Juan National Forest'")&&str_contains($params['where'],"districtname='Columbine Ranger District'")&&str_contains($params['where'],"UPPER(id) LIKE '591%'"),'Filter applies before the source grouping and keyset batch limit');
+    return $catalogResponse('772010590',false);
+},'FR 591',$scopes[$key]);
+check($filtered['rows'][0]['key']==='772010590','Filtered search can return a route not in the first unfiltered batch');
+check(str_contains(llama_usfs_catalog_search_filter('Lime Creek'),"UPPER(name) LIKE '%LIME CRK%'"),'Source CRK abbreviation matches familiar road names');
+$failed=false;try {llama_usfs_catalog_search_filter("591%");}catch(InvalidArgumentException $e){$failed=true;}
+check($failed,'User input cannot introduce wildcard query expressions');
+echo "Nationwide forest/district and road-name filters passed\n";

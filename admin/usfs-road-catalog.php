@@ -13,30 +13,40 @@ if (!isset($states[$state])) $state='';
 $page=max(1,min(40,(int)($_POST['page']??$_GET['page']??1)));
 $batchIndex=max(0,min(100,(int)($_POST['batch']??$_GET['batch']??0)));
 $action=(string)($_POST['action']??'');
+$road=trim((string)($_POST['road']??$_GET['road']??''));
+$scopeKey=(string)($_POST['scope']??$_GET['scope']??'');
 $catalog=null;$review=null;$result=null;$error='';$savedDates=null;$linked=[];
 $e=static fn($v)=>moderation_e((string)$v);
-$url=static fn(int $p,int $b)=>'/usfs-road-catalog.php?'.http_build_query(['state'=>$state,'page'=>$p,'batch'=>$b],'','&',PHP_QUERY_RFC3986);
+$url=static fn(int $p,int $b)=>'/usfs-road-catalog.php?'.http_build_query(['state'=>$state,'page'=>$p,'batch'=>$b,'road'=>$road,'scope'=>$scopeKey],'','&',PHP_QUERY_RFC3986);
 try {
+    if (($_SERVER['REQUEST_METHOD']??'')==='POST' && !moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload this page.');
     if ($state!=='') {
         $saved=$_SESSION['usfs_road_catalog']??[];
         if (($saved['actor']??null)!==$actor||($saved['state']??null)!==$state||($saved['expires']??0)<time()) {
             $s=llama_usfs_catalog_start($state);
             $catalog=['actor'=>$actor,'state'=>$state,'expires'=>time()+3600,'geometry'=>$s['geometry'],'offset'=>$s['offset'],
-                'batch'=>$s['batch'],'index'=>0,'cursors'=>[0=>'']];
+                'batch'=>$s['batch'],'index'=>0,'cursors'=>[0=>''],'filter'=>['road'=>'','scope'=>'']];
             $batchIndex=0;$page=1;
-        } else {
-            $catalog=$saved;
-            if ($batchIndex!==$catalog['index']) {
-                if ($batchIndex===$catalog['index']+1&&$catalog['batch']['next']!=='')
-                    $catalog['cursors'][$batchIndex]=$catalog['batch']['next'];
-                if (!array_key_exists($batchIndex,$catalog['cursors'])) throw new InvalidArgumentException('Choose an available road catalog page.');
-                $catalog['batch']=llama_usfs_catalog_batch($catalog['geometry'],$catalog['cursors'][$batchIndex]);
-                $catalog['index']=$batchIndex;$page=1;
-            }
+        } else $catalog=$saved;
+        if (!isset($catalog['scopes'])) {
+            try {$catalog['scopes']=llama_usfs_catalog_scopes($catalog['geometry']);}
+            catch (RuntimeException $t) {$catalog['scopes']=[];$catalog['scope_error']=true;}
+        }
+        if ($scopeKey!==''&&!isset($catalog['scopes'][$scopeKey])) throw new InvalidArgumentException('Choose a listed forest or district.');
+        $filter=['road'=>$road,'scope'=>$scopeKey];$scope=$catalog['scopes'][$scopeKey]??[];
+        if (($catalog['filter']??['road'=>'','scope'=>''])!==$filter) {
+            $catalog['batch']=llama_usfs_catalog_batch($catalog['geometry'],'',null,$road,$scope);
+            $catalog['index']=0;$catalog['cursors']=[0=>''];$catalog['filter']=$filter;
+            $batchIndex=0;$page=1;
+        } elseif ($batchIndex!==$catalog['index']) {
+            if ($batchIndex===$catalog['index']+1&&$catalog['batch']['next']!=='')
+                $catalog['cursors'][$batchIndex]=$catalog['batch']['next'];
+            if (!array_key_exists($batchIndex,$catalog['cursors'])) throw new InvalidArgumentException('Choose an available road catalog page.');
+            $catalog['batch']=llama_usfs_catalog_batch($catalog['geometry'],$catalog['cursors'][$batchIndex],null,$road,$scope);
+            $catalog['index']=$batchIndex;
         }
         $_SESSION['usfs_road_catalog']=$catalog;
         if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
-            if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload this page.');
             if ($action==='inspect') {
                 unset($_SESSION['usfs_road_catalog_review']);
                 $key=(string)($_POST['route']??'');$row=null;
@@ -77,6 +87,13 @@ if ($visible) {
             WHERE s.source_provider='universal' AND s.source_external_id IN (".implode(',',array_fill(0,count($hashes),'?')).")");
         $q->execute(array_keys($hashes));
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) $linked[$hashes[$row['source_external_id']]]=$row;
+        $keys=array_column($visible,'key');
+        $q=db()->prepare("SELECT j.route_key,p.id,p.name FROM place_dispersed_roads r
+            JOIN places p ON p.id=r.place_id
+            JOIN JSON_TABLE(r.sections_json,'$[*]' COLUMNS (route_key VARCHAR(80) PATH '$.route_key')) j
+            WHERE j.route_key IN (".implode(',',array_fill(0,count($keys),'?')).")");
+        $q->execute($keys);
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $row) $linked[$row['route_key']]??=$row;
     } catch (Throwable $t) { /* The exact duplicate check on inspection is still authoritative. */ }
 }
 require __DIR__.'/_header.php';
@@ -89,6 +106,17 @@ require __DIR__.'/_header.php';
         </select></label><noscript><button class="admin-button">Show roads</button></noscript>
     </form>
     <p><a href="https://data.fs.usda.gov/geodata/edw/datasets.php?xmlKeyword=Motor+vehicle+Use+Map" target="_blank" rel="noopener noreferrer">National MVUM data</a> · <a href="https://www.fs.usda.gov/visit/maps" target="_blank" rel="noopener noreferrer">Official forest maps</a></p>
+    <?php if ($catalog && !$review): ?>
+        <form method="get" action="/usfs-road-catalog.php" class="admin-form">
+            <input type="hidden" name="state" value="<?= $e($state) ?>">
+            <label>Forest / ranger district <select name="scope"><option value="">All forests and districts</option>
+                <?php foreach ($catalog['scopes']??[] as $key=>$s): ?><option value="<?= $e($key) ?>" <?= $scopeKey===$key?'selected':'' ?>><?= $e($s['forest'].($s['district']!==''?' · '.$s['district']:'')) ?></option><?php endforeach; ?>
+            </select></label>
+            <label>Road name or number <input name="road" maxlength="80" value="<?= $e($road) ?>" placeholder="591 or Lime Creek"></label>
+            <button class="admin-button" type="submit">Apply filters</button>
+        </form>
+        <?php if (!empty($catalog['scope_error'])): ?><p>Forest filters unavailable; road name/number search still works.</p><?php endif; ?>
+    <?php endif; ?>
     <?php if ($error!==''): ?><p class="admin-user-notice is-error" role="alert"><?= $e($error) ?></p><?php endif; ?>
     <?php if ($result): ?>
         <p class="admin-user-notice is-success"><a href="/place.php?id=<?= (int)$result['place_id'] ?>">Open imported Place</a> · <?= (int)$result['sites'] ?> Sites · <?= (int)$result['mvum']['answers'] ?> road answers saved.
@@ -117,6 +145,7 @@ require __DIR__.'/_header.php';
                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>"><input type="hidden" name="page" value="<?= $page ?>">
                 <input type="hidden" name="token" value="<?= $e($review['token']) ?>">
+                <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
                 <?php if ($review['conflicts']['near']): ?><details open><summary>Possible existing Places</summary>
                     <?php foreach ($review['conflicts']['near'] as $near): ?><p><a href="/place.php?id=<?= (int)$near['id'] ?>"><?= $e($near['name']) ?></a></p><?php endforeach; ?>
                     <label><input type="checkbox" name="distinct" value="1" required> This is a distinct Place.</label>
@@ -134,9 +163,19 @@ require __DIR__.'/_header.php';
         <script src="<?= $e(rtrim($siteUrl??'https://llamascout.com','/').'/js/road-import-review.js') ?>"></script>
         <p><a href="<?= $e($url($page,$batchIndex)) ?>">Back to roads</a></p>
     <?php elseif ($catalog): ?>
-        <?php if (!$rows): ?><p>No designated Forest Service roads returned in this state by the national MVUM dataset. Check official forest maps for coverage gaps.</p>
+        <?php if (!$rows): ?><p><?= $road!==''||$scopeKey!==''?'No matching roads in the selected state.':'No designated Forest Service roads returned in this state by the national MVUM dataset. Check official forest maps for coverage gaps.' ?></p>
         <?php else: ?>
             <p><?= number_format(count($rows)) ?> roads in batch <?= $batchIndex+1 ?><?= $catalog['batch']['next']!==''?' · more available':'' ?> · Page <?= $page ?> of <?= $pages ?></p>
+            <?php if ($pages>1||$catalog['batch']['next']!==''||$batchIndex>0): ?><nav class="admin-user-form-actions" aria-label="Road catalog pages">
+                <?php if ($batchIndex>0): ?><a class="admin-button is-secondary" href="<?= $e($url(1,$batchIndex-1)) ?>">Previous batch</a><?php endif; ?>
+                <?php if ($page>1): ?><a class="admin-button is-secondary" href="<?= $e($url($page-1,$batchIndex)) ?>">Previous</a><?php endif; ?>
+                <form method="get" action="/usfs-road-catalog.php"><input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>">
+                    <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
+                    <label>Page <select name="page" onchange="this.form.submit()"><?php for ($p=1;$p<=$pages;$p++): ?><option value="<?= $p ?>" <?= $p===$page?'selected':'' ?>><?= $p ?></option><?php endfor; ?></select></label><noscript><button class="admin-button">Go</button></noscript>
+                </form>
+                <?php if ($page<$pages): ?><a class="admin-button is-secondary" href="<?= $e($url($page+1,$batchIndex)) ?>">Next</a><?php endif; ?>
+                <?php if ($catalog['batch']['next']!==''): ?><a class="admin-button is-secondary" href="<?= $e($url(1,$batchIndex+1)) ?>">Next batch</a><?php endif; ?>
+            </nav><?php endif; ?>
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Road</th><th>Forest / District</th><th></th></tr></thead><tbody>
             <?php foreach ($visible as $row): ?><tr>
                 <td>FR <?= $e($row['id']?:'—') ?><?php if ($row['name']!==''): ?> · <?= $e($row['name']) ?><?php endif; ?></td>
@@ -145,16 +184,11 @@ require __DIR__.'/_header.php';
                     <form method="post" action="/usfs-road-catalog.php">
                         <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>"><input type="hidden" name="state" value="<?= $e($state) ?>">
                         <input type="hidden" name="route" value="<?= $e($row['key']) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>"><input type="hidden" name="page" value="<?= $page ?>">
+                        <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
                         <button class="admin-button is-secondary" name="action" value="inspect">Inspect</button>
                     </form><?php endif; ?></td>
             </tr><?php endforeach; ?></tbody></table></div>
-            <?php if ($pages>1||$catalog['batch']['next']!==''||$batchIndex>0): ?><nav class="admin-user-form-actions" aria-label="Road catalog pages">
-                <?php if ($page>1): ?><a class="admin-button is-secondary" href="<?= $e($url($page-1,$batchIndex)) ?>">Previous</a><?php elseif ($batchIndex>0): ?><a class="admin-button is-secondary" href="<?= $e($url(40,$batchIndex-1)) ?>">Previous batch</a><?php endif; ?>
-                <form method="get" action="/usfs-road-catalog.php"><input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>">
-                    <label>Page <select name="page" onchange="this.form.submit()"><?php for ($p=1;$p<=$pages;$p++): ?><option value="<?= $p ?>" <?= $p===$page?'selected':'' ?>><?= $p ?></option><?php endfor; ?></select></label><noscript><button class="admin-button">Go</button></noscript>
-                </form>
-                <?php if ($page<$pages): ?><a class="admin-button is-secondary" href="<?= $e($url($page+1,$batchIndex)) ?>">Next</a><?php elseif ($catalog['batch']['next']!==''): ?><a class="admin-button is-secondary" href="<?= $e($url(1,$batchIndex+1)) ?>">Next batch</a><?php endif; ?>
-            </nav><?php endif; ?>
+
         <?php endif; ?>
     <?php endif; ?>
 </section>

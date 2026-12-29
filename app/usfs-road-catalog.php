@@ -31,12 +31,53 @@ function llama_usfs_catalog_route_key(string $key): bool {
     return (bool)preg_match('/^[A-Za-z0-9{}_.\-]{1,80}$/D',$key);
 }
 
+/** The scope list is independent of the first catalog batch. */
+function llama_usfs_catalog_scopes(array $geometry,?callable $query=null): array {
+    $params=['f'=>'json','where'=>LLAMA_USFS_CATALOG_FILTER,'geometry'=>json_encode($geometry,JSON_THROW_ON_ERROR),
+        'geometryType'=>'esriGeometryPolygon','inSR'=>4326,'spatialRel'=>'esriSpatialRelIntersects',
+        'outFields'=>'forestname,districtname','returnGeometry'=>'false','returnDistinctValues'=>'true','orderByFields'=>'forestname,districtname'];
+    $data=$query?$query($params):llama_road_import_query($params,true);
+    if (!$data||isset($data['error'])||!empty($data['exceededTransferLimit'])||!is_array($data['features']??null))
+        throw new RuntimeException('Forest and district filters unavailable.');
+    $scopes=[];
+    foreach ($data['features'] as $f) {
+        $a=array_change_key_case((array)($f['attributes']??[]),CASE_LOWER);
+        $forest=trim((string)($a['forestname']??''));$district=trim((string)($a['districtname']??''));
+        if ($forest===''||strlen($forest)>150||strlen($district)>150) continue;
+        $scopes[hash('sha256',$forest.'|')]=['forest'=>$forest,'district'=>''];
+        if ($district!=='') $scopes[hash('sha256',$forest.'|'.$district)]=['forest'=>$forest,'district'=>$district];
+    }
+    uasort($scopes,static fn($a,$b)=>strcasecmp($a['forest'],$b['forest'])?:strcasecmp($a['district'],$b['district']));
+    return $scopes;
+}
+
+function llama_usfs_catalog_search_filter(string $road,array $scope=[]): string {
+    $literal=static fn(string $v)=>"'".str_replace("'","''",$v)."'";
+    $parts=[];
+    if (!empty($scope['forest'])) $parts[]='forestname='.$literal($scope['forest']);
+    if (!empty($scope['district'])) $parts[]='districtname='.$literal($scope['district']);
+    $road=trim($road);
+    if ($road!=='') {
+        if (strlen($road)>80||!preg_match('/^[\p{L}\p{N} .\'\-]+$/uD',$road))
+            throw new InvalidArgumentException('Use a road name or number without wildcards.');
+        $road=mb_strtoupper(trim(preg_replace('/^(?:FR|FSR|NFSR|FOREST (?:SERVICE )?ROAD)\s+/i','',$road)??$road));
+        if (preg_match('/^[0-9][A-Z0-9.\-]*$/D',$road)) {
+            $parts[]='UPPER(id) LIKE '.$literal($road.'%');
+        } else {
+            $abbrev=preg_replace('/\bCREEK\b/u','CRK',$road)??$road;
+            $terms=array_unique([$road,$abbrev]);
+            $parts[]='('.implode(' OR ',array_map(static fn($v)=>'UPPER(name) LIKE '.$literal('%'.$v.'%'),$terms)).')';
+        }
+    }
+    return $parts?' AND '.implode(' AND ',$parts):'';
+}
+
 /** ArcGIS spatial group queries may ignore resultOffset/resultRecordCount.
  * Keyset pagination by the stable route identity works without missing or
  * repeating the same road across source batches. */
-function llama_usfs_catalog_batch(array $geometry,string $after='',?callable $query=null): array {
+function llama_usfs_catalog_batch(array $geometry,string $after='',?callable $query=null,string $road='',array $scope=[]): array {
     if ($after!==''&&!llama_usfs_catalog_route_key($after)) throw new InvalidArgumentException('Invalid road catalog cursor.');
-    $where=LLAMA_USFS_CATALOG_FILTER." AND rte_cn IS NOT NULL";
+    $where=LLAMA_USFS_CATALOG_FILTER." AND rte_cn IS NOT NULL".llama_usfs_catalog_search_filter($road,$scope);
     if ($after!=='') $where.=" AND rte_cn > '".$after."'";
     $params=['f'=>'json','where'=>$where,'geometry'=>json_encode($geometry,JSON_THROW_ON_ERROR),
         'geometryType'=>'esriGeometryPolygon','inSR'=>4326,'spatialRel'=>'esriSpatialRelIntersects','returnGeometry'=>'false',
