@@ -803,3 +803,11 @@ $failure(static fn() => admin_shop_reorder_products($db, 9, $initialOrder, $toke
 admin_shop_save_product($db, 9, $import, ['name' => 'Edited jacket', 'status' => 'draft', 'product_type' => 'Outerwear', 'requires_shipping' => 1, 'sort_order' => 999]);
 $check(admin_shop_catalog_order_ids($db) === [$third, $import, $second], 'Product details cannot reset catalog order');
 echo "PASS: catalog ordering, append, stale and duplicate protection.\n";
+
+$db->exec("UPDATE shop_products SET is_featured=1 WHERE id=" . $second);
+$featuredOrder = admin_shop_catalog_order_ids($db);
+$check($featuredOrder === [$second, $third, $import], 'Featured precedence matches public storefront');
+$featuredToken = admin_shop_catalog_order_token($featuredOrder);
+$failure(static fn() => admin_shop_reorder_products($db, 9, [$third, $second, $import], $featuredToken), 'Cannot move regular product ahead of featured product');
+admin_shop_reorder_products($db, 9, [$second, $import, $third], $featuredToken);
+$check(admin_shop_catalog_order_ids($db) === [$second, $import, $third], 'Can reorder within featured and regular groups');
