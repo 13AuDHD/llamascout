@@ -8306,6 +8306,14 @@ $check('State Park official-page enrichment maps explicit facts without inventin
     $assert($candidate['parent']===$park && $candidate['answers']['site_number']['value']==='103' && $candidate['answers']['site_loop']['value']==='C' && !$candidate['coordinates'],'Officially numbered Site has loop but no fabricated pin');
     $inventory=llama_import_focus_site_candidates([['candidate'=>$candidate,'row'=>$previews[1]['rows'][1]]]);
     $assert(count($inventory['sites'])===1 && !$inventory['held'],'Verified explicit loop identity passes canonical review');
+    $verified=['candidate'=>$candidate,'row'=>$previews[1]['rows'][1],'label'=>$previews[1]['label'],'hash'=>$previews[1]['sha256']];
+    $draft=llama_import_focus_new_site_plan([$verified],'developed-campground');
+    $assert(($draft['plan']['rows']['site_loop']['status']??'')==='ready' && ($draft['plan']['input']['site_loop']??null)==='C','Official Site loop is a ready canonical answer, not just an extracted value');
+    $existing=llama_import_answer_plan($draft['facts'],'site',['site_loop'=>'D'],['type'=>'developed-campground']);
+    $assert($existing['rows']['site_loop']['status']==='existing_conflict' && !$existing['input'],'Existing loop cannot be overwritten');
+    $unverified=$verified;unset($unverified['row']['state_park_verified_loop']);
+    $assert(!isset(llama_import_answer_collect([$unverified],'site')['site_loop']),'Unverified generic source loop cannot be saved');
+    llama_import_answer_identity([$verified],['name'=>$park],['site_code'=>'103','site_name'=>'103']);
     $assert(!llama_state_park_cpw_camping_facts('Four camping areas offer 197 campsites.')['site_rows'],'A count alone creates no Sites');
     try {llama_state_park_official_document($camp,'Unrelated Park');throw new LogicException('Wrong park accepted');}
     catch (RuntimeException $e) {$assert(str_contains($e->getMessage(),'did not match'),'Wrong park rejected');}
