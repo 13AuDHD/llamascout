@@ -692,6 +692,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>Public Lands Importer</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('usfs-road-catalog', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/usfs-road-catalog.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('map') ?></i>
+            <span>Forest Service Roads</span>
+        </a>
+
         <a class="<?= admin_shell_nav_class('state-parks-importer', $adminActiveNav) ?>"
            href="<?= moderation_e($adminUrl . '/state-parks-import.php') ?>">
             <i aria-hidden="true"><?= llama_icon('database') ?></i>
