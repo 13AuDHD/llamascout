@@ -204,7 +204,7 @@ require __DIR__ . '/_header.php';
             <input type="hidden" name="order_token" value="<?= moderation_e(admin_shop_catalog_order_token($catalogOrderIds)) ?>">
             <ol id="catalog-order-list" style="list-style:none;padding:0;margin:0;display:grid;gap:8px">
                 <?php foreach ($catalogOrder as $product): ?>
-                <li draggable="true" data-product-row style="display:flex;align-items:center;gap:12px;padding:8px;border:1px solid currentColor;border-radius:8px">
+                <li draggable="true" data-product-row data-featured="<?= (int) $product['is_featured'] ?>" style="display:flex;align-items:center;gap:12px;padding:8px;border:1px solid currentColor;border-radius:8px">
                     <input type="hidden" name="product_ids[]" value="<?= (int) $product['id'] ?>">
                     <span aria-hidden="true" style="cursor:grab;font-size:1.2rem">☰</span>
                     <span data-position style="min-width:2ch"></span>
@@ -213,7 +213,7 @@ require __DIR__ . '/_header.php';
                     <?php endif; ?>
                     <span style="flex:1;min-width:0;overflow-wrap:anywhere">
                         <strong><?= moderation_e((string) $product['name']) ?></strong>
-                        <small style="display:block"><?= moderation_e(ucfirst((string) $product['status'])) ?></small>
+                        <small style="display:block"><?= moderation_e(ucfirst((string) $product['status'])) ?><?= (int) $product['is_featured'] === 1 ? ' · Featured' : '' ?></small>
                     </span>
                     <button type="button" data-move="-1" class="admin-button is-secondary" aria-label="Move <?= moderation_e((string) $product['name']) ?> up">↑</button>
                     <button type="button" data-move="1" class="admin-button is-secondary" aria-label="Move <?= moderation_e((string) $product['name']) ?> down">↓</button>
@@ -235,8 +235,8 @@ require __DIR__ . '/_header.php';
         const rows = Array.from(list.children);
         rows.forEach((row, i) => {
             row.querySelector('[data-position]').textContent = String(i + 1);
-            row.querySelector('[data-move="-1"]').disabled = i === 0;
-            row.querySelector('[data-move="1"]').disabled = i === rows.length - 1;
+            row.querySelector('[data-move="-1"]').disabled = i === 0 || rows[i - 1].dataset.featured !== row.dataset.featured;
+            row.querySelector('[data-move="1"]').disabled = i === rows.length - 1 || rows[i + 1].dataset.featured !== row.dataset.featured;
         });
     };
     list.addEventListener('click', event => {
@@ -266,7 +266,7 @@ require __DIR__ . '/_header.php';
         if (!dragged) return;
         event.preventDefault();
         const target = event.target.closest('[data-product-row]');
-        if (target && target !== dragged) {
+        if (target && target !== dragged && target.dataset.featured === dragged.dataset.featured) {
             const rect = target.getBoundingClientRect();
             list.insertBefore(dragged, event.clientY < rect.top + rect.height / 2 ? target : target.nextElementSibling);
         }
