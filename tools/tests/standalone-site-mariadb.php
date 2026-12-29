@@ -811,3 +811,33 @@ $featuredToken = admin_shop_catalog_order_token($featuredOrder);
 $failure(static fn() => admin_shop_reorder_products($db, 9, [$third, $second, $import], $featuredToken), 'Cannot move regular product ahead of featured product');
 admin_shop_reorder_products($db, 9, [$second, $import, $third], $featuredToken);
 $check(admin_shop_catalog_order_ids($db) === [$second, $import, $third], 'Can reorder within featured and regular groups');
+
+
+// The Shop card must always use the first gallery image, even when a
+// provider mockup remains in the legacy product-level cover field.
+require_once dirname(__DIR__,2).'/app/public-shop.php';
+require_once dirname(__DIR__,2).'/app/admin-shop-image-order.php';
+$db->exec("UPDATE shop_products SET status='active' WHERE id=" . $import);
+$photoInsert = $db->prepare("INSERT INTO shop_product_images (product_id,image_url,alt_text,is_primary,sort_order) VALUES (?,?,NULL,?,?)");
+$photoInsert->execute([$import,'/uploads/shop-products/model.jpg',0,2]);
+$modelPhoto = (int) $db->lastInsertId();
+$photoInsert->execute([$import,'/uploads/shop-products/outdoors.jpg',0,3]);
+$outdoorPhoto = (int) $db->lastInsertId();
+$cover = static function () use ($db,$import): string {
+    foreach (public_shop_products($db) as $product) {
+        if ((int) $product['id'] === $import) return (string) $product['display_image'];
+    }
+    throw new RuntimeException('Published product not found.');
+};
+admin_shop_swap_product_photo_position($db,9,$import,$modelPhoto,1);
+$check($cover()==='/uploads/shop-products/model.jpg' && admin_shop_product($db,$import)['primary_image_url']===$cover(), 'Reorder synchronizes the catalog card and gallery hero');
+$db->prepare("UPDATE shop_products SET primary_image_url=? WHERE id=?")->execute([$plan['thumbnail'],$import]);
+$check($cover()==='/uploads/shop-products/model.jpg', 'Stale provider mockup cannot override actual primary gallery image');
+admin_shop_swap_product_photo_position($db,9,$import,$outdoorPhoto,3);
+$check(admin_shop_product($db,$import)['primary_image_url']===$cover(), 'No-op gallery save repairs stale cover');
+admin_shop_swap_product_photo_position($db,9,$import,$outdoorPhoto,1);
+$check($cover()==='/uploads/shop-products/outdoors.jpg' && admin_shop_product($db,$import)['primary_image_url']===$cover(), 'Another photo becomes the primary in both places');
+$db->prepare("UPDATE shop_products SET status='active',primary_image_url=? WHERE id=?")->execute(['https://example.com/legacy.jpg',$second]);
+$legacy = array_values(array_filter(public_shop_products($db), static fn(array $product): bool => (int) $product['id'] === $second));
+$check($legacy[0]['display_image']==='https://example.com/legacy.jpg', 'Products with no gallery retain their existing cover');
+echo "PASS: gallery primary positions and Shop cover stay in sync.\n";
