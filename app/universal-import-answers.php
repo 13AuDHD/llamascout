@@ -15,7 +15,7 @@ function llama_import_answer_field(string $key,string $scope): ?array
     $field=llama_report_question($key);
     if (!$field || !in_array($scope,(array)($field['report_scopes']??[]),true)
         || !isset(llama_import_review_aliases()[$key])
-        || (!llama_research_inventory_question($field,$scope) && !in_array($key,['land_type','land_manager'],true))) return $cache[$index]=null;
+        || (!llama_research_inventory_question($field,$scope) && !in_array($key,['land_type','land_manager','site_loop'],true))) return $cache[$index]=null;
     if ($scope==='site') {
         $siteKeys??=array_fill_keys(admin_place_campsite_field_keys(),true);
         if (!isset($siteKeys[$key])) return $cache[$index]=null;
@@ -55,7 +55,7 @@ function llama_import_answer_identity(array $sources,array $place,?array $site):
                 || in_array('Conflicting Parent Place names held for review.',$c['warnings'],true)) {
                 throw new InvalidArgumentException('A Site identifier or Parent Place does not agree with the selected target.');
             }
-            if (isset($c['answers']['site_loop']) || array_filter($c['held'],static fn($h)=>($h['key']??'')==='site_loop')) {
+            if ((isset($c['answers']['site_loop']) && (empty($source['row']['state_park_verified_loop']) || $c['parent']==='')) || array_filter($c['held'],static fn($h)=>($h['key']??'')==='site_loop')) {
                 throw new InvalidArgumentException('Explicit or conflicting source loops need separate identity reconciliation.');
             }
         } else {
@@ -82,6 +82,9 @@ function llama_import_answer_collect(array $sources,string $scope): array
     foreach ($sources as $ref=>$source) {
         $c=$source['candidate'];$row=$source['row'];
         foreach ($c['answers'] as $key=>$answer) {
+            // Allow exact, official loop assignments only. Generic map or text
+            // source loops still require separate identity reconciliation.
+            if ($key==='site_loop' && (empty($row['state_park_verified_loop']) || $c['parent']==='')) continue;
             $field=llama_import_answer_field($key,$scope);
             if (!$field) continue;
             $facts[$key]??=['label'=>$field['label'],'values'=>[],'held'=>false,'evidence'=>[]];
