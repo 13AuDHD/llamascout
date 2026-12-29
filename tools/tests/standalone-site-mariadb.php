@@ -754,3 +754,29 @@ $pin=$db->query('SELECT latitude,longitude FROM place_campsites WHERE id='.$mapp
 $check(abs((float)$pin['latitude']-30.0024)<0.00001,'Existing Site pin preserved');
 echo "PASS: reviewed Site coordinates applied only to new identities.\n";
 
+
+
+// Provider draft import must use real transactional writes without publishing.
+require_once dirname(__DIR__,2).'/app/shop-provider-import.php';
+$db->exec("CREATE TABLE shop_products (id BIGINT AUTO_INCREMENT PRIMARY KEY,slug VARCHAR(200) UNIQUE,name VARCHAR(200),status VARCHAR(30),product_type VARCHAR(100),requires_shipping TINYINT,sort_order INT,description TEXT,primary_image_url VARCHAR(255))");
+$db->exec("CREATE TABLE shop_product_options (id BIGINT AUTO_INCREMENT PRIMARY KEY,product_id BIGINT,option_position INT,option_name VARCHAR(100))");
+$db->exec("CREATE TABLE shop_product_option_values (id BIGINT AUTO_INCREMENT PRIMARY KEY,option_id BIGINT,option_value VARCHAR(150),sort_order INT)");
+$db->exec("CREATE TABLE shop_product_variants (id BIGINT AUTO_INCREMENT PRIMARY KEY,product_id BIGINT,sku VARCHAR(120) UNIQUE,name VARCHAR(200),option_one_name VARCHAR(100),option_one_value VARCHAR(150),option_two_name VARCHAR(100),option_two_value VARCHAR(150),option_three_name VARCHAR(100),option_three_value VARCHAR(150),price_cents INT,currency VARCHAR(10),track_inventory TINYINT,inventory_quantity INT,allow_backorder TINYINT,fulfillment_type VARCHAR(30),fulfillment_provider VARCHAR(30),fulfillment_product_id VARCHAR(100),fulfillment_variant_id VARCHAR(100),fulfillment_data TEXT,is_active TINYINT,sort_order INT)");
+$db->exec("CREATE TABLE shop_product_variant_values (variant_id BIGINT,option_id BIGINT,option_value_id BIGINT,sort_order INT)");
+$db->exec("CREATE TABLE shop_product_images (id BIGINT AUTO_INCREMENT PRIMARY KEY,product_id BIGINT,image_url VARCHAR(255),alt_text VARCHAR(255),is_primary TINYINT,sort_order INT)");
+$source=['sync_product'=>['id'=>12345,'name'=>'Embroidered Scout Jacket','thumbnail_url'=>'https://files.cdn.printful.com/mockup/jacket.jpg'],
+    'sync_variants'=>[
+        ['id'=>12346,'sync_product_id'=>12345,'variant_id'=>10,'name'=>'Black S','sku'=>'PROVIDER-J-B-S','retail_price'=>'39.95','currency'=>'USD','synced'=>true,'availability_status'=>'active'],
+        ['id'=>12347,'sync_product_id'=>12345,'variant_id'=>11,'name'=>'Navy M','sku'=>'PROVIDER-J-N-M','retail_price'=>'42.00','currency'=>'USD','synced'=>true,'availability_status'=>'out_of_stock'],
+    ]];
+$plan=llama_shop_import_plan('printful','12345',$source,[12346=>['Color'=>'Black','Size'=>'S'],12347=>['Color'=>'Navy','Size'=>'M']]);
+$import=llama_shop_import_create($db,9,$plan,'Outerwear',false);
+$draft=admin_shop_product($db,$import);
+$variants=admin_shop_product_variants($db,$import);
+$check($draft['status']==='draft'&&(int)$draft['requires_shipping']===1&&$draft['primary_image_url']===$plan['thumbnail'],'Product draft stays private with its provider mockup');
+$check(count($variants)===2&&(int)$variants[0]['price_cents']===3995&&$variants[0]['fulfillment_product_id']==='12345'&&$variants[1]['fulfillment_variant_id']==='12347','Exact prices and fulfillment identities persisted, no cartesian variants');
+$check((int)$variants[0]['is_active']===1&&(int)$variants[1]['is_active']===0,'Unavailable provider variant is not active');
+$check((int)$db->query('SELECT COUNT(*) FROM shop_product_variant_values')->fetchColumn()===4,'Exact option links persisted');
+$failure(static fn()=>llama_shop_import_create($db,9,$plan,'Outerwear',false),'Duplicate provider product blocked');
+$check((int)$db->query('SELECT COUNT(*) FROM shop_products')->fetchColumn()===1,'Second import creates no duplicate');
+echo "PASS: provider draft transaction, exact variant mapping and duplicate protection.\n";
