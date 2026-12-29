@@ -391,3 +391,40 @@ if (isset($db)) {
         'Developed Site hookups remain unanswered.');
     $db->rollBack();
 }
+
+
+require_once __DIR__.'/../../app/usfs-road-catalog.php';
+$stateGeometry=['rings'=>[[[-107,39],[-107,40],[-106,40],[-106,39],[-107,39]]],'spatialReference'=>['wkid'=>4326]];
+$catalogResponse=static fn($key,$more)=>['features'=>[['attributes'=>['rte_cn'=>$key,'roadid'=>'125.B','roadname'=>'MT. ELBERT','forest'=>'San Isabel','district'=>'Leadville']]],'exceededTransferLimit'=>$more];
+$catalogBatch=llama_usfs_catalog_batch($stateGeometry,'',static function($params)use($catalogResponse) {
+    check($params['geometryType']==='esriGeometryPolygon'&&$params['groupByFieldsForStatistics']==='rte_cn','Catalog uses official state polygon and groups by unique route identity');
+    return $catalogResponse('6375010465',true);
+});
+check(count($catalogBatch['rows'])===1&&$catalogBatch['next']==='6375010465','Stable cursor advances beyond the last official route');
+$next=llama_usfs_catalog_batch($stateGeometry,$catalogBatch['next'],static function($params)use($catalogResponse) {
+    check(str_contains($params['where'],"rte_cn > '6375010465'"),'Keyset query does not rely on ignored ArcGIS result offsets');
+    return $catalogResponse('6376010465',false);
+});
+check($next['rows'][0]['key']==='6376010465'&&$next['next']==='','Final catalog batch is explicit');
+$empty=llama_usfs_catalog_batch($stateGeometry,'',static fn($p)=>['features'=>[]]);
+check($empty===['rows'=>[],'next'=>''],'An actual empty road response is distinguished from network failure');
+$failed=false;try {llama_usfs_catalog_batch($stateGeometry,'',static fn($p)=>['error'=>['code'=>400]]);}catch(RuntimeException $e){$failed=true;}
+check($failed,'A source error does not become a zero-road state');
+$fetch=static function(string $url)use($stateGeometry):array {
+    check(str_contains(urldecode($url),"NAME='Delaware'"),'Every state slug uses its own official boundary');
+    return ['body'=>json_encode(['features'=>[['attributes'=>['NAME'=>'Delaware'],'geometry'=>$stateGeometry]]],JSON_THROW_ON_ERROR)];
+};
+$calls=0;
+$delaware=llama_usfs_catalog_start('delaware',$fetch,static function($params)use(&$calls) {
+    ++$calls;return $calls===1?['error'=>['code'=>400]]:['features'=>[]];
+});
+check($calls===2&&$delaware['offset']===0.003&&$delaware['batch']['rows']===[],'Retry complex state boundary before accepting real empty response');
+$plan=llama_usfs_catalog_plan('colorado',$catalogBatch['rows'][0],$stateGeometry,static function($params)use($collection,$elbert,$mvumResponse,$mvumRow) {
+    check(str_contains($params['where'],"rte_cn='6375010465'"),'Inspect exact selected route, never name or proximity matching');
+    return $params['f']==='geojson'?$collection([$elbert]):$mvumResponse($mvumRow);
+});
+check($plan['state']==='Colorado'&&$plan['route_key']==='6375010465'&&$plan['sections']===$elbertSections,'Reviewed source geometry and state retained');
+check($plan['mvum']['season']['start_mmdd']==='01-01'&&$plan['mvum']['season']['end_mmdd']==='12-31','Reviewed calendar is derived from official access dates');
+check($plan['sites']===[]&&$plan['sections'][0]['status']==='unknown','Road catalog creates no assumed campsites or camping permission');
+check(llama_road_discovery_source($plan)['record_id']===llama_road_discovery_source(array_replace($plan,['catalog_mvum'=>false]))['record_id'],'Old and new road imports share duplicate identity');
+echo "Nationwide state road catalog, exact route selection and calendar review passed\n";
