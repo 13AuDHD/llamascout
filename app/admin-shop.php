@@ -77,6 +77,7 @@ function admin_shop_products(PDO $db): array
             ON v.product_id = p.id
          GROUP BY p.id
          ORDER BY
+            p.is_featured DESC,
             p.sort_order ASC,
             p.name ASC,
             p.id ASC'
@@ -89,7 +90,7 @@ function admin_shop_products(PDO $db): array
 function admin_shop_catalog_order_ids(PDO $db, bool $lock = false): array
 {
     $sql = "SELECT id FROM shop_products WHERE status <> 'archived'
-            ORDER BY sort_order ASC, name ASC, id ASC" . ($lock ? ' FOR UPDATE' : '');
+            ORDER BY is_featured DESC, sort_order ASC, name ASC, id ASC" . ($lock ? ' FOR UPDATE' : '');
     return array_map('intval', $db->query($sql)->fetchAll(PDO::FETCH_COLUMN));
 }
 
@@ -119,6 +120,15 @@ function admin_shop_reorder_products(PDO $db, int $actorUserId, array $submitted
         sort($actual, SORT_NUMERIC);
         if (!hash_equals(admin_shop_catalog_order_token($current), $token) || $expected !== $actual) {
             throw new InvalidArgumentException('The catalog changed. Review the current order and try again.');
+        }
+        // Featured products remain first, as on the public Shop.
+        $featuredCount = (int) $db->query("SELECT COUNT(*) FROM shop_products WHERE status <> 'archived' AND is_featured = 1")->fetchColumn();
+        $currentFeatured = array_slice($current, 0, $featuredCount);
+        $newFeatured = array_slice($ids, 0, $featuredCount);
+        sort($currentFeatured, SORT_NUMERIC);
+        sort($newFeatured, SORT_NUMERIC);
+        if ($currentFeatured !== $newFeatured) {
+            throw new InvalidArgumentException('Featured products must stay before regular products.');
         }
         if ($ids !== $current) {
             $update = $db->prepare('UPDATE shop_products SET sort_order = ? WHERE id = ?');
