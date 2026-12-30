@@ -310,6 +310,15 @@ foreach ($items as $item) {
         $returnedQuantity;
 }
 
+$shippedReturnQuantities = shop_return_shipped_quantities($db, $orderId);
+$hasReturnableItems = false;
+foreach ($returnSummary as $itemId => $summary) {
+    if ((int) ($shippedReturnQuantities[$itemId] ?? 0) > (int) $summary['returned']) {
+        $hasReturnableItems = true;
+        break;
+    }
+}
+
 $hasReturns =
     $totalReturnedQuantity > 0;
 
@@ -638,7 +647,7 @@ $itemReturn =
 
     <?php if (
         (string) $order['payment_status']
-        === 'paid'
+        === 'paid' && $hasReturnableItems
     ): ?>
 
     <div class="admin-user-form-actions">
@@ -1379,6 +1388,7 @@ $shippingLabel = admin_fulfillment_label($db, (int) $fulfillment['id']);
             <?= moderation_e($refundBlocker) ?>
         </p>
 
+        <?php if ($hasReturnableItems): ?>
         <div class="admin-user-form-actions">
             <a
                 class="admin-button"
@@ -1390,6 +1400,9 @@ $shippingLabel = admin_fulfillment_label($db, (int) $fulfillment['id']);
                 Receive return
             </a>
         </div>
+        <?php else: ?>
+        <p>No shipped item quantities remain eligible for return.</p>
+        <?php endif; ?>
 
     <?php else: ?>
 
