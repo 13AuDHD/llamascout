@@ -68,6 +68,19 @@ function shop_pod_shipping_group(array $items): array
 
 function shop_pod_shipping_decimal_cents(mixed $amount): int
 {
+    // Printful serializes USD shipping as either a decimal string or a
+    // JSON number. Accept numeric floats only when they represent whole cents.
+    if (is_float($amount)) {
+        if (!is_finite($amount) || $amount < 0 || $amount > 9999999.99) {
+            throw new RuntimeException('Invalid shipping price.');
+        }
+        $scaled=$amount*100;
+        $cents=round($scaled);
+        if (abs($scaled-$cents)>0.000001) {
+            throw new RuntimeException('Shipping price contains fractional cents.');
+        }
+        return (int)$cents;
+    }
     if (!is_string($amount) && !is_int($amount)) throw new RuntimeException('Invalid shipping price.');
     if (!preg_match('/^(0|[1-9][0-9]{0,6})(?:\.([0-9]{1,2}))?$/D', (string) $amount, $m)) {
         throw new RuntimeException('Invalid shipping price.');

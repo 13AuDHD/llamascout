@@ -17,7 +17,7 @@ $pfCalls=0; $piCalls=0;
 $pfQuote=function (array $p) use (&$pfCalls): array {
     $pfCalls++;
     shipping_assert($p['shipping']==='STANDARD' && $p['recipient']['zip']==='91311' && $p['items']===[['sync_variant_id'=>10,'quantity'=>2]], 'Printful payload mismatch');
-    return ['result'=>['costs'=>['currency'=>'USD','shipping'=>'5.09']]];
+    return ['result'=>['costs'=>['currency'=>'USD','shipping'=>5.09]]];
 };
 $piQuote=function (array $p) use (&$piCalls): array {
     $piCalls++;
@@ -41,4 +41,8 @@ shipping_reject(fn()=>shop_pod_shipping_quote([$pf,$pi],$address,['US'],$pfQuote
 shipping_reject(fn()=>shop_pod_shipping_quote([$pf],$address,['US'],fn()=>['result'=>['costs'=>['currency'=>'EUR','shipping'=>'5.09']]],$piQuote));
 shipping_reject(fn()=>shop_pod_shipping_quote([$pf],$address,['US'],fn()=>['result'=>['costs'=>['currency'=>'USD','shipping'=>'invalid']]],$piQuote));
 shipping_assert(shop_pod_shipping_decimal_cents('0.00')===0 && shop_pod_shipping_decimal_cents('5.9')===590,'Exact cents conversion');
+shipping_assert(shop_pod_shipping_decimal_cents(5.09)===509 && shop_pod_shipping_decimal_cents(0.0)===0 && shop_pod_shipping_decimal_cents('5.09')===509,'JSON numeric and string USD amounts yield the same exact cents');
+shipping_reject(fn()=>shop_pod_shipping_decimal_cents(5.095));
+shipping_reject(fn()=>shop_pod_shipping_decimal_cents(INF));
+shipping_reject(fn()=>shop_pod_shipping_decimal_cents(-1.12));
 echo "Printful and Printify shipping quote tests passed.\n";
