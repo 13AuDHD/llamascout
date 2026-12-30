@@ -34,28 +34,7 @@ if (!$order) {
 $items = admin_shop_order_items($db, $orderId);
 $returns = shop_returns_for_order($db, $orderId);
 
-$shippingBoundaryStmt = $db->prepare(
-    'SELECT
-        COUNT(*)
-     FROM shop_order_fulfillments
-     WHERE order_id = ?
-       AND (
-            shipped_at IS NOT NULL
-            OR delivered_at IS NOT NULL
-            OR LOWER(COALESCE(status, "")) IN (
-                "shipped",
-                "delivered",
-                "fulfilled"
-            )
-       )'
-);
-
-$shippingBoundaryStmt->execute([
-    $orderId,
-]);
-
-$hasCrossedShippingBoundary =
-    (int) $shippingBoundaryStmt->fetchColumn() > 0;
+$shippedQuantities = shop_return_shipped_quantities($db, $orderId);
 
 $notice = '';
 $error = '';
@@ -70,20 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'Your session token expired. Reload and try again.';
     } else {
         try {
-            /*
-             * A physical return can exist only after merchandise has
-             * actually crossed the shipping boundary.
-             *
-             * Pre-shipment cancellations belong in the cancellation /
-             * refund workflow and must not create a fake return record or
-             * increase inventory that was never physically sent out.
-             */
-            if (!$hasCrossedShippingBoundary) {
-                throw new InvalidArgumentException(
-                    'This order has not shipped yet, so there is no physical merchandise return to receive. Cancel or refund the unshipped order instead.'
-                );
-            }
-
+            // The service validates each submitted quantity again under lock.
             $quantities = [];
 
             foreach (
@@ -118,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $items = admin_shop_order_items($db, $orderId);
             $returns = shop_returns_for_order($db, $orderId);
+            $shippedQuantities = shop_return_shipped_quantities($db, $orderId);
         } catch (Throwable $exception) {
             $reference = llama_log_caught_exception(
                 $exception,
@@ -135,6 +102,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+
+$returnableByItem = [];
+foreach ($items as $item) {
+    $itemId = (int) $item['id'];
+    $ordered = max(0, (int) $item['quantity']);
+    $shipped = min($ordered, (int) ($shippedQuantities[$itemId] ?? 0));
+    $returned = shop_return_received_quantity($db, $itemId);
+    $returnableByItem[$itemId] = [
+        'ordered' => $ordered,
+        'shipped' => $shipped,
+        'returned' => $returned,
+        'remaining' => max(0, $shipped - $returned),
+    ];
+}
+$hasReturnableItems = array_sum(array_column($returnableByItem, 'remaining')) > 0;
 
 $stats = admin_dashboard_stats($db);
 
@@ -181,16 +163,16 @@ require __DIR__ . '/_header.php';
     </div>
 </header>
 
-<?php if (!$hasCrossedShippingBoundary): ?>
+<?php if (!$hasReturnableItems): ?>
 
 <div class="admin-empty-state">
     <i aria-hidden="true"><?= llama_icon('package') ?></i>
 
-    <h3>Nothing has shipped yet</h3>
+    <h3>No shipped quantities remain returnable</h3>
 
     <p>
-        This order has not crossed the shipping boundary, so there is
-        no physical merchandise return to receive.
+        Only the quantities of individual items that have actually
+        shipped and have not already been returned can be received.
     </p>
 
     <p>
@@ -236,10 +218,11 @@ require __DIR__ . '/_header.php';
 <?php foreach ($items as $item): ?>
 <?php
 $itemId = (int) $item['id'];
-$ordered = max(0, (int) $item['quantity']);
-$alreadyReturned =
-    shop_return_received_quantity($db, $itemId);
-$returnable = max(0, $ordered - $alreadyReturned);
+$summary = $returnableByItem[$itemId];
+$ordered = $summary['ordered'];
+$shipped = $summary['shipped'];
+$alreadyReturned = $summary['returned'];
+$returnable = $summary['remaining'];
 ?>
 
 <div class="admin-user-action-box">
@@ -252,12 +235,13 @@ $returnable = max(0, $ordered - $alreadyReturned);
 
     <span>
         Ordered <?= number_format($ordered) ?>
+        &middot; Shipped <?= number_format($shipped) ?>
         &middot; Already returned <?= number_format($alreadyReturned) ?>
-        &middot; Remaining <?= number_format($returnable) ?>
+        &middot; Returnable <?= number_format($returnable) ?>
     </span>
 
     <label>
-        <span>Quantity received now</span>
+        <span><?= $shipped < 1 ? 'Not shipped — cannot return' : 'Quantity received now' ?></span>
         <input
             type="number"
             name="return_quantity[<?= $itemId ?>]"

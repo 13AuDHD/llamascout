@@ -100,6 +100,63 @@ function shop_return_received_quantity(
 }
 
 
+/**
+ * Only quantities linked to an actual shipped fulfillment are eligible.
+ * Legacy provider aliases are normalized so a mismatched fulfillment
+ * cannot authorize a return of somebody else's merchandise.
+ */
+function shop_return_provider_key(?string $provider): ?string
+{
+    return match (strtolower(trim((string) $provider))) {
+        '', 'manual', 'llama scout', 'llama_scout', 'in-house', 'in house' => 'llama_scout',
+        'printful' => 'printful',
+        'printify' => 'printify',
+        'external', 'other' => 'other',
+        default => null,
+    };
+}
+
+function shop_return_shipped_quantities(PDO $db, int $orderId, bool $lock = false): array
+{
+    $stmt = $db->prepare(
+        'SELECT oi.id AS order_item_id,
+                oi.quantity AS ordered_quantity,
+                oi.fulfillment_provider AS item_provider,
+                fi.quantity AS fulfillment_quantity,
+                f.fulfillment_provider,
+                f.status,
+                f.shipped_at,
+                f.delivered_at
+         FROM shop_order_items oi
+         INNER JOIN shop_order_fulfillment_items fi ON fi.order_item_id = oi.id
+         INNER JOIN shop_order_fulfillments f ON f.id = fi.fulfillment_id
+             AND f.order_id = oi.order_id
+         WHERE oi.order_id = ? AND oi.requires_shipping = 1
+         ORDER BY oi.id, f.id' . ($lock ? ' FOR UPDATE' : '')
+    );
+    $stmt->execute([$orderId]);
+
+    $shipped = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+        $itemProvider = shop_return_provider_key($row['item_provider']);
+        $provider = shop_return_provider_key($row['fulfillment_provider']);
+        if ($itemProvider === null || $provider !== $itemProvider) {
+            continue;
+        }
+        $status = strtolower(trim((string) $row['status']));
+        if (empty($row['shipped_at']) && empty($row['delivered_at'])
+            && !in_array($status, ['shipped', 'delivered', 'fulfilled'], true)) {
+            continue;
+        }
+        $id = (int) $row['order_item_id'];
+        $ordered = max(0, (int) $row['ordered_quantity']);
+        $quantity = max(0, (int) $row['fulfillment_quantity']);
+        $shipped[$id] = min($ordered, ($shipped[$id] ?? 0) + $quantity);
+    }
+    return $shipped;
+}
+
+
 function shop_return_create_received(
     PDO $db,
     int $actorUserId,
@@ -211,11 +268,21 @@ function shop_return_create_received(
             }
         }
 
+        foreach ($quantities as $id => $quantity) {
+            if ((int) $quantity > 0 && !isset($itemMap[(int) $id])) {
+                throw new InvalidArgumentException('The selected item does not belong to this order.');
+            }
+        }
+
         if (!$requested) {
             throw new InvalidArgumentException(
                 'Choose at least one returned item quantity.'
             );
         }
+
+        // The parent order and item rows are locked above. Lock the
+        // shipment links/statuses as well before validating a physical return.
+        $shippedQuantities = shop_return_shipped_quantities($db, $orderId, true);
 
         $alreadyReturnedStmt = $db->prepare(
             'SELECT COALESCE(SUM(ri.quantity), 0)
@@ -242,9 +309,10 @@ function shop_return_create_received(
                 (int) $alreadyReturnedStmt->fetchColumn()
             );
 
-            if ($qty > ($ordered - $alreadyReturned)) {
+            $shipped = min($ordered, (int) ($shippedQuantities[$itemId] ?? 0));
+            if ($qty > max(0, $shipped - $alreadyReturned)) {
                 throw new InvalidArgumentException(
-                    'Returned quantity exceeds the remaining returnable quantity for '
+                    'Returned quantity exceeds the remaining shipped quantity for '
                     . (string) ($item['product_name'] ?? 'an order item')
                     . '.'
                 );

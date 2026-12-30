@@ -1,0 +1,53 @@
+name: Shop Item Returns Integration
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shop-item-returns.yml'
+      - 'tools/tests/shop-item-returns.php'
+      - 'app/shop-returns.php'
+      - 'admin/return-order.php'
+      - 'admin/order.php'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shop-item-returns:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: shop-return-test-only
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_shop_return_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install required PHP extensions if missing
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$' || ! php -m | grep -qi '^mbstring$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql php-mbstring
+          fi
+      - name: Verify syntax
+        run: |
+          php -l app/shop-returns.php
+          php -l admin/return-order.php
+          php -l admin/order.php
+          php -l tools/tests/shop-item-returns.php
+      - name: Verify per-item returns against disposable MariaDB
+        env:
+          LLAMA_SHOP_RETURN_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_shop_return_test;charset=utf8mb4
+          LLAMA_SHOP_RETURN_TEST_USER: root
+          LLAMA_SHOP_RETURN_TEST_PASSWORD: shop-return-test-only
+        run: php tools/tests/shop-item-returns.php
