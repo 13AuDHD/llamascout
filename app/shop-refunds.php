@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/shop-order-mail.php';
+require_once __DIR__ . '/shop-item-refunds.php';
 
 
 function shop_refund_table_exists(PDO $db): bool
@@ -87,6 +88,10 @@ function shop_reconcile_full_refund_from_stripe(
         throw new InvalidArgumentException(
             'A valid Shop order is required.'
         );
+    }
+
+    if (shop_item_refund_has_active_history($db, $orderId)) {
+        throw new InvalidArgumentException('This order has item refund history. Full-order refund reconciliation is not safe.');
     }
 
     if (!shop_refund_table_exists($db)) {
@@ -450,6 +455,10 @@ function shop_refund_fulfillment_blocker(
         return 'A valid Shop order is required.';
     }
 
+    if (shop_item_refund_has_active_history($db, $orderId)) {
+        return 'This order has item refunds. Refund remaining returned items individually; full-order refund requires manual review.';
+    }
+
     $stmt = $db->prepare(
         'SELECT
             status,
@@ -744,6 +753,10 @@ function shop_refund_apply_order_status(
         return;
     }
 
+    if (shop_item_refund_has_active_history($db, $orderId)) {
+        throw new RuntimeException('Full refund cannot automatically restock an order with active item refund history.');
+    }
+
     $stripeRefundId =
         trim((string) $stripeRefundId);
 
@@ -855,6 +868,16 @@ function shop_refund_apply_order_status(
 
 
 function shop_issue_full_refund(
+    PDO $db,
+    int $orderId,
+    int $actorUserId,
+    string $reason = 'requested_by_customer'
+): array {
+    return shop_item_refund_with_lock($db, $orderId, static fn(): array =>
+        shop_issue_full_refund_locked($db, $orderId, $actorUserId, $reason));
+}
+
+function shop_issue_full_refund_locked(
     PDO $db,
     int $orderId,
     int $actorUserId,

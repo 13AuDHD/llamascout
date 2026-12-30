@@ -1,0 +1,53 @@
+name: Shop Item Refund Integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/shop-item-refunds.yml'
+      - 'tools/tests/shop-item-refunds.php'
+      - 'tools/migrations/20261230_shop_item_refunds.sql'
+      - 'app/shop-item-refunds.php'
+      - 'app/shop-refunds.php'
+      - 'app/shop-return-refunds.php'
+      - 'stripe-webhook-shop.php'
+      - 'admin/item-refund.php'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shop-item-refunds:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: item-refund-test-only
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_shop_item_refund_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PHP MySQL driver if missing
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql
+          fi
+      - name: Verify item refund service using mocked Stripe and disposable MariaDB
+        env:
+          LLAMA_SHOP_ITEM_REFUND_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_shop_item_refund_test;charset=utf8mb4
+          LLAMA_SHOP_ITEM_REFUND_TEST_USER: root
+          LLAMA_SHOP_ITEM_REFUND_TEST_PASSWORD: item-refund-test-only
+        run: |
+          php -l app/shop-item-refunds.php
+          php -l admin/item-refund.php
+          php -l app/shop-refunds.php
+          php -l app/shop-return-refunds.php
+          php -l stripe-webhook-shop.php
+          php tools/tests/shop-item-refunds.php

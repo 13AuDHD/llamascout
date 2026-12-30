@@ -171,10 +171,7 @@ try {
         );
 
     if ($refundEvent) {
-        if (
-            $checkoutType
-            !== 'shop_refund'
-        ) {
+        if (!in_array($checkoutType, ['shop_refund', 'shop_item_refund'], true)) {
             http_response_code(200);
 
             echo 'ignored';
@@ -332,10 +329,17 @@ try {
 
     try {
         if ($refundEvent) {
-            shop_sync_refund_from_stripe(
-                $db,
-                $object
-            );
+            if ($checkoutType === 'shop_item_refund') {
+                $refundId = trim((string) ($object->id ?? ''));
+                if ($refundId === '') {
+                    throw new RuntimeException('Stripe item refund event is missing its refund ID.');
+                }
+                // Re-read the current refund instead of applying an older event state.
+                $freshRefund = llama_stripe_client()->refunds->retrieve($refundId, []);
+                shop_item_refund_sync($db, $freshRefund);
+            } else {
+                shop_sync_refund_from_stripe($db, $object);
+            }
         } elseif (
             in_array(
                 $eventType,
