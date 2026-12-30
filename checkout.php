@@ -246,6 +246,8 @@ require __DIR__ . '/partials/header.php';
             <div id="pod-contact"></div>
             <h3>Delivery address</h3>
             <div id="pod-address"></div>
+            <p id="pod-confirmed-address" hidden></p>
+            <button type="button" id="pod-edit-address" class="shop-primary-button" hidden>Edit delivery address</button>
             <button type="button" id="pod-quote" class="shop-primary-button">Calculate shipping</button>
             <p id="pod-shipping-summary" aria-live="polite"></p>
             <h3>Payment details</h3>
