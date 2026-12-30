@@ -23,6 +23,10 @@ $checkoutError = '';
 $clientSecret = '';
 $publishableKey = '';
 $order = null;
+$needsShipping = shop_checkout_requires_shipping($items);
+if ($needsShipping && empty($_SESSION['shop_pod_quote_csrf'])) {
+    $_SESSION['shop_pod_quote_csrf'] = bin2hex(random_bytes(32));
+}
 
 try {
     shop_checkout_ensure_storage($db);
@@ -52,7 +56,12 @@ try {
                     && (string) ($existingOrder['payment_status'] ?? '') === 'pending'
                     && (string) ($existingOrder['order_status'] ?? '') === 'pending'
                     && strtotime((string) ($existingOrder['checkout_expires_at'] ?? '')) > time()
-                    && shop_checkout_cart_matches_order($items, shop_checkout_order_items($db, $existingOrderId));
+                    && shop_checkout_cart_matches_order($items, shop_checkout_order_items($db, $existingOrderId))
+                    && (!$needsShipping || (
+                        (string)($existingSession->metadata->llama_shipping_quote_required ?? '') === '1'
+                        && shop_pod_shipping_snapshot_matches($items,shop_checkout_order_items($db,$existingOrderId))
+                    ))
+                    && ($needsShipping || (string)($existingSession->metadata->llama_shipping_quote_required ?? '') !== '1');
 
                 $action = $localPaid ? 'confirm' : shop_checkout_existing_session_action($existingSession, $canReuse);
                 if ($action === 'expire') {
@@ -146,6 +155,8 @@ require __DIR__ . '/partials/header.php';
     id="shop-checkout"
     data-stripe-publishable-key="<?= htmlspecialchars($publishableKey, ENT_QUOTES, 'UTF-8') ?>"
     data-checkout-client-secret="<?= htmlspecialchars($clientSecret, ENT_QUOTES, 'UTF-8') ?>"
+    data-pod-shipping="<?= $needsShipping ? '1' : '0' ?>"
+    data-quote-csrf="<?= htmlspecialchars((string)($_SESSION['shop_pod_quote_csrf']??''),ENT_QUOTES,'UTF-8') ?>"
 >
 
 <header class="shop-checkout-heading">
@@ -218,7 +229,7 @@ require __DIR__ . '/partials/header.php';
         </div>
 
         <p class="shop-checkout-summary-note">
-            Shipping details and applicable tax are finalized inside secure checkout.
+            <?= $needsShipping ? 'Shipping is calculated from your items and delivery address before payment.' : 'Applicable tax is finalized inside secure checkout.' ?>
         </p>
 
         <div class="shop-checkout-secure-note">
@@ -233,6 +244,21 @@ require __DIR__ . '/partials/header.php';
             <h2>Secure payment</h2>
         </header>
 
+        <?php if ($needsShipping): ?>
+        <form id="pod-checkout-form" hidden>
+            <h3>Contact details</h3>
+            <div id="pod-contact"></div>
+            <h3>Delivery address</h3>
+            <div id="pod-address"></div>
+            <button type="button" id="pod-quote" class="shop-primary-button">Calculate shipping</button>
+            <p id="pod-shipping-summary" aria-live="polite"></p>
+            <h3>Payment details</h3>
+            <div id="pod-payment"></div>
+            <p id="pod-total" aria-live="polite"></p>
+            <p id="pod-error" class="shop-checkout-error" role="alert" hidden></p>
+            <button type="submit" id="pod-pay" class="shop-primary-button" disabled>Pay</button>
+        </form>
+        <?php endif; ?>
         <div id="stripe-shop-checkout" class="stripe-shop-checkout">
             <div id="shop-checkout-loading" class="shop-checkout-loading">
                 <i class="llama-icon-spin" aria-hidden="true"><?= llama_icon('loader-2') ?></i>
@@ -251,7 +277,7 @@ require __DIR__ . '/partials/header.php';
 </section>
 
 <?php if ($checkoutError === ''): ?>
-<script src="https://js.stripe.com/dahlia/stripe.js"></script>
+<script src="https://js.stripe.com/<?= $needsShipping ? 'endive' : 'dahlia' ?>/stripe.js"></script>
 <script src="/js/shop-checkout.js" defer></script>
 <?php endif; ?>
 

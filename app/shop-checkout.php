@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/shop-cart.php';
 require_once __DIR__ . '/stripe.php';
 require_once __DIR__ . '/shop-checkout-session.php';
+require_once __DIR__ . '/shop-pod-checkout.php';
 
 function shop_checkout_table_exists(PDO $db, string $table): bool
 {
@@ -417,17 +418,21 @@ function shop_checkout_create_stripe_session(PDO $db, array $order, array $items
         if (!$settings['shipping_countries']) {
             throw new RuntimeException('Shop shipping countries are not configured.');
         }
-        if (!$settings['shipping_rate_ids']) {
-            throw new RuntimeException('Shop shipping rates are not configured.');
+        shop_pod_shipping_group($items);
+        foreach (['shipping_quote_data','shipping_quote_zip','shipping_needs_review','shipping_review_reason'] as $column) {
+            if (!shop_checkout_column_exists($db, 'shop_orders', $column)) {
+                throw new RuntimeException('Shop shipping storage is missing: '.$column);
+            }
         }
-
+        // Physical merchandise requires server-owned address and rates. No
+        // placeholder free shipping option can become payable.
+        $sessionData['ui_mode'] = 'elements';
+        $sessionData['permissions'] = ['update_shipping_details'=>'server_only'];
+        $sessionData['metadata']['llama_shipping_quote_required'] = '1';
         $sessionData['shipping_address_collection'] = [
             'allowed_countries' => $settings['shipping_countries'],
         ];
-        $sessionData['shipping_options'] = array_map(
-            static fn(string $rateId): array => ['shipping_rate' => $rateId],
-            $settings['shipping_rate_ids']
-        );
+        $sessionData['phone_number_collection'] = ['enabled'=>true];
     }
 
     if ($account && !empty($account['stripe_customer_id'])) {
@@ -579,6 +584,13 @@ function shop_checkout_commit_paid_session(PDO $db, object $session): void
         $discountTotal = max(0, (int) ($session->total_details->amount_discount ?? 0));
         $shippingTotal = max(0, $amountTotal - $amountSubtotal - $taxTotal + $discountTotal);
 
+        // Shipping tax is accounted for separately. Prefer Stripe's explicit
+        // pre-tax shipping cost for orders using the new quote flow.
+        $quoteRequired = (string)($session->metadata->llama_shipping_quote_required ?? '') === '1';
+        if ($quoteRequired && is_int($session->shipping_cost->amount_subtotal ?? null)) {
+            $shippingTotal = $session->shipping_cost->amount_subtotal;
+        }
+        $shippingProblem = shop_pod_shipping_review_reason($order, $session, $shippingTotal, $shippingDetails);
         $inventoryProblem = null;
 
         if (empty($order['inventory_committed_at'])) {
@@ -795,6 +807,10 @@ function shop_checkout_commit_paid_session(PDO $db, object $session): void
             $orderId,
         ]);
 
+        if ($shippingProblem !== null) {
+            $review = $db->prepare('UPDATE shop_orders SET order_status="problem", shipping_needs_review=1, shipping_review_reason=? WHERE id=?');
+            $review->execute([$shippingProblem,$orderId]);
+        }
         $db->commit();
     } catch (Throwable $exception) {
         if ($db->inTransaction()) {
