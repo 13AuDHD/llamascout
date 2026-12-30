@@ -631,9 +631,8 @@ $itemReturn =
         <?= (int) $totalOrderedQuantity ?>
         ordered items have been physically received.
 
-        The current refund system supports full-order refunds,
-        so the remaining merchandise must be received before
-        the full refund can proceed.
+        Refund received merchandise individually, or receive all eligible
+        items before considering a full-order refund.
     </p>
 
     <?php if (
@@ -1345,6 +1344,23 @@ $shippingLabel = admin_fulfillment_label($db, (int) $fulfillment['id']);
 <div class="admin-user-action-box">
 
     <strong>Customer payment</strong>
+
+    <?php if ($hasReturns && shop_item_refund_table_exists($db) && function_exists('shop_return_shipped_quantities')): ?>
+        <div class="admin-user-form-actions">
+            <a class="admin-button" href="/item-refund.php?id=<?= (int) $orderId ?>">Refund returned items</a>
+        </div>
+        <?php
+        $itemRefundCents = 0;
+        foreach (shop_item_refund_rows($db, $orderId) as $itemRefund) {
+            if ($itemRefund['status'] === 'succeeded') {
+                $itemRefundCents += (int) $itemRefund['amount_cents'];
+            }
+        }
+        ?>
+        <?php if ($itemRefundCents > 0): ?>
+            <p>Item refunds completed: <strong><?= moderation_e(admin_shop_money($itemRefundCents, (string) $order['currency'])) ?></strong></p>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <?php if ($refundBlocker === null): ?>
 

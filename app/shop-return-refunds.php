@@ -80,6 +80,10 @@ function shop_return_aware_refund_blocker(
         return 'A valid Shop order is required.';
     }
 
+    if (shop_item_refund_has_active_history($db, $orderId)) {
+        return 'This order has item refunds. Refund remaining returned items individually; full-order refund requires manual review.';
+    }
+
     $fullReturnReceived =
         shop_return_full_order_received(
             $db,
