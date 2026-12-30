@@ -10,11 +10,40 @@
     const showError=()=>{if(loading)loading.hidden=true;if(errorBox)errorBox.hidden=false;};
     if(!key||!secret||typeof Stripe!=='function'){showError();return;}
 
+    const themeQuery=window.matchMedia('(prefers-color-scheme: dark)');
+    const checkoutAppearance=()=>{
+        const rootElement=document.documentElement;
+        const setting=rootElement.dataset.theme;
+        const dark=setting==='dark'||(setting!=='light'&&themeQuery.matches);
+        const css=window.getComputedStyle(rootElement);
+        const color=(name,fallback)=> {
+            const value=css.getPropertyValue(name).trim();
+            return /^#[0-9a-f]{3,8}$/i.test(value)?value:fallback;
+        };
+        return {
+            theme:dark?'night':'stripe',
+            variables:{
+                colorBackground:color('--surface',dark?'#222222':'#ffffff'),
+                colorText:color('--text',dark?'#f4f4f4':'#1f1f1f'),
+                colorTextSecondary:color('--text-muted',dark?'#bbbbbb':'#666666'),
+                colorTextPlaceholder:dark?'#c2c2c2':'#6a6a6a',
+                colorPrimary:dark?'#a1d6ab':'#28643c',
+                colorDanger:dark?'#ff9b9b':'#b42318',
+                borderRadius:'8px'
+            }
+        };
+    };
+
     const mountPod=async(stripe)=>{
-        const checkout=stripe.initCheckoutElementsSdk({clientSecret:Promise.resolve(secret)});
+        const checkout=stripe.initCheckoutElementsSdk({clientSecret:Promise.resolve(secret),elementsOptions:{appearance:checkoutAppearance()}});
         const loaded=await checkout.loadActions();
         if(loaded.type!=='success') throw new Error('Secure checkout unavailable.');
         const actions=loaded.actions;
+        const updateAppearance=()=>{try{Promise.resolve(checkout.changeAppearance(checkoutAppearance())).catch(()=>{});}catch{}};
+        if(typeof checkout.changeAppearance==='function'){
+            new MutationObserver(updateAppearance).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+            themeQuery.addEventListener('change',updateAppearance);
+        }
         const form=document.getElementById('pod-checkout-form');
         const quoteButton=document.getElementById('pod-quote');
         const payButton=document.getElementById('pod-pay');

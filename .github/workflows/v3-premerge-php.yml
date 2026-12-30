@@ -64,6 +64,7 @@ jobs:
         run: |
           php tools/tests/shop-pod-checkout.php
           node --check js/shop-checkout.js
+          node tools/tests/shop-checkout-appearance.cjs
       - name: Verify Shop checkout session integrity
         run: php tools/tests/shop-checkout-session.php
       - name: Verify RIDB location autofill

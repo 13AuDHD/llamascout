@@ -278,7 +278,7 @@ require __DIR__ . '/partials/header.php';
 
 <?php if ($checkoutError === ''): ?>
 <script src="https://js.stripe.com/<?= $needsShipping ? 'endive' : 'dahlia' ?>/stripe.js"></script>
-<script src="/js/shop-checkout.js" defer></script>
+<script src="/js/shop-checkout.js?v=<?= (int) filemtime(__DIR__ . '/js/shop-checkout.js') ?>" defer></script>
 <?php endif; ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>
