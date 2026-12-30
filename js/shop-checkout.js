@@ -47,6 +47,9 @@
         const form=document.getElementById('pod-checkout-form');
         const quoteButton=document.getElementById('pod-quote');
         const payButton=document.getElementById('pod-pay');
+        const editButton=document.getElementById('pod-edit-address');
+        const addressDisplay=document.getElementById('pod-confirmed-address');
+        const addressContainer=document.getElementById('pod-address');
         const summary=document.getElementById('pod-shipping-summary');
         const total=document.getElementById('pod-total');
         const problem=document.getElementById('pod-error');
@@ -54,7 +57,7 @@
         checkout.createContactDetailsElement().mount('#pod-contact');
         address.mount('#pod-address');
         checkout.createPaymentElement().mount('#pod-payment');
-        let quoted=false, busy=false, confirmedAddress=null;
+        let quoted=false, busy=false, confirmedAddress=null, addressMounted=true, confirmedPhone='';
         const error=(message)=>{problem.textContent=message;problem.hidden=!message;};
         const refreshTotal=()=>{
             const amount=actions.getSession().total.total.amount;
@@ -66,10 +69,10 @@
         // Every change invalidates the displayed quote. Payment always needs
         // the latest completed address to match the server-accepted address.
         address.on('change',event=>{
-            if(!event.complete || fingerprint(event.value)!==confirmedAddress) invalidate();
+            if(addressMounted && (!event.complete || fingerprint(event.value)!==confirmedAddress)) invalidate();
         });
         quoteButton.addEventListener('click',async()=>{
-            if(busy)return;
+            if(busy||!addressMounted)return;
             invalidate();error('');
             const result=await address.getValue();
             if(!result.complete){error('Complete your delivery address first.');return;}
@@ -89,24 +92,43 @@
                     throw new Error(responseData?.message||'Shipping could not be calculated.');
                 const latest=await address.getValue();
                 if(!latest.complete||fingerprint(latest.value)!==requested) throw new Error('Your address changed. Calculate shipping again.');
-                confirmedAddress=requested;quoted=true;
+                // Stripe server_only requires the shipping address Element
+                // to be detached before confirm(). Keep the accepted address
+                // visible, while editing always requires a new quote.
+                confirmedAddress=requested;
+                confirmedPhone=typeof latest.value.phone==='string'?latest.value.phone:'';
+                addressMounted=false;
+                try { address.unmount(); } catch(e) { addressMounted=true; throw e; }
+                addressContainer.hidden=true;
+                quoteButton.hidden=true;
+                const a=latest.value.address;
+                addressDisplay.textContent=[latest.value.name,a.line1,a.line2,[a.city,a.state,a.postal_code].filter(Boolean).join(' '),a.country].filter(Boolean).join(', ');
+                addressDisplay.hidden=false;
+                editButton.hidden=false;
+                quoted=true;
                 const price=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(responseData.value.amount_cents/100);
                 summary.textContent='Standard shipping: '+price+(responseData.value.provider_count>1?' (multiple packages)':'');
                 refreshTotal();payButton.disabled=false;
             }catch(e){invalidate();error(e?.message||'Could not calculate shipping.');}
             finally{busy=false;quoteButton.disabled=false;}
         });
+        editButton.addEventListener('click',()=>{
+            if(busy||addressMounted)return;
+            invalidate();confirmedPhone='';error('');
+            addressDisplay.hidden=true;editButton.hidden=true;
+            quoteButton.hidden=false;addressContainer.hidden=false;
+            addressMounted=true;
+            address.mount('#pod-address');
+        });
         form.addEventListener('submit',async(event)=>{
             event.preventDefault();
-            if(!quoted||busy)return;
-            const latest=await address.getValue();
-            if(!latest.complete||fingerprint(latest.value)!==confirmedAddress){invalidate();error('Calculate shipping for the current delivery address.');return;}
-            busy=true;payButton.disabled=true;quoteButton.disabled=true;error('');
+            if(!quoted||busy||addressMounted||!confirmedAddress)return;
+            busy=true;payButton.disabled=true;quoteButton.disabled=true;editButton.disabled=true;error('');
             try{
                 refreshTotal();
-                const result=await actions.confirm();
+                const result=await actions.confirm(confirmedPhone?{phoneNumber:confirmedPhone}:{});
                 if(result?.type==='error') throw new Error(result.error?.message||'Payment could not be confirmed.');
-            }catch(e){error(e?.message||'Payment could not be confirmed.');busy=false;payButton.disabled=!quoted;quoteButton.disabled=false;}
+            }catch(e){error(e?.message||'Payment could not be confirmed.');busy=false;payButton.disabled=!quoted;quoteButton.disabled=false;editButton.disabled=false;}
         });
         loading?.remove();form.hidden=false;mount.hidden=true;
     };

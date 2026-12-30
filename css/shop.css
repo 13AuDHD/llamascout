@@ -1501,3 +1501,7 @@
         width: 100%;
     }
 }
+
+#pod-quote[hidden], #pod-edit-address[hidden], #pod-address[hidden], #pod-confirmed-address[hidden] { display: none; }
+#pod-confirmed-address { margin: 0; overflow-wrap: anywhere; }
+#pod-edit-address { justify-self: start; }
