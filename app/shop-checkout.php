@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/shop-cart.php';
 require_once __DIR__ . '/stripe.php';
+require_once __DIR__ . '/shop-checkout-session.php';
 
 function shop_checkout_table_exists(PDO $db, string $table): bool
 {
@@ -453,7 +454,7 @@ function shop_checkout_cancel_pending_order(PDO $db, int $orderId): void
     try {
         $stmt = $db->prepare('UPDATE shop_orders SET order_status = "cancelled", payment_status = CASE WHEN payment_status = "paid" THEN payment_status ELSE "cancelled" END, canceled_at = COALESCE(canceled_at, UTC_TIMESTAMP()) WHERE id = ? AND payment_status <> "paid"');
         $stmt->execute([$orderId]);
-        $stmt = $db->prepare('UPDATE shop_inventory_reservations SET status = "released", released_at = COALESCE(released_at, UTC_TIMESTAMP()) WHERE order_id = ? AND status = "active"');
+        $stmt = $db->prepare('UPDATE shop_inventory_reservations r INNER JOIN shop_orders o ON o.id = r.order_id SET r.status = "released", r.released_at = COALESCE(r.released_at, UTC_TIMESTAMP()) WHERE r.order_id = ? AND r.status = "active" AND o.payment_status <> "paid" AND o.inventory_committed_at IS NULL');
         $stmt->execute([$orderId]);
         $db->commit();
     } catch (Throwable $exception) {

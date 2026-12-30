@@ -28,9 +28,12 @@ try {
 
     $items = shop_checkout_order_items($db, (int) $order['id']);
 
-    if ((string) ($order['payment_status'] ?? '') === 'paid') {
-        shop_cart_clear();
-        shop_cart_clear_undo();
+    if ((string) ($order['payment_status'] ?? '') === 'paid'
+        && (int) ($_SESSION['shop_checkout_order_id'] ?? 0) === (int) $order['id']) {
+        if (shop_checkout_confirmation_matches_cart(shop_cart_items(), $items)) {
+            shop_cart_clear();
+            shop_cart_clear_undo();
+        }
         unset($_SESSION['shop_checkout_order_id']);
     }
 } catch (Throwable $exception) {
