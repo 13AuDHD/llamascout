@@ -31,39 +31,69 @@ try {
     $existingOrderId = (int) ($_SESSION['shop_checkout_order_id'] ?? 0);
     if ($existingOrderId > 0) {
         $existingOrder = shop_checkout_order($db, $existingOrderId);
-        if (
-            $existingOrder
-            && (string) ($existingOrder['payment_status'] ?? '') === 'pending'
-            && (string) ($existingOrder['order_status'] ?? '') === 'pending'
-            && !empty($existingOrder['stripe_checkout_session_id'])
-            && strtotime((string) ($existingOrder['checkout_expires_at'] ?? '')) > time()
-        ) {
-            try {
-                $existingSession = llama_stripe_client()->checkout->sessions->retrieve(
-                    (string) $existingOrder['stripe_checkout_session_id'],
-                    []
-                );
-                if (
-                    strtolower((string) ($existingSession->status ?? '')) === 'open'
-                    && !empty($existingSession->client_secret)
-                ) {
+        if (!$existingOrder) {
+            unset($_SESSION['shop_checkout_order_id']);
+        } else {
+            $sameAccount = (int) ($existingOrder['user_id'] ?? 0) === (int) ($account['id'] ?? 0);
+            $sessionId = trim((string) ($existingOrder['stripe_checkout_session_id'] ?? ''));
+            $localPaid = (string) ($existingOrder['payment_status'] ?? '') === 'paid';
+
+            if ($sessionId !== '') {
+                // Retrieval failures must fail closed, not create a second payable session.
+                $sessions = llama_stripe_client()->checkout->sessions;
+                $existingSession = $sessions->retrieve($sessionId, []);
+                if ((string) ($existingSession->id ?? '') !== $sessionId
+                    || (int) ($existingSession->metadata->llama_order_id ?? 0) !== $existingOrderId
+                    || (string) ($existingSession->metadata->llama_checkout_type ?? '') !== 'shop') {
+                    throw new RuntimeException('The previous checkout could not be verified.');
+                }
+
+                $canReuse = $sameAccount
+                    && (string) ($existingOrder['payment_status'] ?? '') === 'pending'
+                    && (string) ($existingOrder['order_status'] ?? '') === 'pending'
+                    && strtotime((string) ($existingOrder['checkout_expires_at'] ?? '')) > time()
+                    && shop_checkout_cart_matches_order($items, shop_checkout_order_items($db, $existingOrderId));
+
+                $action = $localPaid ? 'confirm' : shop_checkout_existing_session_action($existingSession, $canReuse);
+                if ($action === 'expire') {
+                    // Stripe may reject expiration if a payment completed concurrently.
+                    // On any uncertainty, leave the order/reservations alone and let the next request recheck.
+                    $existingSession = $sessions->expire($sessionId, []);
+                    $action = shop_checkout_existing_session_action($existingSession, false);
+                }
+
+                if ($action === 'confirm'
+                    && (string) ($existingOrder['payment_status'] ?? '') === 'failed'
+                    && (string) ($existingSession->status ?? '') === 'complete'
+                    && (string) ($existingSession->payment_status ?? '') === 'unpaid') {
+                    // A terminal async-payment-failed webhook permits another attempt.
+                    unset($_SESSION['shop_checkout_order_id']);
+                } elseif ($action === 'reuse') {
                     $order = $existingOrder;
                     $clientSecret = (string) $existingSession->client_secret;
+                } elseif ($action === 'confirm') {
+                    if (!$sameAccount) {
+                        throw new RuntimeException('The previous checkout belongs to a different account.');
+                    }
+                    // Let the confirmation/webhook flow settle the previous payment.
+                    header('Location: /checkout-complete.php?session_id=' . rawurlencode($sessionId), true, 303);
+                    exit;
+                } elseif ($action === 'cancel') {
+                    shop_checkout_cancel_pending_order($db, $existingOrderId);
+                    unset($_SESSION['shop_checkout_order_id']);
+                } else {
+                    throw new RuntimeException('The previous checkout is still being verified. Please retry shortly.');
                 }
-            } catch (Throwable) {
-                // A stale Stripe session is replaced below.
+            } elseif ($localPaid) {
+                throw new RuntimeException('The previous paid checkout could not be verified.');
+            } else {
+                shop_checkout_cancel_pending_order($db, $existingOrderId);
+                unset($_SESSION['shop_checkout_order_id']);
             }
         }
     }
 
     if (!$order || $clientSecret === '') {
-        if ($existingOrderId > 0) {
-            $stale = shop_checkout_order($db, $existingOrderId);
-            if ($stale && (string) ($stale['payment_status'] ?? '') !== 'paid') {
-                shop_checkout_cancel_pending_order($db, $existingOrderId);
-            }
-        }
-
         $expiresAt = time() + 1800;
         $order = shop_checkout_create_pending_order($db, $items, $account, $expiresAt);
 
