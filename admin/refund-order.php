@@ -392,11 +392,11 @@ $canAttemptReconciliation =
 
 <?php if ($canAttemptReconciliation): ?>
 
-<div class="admin-user-action-box">
+<details class="admin-user-action-box"<?= ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['refund_action'] ?? '') === 'reconcile') ? ' open' : '' ?>>
 
-    <strong>
-        Already refunded directly in Stripe?
-    </strong>
+    <summary>
+        <strong>Already refunded directly in Stripe?</strong>
+    </summary>
 
     <p>
         Use this only when the refund was performed from the
@@ -447,7 +447,7 @@ $canAttemptReconciliation =
 
     </form>
 
-</div>
+</details>
 
 <?php endif; ?>
 
