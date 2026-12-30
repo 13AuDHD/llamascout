@@ -67,7 +67,9 @@ jobs:
           node tools/tests/shop-checkout-appearance.cjs
           node tools/tests/shop-checkout-address-lock.cjs
       - name: Verify Shop checkout session integrity
-        run: php tools/tests/shop-checkout-session.php
+        run: |
+          php tools/tests/shop-checkout-session.php
+          node --check js/shop-confirmation-refresh.js
       - name: Verify RIDB location autofill
         run: php tools/tests/ridb-location-autofill.php
       - name: Verify RIDB Site collision review
