@@ -143,7 +143,8 @@ function llama_printify_fulfillment_context(
             o.shipping_name,
             o.shipping_phone,
             o.customer_email,
-            o.shipping_address_json
+            o.shipping_address_json,
+            o.shipping_quote_data
          FROM shop_order_fulfillments f
          INNER JOIN shop_orders o
             ON o.id = f.order_id
@@ -306,7 +307,8 @@ function llama_printify_order_payload(
             (string) $fulfillment['order_number'],
         'line_items' => $lineItems,
         'shipping_method' =>
-            llama_printify_shipping_method(),
+            !empty(json_decode((string)($fulfillment['shipping_quote_data']??''),true)['quotes'])
+                ? 1 : llama_printify_shipping_method(),
         'send_shipping_notification' => false,
         'address_to' =>
             llama_printify_recipient_from_order(

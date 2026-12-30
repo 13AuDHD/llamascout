@@ -1,0 +1,31 @@
+<?php
+declare(strict_types=1);
+require_once dirname(__DIR__,2).'/app/shop-pod-checkout.php';
+function pod_assert(bool $x,string $message):void{if(!$x)throw new RuntimeException($message);}
+$quote=['currency'=>'usd','amount_cents'=>1044,'providers'=>['printful'=>['amount_cents'=>509,'method'=>'STANDARD'],'printify'=>['amount_cents'=>535,'method'=>1]]];
+$details=['name'=>'Sample Recipient','address'=>['line1'=>'19749 Dearborn St','line2'=>'','city'=>'Chatsworth','state'=>'CA','postal_code'=>'91311','country'=>'US']];
+$key='12345678901234567890123456789012';
+$record=shop_pod_shipping_quote_record($quote,$details,'cs_test_1',$key);
+$order=['stripe_checkout_session_id'=>'cs_test_1','shipping_quote_data'=>json_encode(shop_pod_shipping_quote_history([],$record))];
+$s=(object)['id'=>'cs_test_1','currency'=>'usd','metadata'=>(object)['llama_shipping_quote_required'=>'1','llama_shipping_quote_key'=>$key]];
+$d=(object)['name'=>$details['name'],'address'=>(object)$details['address']];
+pod_assert(shop_pod_shipping_review_reason($order,$s,1044,$d)===null,'Verified shipping quote accepted');
+pod_assert(shop_pod_shipping_review_reason($order,$s,0,$d)!==null,'Zero shipping mismatch must be reviewed');
+pod_assert(shop_pod_shipping_review_reason($order,$s,1044,null)!==null,'Missing address must be reviewed');
+$other=clone $d;$other->address=clone $d->address;$other->address->postal_code='81301';
+pod_assert(shop_pod_shipping_review_reason($order,$s,1044,$other)!==null,'Changed destination must be reviewed');
+$next=shop_pod_shipping_quote_record($quote,['address'=>(array)$other->address],'cs_test_1','another-key');
+$order['shipping_quote_data']=json_encode(shop_pod_shipping_quote_history($order,$next));
+pod_assert(shop_pod_shipping_review_reason($order,$s,1044,$d)===null,'Earlier in-flight paid quote preserved');
+$s->metadata->llama_shipping_quote_key='unknown';
+pod_assert(shop_pod_shipping_review_reason($order,$s,1044,$d)!==null,'Unknown quote blocked');
+$s->metadata=(object)[];
+pod_assert(shop_pod_shipping_review_reason($order,$s,1044,$d)===null,'Legacy payment not retroactively rejected');
+$options=shop_pod_shipping_options($quote);
+pod_assert(count($options)===1&&$options[0]['shipping_rate_data']['fixed_amount']['amount']===1044,'Stripe receives exact combined price');
+$cart=[['id'=>5,'requires_shipping'=>1,'fulfillment_provider'=>'printify','fulfillment_product_id'=>'p','fulfillment_variant_id'=>'v']];
+$items=[['variant_id'=>5,'requires_shipping'=>1,'fulfillment_provider'=>'printify','fulfillment_product_id'=>'p','fulfillment_variant_id'=>'v']];
+pod_assert(shop_pod_shipping_snapshot_matches($cart,$items),'Mapped item matches');
+$items[0]['fulfillment_variant_id']='other';
+pod_assert(!shop_pod_shipping_snapshot_matches($cart,$items),'Changed fulfillment mapping mismatches');
+echo "Checkout shipping verification tests passed.\n";
