@@ -244,6 +244,8 @@ require __DIR__ . '/partials/header.php';
         <form id="pod-checkout-form" hidden>
             <h3>Contact details</h3>
             <div id="pod-contact"></div>
+            <label for="pod-phone">Delivery phone number</label>
+            <input id="pod-phone" type="tel" autocomplete="tel" maxlength="35" required placeholder="+1 555 555 5555">
             <h3>Delivery address</h3>
             <div id="pod-address"></div>
             <p id="pod-confirmed-address" hidden></p>
