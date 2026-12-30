@@ -58,6 +58,8 @@ jobs:
           for file in "${files[@]}"; do
             php -l "$file"
           done
+      - name: Verify print-on-demand shipping quote calculations
+        run: php tools/tests/shop-pod-shipping.php
       - name: Verify Shop checkout session integrity
         run: php tools/tests/shop-checkout-session.php
       - name: Verify RIDB location autofill
