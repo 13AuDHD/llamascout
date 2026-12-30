@@ -1505,3 +1505,16 @@
 #pod-quote[hidden], #pod-edit-address[hidden], #pod-address[hidden], #pod-confirmed-address[hidden] { display: none; }
 #pod-confirmed-address { margin: 0; overflow-wrap: anywhere; }
 #pod-edit-address { justify-self: start; }
+
+#pod-phone {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--border, #888);
+    border-radius: 8px;
+    background: var(--surface, #222);
+    color: var(--text, #f4f4f4);
+    font: inherit;
+}
+#pod-phone::placeholder { color: var(--text-muted, #aaa); }
+#pod-checkout-form label[for="pod-phone"] { margin-bottom: -8px; }

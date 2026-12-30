@@ -50,6 +50,7 @@
         const editButton=document.getElementById('pod-edit-address');
         const addressDisplay=document.getElementById('pod-confirmed-address');
         const addressContainer=document.getElementById('pod-address');
+        const phoneInput=document.getElementById('pod-phone');
         const summary=document.getElementById('pod-shipping-summary');
         const total=document.getElementById('pod-total');
         const problem=document.getElementById('pod-error');
@@ -57,7 +58,7 @@
         checkout.createContactDetailsElement().mount('#pod-contact');
         address.mount('#pod-address');
         checkout.createPaymentElement().mount('#pod-payment');
-        let quoted=false, busy=false, confirmedAddress=null, addressMounted=true, confirmedPhone='';
+        let quoted=false, busy=false, confirmedAddress=null, addressMounted=true;
         const error=(message)=>{problem.textContent=message;problem.hidden=!message;};
         const refreshTotal=()=>{
             const amount=actions.getSession().total.total.amount;
@@ -96,7 +97,6 @@
                 // to be detached before confirm(). Keep the accepted address
                 // visible, while editing always requires a new quote.
                 confirmedAddress=requested;
-                confirmedPhone=typeof latest.value.phone==='string'?latest.value.phone:'';
                 addressMounted=false;
                 try { address.unmount(); } catch(e) { addressMounted=true; throw e; }
                 addressContainer.hidden=true;
@@ -114,7 +114,7 @@
         });
         editButton.addEventListener('click',()=>{
             if(busy||addressMounted)return;
-            invalidate();confirmedPhone='';error('');
+            invalidate();error('');
             addressDisplay.hidden=true;editButton.hidden=true;
             quoteButton.hidden=false;addressContainer.hidden=false;
             addressMounted=true;
@@ -123,10 +123,12 @@
         form.addEventListener('submit',async(event)=>{
             event.preventDefault();
             if(!quoted||busy||addressMounted||!confirmedAddress)return;
+            const phoneNumber=phoneInput.value.trim();
+            if(!phoneNumber){error('Enter a delivery phone number.');phoneInput.focus();return;}
             busy=true;payButton.disabled=true;quoteButton.disabled=true;editButton.disabled=true;error('');
             try{
                 refreshTotal();
-                const result=await actions.confirm(confirmedPhone?{phoneNumber:confirmedPhone}:{});
+                const result=await actions.confirm({phoneNumber});
                 if(result?.type==='error') throw new Error(result.error?.message||'Payment could not be confirmed.');
             }catch(e){error(e?.message||'Payment could not be confirmed.');busy=false;payButton.disabled=!quoted;quoteButton.disabled=false;editButton.disabled=false;}
         });
