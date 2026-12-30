@@ -1459,3 +1459,45 @@
         animation: none;
     }
 }
+
+/* Stripe Elements live inside their own frame; keep their containers and
+   headings comfortably inset from the checkout card at every viewport. */
+#pod-checkout-form:not([hidden]) {
+    display: grid;
+    gap: 14px;
+    padding: 24px;
+    min-width: 0;
+}
+#pod-checkout-form[hidden],
+#pod-error[hidden] {
+    display: none;
+}
+#pod-checkout-form h3 {
+    margin: 14px 0 0;
+    font-size: 1.05rem;
+    line-height: 1.4;
+}
+#pod-checkout-form h3:first-child {
+    margin-top: 0;
+}
+#pod-contact, #pod-address, #pod-payment {
+    min-width: 0;
+    width: 100%;
+}
+#pod-shipping-summary, #pod-total {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#pod-quote, #pod-pay {
+    justify-self: start;
+    max-width: 100%;
+}
+@media (max-width: 560px) {
+    #pod-checkout-form:not([hidden]) {
+        padding: 16px;
+    }
+    #pod-quote, #pod-pay {
+        width: 100%;
+    }
+}

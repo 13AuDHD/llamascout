@@ -167,10 +167,6 @@ require __DIR__ . '/partials/header.php';
 
     <p class="eyebrow">Secure checkout</p>
     <h1>Complete your order.</h1>
-    <p>
-        You stay on Llama Scout while Stripe securely handles payment details.
-        Llama Scout never receives or stores your full card number.
-    </p>
 </header>
 
 <?php if ($checkoutError !== ''): ?>
