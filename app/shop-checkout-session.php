@@ -81,3 +81,9 @@ function shop_checkout_existing_session_action(object $session, bool $canReuse):
     }
     return 'block';
 }
+
+/** Bound check-only navigation to 10 attempts, never poll paid or terminal failed orders. */
+function shop_checkout_confirmation_should_refresh(string $paymentStatus, int $attempt): bool
+{
+    return $attempt>=0 && $attempt<10 && !in_array(strtolower(trim($paymentStatus)),['paid','failed','canceled','cancelled','refunded','partially_refunded'],true);
+}

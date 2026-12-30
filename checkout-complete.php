@@ -61,20 +61,29 @@ require __DIR__ . '/partials/header.php';
     <?php
     $paid = (string) ($order['payment_status'] ?? '') === 'paid';
     $failed = in_array((string) ($order['payment_status'] ?? ''), ['failed','canceled','cancelled'], true);
+    $review = $paid && (string)($order['order_status'] ?? '') === 'problem';
+    $pending = !$paid && !$failed;
+    $poll = max(0,min(10,(int)($_GET['status_check'] ?? 0)));
+    $autoRefresh = shop_checkout_confirmation_should_refresh((string)($order['payment_status']??''),$poll);
+    $statusUrl = '/checkout-complete.php?session_id=' . rawurlencode($sessionId);
+    $nextStatusUrl = $statusUrl . '&status_check=' . ($poll+1);
     ?>
-    <header class="shop-order-confirmation-heading">
-        <div class="shop-order-confirmation-icon<?= $paid ? ' is-paid' : ($failed ? ' is-failed' : ' is-pending') ?>">
-            <i aria-hidden="true"><?= llama_icon($paid ? 'check' : ($failed ? 'x' : 'clock')) ?></i>
+    <header class="shop-order-confirmation-heading"<?= $autoRefresh ? ' data-order-status-refresh="'.htmlspecialchars($nextStatusUrl,ENT_QUOTES,'UTF-8').'"' : '' ?>>
+        <div class="shop-order-confirmation-icon<?= $paid && !$review ? ' is-paid' : ($failed ? ' is-failed' : ' is-pending') ?>">
+            <i aria-hidden="true"><?= llama_icon($paid && !$review ? 'check' : ($failed ? 'x' : 'clock')) ?></i>
         </div>
         <p class="eyebrow">Order <?= htmlspecialchars((string) $order['order_number'], ENT_QUOTES, 'UTF-8') ?></p>
-        <h1><?= $paid ? 'Your order is confirmed.' : ($failed ? 'Payment was not completed.' : 'We are confirming your payment.') ?></h1>
+        <h1><?= $review ? 'Payment received. Order under review.' : ($paid ? 'Your order is confirmed.' : ($failed ? 'Payment was not completed.' : 'We are confirming your payment.')) ?></h1>
         <p>
-            <?php if ($paid): ?>
+            <?php if ($review): ?>
+                Stripe received your payment. We need to review the order before fulfillment. Please don't place another order.
+            <?php elseif ($paid): ?>
                 Stripe confirmed your payment. The Llama thanks you for your order.
             <?php elseif ($failed): ?>
                 No paid order was created. You can return to your cart and try checkout again.
             <?php else: ?>
-                Stripe has returned you to Llama Scout, but the payment webhook has not finished confirming the order yet. Refresh this page in a moment.
+                We are waiting for payment confirmation. Please don't submit another payment.
+                <?= $autoRefresh ? ' This page will check automatically.' : ' You can check the status again below.' ?>
             <?php endif; ?>
         </p>
     </header>
@@ -90,12 +99,14 @@ require __DIR__ . '/partials/header.php';
         </div>
         <div class="shop-order-confirmation-row">
             <span>Total</span>
-            <strong><?= htmlspecialchars(public_shop_money((int) ($order['total_cents'] ?? $order['subtotal_cents'] ?? 0), (string) ($order['currency'] ?? 'usd')), ENT_QUOTES, 'UTF-8') ?></strong>
+            <strong><?= $pending ? 'Confirming…' : htmlspecialchars(public_shop_money((int) ($order['total_cents'] ?? $order['subtotal_cents'] ?? 0), (string) ($order['currency'] ?? 'usd')), ENT_QUOTES, 'UTF-8') ?></strong>
         </div>
     </section>
 
     <div class="shop-order-confirmation-actions">
-        <?php if (!$paid): ?>
+        <?php if ($pending): ?>
+        <a class="shop-primary-button" href="<?= htmlspecialchars($statusUrl,ENT_QUOTES,'UTF-8') ?>">Check payment status</a>
+        <?php elseif (!$paid): ?>
         <a class="shop-primary-button" href="/cart.php">Return to cart</a>
         <?php else: ?>
         <a class="shop-primary-button" href="/shop.php">Continue shopping</a>
@@ -104,4 +115,7 @@ require __DIR__ . '/partials/header.php';
 <?php endif; ?>
 </section>
 
+<?php if (!empty($autoRefresh)): ?>
+<script src="/js/shop-confirmation-refresh.js?v=<?= (int) filemtime(__DIR__ . '/js/shop-confirmation-refresh.js') ?>" defer></script>
+<?php endif; ?>
 <?php require __DIR__ . '/partials/footer.php'; ?>

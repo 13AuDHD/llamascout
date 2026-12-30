@@ -43,4 +43,10 @@ check_checkout(shop_checkout_existing_session_action((object) ['status' => 'comp
 check_checkout(shop_checkout_existing_session_action((object) ['status' => 'complete', 'payment_status' => 'paid'], false) === 'confirm', 'Paid session must not be cancelled.');
 check_checkout(shop_checkout_existing_session_action((object) ['status' => 'unknown', 'payment_status' => 'unpaid'], false) === 'block', 'Unknown Stripe state must block replacement.');
 check_checkout(shop_checkout_existing_session_action((object) ['status' => 'expired'], false) === 'block', 'Missing payment status must block replacement.');
+check_checkout(shop_checkout_confirmation_should_refresh('pending', 0), 'Pending order should auto refresh.');
+check_checkout(shop_checkout_confirmation_should_refresh('unpaid', 9), 'Unpaid order can check one last time.');
+check_checkout(!shop_checkout_confirmation_should_refresh('pending', 10), 'Polling stops after ten checks.');
+foreach (['paid','failed','cancelled','refunded','partially_refunded'] as $terminal) {
+    check_checkout(!shop_checkout_confirmation_should_refresh($terminal, 0), 'Terminal order must not auto refresh.');
+}
 echo "Checkout session tests passed.\n";
