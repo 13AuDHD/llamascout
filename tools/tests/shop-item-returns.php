@@ -209,3 +209,17 @@ expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE status='active'
 $db->exec('UPDATE users SET is_test_account=0 WHERE id=2');
 expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE " . llama_reporting_user_condition($db))->fetchColumn()===4,'Test tagging must be reversible.');
 echo "Test account reporting flags integration passed.\n";
+
+$db->exec('ALTER TABLE users ADD membership_ends_at DATETIME NULL');
+$db->exec("CREATE TABLE membership_grants (id INT AUTO_INCREMENT PRIMARY KEY,user_id INT,grant_type VARCHAR(32),starts_at DATETIME,ends_at DATETIME,revoked_at DATETIME NULL)");
+$db->exec("INSERT INTO membership_grants (user_id,grant_type,starts_at,ends_at,revoked_at) VALUES
+ (1,'complimentary',UTC_TIMESTAMP()-INTERVAL 1 DAY,UTC_TIMESTAMP()+INTERVAL 365 DAY,NULL),
+ (3,'complimentary',UTC_TIMESTAMP()-INTERVAL 1 DAY,UTC_TIMESTAMP()+INTERVAL 365 DAY,NULL),
+ (3,'complimentary',UTC_TIMESTAMP()-INTERVAL 2 DAY,UTC_TIMESTAMP()+INTERVAL 30 DAY,NULL),
+ (2,'complimentary',UTC_TIMESTAMP()-INTERVAL 3 DAY,UTC_TIMESTAMP()-INTERVAL 1 DAY,NULL),
+ (2,'complimentary',UTC_TIMESTAMP()-INTERVAL 1 DAY,UTC_TIMESTAMP()+INTERVAL 7 DAY,UTC_TIMESTAMP()),
+ (4,'complimentary',UTC_TIMESTAMP()-INTERVAL 1 DAY,UTC_TIMESTAMP()+INTERVAL 365 DAY,NULL)");
+$db->exec("UPDATE users SET is_test_account=1 WHERE id=4");
+$db->exec("INSERT INTO users (id,status,membership_status,is_test_account,stripe_subscription_livemode,membership_ends_at) VALUES (5,'active','complimentary',0,NULL,UTC_TIMESTAMP()+INTERVAL 1 DAY)");
+expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE " . llama_reporting_user_condition($db) . " AND " . llama_reporting_complimentary_condition($db))->fetchColumn()===2,'Count active complimentary grants once, exclude test users, expired/revoked grants and already live paid members.');
+echo "Complimentary membership reporting integration passed.\n";
