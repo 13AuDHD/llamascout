@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/printify.php';
+require_once __DIR__ . '/shop-order-requests.php';
 
 /*
  * Printify order fulfillment bridge.
@@ -454,6 +455,8 @@ function llama_printify_create_fulfillment_order(
                 $fulfillmentId
             );
 
+        shop_order_request_assert_no_cancel_hold($db, (int) $fulfillment['order_id']);
+
         $existingId = trim(
             (string) (
                 $fulfillment['provider_order_id']
@@ -608,6 +611,8 @@ function llama_printify_send_to_production(
             $db,
             $fulfillmentId
         );
+
+    shop_order_request_assert_no_cancel_hold($db, (int) $fulfillment['order_id']);
 
     $providerOrderId = trim(
         (string) (

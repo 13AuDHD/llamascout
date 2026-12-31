@@ -6,6 +6,12 @@ on:
     paths:
       - '.github/workflows/shop-item-returns.yml'
       - 'tools/tests/shop-item-returns.php'
+      - 'tools/tests/shop-order-requests.php'
+      - 'app/shop-order-requests.php'
+      - 'account/order.php'
+      - 'app/printful-orders.php'
+      - 'app/printify-orders.php'
+      - 'tools/migrations/20261231_shop_order_requests.sql'
       - 'app/shop-returns.php'
       - 'admin/return-order.php'
       - 'admin/order.php'
@@ -45,6 +51,8 @@ jobs:
           php -l admin/return-order.php
           php -l admin/order.php
           php -l tools/tests/shop-item-returns.php
+          php -l app/shop-order-requests.php
+          php tools/tests/shop-order-requests.php
       - name: Verify per-item returns against disposable MariaDB
         env:
           LLAMA_SHOP_RETURN_TEST_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_shop_return_test;charset=utf8mb4

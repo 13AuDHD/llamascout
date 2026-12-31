@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/printful.php';
+require_once __DIR__ . '/shop-order-requests.php';
 
 /*
  * Printful order fulfillment bridge.
@@ -298,6 +299,8 @@ function llama_printful_create_fulfillment_order(
             $db,
             $fulfillmentId
         );
+
+        shop_order_request_assert_no_cancel_hold($db, (int) $fulfillment['order_id']);
 
         $existingId = trim(
             (string) ($fulfillment['provider_order_id'] ?? '')

@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/app/admin-shop.php';
 require_once dirname(__DIR__) . '/app/admin-fulfillment.php';
 require_once dirname(__DIR__) . '/app/admin-fulfillment-safe.php';
 require_once dirname(__DIR__) . '/app/shop-returns.php';
+require_once dirname(__DIR__) . '/app/shop-order-requests.php';
 require_once dirname(__DIR__) . '/app/shop-return-refunds.php';
 require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
 require_once dirname(__DIR__) . '/app/shipping.php';
@@ -51,7 +52,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_POST['shop_admin_action'] ?? ''
             );
 
-        if ($action === 'order-status') {
+        if ($action === 'review-order-request') {
+            shop_order_request_review($db, $orderId, (int) ($_POST['request_id'] ?? 0), $actorUserId, (string) ($_POST['request_status'] ?? ''));
+            $notice = 'Customer request updated. No payment or inventory changes were made.';
+        } elseif ($action === 'order-status') {
             $requestedOrderStatus = strtolower(
                 trim(
                     (string) (
@@ -262,6 +266,7 @@ $items = admin_shop_order_items(
     $db,
     $orderId
 );
+$orderRequests = shop_order_requests_for_order($db, $orderId);
 
 $refundDisplay = shop_order_refund_display($db, $order);
 $returnSummary = [];
@@ -471,6 +476,30 @@ require __DIR__ . '/_header.php';
 
 <div class="admin-user-detail-main">
 
+<?php if ($orderRequests): ?>
+<section class="admin-panel" id="customer-requests">
+    <header class="admin-panel-header"><div><p>Order help</p><h2>Customer requests</h2></div></header>
+    <?php foreach ($orderRequests as $request): ?>
+        <?php $requestItems = json_decode((string) $request['items_json'], true) ?: []; ?>
+        <div class="admin-user-action-box">
+            <strong><?= $request['request_type'] === 'cancel' ? 'Cancellation request' : 'Return request' ?> &middot; <?= moderation_e(ucfirst((string) $request['status'])) ?></strong>
+            <ul><?php foreach ($requestItems as $requested): ?><li><?= (int) $requested['quantity'] ?> &times; <?= moderation_e((string) $requested['name']) ?><?= !empty($requested['variant']) ? ' &middot; ' . moderation_e((string) $requested['variant']) : '' ?></li><?php endforeach; ?></ul>
+            <?php if (!empty($request['reason'])): ?><p><?= moderation_e((string) $request['reason']) ?></p><?php endif; ?>
+            <?php if ($request['status'] === 'pending'): ?>
+                <p><?= $request['request_type'] === 'cancel' ? 'Supplier submission is blocked while this request is pending.' : 'Review the return before recording received merchandise.' ?> Closing a request does not change payments, quantities or stock.</p>
+                <form method="post" class="admin-user-form-actions">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">
+                    <input type="hidden" name="shop_admin_action" value="review-order-request">
+                    <input type="hidden" name="request_id" value="<?= (int) $request['id'] ?>">
+                    <button class="admin-button" name="request_status" value="resolved" onclick="return confirm('Only close this request after resolving it. This releases any cancellation hold without issuing a refund. Continue?')">Mark handled</button>
+                    <button class="admin-button" name="request_status" value="declined" onclick="return confirm('Decline this request and release any cancellation hold?')">Decline</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    <?php endforeach; ?>
+</section>
+<?php endif; ?>
 
 <section class="admin-panel">
 
