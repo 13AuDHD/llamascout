@@ -8,6 +8,7 @@ require_once
     . '/memberships.php';
 
 require_once __DIR__ . '/membership-plan-change-events.php';
+require_once __DIR__ . '/reporting-accounts.php';
 
 
 
@@ -1199,6 +1200,8 @@ function llama_sync_stripe_subscription(
        Scout activity, or lifetime contribution points.
        ===================================================== */
 
+    $modeReady = llama_subscription_mode_flag_available($db);
+    $billingMode = is_bool($subscription->livemode ?? null) ? (int) $subscription->livemode : null;
     $queueReady = llama_membership_plan_change_storage_ready($db);
     $ownTransaction = $queueReady && !$db->inTransaction();
     if ($ownTransaction) $db->beginTransaction();
@@ -1227,7 +1230,7 @@ function llama_sync_stripe_subscription(
                         ?
                     ),
 
-                membership_ends_at = ?
+                membership_ends_at = ?' . ($modeReady ? ', stripe_subscription_livemode = ?' : '') . '
 
             WHERE id = ?
             '
@@ -1242,6 +1245,7 @@ function llama_sync_stripe_subscription(
         $interval,
         $startedAt,
         $endsAt,
+        ...($modeReady ? [$billingMode] : []),
         $userId,
     ]);
 

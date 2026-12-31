@@ -198,3 +198,14 @@ $rows = shop_reporting_refund_rows($db,'2026-12-31 00:00:00','2027-01-01 00:00:0
 expect_return(count($rows) === 3 && array_sum(array_column($rows,'amount_cents')) === 800, 'Only live confirmed full, item and cancellation refunds belong in revenue.');
 expect_return((int) $db->query('SELECT SUM(total_cents) FROM shop_orders o WHERE ' . shop_reporting_live_condition())->fetchColumn()===5000,'Sandbox and unknown checkout totals excluded.');
 echo "Live-only financial reporting integration passed.\n";
+
+require_once dirname(__DIR__,2) . '/app/reporting-accounts.php';
+$db->exec("CREATE TABLE users (id INT PRIMARY KEY, status VARCHAR(32), membership_status VARCHAR(32))");
+$db->exec(file_get_contents(dirname(__DIR__,2) . '/tools/migrations/20261231_user_test_accounts.sql'));
+$db->exec("INSERT INTO users VALUES (1,'active','active',0,1),(2,'active','active',1,0),(3,'active','active',0,NULL),(4,'active','active',0,0)");
+expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE " . llama_reporting_user_condition($db))->fetchColumn()===3,'Tagged accounts must not count as customers.');
+expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE " . llama_reporting_user_condition($db) . ' AND ' . llama_reporting_live_membership_condition($db))->fetchColumn()===1,'Only explicitly live memberships count, independent of access.');
+expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE status='active'")->fetchColumn()===4,'Test tagging must not change account access.');
+$db->exec('UPDATE users SET is_test_account=0 WHERE id=2');
+expect_return((int) $db->query("SELECT COUNT(*) FROM users WHERE " . llama_reporting_user_condition($db))->fetchColumn()===4,'Test tagging must be reversible.');
+echo "Test account reporting flags integration passed.\n";

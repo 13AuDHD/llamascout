@@ -14,6 +14,7 @@ $status = trim((string) ($_GET['status'] ?? ''));
 $role = trim((string) ($_GET['role'] ?? ''));
 $membership = trim((string) ($_GET['membership'] ?? ''));
 $sort = trim((string) ($_GET['sort'] ?? ''));
+$reporting = trim((string) ($_GET['reporting'] ?? ''));
 
 /*
  * Paid can still use the existing database-level filter.
@@ -33,7 +34,8 @@ $users = admin_users_list(
     $status,
     $role,
     $listMembershipFilter,
-    $sort
+    $sort,
+    $reporting
 );
 
 
@@ -342,6 +344,17 @@ require __DIR__ . '/_header.php';
             </select>
         </label>
 
+        <?php if (llama_test_account_flag_available($db)): ?>
+        <label>
+            <span>Reporting</span>
+            <select name="reporting">
+                <option value="">All accounts</option>
+                <option value="test" <?= $reporting === 'test' ? 'selected' : '' ?>>Test accounts</option>
+                <option value="regular" <?= $reporting === 'regular' ? 'selected' : '' ?>>Regular accounts</option>
+            </select>
+        </label>
+        <?php endif; ?>
+
         <label>
             <span>Sort</span>
 
@@ -550,6 +563,7 @@ require __DIR__ . '/_header.php';
                         <span class="admin-status-pill <?= moderation_e($accountStatusClass) ?>">
                             <?= moderation_e($accountStatusLabel) ?>
                         </span>
+                        <?php if (!empty($user['is_test_account'])): ?><span class="admin-status-pill is-neutral">Test account</span><?php endif; ?>
                     </td>
 
                     <td data-label="Roles">

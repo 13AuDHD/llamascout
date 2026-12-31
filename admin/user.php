@@ -46,6 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
 
                 $notice = 'Account details updated.';
+            } elseif ($action === 'set-test-account') {
+                $value = (string) ($_POST['is_test_account'] ?? '');
+                if (!in_array($value,['0','1'],true)) throw new InvalidArgumentException('Choose a reporting classification.');
+                admin_users_set_test_account($db,$actorUserId,$userId,$value === '1');
+                $notice = 'Reporting classification updated. Account access is unchanged.';
             } elseif ($action === 'save-roles') {
                 admin_users_set_roles(
                     $db,
@@ -700,6 +705,21 @@ require __DIR__ . '/_header.php';
                 </button>
             </div>
         </form>
+
+        <?php if ($actorIsOwner): ?>
+            <div class="admin-user-action-box">
+                <strong>Reporting classification</strong>
+                <?php if (llama_test_account_flag_available($db)): ?>
+                    <p><?= !empty($user['is_test_account']) ? 'Test account: excluded from customer statistics.' : 'Regular account: included in customer statistics.' ?> Access, membership and order history are unchanged.</p>
+                    <form method="post" class="admin-user-form-actions">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="user_id" value="<?= $userId ?>">
+                        <input type="hidden" name="admin_user_action" value="set-test-account">
+                        <button class="admin-button" name="is_test_account" value="<?= !empty($user['is_test_account']) ? '0' : '1' ?>"><?= !empty($user['is_test_account']) ? 'Include in customer statistics' : 'Mark as test account' ?></button>
+                    </form>
+                <?php else: ?><p>Install the test-account reporting migration to enable classification.</p><?php endif; ?>
+            </div>
+        <?php endif; ?>
 
     </section>
 
