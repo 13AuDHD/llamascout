@@ -604,7 +604,7 @@ require dirname(__DIR__)
     </p>
 
     <h1>
-        Your membership, without leaving Llama Scout.
+        Manage your membership
     </h1>
 
     <p>
