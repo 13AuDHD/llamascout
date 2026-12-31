@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/shop-customer-orders.php';
+require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
 
 require_login();
 
@@ -60,6 +61,8 @@ $fulfillments = shop_customer_fulfillments(
     $db,
     $orderId
 );
+
+$refundDisplay = shop_order_refund_display($db, $order);
 
 $shippingLines = shop_customer_address_lines(
     (string) ($order['shipping_address_json'] ?? '')
@@ -137,7 +140,7 @@ require dirname(__DIR__) . '/partials/header.php';
         <strong>
             <?= htmlspecialchars(
                 ucfirst(
-                    (string) $order['payment_status']
+                    str_replace('_', ' ', $refundDisplay['payment_status'])
                 ),
                 ENT_QUOTES,
                 'UTF-8'
@@ -146,11 +149,11 @@ require dirname(__DIR__) . '/partials/header.php';
     </div>
 
     <div>
-        <span>Total</span>
+        <span><?= $refundDisplay['refund_cents'] > 0 ? 'Net paid' : 'Total' ?></span>
         <strong>
             <?= htmlspecialchars(
                 shop_customer_money(
-                    (int) $order['total_cents'],
+                    $refundDisplay['net_cents'],
                     (string) $order['currency']
                 ),
                 ENT_QUOTES,
@@ -202,11 +205,14 @@ require dirname(__DIR__) . '/partials/header.php';
 
     <div class="account-order-item-copy">
         <strong>
+            <?php $fullyRefunded = (int) ($refundDisplay['items'][(int) $item['id']]['quantity'] ?? 0) >= (int) $item['quantity']; ?>
+            <?php if ($fullyRefunded): ?><s><?php endif; ?>
             <?= htmlspecialchars(
                 (string) $item['product_name'],
                 ENT_QUOTES,
                 'UTF-8'
             ) ?>
+            <?php if ($fullyRefunded): ?></s><?php endif; ?>
         </strong>
 
         <?php if (!empty($item['variant_name'])): ?>
@@ -229,6 +235,12 @@ require dirname(__DIR__) . '/partials/header.php';
                 ) ?>
             <?php endif; ?>
         </small>
+        <?php $itemRefund = $refundDisplay['items'][(int) $item['id']] ?? null; ?>
+        <?php if ($itemRefund && $itemRefund['quantity'] > 0): ?>
+            <small>Refunded <?= (int) $itemRefund['quantity'] ?> of <?= (int) $item['quantity'] ?>
+                &middot; <?= htmlspecialchars(shop_customer_money($itemRefund['amount_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?>
+            </small>
+        <?php endif; ?>
     </div>
 
     <strong class="account-order-item-price">
@@ -449,7 +461,7 @@ require dirname(__DIR__) . '/partials/header.php';
     <?php endif; ?>
 
     <div class="is-total">
-        <dt>Total</dt>
+        <dt><?= $refundDisplay['refund_cents'] > 0 ? 'Original total' : 'Total' ?></dt>
         <dd>
             <?= htmlspecialchars(
                 shop_customer_money(
@@ -461,6 +473,10 @@ require dirname(__DIR__) . '/partials/header.php';
             ) ?>
         </dd>
     </div>
+    <?php if ($refundDisplay['refund_cents'] > 0): ?>
+        <div><dt>Refunded</dt><dd>-<?= htmlspecialchars(shop_customer_money($refundDisplay['refund_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
+        <div class="is-total"><dt>Net paid</dt><dd><?= htmlspecialchars(shop_customer_money($refundDisplay['net_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
+    <?php endif; ?>
 </dl>
 
 </section>

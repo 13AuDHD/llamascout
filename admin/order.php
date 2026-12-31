@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/app/admin-fulfillment.php';
 require_once dirname(__DIR__) . '/app/admin-fulfillment-safe.php';
 require_once dirname(__DIR__) . '/app/shop-returns.php';
 require_once dirname(__DIR__) . '/app/shop-return-refunds.php';
+require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
 require_once dirname(__DIR__) . '/app/shipping.php';
 require_once dirname(__DIR__) . '/app/printful-orders.php';
 require_once dirname(__DIR__) . '/app/printful-sync.php';
@@ -262,6 +263,7 @@ $items = admin_shop_order_items(
     $orderId
 );
 
+$refundDisplay = shop_order_refund_display($db, $order);
 $returnSummary = [];
 $totalOrderedQuantity = 0;
 $totalReturnedQuantity = 0;
@@ -457,14 +459,10 @@ require __DIR__ . '/_header.php';
     </span>
 </div>
 
-<strong>
-    <?= moderation_e(
-        admin_shop_money(
-            (int) $order['total_cents'],
-            (string) $order['currency']
-        )
-    ) ?>
-</strong>
+<div>
+    <?php if ($refundDisplay['refund_cents'] > 0): ?><p>Net paid</p><?php endif; ?>
+    <strong><?= moderation_e(admin_shop_money($refundDisplay['net_cents'], (string) $order['currency'])) ?></strong>
+</div>
 
 </section>
 
@@ -508,7 +506,7 @@ require __DIR__ . '/_header.php';
 
 <div>
     <strong>
-        <?= moderation_e((string) $item['product_name']) ?>
+        <?php if ((int) ($refundDisplay['items'][(int) $item['id']]['quantity'] ?? 0) >= (int) $item['quantity']): ?><s><?= moderation_e((string) $item['product_name']) ?></s><?php else: ?><?= moderation_e((string) $item['product_name']) ?><?php endif; ?>
     </strong>
 
     <span>
@@ -553,6 +551,12 @@ $itemReturn =
         )
     ) ?>
 </small>
+<?php if (!empty($refundDisplay['items'][$itemId]['quantity'])): ?>
+    <small>
+        Refunded <?= (int) $refundDisplay['items'][$itemId]['quantity'] ?> of <?= (int) $item['quantity'] ?>
+        &middot; <?= moderation_e(admin_shop_money((int) $refundDisplay['items'][$itemId]['amount_cents'], (string) $order['currency'])) ?>
+    </small>
+<?php endif; ?>
 </div>
 
 <strong>
@@ -1541,8 +1545,12 @@ $shippingLabel = admin_fulfillment_label($db, (int) $fulfillment['id']);
 <div><dt>Discount</dt><dd>-<?= moderation_e(admin_shop_money((int) $order['discount_cents'])) ?></dd></div>
 <div><dt>Shipping</dt><dd><?= moderation_e(admin_shop_money((int) $order['shipping_cents'])) ?></dd></div>
 <div><dt>Tax</dt><dd><?= moderation_e(admin_shop_money((int) $order['tax_cents'])) ?></dd></div>
-<div><dt>Total</dt><dd><?= moderation_e(admin_shop_money((int) $order['total_cents'])) ?></dd></div>
-<div><dt>Payment status</dt><dd><?= moderation_e((string) $order['payment_status']) ?></dd></div>
+<div><dt>Original total</dt><dd><?= moderation_e(admin_shop_money((int) $order['total_cents'], (string) $order['currency'])) ?></dd></div>
+<?php if ($refundDisplay['refund_cents'] > 0): ?>
+<div><dt>Refunded</dt><dd>-<?= moderation_e(admin_shop_money($refundDisplay['refund_cents'], (string) $order['currency'])) ?></dd></div>
+<div><dt>Net paid</dt><dd><?= moderation_e(admin_shop_money($refundDisplay['net_cents'], (string) $order['currency'])) ?></dd></div>
+<?php endif; ?>
+<div><dt>Payment status</dt><dd><?= moderation_e(ucwords(str_replace('_', ' ', $refundDisplay['payment_status']))) ?></dd></div>
 </dl>
 </section>
 
