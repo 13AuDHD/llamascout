@@ -196,6 +196,10 @@ function admin_shell_nav_class(string $key, string $active): string
     );
 
     $adminCssManifest = [
+        'training.php' => [
+            'pages' => ['training.css'],
+            'features' => [],
+        ],
         'index.php' => [
             'pages' => ['dashboard.css'],
             'features' => [],
@@ -540,6 +544,14 @@ function admin_shell_nav_class(string $key, string $active): string
             <?php if ($adminSupportCount > 0): ?>
                 <b><?= $adminSupportCount ?></b>
             <?php endif; ?>
+        </a>
+
+        <a
+            class="<?= admin_shell_nav_class('training', $adminActiveNav) ?>"
+            href="<?= moderation_e($adminUrl . '/training.php') ?>"
+        >
+            <i aria-hidden="true"><?= llama_icon('list-check') ?></i>
+            <span>Training &amp; Help</span>
         </a>
 
         <p class="admin-nav-label">Places</p>
