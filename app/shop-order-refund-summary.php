@@ -1,9 +1,19 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/shop-precancel-ledger.php';
 
 /** Read-only view of confirmed refunds. Never rewrite the original purchase. */
-function shop_order_refund_summary(array $order, array $itemRefunds, ?array $fullRefund): array
+function shop_order_refund_summary(array $order, array $itemRefunds, ?array $fullRefund, ?array $cancel = null): array
 {
+    if (($cancel['status'] ?? '') === 'succeeded') {
+        $itemCents = 0;
+        foreach (shop_precancel_confirmed_items($cancel) as $line) {
+            $itemRefunds[] = $line + ['status'=>'succeeded'];
+            $itemCents += (int) $line['amount_cents'];
+        }
+        // Shipping credit contributes to the net paid total, not any merchandise line.
+        $itemRefunds[] = ['status'=>'succeeded','amount_cents'=>(int) $cancel['amount_cents']-$itemCents,'quantity'=>0,'order_item_id'=>0];
+    }
     $items = [];
     $refunded = 0;
     foreach ($itemRefunds as $refund) {
@@ -34,16 +44,5 @@ function shop_order_refund_display(PDO $db, array $order): array
 {
     require_once __DIR__ . '/shop-refunds.php';
     $id = (int) $order['id'];
-    $rows = shop_item_refund_rows($db, $id);
-    $cancel = shop_precancel_record($db,$id);
-    if (($cancel['status'] ?? '') === 'succeeded') {
-        $itemCents = 0;
-        foreach (shop_precancel_confirmed_items($cancel) as $line) {
-            $rows[] = $line + ['status'=>'succeeded'];
-            $itemCents += (int) $line['amount_cents'];
-        }
-        // Shipping credit contributes to the net paid total, not any merchandise line.
-        $rows[] = ['status'=>'succeeded','amount_cents'=>(int) $cancel['amount_cents']-$itemCents,'quantity'=>0,'order_item_id'=>0];
-    }
-    return shop_order_refund_summary($order, $rows, shop_refund_for_order($db, $id));
+    return shop_order_refund_summary($order, shop_item_refund_rows($db, $id), shop_refund_for_order($db, $id), shop_precancel_record($db,$id));
 }

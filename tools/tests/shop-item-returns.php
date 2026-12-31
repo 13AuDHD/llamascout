@@ -142,7 +142,11 @@ $matched = $db->query('SELECT COUNT(*) FROM shop_order_requests r INNER JOIN sho
 expect_return((int) $matched === 2, 'Binary notification keys must match across different collations.');
 echo "Notification collation check passed.\n";
 
-require_once dirname(__DIR__,2) . '/app/shop-precancel-execution.php';
+require_once dirname(__DIR__,2) . '/app/shop-precancel-finalize.php';
+// Isolate the Stripe status normalization from production mail/config, as in the item refund integration.
+function shop_refund_normalize_status(string $status): string {
+    return in_array($status,['pending','requires_action','succeeded','failed','canceled','cancelled'],true) ? $status : 'pending';
+}
 require_once dirname(__DIR__,2) . '/app/shop-order-refund-summary.php';
 $db->exec(file_get_contents(dirname(__DIR__,2) . '/tools/migrations/20261231_shop_precancellations.sql'));
 $db->exec('ALTER TABLE shop_orders ADD stripe_checkout_session_id VARCHAR(255), ADD stripe_payment_intent_id VARCHAR(255), ADD total_cents INT');
@@ -172,6 +176,6 @@ expect_return(!shop_order_request_pending_cancel($db,4), 'Confirmed refund relea
 expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=41')->fetchColumn() === 0, 'Fully canceled line remains linked with zero fulfillment quantity.');
 expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=42')->fetchColumn() === 1, 'Remaining shirt quantity unaffected.');
 expect_return((int) $db->query('SELECT quantity FROM shop_order_items WHERE id=41')->fetchColumn() === 1, 'Original purchase is immutable.');
-$display = shop_order_refund_display($db,['id'=>4,'total_cents'=>4835,'payment_status'=>'paid']);
+$display = shop_order_refund_summary(['id'=>4,'total_cents'=>4835,'payment_status'=>'paid'],[],null,shop_precancel_record($db,4));
 expect_return($display['refund_cents']===1526 && $display['net_cents']===3309 && $display['items'][41]['quantity']===1,'Refund summary must include shipping credit exactly once.');
 echo "Pre-shipment cancellation ledger and idempotent fulfillment integration passed.\n";
