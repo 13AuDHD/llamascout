@@ -136,7 +136,7 @@ require __DIR__ . '/partials/header.php';
 </div>
 
 <a
-    class="shop-back-link"
+    class="shop-back-link cart-continue-shopping"
     href="/shop.php"
 >
     Continue shopping
