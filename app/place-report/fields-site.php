@@ -405,8 +405,6 @@ function llama_place_report_add_site_fields(
     $add('parallel', 'Parallel parking?', 'site_vehicle', 'tri', 'details.parallel', [
         'allow_unknown' => true,
         'points_categories' => ['site_vehicle'],
-        'report_group' => 'parking',
-        'report_visibility' => 'community',
     ]);
 
     $add('leveling_required', 'Leveling Required', 'site_vehicle', 'tri', 'details.leveling_required', [
