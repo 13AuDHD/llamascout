@@ -563,6 +563,25 @@
     margin-bottom: 24px;
 }
 
+.cart-header .cart-continue-shopping {
+    min-height: 44px;
+    padding: 10px 16px;
+    margin-bottom: 0;
+    box-sizing: border-box;
+    justify-content: center;
+    border: 1px solid var(--text);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: .85rem;
+}
+
+.cart-header .cart-continue-shopping:hover,
+.cart-header .cart-continue-shopping:focus-visible {
+    background: var(--text);
+    color: var(--background);
+}
+
 .cart-header h1 {
     margin: 4px 0 0;
 
