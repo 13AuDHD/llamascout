@@ -293,6 +293,27 @@ function llama_ridb_site_answer_extract(array $records): array
         $source=(string)($record['label']??'');
         $siteTypes[]=(string)($record['raw']['CampsiteType']??$record['raw']['campsiteType']??'');
         foreach (llama_ridb_site_equipment_features($record['raw']??[]) as $feature) $equipment[]=$feature+['source_provider'=>'ridb'];
+        // RIDB publishes separate MaxLength values for explicitly permitted equipment.
+        // An RV and a trailer limit are not driveway length or combined vehicle length.
+        foreach (['PERMITTEDEQUIPMENT','PermittedEquipment','permittedEquipment'] as $equipmentKey) {
+            $items=$record['raw'][$equipmentKey]??[];
+            if (!is_array($items)) continue;
+            if (isset($items['EquipmentName']) || isset($items['equipmentName'])) $items=[$items];
+            foreach ($items as $item) {
+                if (!is_array($item)) continue;
+                $name=trim((string)($item['EquipmentName']??$item['equipmentName']??''));
+                $key=match(llama_ridb_site_equipment_setup($name)) {
+                    'motorhome'=>'max_motorhome_length_feet', 'travel_trailer'=>'max_trailer_length_feet',
+                    default=>null,
+                };
+                $length=$item['MaxLength']??$item['maxLength']??null;
+                if ($key===null || $length===null || $length==='') continue;
+                $feet=llama_ridb_length_feet($length);
+                $values[$key][]=['value'=>$feet===null?null:(string)$feet,
+                    'evidence'=>'RIDB permitted equipment '.$name.': maximum length '.(is_scalar($length)?(string)$length:'invalid').' ft',
+                    'source_label'=>$source];
+            }
+        }
         foreach (llama_ridb_site_attribute_rows($record['raw']??[],$record['attrs']??[]) as $attr) {
             $name=trim((string)($attr['attribute_name']??''));
             $raw=trim((string)($attr['attribute_value']??''));
@@ -353,6 +374,13 @@ function llama_ridb_site_answer_extract(array $records): array
     if (isset($permissions['site_allowed_setups'])) $facts['site_allowed_setups']=[
         'value'=>$permissions['site_allowed_setups'],'evidence'=>'RIDB permitted equipment: '.implode(', ',array_column($equipment,'feature_value')),
         'source_label'=>'RIDB Site'];
+    foreach (['rv_suitable','tent_camping_suitable'] as $key) {
+        if (isset($permissions[$key]) && !isset($facts[$key]) && !isset($blocked[$key])) {
+            $facts[$key]=['value'=>$permissions[$key],
+                'evidence'=>'RIDB permitted equipment: '.implode(', ',array_column($equipment,'feature_value')),
+                'source_label'=>'RIDB Site'];
+        }
+    }
     // An officially accessible RIDB Site supplies provider-derived defaults
     // for wheelchair/step-free access and a confirmed present picnic table.
     // Explicit Site details (including negatives/conflicts) take precedence.
