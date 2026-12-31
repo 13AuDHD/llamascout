@@ -1155,12 +1155,14 @@ try {
                         "active",
                         "trialing"
                     ) AND ' . llama_reporting_live_membership_condition($db) . '
+                    AND (membership_ends_at IS NULL OR membership_ends_at > UTC_TIMESTAMP())
                 ) AS active_paid,
                 SUM(
                     membership_status IN (
                         "active",
                         "trialing"
                     ) AND ' . llama_reporting_live_membership_condition($db) . '
+                    AND (membership_ends_at IS NULL OR membership_ends_at > UTC_TIMESTAMP())
                     AND membership_interval =
                         "monthly"
                 ) AS monthly_paid,
@@ -1169,12 +1171,12 @@ try {
                         "active",
                         "trialing"
                     ) AND ' . llama_reporting_live_membership_condition($db) . '
+                    AND (membership_ends_at IS NULL OR membership_ends_at > UTC_TIMESTAMP())
                     AND membership_interval =
                         "annual"
                 ) AS annual_paid,
                 SUM(
-                    membership_status =
-                        "complimentary"
+                    ' . llama_reporting_complimentary_condition($db) . '
                 ) AS complimentary
              FROM users
              WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . ''
