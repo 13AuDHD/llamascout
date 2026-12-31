@@ -191,9 +191,27 @@ $publishedPropertySnapshot=$publishedPropertyReady && $view==='cleanup'?llama_os
 $publishedPropertyGroups=$publishedPropertySnapshot?llama_osm_published_property_groups($db,$region):[];
 $reviewPage=max(1,min(100000,(int)($_POST['review_page'] ?? $_GET['review_page'] ?? 1)));
 $reviewTotal=0;
+$reviewAllTotal=0;
+$reviewFilters=[''=>'All held sources','campground'=>'Campground context or name','school'=>'Mapped schools and campuses','airport'=>'Mapped airports','mall'=>'Mapped malls','stadium'=>'Mapped stadiums','indoor'=>'Indoor fixture — venue unknown'];
+$reviewFilter=(string)($_POST['review_filter']??$_GET['review_filter']??'');
+if (!isset($reviewFilters[$reviewFilter])) $reviewFilter='';
 if ($publicationReady && $view==='cleanup') {
     $reviewWhere=" FROM osm_resource_publications WHERE disposition='review' AND resource_id IS NULL".($publicationRegion==='held'?'':' AND region=?');
     $reviewParams=$publicationRegion==='held'?[]:[$publicationRegion];
+    $reviewCount=$db->prepare('SELECT COUNT(*)'.$reviewWhere);
+    $reviewCount->execute($reviewParams);$reviewAllTotal=(int)$reviewCount->fetchColumn();
+    $kind=<<<'SQL'
+COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(source_snapshot,'$."source_tags"."llama:context:kind"')),'null'),'')
+SQL;
+    if ($reviewFilter==='campground') {
+        $reviewWhere.=" AND ($kind='campground' OR LOWER(JSON_UNQUOTE(JSON_EXTRACT(source_snapshot,'$.name'))) LIKE '%campground%')";
+    } elseif ($reviewFilter==='school') {
+        $reviewWhere.=" AND $kind IN ('school','campus')";
+    } elseif (in_array($reviewFilter,['airport','mall','stadium'],true)) {
+        $reviewWhere.=" AND $kind=?";$reviewParams[]=$reviewFilter;
+    } elseif ($reviewFilter==='indoor') {
+        $reviewWhere.=" AND $kind='' AND reason='Indoor or institutional fixture; review standalone usefulness.'";
+    }
     $reviewCount=$db->prepare('SELECT COUNT(*)'.$reviewWhere);
     $reviewCount->execute($reviewParams);$reviewTotal=(int)$reviewCount->fetchColumn();
     $reviewPage=min($reviewPage,max(1,(int)ceil($reviewTotal/100)));
@@ -488,7 +506,7 @@ require __DIR__ . '/_header.php';
             </details>
         </div>
         <section id="held-review">
-            <h3>Held for review (<?= number_format($reviewTotal) ?>)</h3>
+            <h3>Held for review (<?= number_format($reviewAllTotal) ?>)</h3>
             <?php if ($heldAction && $notice !== ''): ?><p role="status"><?= $e($notice) ?></p><?php endif; ?>
             <?php if ($heldAction && $error !== ''): ?><p role="alert"><?= $e($error) ?></p><?php endif; ?>
             <p>Add distinct Resources even when another matching service is nearby, or archive an unwanted source so future imports skip it. Neither action changes an existing Resource. Exact source duplicates remain protected.</p>
@@ -514,15 +532,28 @@ require __DIR__ . '/_header.php';
                     <?php endforeach; ?></tbody>
                 </table></div>
             <?php endif; ?>
+            <form method="get" action="/resource-map-data.php#held-review">
+                <input type="hidden" name="region" value="<?= $e($region) ?>">
+                <input type="hidden" name="view" value="cleanup">
+                <label>Filter held sources <select name="review_filter"><?php foreach ($reviewFilters as $key=>$label): ?>
+                    <option value="<?= $e($key) ?>" <?= $reviewFilter===$key?'selected':'' ?>><?= $e($label) ?></option>
+                <?php endforeach; ?></select></label>
+                <button class="admin-button">Filter</button>
+                <small><?= number_format($reviewTotal) ?> matching sources. A campground name is a hint, not confirmed containment.</small>
+            </form>
             <?php if ($reviewRows): ?>
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Source</th><th>Reason</th><th>Action</th></tr></thead><tbody>
             <?php foreach ($reviewRows as $row): $baseline=json_decode($row['source_snapshot'],true); $identity=$row['osm_type'].'/'.$row['osm_id']; ?>
                 <tr>
                     <td><a href="https://www.openstreetmap.org/<?= $e($row['osm_type']) ?>/<?= $e($row['osm_id']) ?>" target="_blank" rel="noopener noreferrer"><?= $e($baseline['name'] ?? 'OSM feature') ?></a><br><small><?= $e(llama_osm_resource_states()[$row['region']] ?? $row['region']) ?><?php if (isset($baseline['latitude'],$baseline['longitude'])): ?> · <?= $e($baseline['latitude']) ?>, <?= $e($baseline['longitude']) ?><?php endif; ?></small></td>
                     <td><?= $e($row['reason']) ?>
-                        <?php if (!empty($baseline['source_tags']['llama:context:id'])): ?>
-                            <br><small>Mapped property: <?= $e($baseline['source_tags']['llama:context:name']?:$baseline['source_tags']['llama:context:id']) ?></small>
+                        <?php $sourceTags=is_array($baseline['source_tags']??null)?$baseline['source_tags']:[]; ?>
+                        <?php if (!empty($sourceTags['llama:context:id'])): ?>
+                            <br><small>Mapped property: <?= $e(($sourceTags['llama:context:name']??'')?:$sourceTags['llama:context:id']) ?> (<?= $e($sourceTags['llama:context:kind']??'unknown') ?>)</small>
                         <?php endif; ?>
+                        <?php foreach (['operator'=>'Operator','official_name'=>'Official name','brand'=>'Brand','building'=>'Building','access'=>'Access','drinking_water'=>'Drinking water'] as $tag=>$label): ?>
+                            <?php if (!empty($sourceTags[$tag])): ?><br><small><?= $e($label) ?>: <?= $e($sourceTags[$tag]) ?></small><?php endif; ?>
+                        <?php endforeach; ?>
                     </td>
                     <td><?php if ($reviewReady): ?>
                         <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-held-review data-region="<?= $e($row['region']) ?>">
@@ -531,6 +562,7 @@ require __DIR__ . '/_header.php';
                             <input type="hidden" name="publication_region" value="<?= $e($publicationRegion) ?>">
                             <input type="hidden" name="publication_category" value="<?= $e($publicationCategory) ?>">
                             <input type="hidden" name="review_page" value="<?= $reviewPage ?>">
+                            <input type="hidden" name="review_filter" value="<?= $e($reviewFilter) ?>">
                             <input type="hidden" name="review_identity" value="<?= $e($identity) ?>">
                             <button class="admin-button is-primary" name="review_decision" value="publish">Add Resource</button>
                             <button class="admin-button is-muted" name="review_decision" value="archive">Archive</button>
@@ -541,8 +573,8 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
             </tbody></table></div>
             <p>Showing <?= number_format(($reviewPage-1)*100+1) ?> to <?= number_format(min($reviewPage*100,$reviewTotal)) ?> of <?= number_format($reviewTotal) ?>.</p>
-            <?php if ($reviewPage>1): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage-1 ?>#held-review">Previous</a><?php endif; ?>
-            <?php if ($reviewPage*100<$reviewTotal): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
+            <?php if ($reviewPage>1): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_filter=<?= $e(rawurlencode($reviewFilter)) ?>&amp;review_page=<?= $reviewPage-1 ?>#held-review">Previous</a><?php endif; ?>
+            <?php if ($reviewPage*100<$reviewTotal): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_filter=<?= $e(rawurlencode($reviewFilter)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
             <?php else: ?><p>No held sources in this scope.</p><?php endif; ?>
         </section>
         <?php endif; ?>
@@ -584,6 +616,6 @@ require __DIR__ . '/_header.php';
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261227-status" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261231-bulk" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261231-campground" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
