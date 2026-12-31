@@ -192,7 +192,7 @@ $footerUser = current_user();
     <div class="footer-bottom">
 
         <span>
-            &copy; <?= date('Y') ?> Llama Scout, LLC. All Rights Reserved.
+            &copy; 2026<?= (int)date('Y') > 2026 ? '&ndash;'.date('Y') : '' ?> Llama Scout, LLC. All Rights Reserved.
         </span>
 
         <span>
