@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/points.php';
 
 require_once __DIR__ . '/reporting-accounts.php';
+require_once __DIR__ . '/password-policy.php';
 
 function admin_users_current_is_owner(PDO $db, int $userId): bool {
     return user_has_role('owner', $userId);
@@ -524,10 +525,19 @@ function admin_users_set_roles(
         $requestedRoles[] = 'admin';
     }
 
-    $before = admin_users_roles($db, $targetUserId);
     $db->beginTransaction();
 
     try {
+        $adminPasswordFlag = llama_password_admin_flag_available($db);
+        $lock = $db->prepare('SELECT id' . ($adminPasswordFlag ? ', password_admin_ready' : '') . ' FROM users WHERE id=? FOR UPDATE');
+        $lock->execute([$targetUserId]);
+        $lockedUser = $lock->fetch(PDO::FETCH_ASSOC);
+        if (!$lockedUser) throw new RuntimeException('Account no longer exists.');
+        $before = admin_users_roles($db, $targetUserId);
+        if (llama_password_elevation_requires_verification($before,$requestedRoles)
+            && (!$adminPasswordFlag || empty($lockedUser['password_admin_ready']))) {
+            throw new InvalidArgumentException('Before granting Admin or Owner access, ask the user to set a new password of at least 16 characters using the password reset flow. Then retry promotion.');
+        }
         $delete = $db->prepare('DELETE FROM user_roles WHERE user_id = ?');
         $delete->execute([$targetUserId]);
 

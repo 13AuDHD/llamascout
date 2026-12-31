@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/branding.php';
 require_once dirname(__DIR__) . '/app/auth.php';
+require_once dirname(__DIR__) . '/app/password-policy.php';
 require_once dirname(__DIR__) . '/app/mail.php';
 
 start_llama_session();
@@ -227,6 +228,8 @@ $resetRecord =
         $rawToken
     );
 
+$privilegedPassword = $resetRecord && llama_mfa_role_requires_mfa((int) $resetRecord['user_id'],$db);
+$passwordMinimum = llama_password_min_length($privilegedPassword);
 
 if (
     $_SERVER['REQUEST_METHOD']
@@ -280,11 +283,10 @@ if (
             'Please complete the security check and try again.';
 
     } elseif (
-        strlen($password) < 10
+        ($passwordError = llama_password_policy_error($password,$privilegedPassword)) !== null
     ) {
 
-        $error =
-            'Use at least 10 characters for your new password.';
+        $error = $passwordError;
 
     } elseif (
         $password !==
@@ -353,6 +355,17 @@ if (
             }
 
 
+            // Serialize password replacement and privileged-role promotion on the same user row.
+            $userLock = $db->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE');
+            $userLock->execute([$lockedReset['user_id']]);
+            if (!$userLock->fetchColumn()) throw new RuntimeException('Account no longer exists.');
+            $privilegedPassword = llama_mfa_role_requires_mfa((int) $lockedReset['user_id'],$db);
+            $passwordMinimum = llama_password_min_length($privilegedPassword);
+            if (($passwordError = llama_password_policy_error($password,$privilegedPassword)) !== null) {
+                throw new InvalidArgumentException($passwordError);
+            }
+            $adminPasswordFlag = llama_password_admin_flag_available($db);
+
             $passwordHash =
                 password_hash(
                     $password,
@@ -373,7 +386,7 @@ if (
                     '
                     UPDATE users
 
-                    SET password_hash = ?
+                    SET password_hash = ?' . ($adminPasswordFlag ? ', password_admin_ready = ?' : '') . '
 
                     WHERE id = ?
                     '
@@ -382,6 +395,7 @@ if (
 
             $passwordStmt->execute([
                 $passwordHash,
+                ...($adminPasswordFlag ? [(int) llama_password_admin_ready($password)] : []),
                 $lockedReset[
                     'user_id'
                 ],
@@ -483,8 +497,8 @@ if (
             );
 
 
-            $error =
-                'Your password could not be changed. Please request a new reset link and try again.';
+            $error = $exception instanceof InvalidArgumentException ? $exception->getMessage()
+                : 'Your password could not be changed. Please request a new reset link and try again.';
         }
     }
 }
@@ -632,7 +646,7 @@ $tokenValid =
 
         Enter a new password for your
         Llama Scout account. Use at least
-        10 characters.
+        <?= $passwordMinimum ?> characters. Use at least 16 if you are preparing for an Admin role.
 
       </p>
 
@@ -671,7 +685,7 @@ $tokenValid =
             name="password"
             type="password"
             autocomplete="new-password"
-            minlength="10"
+            minlength="<?= $passwordMinimum ?>"
             required
           >
 
@@ -689,7 +703,7 @@ $tokenValid =
             name="confirm_password"
             type="password"
             autocomplete="new-password"
-            minlength="10"
+            minlength="<?= $passwordMinimum ?>"
             required
           >
 
