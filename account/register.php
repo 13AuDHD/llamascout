@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/branding.php';
 require_once dirname(__DIR__) . '/app/auth.php';
+require_once dirname(__DIR__) . '/app/password-policy.php';
 require_once dirname(__DIR__) . '/app/mail.php';
 require_once dirname(__DIR__) . '/app/username-policy.php';
 require_once dirname(__DIR__) . '/app/timezone.php';
@@ -328,9 +329,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'Account time zone configuration is unavailable.';
     }
 
-    if (strlen($password) < 10) {
-        $errors[] =
-            'Your password must be at least 10 characters long.';
+    if (($passwordError = llama_password_policy_error($password,false)) !== null) {
+        $errors[] = $passwordError;
     }
 
     if ($password !== $passwordConfirm) {
@@ -395,6 +395,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
             }
 
+            $adminPasswordFlag = llama_password_admin_flag_available(db());
             $stmt = db()->prepare(
                 '
                 INSERT INTO users
@@ -405,7 +406,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     display_name,
                     timezone,
                     registration_source,
-                    status
+                    status' . ($adminPasswordFlag ? ', password_admin_ready' : '') . '
                 )
                 VALUES
                 (
@@ -415,7 +416,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ?,
                     ?,
                     ?,
-                    ?
+                    ?' . ($adminPasswordFlag ? ', ?' : '') . '
                 )
                 '
             );
@@ -428,6 +429,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $timezone,
                 $registrationSource,
                 'pending',
+                ...($adminPasswordFlag ? [(int) llama_password_admin_ready($password)] : []),
             ]);
 
             $userId = (int) db()->lastInsertId();

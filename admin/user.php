@@ -796,6 +796,9 @@ require __DIR__ . '/_header.php';
                 <?php endif; ?>
             </header>
 
+            <?php if ($actorIsOwner): ?>
+                <p><?= !empty($user['password_admin_ready']) ? 'Password meets the 16-character admin minimum.' : 'New Admin or Owner access requires a password reset to at least 16 characters. Existing privileged accounts can keep signing in.' ?> MFA enrollment remains required.</p>
+            <?php endif; ?>
             <form class="admin-user-role-form" method="post">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                 <input type="hidden" name="user_id" value="<?= (int) $userId ?>">
