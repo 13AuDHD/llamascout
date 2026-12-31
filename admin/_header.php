@@ -324,6 +324,14 @@ function admin_shell_nav_class(string $key, string $active): string
             'pages' => ['refund-order.css'],
             'features' => ['order-workflow.css'],
         ],
+        'return-order.php' => [
+            'pages' => [],
+            'features' => ['order-workflow.css'],
+        ],
+        'item-refund.php' => [
+            'pages' => [],
+            'features' => ['order-workflow.css'],
+        ],
         'products.php' => [
             'pages' => ['products.css'],
             'features' => [],

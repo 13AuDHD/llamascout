@@ -116,6 +116,7 @@
 
 .admin-commerce-fulfillment-form input,
 .admin-commerce-fulfillment-form select,
+.admin-commerce-fulfillment-form textarea,
 .admin-commerce-package-form input,
 .admin-commerce-package-form select,
 .admin-commerce-package-form textarea {
@@ -141,7 +142,9 @@
     min-height: 40px;
 }
 
+.admin-commerce-fulfillment-form textarea,
 .admin-commerce-package-form textarea {
+    min-height: 96px;
     resize: vertical;
 }
 

@@ -242,15 +242,14 @@ $returnable = $summary['remaining'];
 
     <label>
         <span><?= $shipped < 1 ? 'Not shipped — cannot return' : 'Quantity received now' ?></span>
-        <input
-            type="number"
+        <select
             name="return_quantity[<?= $itemId ?>]"
-            min="0"
-            max="<?= $returnable ?>"
-            step="1"
-            value="0"
             <?= $returnable < 1 ? 'disabled' : '' ?>
         >
+            <?php for ($quantity = 0; $quantity <= $returnable; $quantity++): ?>
+                <option value="<?= $quantity ?>"><?= $quantity ?></option>
+            <?php endfor; ?>
+        </select>
     </label>
 </div>
 
