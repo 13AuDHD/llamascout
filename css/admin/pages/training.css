@@ -1,0 +1,37 @@
+/* Internal operator reference, using the shared Admin panel styles. */
+.admin-training-guide {
+    max-width: 1050px;
+    line-height: 1.65;
+}
+.admin-training-guide .admin-panel {
+    margin-bottom: var(--admin-panel-gap);
+}
+.admin-training-guide p,
+.admin-training-guide li {
+    overflow-wrap: anywhere;
+}
+.admin-training-guide ul,
+.admin-training-guide ol {
+    padding-inline-start: 1.5rem;
+}
+.admin-training-guide li + li {
+    margin-top: 0.4rem;
+}
+.admin-training-guide h2 {
+    scroll-margin-top: calc(var(--admin-topbar-height) + 1rem);
+}
+.admin-training-contents {
+    columns: 2;
+    column-gap: 2rem;
+}
+.admin-training-contents li {
+    break-inside: avoid;
+}
+.admin-training-guide a {
+    text-decoration: underline;
+}
+@media (max-width: 700px) {
+    .admin-training-contents {
+        columns: 1;
+    }
+}
