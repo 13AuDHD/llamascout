@@ -333,7 +333,8 @@ try {
             if ($checkoutType === 'shop_precancel') {
                 $refundId = trim((string) ($object->id ?? ''));
                 if ($refundId === '') throw new RuntimeException('Cancellation refund event is missing its refund ID.');
-                shop_precancel_sync($db, llama_stripe_client()->refunds->retrieve($refundId, []));
+                $stripe = llama_stripe_client();
+                shop_precancel_sync_from_stripe($db, $stripe->refunds->retrieve($refundId, []), $stripe);
             } elseif ($checkoutType === 'shop_item_refund') {
                 $refundId = trim((string) ($object->id ?? ''));
                 if ($refundId === '') {

@@ -163,15 +163,18 @@ $key = str_repeat('a',32);
 $stmt = $db->prepare('INSERT INTO shop_precancellations (order_id,request_id,requested_by,request_key,stripe_payment_intent_id,currency,amount_cents,quote_json) VALUES (?,?,?,?,?,?,?,?)');
 $stmt->execute([4,$request['id'],9,$key,'pi_cancel','usd',1526,json_encode($quote,JSON_THROW_ON_ERROR)]);
 try { shop_order_request_review($db,4,(int) $request['id'],9,'declined'); throw new RuntimeException('Refund hold was released prematurely.'); } catch (InvalidArgumentException) {}
-$refund = (object) ['id'=>'re_test_cancel','payment_intent'=>'pi_cancel','amount'=>1526,'currency'=>'usd','livemode'=>false,'status'=>'pending','metadata'=>(object) ['llama_checkout_type'=>'shop_precancel','llama_order_id'=>'4','llama_precancel_key'=>$key]];
-shop_precancel_sync($db,$refund);
+$refund = (object) ['id'=>'re_test_cancel','payment_intent'=>'pi_cancel','amount'=>1526,'currency'=>'usd','status'=>'pending','metadata'=>(object) ['llama_checkout_type'=>'shop_precancel','llama_order_id'=>'4','llama_precancel_key'=>$key]];
+$payment = (object) ['id'=>'pi_cancel','livemode'=>false,'status'=>'succeeded','amount_received'=>4835,'currency'=>'usd'];
+$live = clone $payment; $live->livemode=true;
+try { shop_precancel_sync($db,$refund,$live); throw new RuntimeException('Live payment accepted.'); } catch (InvalidArgumentException) {}
+shop_precancel_sync($db,$refund,$payment);
 expect_return(shop_order_request_pending_cancel($db,4), 'Pending Stripe refund must retain the hold.');
 expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=41')->fetchColumn() === 1, 'Pending refund must not alter fulfillment.');
 $refund->status='succeeded';
 $bad = clone $refund; $bad->amount=1525;
-try { shop_precancel_sync($db,$bad); throw new RuntimeException('Incorrect Stripe refund amount accepted.'); } catch (RuntimeException $e) { if ($e->getMessage()==='Incorrect Stripe refund amount accepted.') throw $e; }
-shop_precancel_sync($db,$refund);
-shop_precancel_sync($db,$refund);
+try { shop_precancel_sync($db,$bad,$payment); throw new RuntimeException('Incorrect Stripe refund amount accepted.'); } catch (RuntimeException $e) { if ($e->getMessage()==='Incorrect Stripe refund amount accepted.') throw $e; }
+shop_precancel_sync($db,$refund,$payment);
+shop_precancel_sync($db,$refund,$payment);
 expect_return(!shop_order_request_pending_cancel($db,4), 'Confirmed refund releases the hold.');
 expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=41')->fetchColumn() === 0, 'Fully canceled line remains linked with zero fulfillment quantity.');
 expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=42')->fetchColumn() === 1, 'Remaining shirt quantity unaffected.');

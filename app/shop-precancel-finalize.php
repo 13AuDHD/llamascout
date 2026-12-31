@@ -15,13 +15,13 @@ function shop_precancel_plan(PDO $db, int $orderId, array $quote): array
         shop_customer_fulfillments($db, $orderId), $stmt->fetchAll(PDO::FETCH_ASSOC), $selected);
 }
 
-function shop_precancel_sync(PDO $db, object $refund): array
+function shop_precancel_sync(PDO $db, object $refund, object $paymentIntent): array
 {
     $orderId = (int) ($refund->metadata->llama_order_id ?? 0);
     $key = (string) ($refund->metadata->llama_precancel_key ?? '');
     $id = (string) ($refund->id ?? '');
     if ($orderId < 1 || !preg_match('/^[a-f0-9]{32}$/D',$key) || $id === ''
-        || ($refund->metadata->llama_checkout_type ?? '') !== 'shop_precancel' || ($refund->livemode ?? null) !== false) {
+        || ($refund->metadata->llama_checkout_type ?? '') !== 'shop_precancel' || ($paymentIntent->livemode ?? null) !== false) {
         throw new InvalidArgumentException('Cancellation refund identity is invalid or is not a test refund.');
     }
     $db->beginTransaction();
@@ -34,6 +34,10 @@ function shop_precancel_sync(PDO $db, object $refund): array
         if (!$order || !$row || $row['request_key'] !== $key || ($row['stripe_refund_id'] && $row['stripe_refund_id'] !== $id)
             || !str_starts_with((string) $order['stripe_checkout_session_id'],'cs_test_')
             || $pi !== $row['stripe_payment_intent_id'] || $pi !== $order['stripe_payment_intent_id']
+            || $pi !== (string) ($paymentIntent->id ?? '')
+            || (int) ($paymentIntent->amount_received ?? -1) !== (int) $order['total_cents']
+            || strtolower((string) ($paymentIntent->currency ?? '')) !== $row['currency']
+            || ($paymentIntent->status ?? '') !== 'succeeded'
             || (int) ($refund->amount ?? -1) !== (int) $row['amount_cents']
             || strtolower((string) ($refund->currency ?? '')) !== $row['currency']) {
             throw new RuntimeException('Stripe refund does not match the persisted cancellation.');
