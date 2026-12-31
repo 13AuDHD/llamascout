@@ -567,3 +567,18 @@
         flex-direction: column;
     }
 }
+
+/* Customer order requests */
+.account-order-request-body { display: grid; gap: 1rem; padding: 1rem; }
+.account-order-request-status, .account-order-request-form { display: grid; gap: .65rem; }
+.account-order-request-status { padding: .75rem; border: 1px solid var(--border); border-radius: 8px; }
+.account-order-request-form label { display: grid; gap: .35rem; font: inherit; }
+.account-order-request-form select, .account-order-request-form textarea {
+    box-sizing: border-box; width: 100%; padding: .6rem;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; font: inherit;
+}
+.account-order-request-form button {
+    padding: .65rem; cursor: pointer; background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; font: inherit; font-weight: 700;
+}

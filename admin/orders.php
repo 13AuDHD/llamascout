@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/admin-users.php';
 require_once dirname(__DIR__) . '/app/admin-shop.php';
 require_once dirname(__DIR__) . '/app/shop-return-refunds.php';
+require_once dirname(__DIR__) . '/app/shop-order-requests.php';
 require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
@@ -25,6 +26,7 @@ $orders = admin_shop_orders(
     $payment
 );
 
+$pendingRequestIds = shop_order_pending_request_ids($db);
 $stats = admin_dashboard_stats($db);
 
 $adminNavCounts = [
@@ -200,6 +202,9 @@ $canReceiveReturn =
         >
             <?= moderation_e((string) $order['order_number']) ?>
         </a>
+        <?php if (in_array((int) $order['id'], $pendingRequestIds, true)): ?>
+            <div><a href="/order.php?id=<?= (int) $order['id'] ?>#customer-requests">Request pending</a></div>
+        <?php endif; ?>
     </td>
 
     <td data-label="Customer">

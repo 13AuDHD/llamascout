@@ -97,3 +97,36 @@ expect_return(shop_return_received_quantity($db, 12) === 1, 'Partial return of a
 expect_return((int) $db->query('SELECT inventory_quantity FROM shop_product_variants WHERE id=102')->fetchColumn() === 9, 'Only one mug should restock.');
 expect_return((string) $db->query('SELECT payment_status FROM shop_orders WHERE id=1')->fetchColumn() === 'paid', 'Recording a return must not change payment status.');
 echo "Individual Shop return integration passed.\n";
+
+require_once dirname(__DIR__, 2) . '/app/shop-order-requests.php';
+$db->exec('ALTER TABLE shop_orders ADD user_id INT NULL, ADD customer_email VARCHAR(255) NULL');
+$db->exec('ALTER TABLE shop_order_fulfillments ADD provider_order_id VARCHAR(255) NULL, ADD submitted_at DATETIME NULL');
+$db->exec(file_get_contents(dirname(__DIR__, 2) . '/tools/migrations/20261231_shop_order_requests.sql'));
+$db->exec("INSERT INTO shop_orders (id,order_number,payment_status,order_status,user_id) VALUES (3,'LS-REQUEST','paid','paid',7)");
+$db->exec("INSERT INTO shop_order_items VALUES (31,3,301,'Scrunchie','',1,1,'printful',NULL),(32,3,302,'Shirt','M',1,1,'printful',NULL)");
+$db->exec("INSERT INTO shop_order_fulfillments (id,order_id,fulfillment_provider,status) VALUES (5,3,'printful','pending')");
+$db->exec("INSERT INTO shop_order_fulfillment_items VALUES (5,31,1),(5,32,1)");
+function expect_blocked_request(PDO $db, int $user, string $type, array $quantities): void {
+    try { shop_order_request_create($db, 3, $user, '', $type, $quantities, ''); }
+    catch (InvalidArgumentException) { return; }
+    throw new RuntimeException('Invalid customer request was accepted.');
+}
+expect_blocked_request($db, 8, 'cancel', [31=>1]);
+expect_blocked_request($db, 7, 'cancel', [11=>1]);
+expect_blocked_request($db, 7, 'cancel', [31=>2]);
+expect_blocked_request($db, 7, 'return', [31=>1]);
+shop_order_request_create($db, 3, 7, '', 'cancel', [31=>1], 'Changed mind');
+expect_return(shop_order_request_pending_cancel($db, 3), 'Cancellation request must hold fulfillment.');
+expect_blocked_request($db, 7, 'cancel', [32=>1]);
+try { shop_order_request_assert_no_cancel_hold($db, 3); throw new RuntimeException('Pending hold did not block provider submission.'); } catch (InvalidArgumentException) {}
+$requests = shop_order_requests_for_order($db, 3);
+expect_return(count($requests) === 1, 'Exactly one request is persisted.');
+expect_return((int) $db->query('SELECT quantity FROM shop_order_items WHERE id=31')->fetchColumn() === 1, 'Request must not mutate purchased quantity.');
+shop_order_request_review($db, 3, (int) $requests[0]['id'], 9, 'declined');
+expect_return(!shop_order_request_pending_cancel($db, 3), 'Declining should release the hold.');
+$db->exec("UPDATE shop_order_fulfillments SET status='shipped',shipped_at=UTC_TIMESTAMP() WHERE id=5");
+expect_blocked_request($db, 7, 'cancel', [31=>1]);
+shop_order_request_create($db, 3, 7, '', 'return', [31=>1], 'Return');
+expect_return(!shop_order_request_pending_cancel($db, 3), 'A return request must not hold supplier submission.');
+expect_return(shop_return_received_quantity($db,31) === 0, 'Request does not imply physical receipt.');
+echo "Customer order request integration passed.\n";

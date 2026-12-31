@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/shop-customer-orders.php';
+require_once dirname(__DIR__) . '/app/shop-order-requests.php';
 require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
 
 require_login();
@@ -52,6 +53,31 @@ if (!$order) {
     exit;
 }
 
+$requestError = '';
+start_llama_session();
+$_SESSION['shop_order_request_csrf'] ??= bin2hex(random_bytes(32));
+$requestCsrf = (string) $_SESSION['shop_order_request_csrf'];
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    try {
+        if (!hash_equals($requestCsrf, (string) ($_POST['request_csrf'] ?? ''))) {
+            throw new InvalidArgumentException('Your session expired. Please refresh and try again.');
+        }
+        shop_order_request_create(
+            $db, $orderId, $userId, $email,
+            (string) ($_POST['request_type'] ?? ''),
+            is_array($_POST['request_quantity'] ?? null) ? $_POST['request_quantity'] : [],
+            (string) ($_POST['request_reason'] ?? '')
+        );
+        header('Location: /order.php?id=' . $orderId . '#order-requests', true, 303);
+        exit;
+    } catch (InvalidArgumentException $error) {
+        $requestError = $error->getMessage();
+    } catch (Throwable $error) {
+        $ref = llama_log_caught_exception($error, 'shop.order_request', ['order_id' => $orderId]);
+        $requestError = llama_error_message_with_reference('The request could not be submitted. Please try again.', $ref);
+    }
+}
+
 $items = shop_customer_order_items(
     $db,
     $orderId
@@ -63,6 +89,11 @@ $fulfillments = shop_customer_fulfillments(
 );
 
 $refundDisplay = shop_order_refund_display($db, $order);
+
+$requestAvailable = shop_order_requests_available($db);
+$orderRequests = $requestAvailable ? shop_order_requests_for_order($db, $orderId) : [];
+$hasPendingRequest = in_array('pending', array_column($orderRequests, 'status'), true);
+$requestLimits = $requestAvailable && !$hasPendingRequest ? shop_order_request_limits($db, $order, $items, $fulfillments) : [];
 
 $shippingLines = shop_customer_address_lines(
     (string) ($order['shipping_address_json'] ?? '')
@@ -261,6 +292,47 @@ require dirname(__DIR__) . '/partials/header.php';
 
 </section>
 
+
+<?php if ($requestAvailable && ($orderRequests || $requestLimits || $requestError !== '')): ?>
+<section class="account-order-panel" id="order-requests">
+    <header>
+        <p class="account-eyebrow">Order help</p>
+        <h2>Cancellation &amp; returns</h2>
+    </header>
+    <div class="account-order-request-body">
+        <?php if ($requestError !== ''): ?><p role="alert"><?= htmlspecialchars($requestError, ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
+        <?php foreach ($orderRequests as $request): ?>
+            <?php $requestItems = json_decode((string) $request['items_json'], true) ?: []; ?>
+            <article class="account-order-request-status">
+                <strong><?= $request['request_type'] === 'cancel' ? 'Cancellation request' : 'Return request' ?> &middot; <?= htmlspecialchars(ucfirst($request['status']), ENT_QUOTES, 'UTF-8') ?></strong>
+                <?php foreach ($requestItems as $requested): ?>
+                    <span><?= (int) $requested['quantity'] ?> &times; <?= htmlspecialchars((string) $requested['name'], ENT_QUOTES, 'UTF-8') ?><?= !empty($requested['variant']) ? ' &middot; ' . htmlspecialchars((string) $requested['variant'], ENT_QUOTES, 'UTF-8') : '' ?></span>
+                <?php endforeach; ?>
+                <?php if ($request['status'] === 'pending'): ?>
+                    <small><?= $request['request_type'] === 'cancel' ? 'Awaiting review; fulfillment is on hold.' : 'Awaiting review; a refund has not been issued.' ?></small>
+                <?php endif; ?>
+            </article>
+        <?php endforeach; ?>
+        <?php if ($requestLimits): ?>
+            <form method="post" class="account-order-request-form">
+                <input type="hidden" name="request_csrf" value="<?= htmlspecialchars($requestCsrf, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="request_type" value="<?= htmlspecialchars($requestLimits['type'], ENT_QUOTES, 'UTF-8') ?>">
+                <p><?= $requestLimits['type'] === 'cancel' ? 'Choose items to request cancellation before fulfillment.' : 'Choose shipped items you wish to return.' ?></p>
+                <?php foreach ($items as $item): $limit = (int) ($requestLimits['quantities'][(int) $item['id']] ?? 0); if ($limit < 1) continue; ?>
+                    <label>
+                        <span><?= htmlspecialchars((string) $item['product_name'], ENT_QUOTES, 'UTF-8') ?><?= !empty($item['variant_name']) ? ' &middot; ' . htmlspecialchars((string) $item['variant_name'], ENT_QUOTES, 'UTF-8') : '' ?></span>
+                        <select name="request_quantity[<?= (int) $item['id'] ?>]">
+                            <?php for ($q = 0; $q <= $limit; $q++): ?><option value="<?= $q ?>"><?= $q ?></option><?php endfor; ?>
+                        </select>
+                    </label>
+                <?php endforeach; ?>
+                <label><span>Reason (optional)</span><textarea name="request_reason" rows="2" maxlength="255"></textarea></label>
+                <button type="submit"><?= $requestLimits['type'] === 'cancel' ? 'Request cancellation' : 'Request return' ?></button>
+            </form>
+        <?php endif; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <?php if ($fulfillments): ?>
 
