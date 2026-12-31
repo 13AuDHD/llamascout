@@ -196,8 +196,8 @@ if ($publicationReady && $view==='cleanup') {
     $reviewParams=$publicationRegion==='held'?[]:[$publicationRegion];
     $reviewCount=$db->prepare('SELECT COUNT(*)'.$reviewWhere);
     $reviewCount->execute($reviewParams);$reviewTotal=(int)$reviewCount->fetchColumn();
-    $reviewPage=min($reviewPage,max(1,(int)ceil($reviewTotal/50)));
-    $reviewStmt=$db->prepare('SELECT osm_type,osm_id,region,reason,source_snapshot'.$reviewWhere.' ORDER BY created_at DESC,osm_type,osm_id LIMIT 50 OFFSET '.(($reviewPage-1)*50));
+    $reviewPage=min($reviewPage,max(1,(int)ceil($reviewTotal/100)));
+    $reviewStmt=$db->prepare('SELECT osm_type,osm_id,region,reason,source_snapshot'.$reviewWhere.' ORDER BY created_at DESC,osm_type,osm_id LIMIT 100 OFFSET '.(($reviewPage-1)*100));
     $reviewStmt->execute($reviewParams);
     $reviewRows=$reviewStmt->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -503,7 +503,7 @@ require __DIR__ . '/_header.php';
                             <td><a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/<?= $e($group['property_id']) ?>"><?= $e($group['property_name']?:ucfirst((string)$group['property_kind']).' '.$group['property_id']) ?></a><br><small><?= $e(ucfirst((string)$group['property_kind'])) ?> · <?= $e($group['property_id']) ?></small></td>
                             <td><?= number_format((int)$group['total']) ?></td>
                             <td><?php if ($reviewReady): ?>
-                                <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-property-archive>
+                                <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-property-archive data-region="<?= $e($region) ?>">
                                     <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                                     <input type="hidden" name="property_id" value="<?= $e($group['property_id']) ?>">
                                     <input type="hidden" name="expected_count" value="<?= (int)$group['total'] ?>">
@@ -525,7 +525,7 @@ require __DIR__ . '/_header.php';
                         <?php endif; ?>
                     </td>
                     <td><?php if ($reviewReady): ?>
-                        <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-held-review>
+                        <form method="post" action="<?= $e($stateUrl) ?>#held-review" data-held-review data-region="<?= $e($row['region']) ?>">
                             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                             <input type="hidden" name="action" value="decide_review">
                             <input type="hidden" name="publication_region" value="<?= $e($publicationRegion) ?>">
@@ -540,9 +540,9 @@ require __DIR__ . '/_header.php';
                 </tr>
             <?php endforeach; ?>
             </tbody></table></div>
-            <p>Showing <?= number_format(($reviewPage-1)*50+1) ?> to <?= number_format(min($reviewPage*50,$reviewTotal)) ?> of <?= number_format($reviewTotal) ?>.</p>
+            <p>Showing <?= number_format(($reviewPage-1)*100+1) ?> to <?= number_format(min($reviewPage*100,$reviewTotal)) ?> of <?= number_format($reviewTotal) ?>.</p>
             <?php if ($reviewPage>1): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage-1 ?>#held-review">Previous</a><?php endif; ?>
-            <?php if ($reviewPage*50<$reviewTotal): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
+            <?php if ($reviewPage*100<$reviewTotal): ?><a class="admin-button" href="?view=cleanup&amp;publication_region=<?= $e(rawurlencode($publicationRegion)) ?>&amp;publication_category=<?= $e(rawurlencode($publicationCategory)) ?>&amp;review_page=<?= $reviewPage+1 ?>#held-review">Next</a><?php endif; ?>
             <?php else: ?><p>No held sources in this scope.</p><?php endif; ?>
         </section>
         <?php endif; ?>
@@ -584,6 +584,6 @@ require __DIR__ . '/_header.php';
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261227-status" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261231-group" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261231-bulk" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
