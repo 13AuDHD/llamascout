@@ -255,8 +255,8 @@ require __DIR__ . '/_header.php';
             </div>
         <?php endif; ?>
         <div class="admin-user-form-actions" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.5rem;margin-top:1rem">
-            <a class="admin-button" href="<?= $e($stateUrl.'&view=cleanup#resource-cleanup') ?>">Review &amp; clean up</a>
             <a class="admin-button" href="<?= $e($stateUrl.'&view=reconcile#state-reconciliation') ?>">Reconcile</a>
+            <a class="admin-button" href="<?= $e($stateUrl.'&view=cleanup#resource-cleanup') ?>">Review &amp; clean up</a>
             <a class="admin-button" href="<?= $e($stateUrl.'&view=addresses#state-address-repair') ?>">Repair addresses</a>
         </div>
         <p><small><a href="<?= $e($stateUrl.'&view=inventory#resource-candidates') ?>">Source inventory</a> · <a href="<?= $e($stateUrl.'&view=diagnostics') ?>">Setup &amp; diagnostics</a></small></p>
