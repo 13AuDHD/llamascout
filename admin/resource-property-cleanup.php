@@ -22,6 +22,18 @@ try {
         // Read-only, same exact snapshot and fingerprint as the manual preview.
         llama_property_group_reply(['ok'=>true]+llama_osm_published_property_preview($db,$region,$property));
     }
+    if ($mode==='held_group' || $mode==='held_source') {
+        if (!isset(llama_osm_resource_states()[$region]) || !llama_osm_publication_review_ready($db)) throw new InvalidArgumentException('Choose a state with review enabled.');
+        if ($mode==='held_group') {
+            $count=filter_var($_POST['expected_count']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+            if ($count===false) throw new InvalidArgumentException('Invalid group count.');
+            $archived=llama_osm_property_review_archive($db,$region,$property,$count,(int)($admin['id']??0));
+            llama_property_group_reply(['ok'=>true,'archived'=>$archived]);
+        }
+        $decision=(string)($_POST['decision']??'');
+        $result=llama_osm_publication_review_decide($db,(string)($_POST['review_identity']??''),$decision,(int)($admin['id']??0),$region);
+        llama_property_group_reply(['ok'=>true]+$result);
+    }
     if ($mode!=='archive') throw new InvalidArgumentException('Choose a property action.');
     $selection=$_POST['selected_resource_ids']??null;
     if (!is_array($selection)||!$selection) throw new InvalidArgumentException('Confirm the exact Resources to archive first.');

@@ -334,7 +334,7 @@ function llama_osm_publication_publish(PDO $db,string $region,string $category,a
 /** Explicit admin decision on one held identity. Automatic eligibility holds
  * are review reasons, not vetoes. Exact identities, stale sources and
  * unsupported categories remain protected. */
-function llama_osm_publication_review_decide(PDO $db,string $identity,string $action,int $actor): array
+function llama_osm_publication_review_decide(PDO $db,string $identity,string $action,int $actor,?string $expectedRegion=null): array
 {
     if ($actor<1 || !in_array($action,['publish','archive'],true)
         || !preg_match('~^(node|way|relation)/([1-9][0-9]{0,19})$~D',$identity,$parts))
@@ -348,7 +348,7 @@ function llama_osm_publication_review_decide(PDO $db,string $identity,string $ac
         $q=$db->prepare("SELECT region,source_snapshot FROM osm_resource_publications WHERE osm_type=? AND osm_id=? AND disposition='review' AND resource_id IS NULL FOR UPDATE");
         $q->execute([$parts[1],$parts[2]]);
         $held=$q->fetch(PDO::FETCH_ASSOC);
-        if (!$held) throw new RuntimeException('This source is no longer held for review. Reload the page.');
+        if (!$held || ($expectedRegion!==null && $held['region']!==$expectedRegion)) throw new RuntimeException('This source is no longer held for review in the selected state. Reload the page.');
         $id=null;
         $baseline=$held['source_snapshot'];
         if ($action==='publish') {

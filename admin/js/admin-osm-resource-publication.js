@@ -303,3 +303,131 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
         });
     }
 })();
+
+(() => {
+    'use strict';
+    let running=false;
+    const sets=[
+        {selector:'[data-property-group-archive]',kind:'published',label:'published property groups'},
+        {selector:'[data-property-archive]',kind:'held_group',label:'held property groups'},
+        {selector:'[data-held-review]',kind:'held_source',label:'held sources'}
+    ];
+    for (const set of sets) {
+        const items=Array.from(document.querySelectorAll(set.selector)).map(element=>{
+            const form=set.kind==='published'?element.form:element;
+            const row=form.closest('tr');
+            if (!row) return null;
+            const box=document.createElement('input');
+            box.type='checkbox';
+            box.setAttribute('aria-label','Select '+row.cells[0].innerText.replace(/\s+/g,' ').trim());
+            row.cells[0].prepend(box,document.createTextNode(' '));
+            return {form,row,box,element};
+        }).filter(Boolean);
+        if (!items.length) continue;
+        const wrap=items[0].row.closest('.admin-table-wrap');
+        if (!wrap) continue;
+        const controls=document.createElement('div');
+        controls.className='admin-user-form-actions';
+        const createButton=(label)=>{
+            const b=document.createElement('button');
+            b.type='button';b.className='admin-button';b.textContent=label;controls.append(b);return b;
+        };
+        const all=createButton('Select all shown'),clear=createButton('Clear selection'),archive=createButton('Archive selected');
+        const publish=set.kind==='held_source'?createButton('Add selected Resources'):null;
+        const pause=createButton('Pause');pause.disabled=true;
+        const status=document.createElement('p');
+        status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+        wrap.before(controls,status);
+        const selected=()=>items.filter(item=>item.box.checked&&item.row.isConnected);
+        const sync=()=>{
+            const count=selected().length;
+            archive.disabled=running||!count;
+            if(publish)publish.disabled=running||!count;
+            status.textContent=count.toLocaleString()+' '+set.label+' selected.';
+        };
+        for(const item of items)item.box.addEventListener('change',sync);
+        all.addEventListener('click',()=>{for(const item of items)if(item.row.isConnected)item.box.checked=true;sync();});
+        clear.addEventListener('click',()=>{for(const item of items)item.box.checked=false;sync();});
+        let paused=false;
+        pause.addEventListener('click',()=>{paused=true;pause.disabled=true;status.textContent='Pausing after the current request…';});
+        function params(item) {
+            const value=name=>item.form.elements.namedItem(name)?.value||'';
+            return {region:set.kind==='published'?item.element.dataset.region:item.form.dataset.region,
+                csrf_token:value('csrf_token'),property_id:value('property_id'),
+                expected_count:value('expected_count'),review_identity:value('review_identity')};
+        }
+        async function send(body) {
+            const response=await fetch('/resource-property-cleanup.php',{method:'POST',credentials:'same-origin',cache:'no-store',body,headers:{Accept:'application/json'}});
+            const data=await response.json();
+            if(!response.ok||!data.ok)throw new Error(data.error||'Review request failed.');
+            return data;
+        }
+        async function run(decision) {
+            if(running)return;
+            const list=selected();
+            if(!list.length)return;
+            running=true;paused=false;
+            all.disabled=clear.disabled=archive.disabled=true;
+            if(publish)publish.disabled=true;
+            for(const item of items)item.box.disabled=true;
+            pause.disabled=false;
+            let done=0,affected=0,writing=false;
+            try {
+                const previews=new Map();
+                let count=0,protectedCount=0;
+                if(set.kind==='published'){
+                    for(const item of list){
+                        if(paused){status.textContent='Paused. No Resources changed.';return;}
+                        status.textContent='Checking property '+(previews.size+1)+' of '+list.length+'…';
+                        const preview=await send(new URLSearchParams({...params(item),mode:'preview'}));
+                        if(!Array.isArray(preview.rows)||!preview.token)throw new Error('Invalid property preview.');
+                        previews.set(item,preview);
+                        count+=preview.rows.length;protectedCount+=preview.rows.filter(row=>row.reason).length;
+                    }
+                }else if(set.kind==='held_group'){
+                    count=list.reduce((n,item)=>n+Number(params(item).expected_count),0);
+                }else count=list.length;
+                if(paused){status.textContent='Paused. No records changed.';return;}
+                const verb=decision==='publish'?'Add':'Archive';
+                const description=set.kind==='published'?'published Resources':'held sources';
+                const warning=set.kind==='published'&&protectedCount?' This explicitly includes '+protectedCount+' protected from automatic cleanup. Preview individual groups separately to preserve exceptions.':'';
+                if(!window.confirm(verb+' '+count.toLocaleString()+' '+description+' across '+list.length.toLocaleString()+' selected '+set.label+'?'+warning+(set.kind==='published'?' Archives can be restored.':set.kind==='held_group'?' Existing published Resources will not change.':''))){
+                    status.textContent='No records changed.';return;
+                }
+                for(const item of list){
+                    if(paused)break;
+                    status.textContent=verb+' '+(done+1)+' of '+list.length+'…';
+                    const payload=params(item);
+                    let result,n;
+                    if(set.kind==='published'){
+                        const preview=previews.get(item);
+                        if(!preview.rows.length){item.row.remove();done++;continue;}
+                        const body=new URLSearchParams({...payload,mode:'archive',preview_token:preview.token});
+                        for(const row of preview.rows)body.append('selected_resource_ids[]',String(row.id));
+                        writing=true;result=await send(body);n=Number(result.archived);
+                        if(n!==preview.rows.length)throw new Error('Archive count differs from preview.');
+                    }else if(set.kind==='held_group'){
+                        writing=true;result=await send(new URLSearchParams({...payload,mode:'held_group'}));n=Number(result.archived);
+                        if(n!==Number(payload.expected_count))throw new Error('Group count changed.');
+                    }else{
+                        writing=true;result=await send(new URLSearchParams({...payload,mode:'held_source',decision}));n=1;
+                        if(result.disposition!==(decision==='publish'?'published':'archived'))throw new Error('Unexpected review result.');
+                    }
+                    writing=false;affected+=n;done++;item.row.remove();
+                }
+                status.textContent=(paused?'Paused. ':'Done. ')+affected.toLocaleString()+' records '+(decision==='publish'?'added':'archived')+'; '+done+' of '+list.length+' selections processed. Refresh the list to load remaining records.';
+                window.dispatchEvent(new Event('osm-state-changed'));
+            }catch(error){
+                status.textContent=done+' of '+list.length+' selections completed. '+(error.message||'Request failed.')+(writing?' Refresh the list before retrying.':'');
+            }finally{
+                running=false;all.disabled=clear.disabled=false;pause.disabled=true;
+                for(const item of items)item.box.disabled=false;
+                archive.disabled=!selected().length;
+                if(publish)publish.disabled=!selected().length;
+            }
+        }
+        archive.addEventListener('click',()=>run('archive'));
+        if(publish)publish.addEventListener('click',()=>run('publish'));
+        sync();
+    }
+})();
