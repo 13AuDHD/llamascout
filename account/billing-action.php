@@ -74,13 +74,25 @@ try {
             throw new RuntimeException('No Stripe subscription is available to reactivate.');
         }
 
-        $subscription = llama_stripe_client()
-            ->subscriptions
-            ->update($subscriptionId, [
-                'cancel_at_period_end' => false,
-            ]);
+        $stripe = llama_stripe_client();
+        $subscription = $stripe->subscriptions->retrieve($subscriptionId, []);
+
+        if (!in_array((string) ($subscription->status ?? ''), ['active', 'trialing', 'past_due'], true)) {
+            throw new RuntimeException('This Stripe subscription cannot be reactivated.');
+        }
+
+        if (llama_subscription_cancel_at_period_end($subscription)) {
+            $subscription = $stripe->subscriptions->update(
+                $subscriptionId,
+                llama_subscription_reactivation_params($subscription)
+            );
+        }
 
         llama_sync_stripe_subscription($db, $subscription, $userId);
+
+        if (llama_subscription_cancel_at_period_end($subscription)) {
+            throw new RuntimeException('Stripe has not removed the scheduled cancellation.');
+        }
 
         header('Location: /billing.php?billing=reactivated', true, 303);
         exit;
