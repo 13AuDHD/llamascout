@@ -2414,6 +2414,9 @@ function admin_shop_create_fulfillment(
         );
     }
 
+    require_once __DIR__ . '/shop-order-requests.php';
+    shop_order_request_assert_no_cancel_hold($db,$orderId);
+    if (shop_precancel_record($db,$orderId)) throw new InvalidArgumentException('Existing cancellation quantities must be preserved.');
     $provider = admin_shop_normalize_provider(
         (string) ($data['fulfillment_provider'] ?? '')
     );
@@ -2638,6 +2641,8 @@ function admin_shop_update_fulfillment(
         );
     }
 
+    require_once __DIR__ . '/shop-order-requests.php';
+    shop_order_request_assert_no_cancel_hold($db,(int) $fulfillment['order_id']);
     $provider = admin_shop_normalize_provider(
         (string) (
             $data['fulfillment_provider']

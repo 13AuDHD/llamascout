@@ -8,11 +8,13 @@ require_once __DIR__ . '/shop-pod-checkout.php';
 require_once __DIR__ . '/shop-checkout.php';
 
 require_once __DIR__ . '/shop-precancel-calculations.php';
+require_once __DIR__ . '/shop-precancel-ledger.php';
 
 /** Preview only: no refund, stock update, supplier submission or request resolution. */
 function shop_precancel_preview(PDO $db, int $orderId, int $requestId, object $stripe): array
 {
     $order = shop_item_refund_order($db, $orderId);
+    if (shop_precancel_record($db, $orderId)) throw new InvalidArgumentException('A cancellation refund is already recorded. Review its existing status.');
     $requests = shop_order_requests_for_order($db, $orderId);
     $request = null;
     foreach ($requests as $candidate) {
@@ -72,10 +74,13 @@ function shop_precancel_preview(PDO $db, int $orderId, int $requestId, object $s
     $matched = shop_item_refund_match_lines($items, $list->data ?? []);
     shop_item_refund_remote_history($stripe, $order, $refundRows);
     $itemRefund = 0;
+    $lines = [];
     foreach ($items as $item) {
         $id = (int) $item['id'];
         if (!isset($selected[$id])) continue;
-        $itemRefund += shop_item_refund_amount((int) $matched[$id]->amount_total, (int) $item['quantity'], 0, $selected[$id]);
+        $amount = shop_item_refund_amount((int) $matched[$id]->amount_total, (int) $item['quantity'], 0, $selected[$id]);
+        $itemRefund += $amount;
+        $lines[] = ['order_item_id'=>$id,'quantity'=>$selected[$id],'amount_cents'=>$amount];
     }
 
     $remainingPhysical = array_values(array_filter($remaining, static fn($item) => !empty($item['requires_shipping'])));
@@ -94,6 +99,7 @@ function shop_precancel_preview(PDO $db, int $orderId, int $requestId, object $s
         'full_order'=>false, 'request_id'=>$requestId,'order_id'=>$orderId,
         'item_refund_cents'=>$itemRefund,'original_shipping_cents'=>$originalShipping,
         'remaining_shipping_cents'=>$remainingShipping,'shipping_refund_cents'=>$shippingRefund,
-        'shipping_tax_review'=>$shippingTaxReview,'refund_cents'=>$refund,'currency'=>(string) $order['currency']
+        'shipping_tax_review'=>$shippingTaxReview,'refund_cents'=>$refund,'currency'=>strtolower((string) $order['currency']),
+        'stripe_payment_intent_id'=>$pi,'lines'=>$lines
     ];
 }

@@ -8,6 +8,13 @@ on:
       - 'tools/tests/shop-item-returns.php'
       - 'tools/tests/shop-order-requests.php'
       - 'app/shop-precancel-preview.php'
+      - 'app/shop-precancel-ledger.php'
+      - 'app/shop-precancel-execution.php'
+      - 'app/shop-precancel-finalize.php'
+      - 'tools/migrations/20261231_shop_precancellations.sql'
+      - 'app/shop-item-refunds.php'
+      - 'app/shop-order-refund-summary.php'
+      - 'stripe-webhook-shop.php'
       - 'app/shop-precancel-calculations.php'
       - 'tools/tests/shop-precancel-preview.php'
       - 'tools/tests/shop-order-followup-email.php'
@@ -54,6 +61,10 @@ jobs:
       - name: Verify syntax
         run: |
           php -l app/shop-returns.php
+          php -l app/shop-precancel-ledger.php
+          php -l app/shop-precancel-execution.php
+          php -l app/shop-precancel-finalize.php
+          php -l stripe-webhook-shop.php
           php -l admin/return-order.php
           php -l admin/order.php
           php -l tools/tests/shop-item-returns.php

@@ -141,3 +141,41 @@ $db->exec("INSERT INTO shop_order_notifications SELECT order_id, CONCAT('req_',i
 $matched = $db->query('SELECT COUNT(*) FROM shop_order_requests r INNER JOIN shop_order_notifications n ON n.order_id=r.order_id AND BINARY n.notification_type=BINARY CONCAT("req_",r.id,"_",r.status)')->fetchColumn();
 expect_return((int) $matched === 2, 'Binary notification keys must match across different collations.');
 echo "Notification collation check passed.\n";
+
+require_once dirname(__DIR__,2) . '/app/shop-precancel-finalize.php';
+// Isolate the Stripe status normalization from production mail/config, as in the item refund integration.
+function shop_refund_normalize_status(string $status): string {
+    return in_array($status,['pending','requires_action','succeeded','failed','canceled','cancelled'],true) ? $status : 'pending';
+}
+require_once dirname(__DIR__,2) . '/app/shop-order-refund-summary.php';
+$db->exec(file_get_contents(dirname(__DIR__,2) . '/tools/migrations/20261231_shop_precancellations.sql'));
+$db->exec('ALTER TABLE shop_orders ADD stripe_checkout_session_id VARCHAR(255), ADD stripe_payment_intent_id VARCHAR(255), ADD total_cents INT');
+$db->exec("INSERT INTO shop_orders (id,order_number,payment_status,order_status,user_id,stripe_checkout_session_id,stripe_payment_intent_id,total_cents) VALUES (4,'LS-CANCEL','paid','paid',7,'cs_test_cancel','pi_cancel',4835)");
+$db->exec("INSERT INTO shop_order_items VALUES (41,4,401,'Scrunchie','',1,1,'printful',NULL),(42,4,402,'Shirt','M',1,1,'printful',NULL)");
+$db->exec("INSERT INTO shop_order_fulfillments (id,order_id,fulfillment_provider,status) VALUES (6,4,'printful','pending')");
+$db->exec("INSERT INTO shop_order_fulfillment_items VALUES (6,41,1),(6,42,1)");
+shop_order_request_create($db,4,7,'','cancel',[41=>1],'Test cancellation');
+$request = shop_order_requests_for_order($db,4)[0];
+$quote = ['lines'=>[['order_item_id'=>41,'quantity'=>1,'amount_cents'=>1300]],'refund_cents'=>1526];
+$quote['plan'] = shop_precancel_plan($db,4,$quote);
+expect_return($quote['plan']['remaining'] === [41=>0,42=>1], 'Exact remaining provider quantity plan required.');
+$key = str_repeat('a',32);
+$stmt = $db->prepare('INSERT INTO shop_precancellations (order_id,request_id,requested_by,request_key,stripe_payment_intent_id,currency,amount_cents,quote_json) VALUES (?,?,?,?,?,?,?,?)');
+$stmt->execute([4,$request['id'],9,$key,'pi_cancel','usd',1526,json_encode($quote,JSON_THROW_ON_ERROR)]);
+try { shop_order_request_review($db,4,(int) $request['id'],9,'declined'); throw new RuntimeException('Refund hold was released prematurely.'); } catch (InvalidArgumentException) {}
+$refund = (object) ['id'=>'re_test_cancel','payment_intent'=>'pi_cancel','amount'=>1526,'currency'=>'usd','livemode'=>false,'status'=>'pending','metadata'=>(object) ['llama_checkout_type'=>'shop_precancel','llama_order_id'=>'4','llama_precancel_key'=>$key]];
+shop_precancel_sync($db,$refund);
+expect_return(shop_order_request_pending_cancel($db,4), 'Pending Stripe refund must retain the hold.');
+expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=41')->fetchColumn() === 1, 'Pending refund must not alter fulfillment.');
+$refund->status='succeeded';
+$bad = clone $refund; $bad->amount=1525;
+try { shop_precancel_sync($db,$bad); throw new RuntimeException('Incorrect Stripe refund amount accepted.'); } catch (RuntimeException $e) { if ($e->getMessage()==='Incorrect Stripe refund amount accepted.') throw $e; }
+shop_precancel_sync($db,$refund);
+shop_precancel_sync($db,$refund);
+expect_return(!shop_order_request_pending_cancel($db,4), 'Confirmed refund releases the hold.');
+expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=41')->fetchColumn() === 0, 'Fully canceled line remains linked with zero fulfillment quantity.');
+expect_return((int) $db->query('SELECT quantity FROM shop_order_fulfillment_items WHERE order_item_id=42')->fetchColumn() === 1, 'Remaining shirt quantity unaffected.');
+expect_return((int) $db->query('SELECT quantity FROM shop_order_items WHERE id=41')->fetchColumn() === 1, 'Original purchase is immutable.');
+$display = shop_order_refund_summary(['id'=>4,'total_cents'=>4835,'payment_status'=>'paid'],[],null,shop_precancel_record($db,4));
+expect_return($display['refund_cents']===1526 && $display['net_cents']===3309 && $display['items'][41]['quantity']===1,'Refund summary must include shipping credit exactly once.');
+echo "Pre-shipment cancellation ledger and idempotent fulfillment integration passed.\n";

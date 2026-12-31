@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/shop-returns.php';
+require_once __DIR__ . '/shop-precancel-ledger.php';
 
 function shop_item_refund_table_exists(PDO $db): bool
 {
@@ -27,6 +28,7 @@ function shop_item_refund_active(string $status): bool
 
 function shop_item_refund_has_active_history(PDO $db, int $orderId): bool
 {
+    if (shop_precancel_active(shop_precancel_record($db,$orderId))) return true;
     foreach (shop_item_refund_rows($db, $orderId) as $row) {
         if (shop_item_refund_active((string) $row['status'])) {
             return true;
@@ -164,8 +166,14 @@ function shop_item_refund_quote(PDO $db, int $orderId, int $itemId, int $quantit
 {
     $order = shop_item_refund_order($db, $orderId);
     $rows = shop_item_refund_rows($db, $orderId);
+    $cancel = shop_precancel_record($db,$orderId);
+    if (shop_precancel_active($cancel) && $cancel['status'] !== 'succeeded') throw new InvalidArgumentException('A cancellation refund is unresolved.');
+    $cancelledQty = 0;
+    foreach (shop_precancel_confirmed_items($cancel) as $line) {
+        if ((int) $line['order_item_id'] === $itemId) $cancelledQty += (int) $line['quantity'];
+    }
     $previous = 0;
-    $alreadyCents = 0;
+    $alreadyCents = ($cancel['status'] ?? '') === 'succeeded' ? (int) $cancel['amount_cents'] : 0;
     foreach ($rows as $row) {
         if (!shop_item_refund_active((string) $row['status'])) {
             continue;
@@ -214,10 +222,11 @@ function shop_item_refund_quote(PDO $db, int $orderId, int $itemId, int $quantit
     }
     $matched = shop_item_refund_match_lines($items, $list->data ?? []);
     $line = $matched[$itemId];
-    $amount = shop_item_refund_amount((int) $line->amount_total, (int) $item['quantity'], $previous, $quantity);
+    $amount = shop_item_refund_amount((int) $line->amount_total, (int) $item['quantity'], $previous + $cancelledQty, $quantity);
     if ($amount < 1 || $amount > (int) $order['total_cents'] - $alreadyCents) {
         throw new InvalidArgumentException('The calculated amount is zero or exceeds the remaining payment.');
     }
+    if (($cancel['status'] ?? '') === 'succeeded') $rows[] = $cancel;
     shop_item_refund_remote_history($stripe, $order, $rows);
     return [
         'order_id' => $orderId, 'order_item_id' => $itemId,
@@ -271,6 +280,8 @@ function shop_item_refund_sync(PDO $db, object $refund): array
             $sum = $db->prepare('SELECT COALESCE(SUM(amount_cents),0) FROM shop_item_refunds WHERE order_id = ? AND status = "succeeded"');
             $sum->execute([$orderId]);
             $total = (int) $sum->fetchColumn();
+            $cancel = shop_precancel_record($db,$orderId);
+            if (($cancel['status'] ?? '') === 'succeeded') $total += (int) $cancel['amount_cents'];
             if ($total > (int) $order['total_cents']) {
                 throw new RuntimeException('Total successful item refunds exceed the original charge.');
             }
@@ -374,6 +385,8 @@ function shop_item_refund_recheck(PDO $db, int $orderId, string $key, bool $retr
         if ((string) $row['status'] !== 'requesting') {
             return $row;
         }
+        $cancel = shop_precancel_record($db,$orderId);
+        if (($cancel['status'] ?? '') === 'succeeded') $rows[] = $cancel;
         $matched = shop_item_refund_remote_history($stripe, $order, $rows, $row);
         if ($matched) {
             return shop_item_refund_sync($db, $matched);
