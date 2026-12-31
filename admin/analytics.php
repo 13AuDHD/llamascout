@@ -1847,6 +1847,7 @@ if ($shopAvailable) {
 $membershipRevenueCents = 0;
 $membershipPaymentCount = 0;
 $membershipRevenueAvailable = true;
+$membershipRevenueTestMode = false;
 
 try {
     $knownSubscriptionIds = [];
@@ -1967,10 +1968,14 @@ try {
         }
     }
 
-    $stripeSecret = (string) (llama_stripe_config()['secret_key'] ?? '');
-    if (!str_starts_with($stripeSecret,'sk_live_') && !str_starts_with($stripeSecret,'rk_live_')) {
+    $stripeSecret = trim((string) (llama_stripe_config()['secret_key'] ?? ''));
+    $membershipRevenueTestMode = str_starts_with($stripeSecret,'sk_test_') || str_starts_with($stripeSecret,'rk_test_');
+    if ($membershipRevenueTestMode) {
+        // The configured account is sandbox, not a failed live API connection.
         $membershipRevenueAvailable = false;
-        $analyticsWarnings[] = 'Live membership payments are unavailable while Stripe is in test mode.';
+    } elseif (!str_starts_with($stripeSecret,'sk_live_') && !str_starts_with($stripeSecret,'rk_live_')) {
+        $membershipRevenueAvailable = false;
+        $analyticsWarnings[] = 'Live membership payment credentials could not be verified.';
     } elseif ($knownSubscriptionIds || $knownPriceIds) {
         $invoiceCollection =
             llama_stripe_client()
@@ -2094,9 +2099,7 @@ try {
     );
 }
 
-$siteRevenueAvailable =
-    $membershipRevenueAvailable
-    && $shopAvailable;
+$siteRevenueAvailable = $shopAvailable && ($membershipRevenueAvailable || $membershipRevenueTestMode);
 
 $siteRevenueCents =
     $membershipRevenueCents
@@ -2819,7 +2822,7 @@ $rangeOptions = [
         </p>
 
         <h2>
-            Revenue
+            <?= $membershipRevenueTestMode ? 'Verified Shop revenue' : 'Revenue' ?>
         </h2>
 
     </div>
@@ -2899,13 +2902,13 @@ $rangeOptions = [
 </header>
 
 
-<p>Live checkout payments and confirmed refunds only; excludes sandbox and unverified orders. Amounts are customer payments, not profit.</p>
+<p>Live checkout payments and confirmed refunds only; excludes sandbox and unverified orders. Amounts are customer payments, not profit.<?php if ($membershipRevenueTestMode): ?> Stripe is in test mode, so only verified live Shop payments are shown in the revenue total. Live membership revenue is not queried.<?php endif; ?></p>
 <div class="admin-analytics-metrics is-six">
 
     <div>
 
         <span>
-            Site Revenue
+            <?= $membershipRevenueTestMode ? 'Verified Shop revenue' : 'Site Revenue' ?>
         </span>
 
         <strong>
@@ -2935,7 +2938,7 @@ $rangeOptions = [
                         $membershipRevenueCents
                     )
                 )
-                : 'Unavailable'
+                : ($membershipRevenueTestMode ? 'Test mode' : 'Unavailable')
             ?>
         </strong>
 
@@ -3027,7 +3030,7 @@ $rangeOptions = [
         Membership payments
 
         <strong>
-            <?= $membershipRevenueAvailable ? number_format($membershipPaymentCount) : 'Unavailable' ?>
+            <?= $membershipRevenueAvailable ? number_format($membershipPaymentCount) : ($membershipRevenueTestMode ? 'Test mode' : 'Unavailable') ?>
         </strong>
 
     </span>
