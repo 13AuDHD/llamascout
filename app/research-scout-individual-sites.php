@@ -48,8 +48,37 @@ function llama_research_individual_source_records(PDOStatement $siteStmt,PDOStat
     return $records;
 }
 
+/** Fetch public structured data only through the existing official RIDB API.
+ * Each returned record must match the confirmed Site and linked facility.
+ * Keep cached evidence alongside the fresh response so disagreements are withheld.
+ */
+function llama_research_individual_fresh_records(array $records,array $model,?callable $fetch=null): array
+{
+    require_once __DIR__ . '/ridb.php';
+    $fetch ??= static fn(string $id): array => llama_ridb_response_record(llama_ridb_campsite($id));
+    if (!$records || count($records)>4) throw new InvalidArgumentException('Official refresh requires a bounded confirmed Site identity.');
+    $fresh=[];
+    foreach ($records as $id=>$record) {
+        $id=(string)$id;
+        if (!preg_match('/^[0-9]{1,20}$/D',$id)) throw new InvalidArgumentException('Invalid RIDB Site identifier.');
+        $raw=$fetch($id);
+        $facility=(string)llama_ridb_record_value($raw,['FacilityID','facilityID','facilityId'],'');
+        if ((string)llama_ridb_record_value($raw,['CampsiteID','campsiteID'],'')!==$id
+            || $facility!==$record['facility'] || llama_ridb_site_management_record($raw))
+            throw new InvalidArgumentException('Official Site response identity does not match the linked Site.');
+        $link=$model['ridb_source_group']['site:'.$id]??null;
+        if ($link && !llama_ridb_site_link_matches($link,$raw,$facility))
+            throw new InvalidArgumentException('Official Site identity changed; review the source group.');
+        if (count(llama_ridb_site_attribute_rows($raw,[]))>1000)
+            throw new InvalidArgumentException('Official Site response has too many attributes.');
+        $fresh['official:'.$id]=['raw'=>$raw,'attrs'=>[],'facility'=>$facility,
+            'label'=>'Official RIDB API facility #'.$facility.' / Site #'.$id];
+    }
+    return $records+$fresh;
+}
+
 /** Match production and cache only by verified source identity, never Site name. */
-function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $selected=0,?array $models=null): array
+function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $selected=0,?array $models=null,bool $officialRefresh=false): array
 {
     if (!admin_place_get($db,$placeId)) throw new InvalidArgumentException('Place not found.');
     $models ??= llama_research_apply_site_models($db,$placeId);
@@ -65,6 +94,11 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
             $records = llama_research_individual_source_records($siteStmt,$attrStmt,$model,$linked);
         } catch (InvalidArgumentException $e) { $statuses[$id] = $e->getMessage(); continue; }
         $facility = $records[$sourceId]['facility'];
+        $refreshStatus='';
+        if ($officialRefresh) {
+            try { $records=llama_research_individual_fresh_records($records,$model); $refreshStatus='; official RIDB API checked'; }
+            catch (Throwable $e) { $refreshStatus='; official RIDB API unavailable or identity unresolved; cached facts retained'; }
+        }
         $extracted = llama_ridb_site_answer_extract($records);
         $facts = $extracted['facts'];
         $form = admin_place_site_applicability_input($model['values']);
@@ -105,7 +139,7 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
             }
         } while ($removed);
         $statuses[$id] = count($candidates).' missing supported answers; '.count($facts).' cached facts extracted; '.$alreadyRecorded.' already present'
-            . (count($records)>1 ? ' from '.count($records).' linked records; '.count($extracted['blocked']).' conflicting or unresolved fields withheld' : '');
+            . $refreshStatus . (count($records)>1 ? ' from '.count($records).' source records; '.count($extracted['blocked']).' conflicting or unresolved fields withheld' : '');
         foreach ($candidates as $key=>$item) {
             $proposals[] = $item;
             $diagnostics['site:'.$id.':'.$key] = ['label'=>$model['label'].': '.$item['label'],'scope'=>'site','status'=>'accepted'];

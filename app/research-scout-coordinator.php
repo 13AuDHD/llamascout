@@ -87,7 +87,7 @@ function llama_research_scout_set_background(PDO $db,int $placeId,string $runId,
         $result = $run['result'];
         $batch = $result['campground_batch'];
         if ($enabled && !empty($batch['inflight'])) throw new InvalidArgumentException('Resolve the current uncertain step before resuming background.');
-        if ($enabled && !in_array($batch['mode'],['free','local','web'],true)) throw new InvalidArgumentException('Unknown research mode.');
+        if ($enabled && !in_array($batch['mode'],['free','ridb','local','web'],true)) throw new InvalidArgumentException('Unknown research mode.');
         $batch['background']=$enabled;
         if ($enabled) $batch['paused']='';
         // Never change the inflight claim token. A running step finishes and keeps the pause.

@@ -32,12 +32,12 @@ function llama_research_batch_merge(array $base,array $next,int $siteId): array
 
 function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode,array $models,bool $autoApply=false,bool $background=false): string
 {
-    if (!in_array($mode,['free','local','web'],true) || !$models || count($models)>1000) {
+    if (!in_array($mode,['free','ridb','local','web'],true) || !$models || count($models)>1000) {
         throw new InvalidArgumentException('Choose a Place with active Sites and a valid research mode.');
     }
     // Site 0 is a distinct Place-wide pass; never generalize a Site fact.
     $queue = array_values(array_map('intval',array_keys($models)));
-    if ($mode !== 'free') {
+    if (in_array($mode,['local','web'],true)) {
         array_unshift($queue,0);
         // Once per linked campground, aggregate mobile ratings before individual Site passes.
         if ($mode === 'web') array_splice($queue,1,0,[-3]);
@@ -62,7 +62,7 @@ function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode
             if ($active->fetchColumn()) throw new InvalidArgumentException('This Place already has an active background research batch. Resume that batch instead.');
         }
         $id = llama_research_run_start($db,$placeId,$actor,$mode === 'web' ? 'web':'local',$context,
-            $mode === 'free' ? 'ridb-structured':'gpt-6-luna');
+            in_array($mode,['free','ridb'],true) ? 'ridb-structured':'gpt-6-luna');
         llama_research_run_save($db,$placeId,$id,$result,'partial');
         $db->commit();
         return $id;
@@ -164,7 +164,7 @@ function llama_research_batch_review_group(PDO $db,int $placeId,int $actor,array
     if ($merged === null) {
         $groupId = llama_research_run_start($db,$placeId,$actor,$batch['mode'] === 'web' ? 'web':'local',
             ['id'=>$placeId,'site_count'=>$siteCount,'campground_review_group'=>count($batch['review_runs'])+1],
-            $batch['mode'] === 'free' ? 'ridb-structured':'gpt-6-luna');
+            in_array($batch['mode'],['free','ridb'],true) ? 'ridb-structured':'gpt-6-luna');
         $batch['review_runs'][] = $groupId;
         $merged = llama_research_batch_merge(llama_research_batch_empty(),$next,$siteId);
     }
@@ -211,7 +211,9 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
                 }
                 $count = count($next['proposals']);
             }
-            $batch['statuses'][] = ['site_id'=>$claim['site_id'],'status'=>$status,'count'=>$count];
+            $batch['statuses'][] = ['site_id'=>$claim['site_id'],'status'=>$status,'count'=>$count,
+                'web_calls'=>(int)($next['web_calls']??0),'estimated_microusd'=>(int)($next['estimated_microusd']??0),
+                'diagnostic_counts'=>$next['diagnostics']['counts']??[]];
             $batch['cursor']++;
             foreach (['input_tokens','output_tokens','estimated_microusd','web_calls'] as $key) $result[$key] += (int)($next[$key] ?? 0);
             $result['web_mode'] = $result['web_mode'] || !empty($next['web_mode']);
@@ -422,10 +424,10 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
     } else {
         try {
             $models = llama_research_apply_site_models($db,$placeId);
-            $free = llama_research_individual_preview($db,$cache,$placeId,$siteId,$models);
+            $free = llama_research_individual_preview($db,$cache,$placeId,$siteId,$models,in_array($mode,['ridb','web'],true));
             $result = $free['result'];
             $freeStatus = (string) ($free['statuses'][$siteId] ?? 'Cached source did not supply a status.');
-            if ($mode !== 'free') {
+            if (in_array($mode,['local','web'],true)) {
                 $context = llama_research_site_ai_context($db,$cache,$placeId,$siteId,$models);
                 foreach ($result['proposals'] as $proposal) unset($context['fields'][$proposal['key']]);
             }
@@ -433,9 +435,10 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
             return ['result'=>$result,'status'=>'No eligible verified Site source or active Site','pause'=>false];
         }
     }
-    if ($mode === 'free') {
-        return ['result'=>$result,'status'=>$result['proposals'] ? 'Cached facts found: ' . $freeStatus
-            : 'Cached scan: ' . $freeStatus . '. No new supported facts; web research may be needed.','pause'=>false];
+    if (in_array($mode,['free','ridb'],true)) {
+        $label=$mode==='ridb'?'Free official data':'Cached scan';
+        return ['result'=>$result,'status'=>$label.': '.$freeStatus
+            . ($result['proposals']?'':'. No new supported facts; unresolved questions remain.'),'pause'=>false];
     }
     if (!$context || !$context['fields']) {
         return ['result'=>$result,'status'=>$result['proposals'] ? 'Cached facts found; no additional eligible questions.':'No remaining eligible questions for this source identity.','pause'=>false];
@@ -447,6 +450,7 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
     $maximum = $mode === 'web' ? llama_research_pilot_workflow_reservation($context['source'] !== '') : llama_research_pilot_reservation();
     if ($budget['model_id'] !== 'gpt-6-luna' || $budget['available'] < $maximum
         || llama_research_openai_key(app_config()) === null || !function_exists('curl_init')) {
+        if ($result['proposals']) return ['result'=>$result,'status'=>count($result['proposals']).' free supported findings; paid research unavailable for remaining questions','pause'=>false];
         return ['result'=>llama_research_batch_empty(),'status'=>'Paused: model, API configuration or remaining budget unavailable. Current target has not been charged.','pause'=>true];
     }
     try {
@@ -478,8 +482,11 @@ function llama_research_batch_coverage_target(PDO &$db,int $placeId,string $mode
     $result = llama_research_batch_empty();
     if ($mode !== 'web') return ['result'=>$result,'status'=>'Official mobile coverage requires authorized web research','pause'=>false];
     $ctx = llama_research_broad_context($db,llama_research_pilot_context($db,$placeId),true);
-    if (empty($ctx['research_coverage']) || count($ctx['ridb_ids']) !== 1) {
-        return ['result'=>$result,'status'=>'No missing coverage with one verified campground ratings page','pause'=>false];
+    if (count($ctx['ridb_ids']) !== 1) {
+        return ['result'=>$result,'status'=>'Coverage unresolved: no single verified campground ratings identity','pause'=>false];
+    }
+    if (empty($ctx['research_coverage'])) {
+        return ['result'=>$result,'status'=>'All eligible carrier fields already have recorded values; no paid coverage request made','pause'=>false];
     }
     // Limit this call to the published aggregate, not individual reviews or other research.
     $ctx['fields']=[]; $ctx['place_fields']=[]; $ctx['site_fields']=[]; $ctx['targets']=[];

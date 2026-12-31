@@ -69,3 +69,29 @@ check_coordinator($calls===[true] && $result['web_attempted'],'An empty cached s
 $payload=llama_research_pilot_payload($ctx,true);
 check_coordinator($payload['tools'][0]['filters']['allowed_domains']===['recreation.gov'],'Site Scout web sources remain bound to official site pages.');
 echo "Authorized official web routing and no-cache fallback passed.\n";
+
+$db->exec("INSERT INTO places VALUES(11,'Free official data fixture')");
+$ridbBatchId=llama_research_batch_start($db,11,1,'ridb',[42=>[]],true,true);
+$ridbBatch=llama_research_batch_read($db,11,$ridbBatchId,1);
+check_coordinator($ridbBatch['model_id']==='ridb-structured' && $ridbBatch['result']['campground_batch']['queue']===[42,-2],
+    'Free live official data uses separate no-AI Site queue.');
+$raw=['CampsiteID'=>'97135','FacilityID'=>'123','CampsiteName'=>'001','CampsiteType'=>'STANDARD NONELECTRIC',
+    'ATTRIBUTES'=>[['AttributeName'=>'Driveway Length','AttributeValue'=>'55']],
+    'PERMITTEDEQUIPMENT'=>[['EquipmentName'=>'RV','MaxLength'=>36],['EquipmentName'=>'Trailer','MaxLength'=>28],['EquipmentName'=>'Tent','MaxLength'=>36]]];
+$record=['raw'=>['CampsiteID'=>'97135','FacilityID'=>'123','CampsiteType'=>'STANDARD NONELECTRIC'],'attrs'=>[],'facility'=>'123','label'=>'Cached RIDB'];
+$fetched=[];
+$records=llama_research_individual_fresh_records(['97135'=>$record],[],static function(string $id) use ($raw,&$fetched): array {$fetched[]=$id; return $raw;});
+$answers=llama_ridb_site_answer_extract($records)['facts'];
+check_coordinator($fetched===['97135'] && $answers['max_motorhome_length_feet']['value']==='36'
+    && $answers['max_trailer_length_feet']['value']==='28' && $answers['parking_length_feet']['value']==='55',
+    'Use exact official equipment lengths without confusing them with driveway length.');
+check_coordinator(($answers['rv_suitable']['value']??null)==='1','Permitted RV is positive suitability evidence.');
+$conflict=$raw; $conflict['PERMITTEDEQUIPMENT'][0]['MaxLength']=20;
+$result=llama_ridb_site_answer_extract([$records['official:97135'],['raw'=>$conflict,'attrs'=>[],'label'=>'Another verified source']]);
+check_coordinator(!isset($result['facts']['max_motorhome_length_feet']) && isset($result['blocked']['max_motorhome_length_feet']),
+    'Conflicting explicit RV equipment lengths are not guessed.');
+$rejected=false;
+try { llama_research_individual_fresh_records(['97135'=>$record],[],static fn(string $id):array=>array_replace($raw,['CampsiteID'=>'97131'])); }
+catch (InvalidArgumentException $e) { $rejected=true; }
+check_coordinator($rejected,'Fresh data from a different Site is rejected.');
+echo "Free official Site data and exact equipment length fixtures passed.\n";
