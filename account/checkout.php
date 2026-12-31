@@ -426,6 +426,12 @@ if (!$offer) {
                 'ui_mode' =>
                     'embedded_page',
 
+                // Memberships are digital products; Stripe is merchant of record.
+                // Store merchandise explicitly opts out in shop-checkout.php.
+                'managed_payments' => [
+                    'enabled' => true,
+                ],
+
                 'line_items' => [
                     [
                         'price' =>
