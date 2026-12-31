@@ -47,8 +47,25 @@ function shop_precancel_issue(PDO $db, int $orderId, int $actorId, array $confir
     });
 }
 
+function shop_precancel_test_payment_intent(object $stripe, string $pi): object
+{
+    $payment = $stripe->paymentIntents->retrieve($pi, []);
+    if (($payment->livemode ?? null) !== false || ($payment->id ?? '') !== $pi || ($payment->status ?? '') !== 'succeeded') {
+        throw new InvalidArgumentException('Cancellation requires the original succeeded Stripe test payment.');
+    }
+    return $payment;
+}
+
+function shop_precancel_sync_from_stripe(PDO $db, object $refund, object $stripe): array
+{
+    $pi = is_string($refund->payment_intent ?? null) ? $refund->payment_intent : (string) ($refund->payment_intent->id ?? '');
+    if ($pi === '') throw new InvalidArgumentException('Cancellation refund is missing its payment.');
+    return shop_precancel_sync($db,$refund,shop_precancel_test_payment_intent($stripe,$pi));
+}
+
 function shop_precancel_send(PDO $db, array $row, object $stripe): array
 {
+    $payment = shop_precancel_test_payment_intent($stripe,(string) $row['stripe_payment_intent_id']);
     $refund = $stripe->refunds->create([
         'payment_intent'=>(string) $row['stripe_payment_intent_id'],
         'amount'=>(int) $row['amount_cents'],
@@ -56,7 +73,7 @@ function shop_precancel_send(PDO $db, array $row, object $stripe): array
         'metadata'=>['llama_checkout_type'=>'shop_precancel','llama_order_id'=>(string) $row['order_id'],
             'llama_precancel_key'=>(string) $row['request_key']],
     ], ['idempotency_key'=>'llama-shop-precancel-' . $row['request_key']]);
-    return shop_precancel_sync($db, $refund);
+    return shop_precancel_sync($db, $refund, $payment);
 }
 
 function shop_precancel_recheck(PDO $db, int $orderId, object $stripe): array
@@ -73,6 +90,6 @@ function shop_precancel_recheck(PDO $db, int $orderId, object $stripe): array
             if (($refund->metadata->llama_precancel_key ?? '') === $row['request_key']) $matches[]=$refund;
         }
         if (count($matches) !== 1) throw new InvalidArgumentException('No unique Stripe cancellation refund found. Keep the hold and escalate; do not send another refund.');
-        return shop_precancel_sync($db,$matches[0]);
+        return shop_precancel_sync_from_stripe($db,$matches[0],$stripe);
     });
 }
