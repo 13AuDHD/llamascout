@@ -133,3 +133,15 @@ echo "ADMIN SITE REVERSE AUDIT ".json_encode([
     'nonwritable_layout_candidates'=>$nonwritable,
     'missing_writable'=>$gap
 ],JSON_THROW_ON_ERROR).PHP_EOL;
+
+$parking = llama_place_report_approved_question_groups()['parking'][1];
+$position = array_search('back_in',$parking,true);
+$assert($position !== false && array_slice($parking,$position,3)===['back_in','pull_through','parallel'],
+    'All three parking styles are adjacent in the shared approved report order.');
+$keys = array_keys($scopedSite);
+$position = array_search('back_in',$keys,true);
+$assert($position !== false && array_slice($keys,$position,3)===['back_in','pull_through','parallel'],
+    'All three parking styles remain adjacent in the canonical Site editor.');
+$assert(($scopedSite['parallel']['approved_visibility']??null)==='community',
+    'Parallel parking retains its existing visibility.');
+echo "PASS: parking style question order.\n";
