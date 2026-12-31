@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
 
+require_once __DIR__ . '/reporting-accounts.php';
+
 function admin_users_current_is_owner(PDO $db, int $userId): bool {
     return user_has_role('owner', $userId);
 }
@@ -70,10 +72,13 @@ function admin_users_list(
     string $status = '',
     string $role = '',
     string $membership = '',
-    string $sort = ''
+    string $sort = '',
+    string $reporting = ''
 ): array {
     $where = ['1 = 1'];
     $params = [];
+    $testFlagAvailable = llama_test_account_flag_available($db);
+    if ($testFlagAvailable && in_array($reporting,['test','regular'],true)) $where[] = 'u.is_test_account = ' . ($reporting === 'test' ? '1' : '0');
 
     $search = trim($search);
     $status = trim($status);
@@ -142,6 +147,7 @@ function admin_users_list(
     $sql =
         'SELECT
             u.id,
+            ' . ($testFlagAvailable ? 'u.is_test_account' : '0') . ' AS is_test_account,
             u.email,
             u.username,
             u.display_name,
@@ -447,6 +453,28 @@ function admin_users_save_account(
             ],
         ]
     );
+}
+
+function admin_users_set_test_account(PDO $db,int $actorUserId,int $targetUserId,bool $test): void
+{
+    if (!admin_users_current_is_owner($db,$actorUserId)) throw new InvalidArgumentException('Only an Owner can classify test accounts.');
+    if (!llama_test_account_flag_available($db)) throw new InvalidArgumentException('Install the test-account reporting migration first.');
+    $db->beginTransaction();
+    try {
+        $stmt = $db->prepare('SELECT is_test_account FROM users WHERE id=? FOR UPDATE');
+        $stmt->execute([$targetUserId]);
+        $existing = $stmt->fetchColumn();
+        if ($existing === false) throw new InvalidArgumentException('Account not found.');
+        if ((int) $existing !== (int) $test) {
+            $db->prepare('UPDATE users SET is_test_account=? WHERE id=?')->execute([(int) $test,$targetUserId]);
+            admin_users_audit($db,$actorUserId,$targetUserId,'user.reporting_classification',
+                $test ? 'Marked as test account; excluded from customer statistics.' : 'Returned account to customer statistics.');
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
 }
 
 function admin_users_set_roles(

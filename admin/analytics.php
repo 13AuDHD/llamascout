@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/app/promotion-codes.php';
 require_once dirname(__DIR__) . '/app/memberships.php';
 require_once dirname(__DIR__) . '/app/stripe.php';
 require_once dirname(__DIR__) . '/app/shop-reporting.php';
+require_once dirname(__DIR__) . '/app/reporting-accounts.php';
 require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
@@ -97,7 +98,7 @@ function admin_analytics_count_since(
     $stmt = $db->prepare(
         'SELECT COUNT(*)
          FROM users
-         WHERE status <> "deleted"
+         WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . '
            AND created_at >= ?'
     );
 
@@ -577,7 +578,7 @@ function admin_analytics_activity_rows(
              FROM user_activity_daily a
              INNER JOIN users u
                 ON u.id = a.user_id
-             WHERE u.status = "active"
+             WHERE u.status = "active" AND ' . llama_reporting_user_condition($db,'u') . '
                AND a.activity_date >= ?
                AND a.activity_date <= ?
              ORDER BY
@@ -684,7 +685,7 @@ function admin_analytics_active_count(
             $db->prepare(
                 'SELECT COUNT(*)
                  FROM users
-                 WHERE status = "active"
+                 WHERE status = "active" AND ' . llama_reporting_user_condition($db) . '
                    AND last_seen_at IS NOT NULL
                    AND last_seen_at >= ?
                    AND last_seen_at < ?'
@@ -1111,7 +1112,8 @@ $selectedPaidStarts = 0;
 $paidShare = 0.0;
 $estimatedMrrCents = 0;
 
-$analyticsWarnings = ['Account and promotion activity counts may still include test accounts; these are not verified live-customer statistics.'];
+$analyticsWarnings = ['Unmarked practice accounts may still be counted; tag test accounts in Users. Promotion campaign activity is not yet verified live.'];
+if (!llama_test_account_flag_available($db)) $analyticsWarnings[] = 'Install the test-account reporting migration before classifying accounts.';
 
 try {
     $accountGrowth['24h'] =
@@ -1152,13 +1154,13 @@ try {
                     membership_status IN (
                         "active",
                         "trialing"
-                    )
+                    ) AND ' . llama_reporting_live_membership_condition($db) . '
                 ) AS active_paid,
                 SUM(
                     membership_status IN (
                         "active",
                         "trialing"
-                    )
+                    ) AND ' . llama_reporting_live_membership_condition($db) . '
                     AND membership_interval =
                         "monthly"
                 ) AS monthly_paid,
@@ -1166,7 +1168,7 @@ try {
                     membership_status IN (
                         "active",
                         "trialing"
-                    )
+                    ) AND ' . llama_reporting_live_membership_condition($db) . '
                     AND membership_interval =
                         "annual"
                 ) AS annual_paid,
@@ -1175,7 +1177,7 @@ try {
                         "complimentary"
                 ) AS complimentary
              FROM users
-             WHERE status <> "deleted"'
+             WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . ''
         )
         ->fetch(
             PDO::FETCH_ASSOC
@@ -1234,7 +1236,7 @@ try {
         $db->prepare(
             'SELECT COUNT(*)
              FROM users
-             WHERE status <> "deleted"
+             WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . '
                AND created_at >= ?
                AND created_at < ?'
         );
@@ -1260,7 +1262,8 @@ try {
             $db->prepare(
                 'SELECT COUNT(*)
                  FROM users
-                 WHERE status <> "deleted"
+                 WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . '
+                   AND ' . llama_reporting_live_membership_condition($db) . '
                    AND membership_started_at >= ?
                    AND membership_started_at < ?'
             );
@@ -1508,7 +1511,7 @@ try {
             . ' AS bucket_key,
                 COUNT(*) AS account_count
              FROM users
-             WHERE status <> "deleted"
+             WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . '
                AND created_at >= ?
                AND created_at < ?
              GROUP BY bucket_key
@@ -1586,7 +1589,7 @@ try {
                 ) AS source_key,
                 COUNT(*) AS source_count
              FROM users
-             WHERE status <> "deleted"
+             WHERE status <> "deleted" AND ' . llama_reporting_user_condition($db) . '
                AND created_at >= ?
                AND created_at < ?
              GROUP BY source_key

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/resource-submissions.php';
 require_once __DIR__ . '/_support-counts.php';
+require_once dirname(__DIR__) . '/app/reporting-accounts.php';
 
 function admin_safe_count(
     PDO $db,
@@ -31,6 +32,7 @@ function admin_presence_count(
                 "SELECT COUNT(*)
                  FROM users
                  WHERE status = 'active'
+                   AND " . llama_reporting_user_condition($db) . "
                    AND last_seen_at IS NOT NULL
                    AND last_seen_at >= ?"
             );
@@ -209,14 +211,15 @@ function admin_dashboard_stats(PDO $db): array
             $db,
             "SELECT COUNT(*)
              FROM users
-             WHERE status = 'active'"
+             WHERE status = 'active' AND " . llama_reporting_user_condition($db)
         ),
 
         'paid_members' => admin_safe_count(
             $db,
             "SELECT COUNT(*)
              FROM users
-             WHERE status = 'active'
+             WHERE status = 'active' AND " . llama_reporting_user_condition($db) . "
+               AND " . llama_reporting_live_membership_condition($db) . "
                AND membership_status IN (
                     'active',
                     'trialing'

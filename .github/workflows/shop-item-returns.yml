@@ -9,6 +9,12 @@ on:
       - 'tools/tests/shop-order-requests.php'
       - 'app/shop-precancel-preview.php'
       - 'app/shop-reporting.php'
+      - 'app/reporting-accounts.php'
+      - 'tools/migrations/20261231_user_test_accounts.sql'
+      - 'app/admin-users.php'
+      - 'admin/user.php'
+      - 'admin/users.php'
+      - 'admin/_dashboard.php'
       - 'admin/analytics.php'
       - 'app/shop-precancel-ledger.php'
       - 'app/shop-precancel-execution.php'
@@ -64,6 +70,12 @@ jobs:
         run: |
           php -l app/shop-returns.php
           php -l app/shop-reporting.php
+          php -l app/reporting-accounts.php
+          php -l app/admin-users.php
+          php -l admin/user.php
+          php -l admin/users.php
+          php -l admin/_dashboard.php
+          php -l app/stripe.php
           php -l admin/analytics.php
           php -l app/shop-precancel-ledger.php
           php -l app/shop-precancel-execution.php
