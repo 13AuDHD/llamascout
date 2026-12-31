@@ -182,3 +182,19 @@ expect_return((int) $db->query('SELECT quantity FROM shop_order_items WHERE id=4
 $display = shop_order_refund_summary(['id'=>4,'total_cents'=>4835,'payment_status'=>'paid'],[],null,shop_precancel_record($db,4));
 expect_return($display['refund_cents']===1526 && $display['net_cents']===3309 && $display['items'][41]['quantity']===1,'Refund summary must include shipping credit exactly once.');
 echo "Pre-shipment cancellation ledger and idempotent fulfillment integration passed.\n";
+
+require_once dirname(__DIR__, 2) . '/app/shop-reporting.php';
+expect_return(shop_reporting_order_mode('cs_test_123') === 'test' && shop_reporting_order_mode('cs_live_123') === 'live'
+    && shop_reporting_order_mode(null) === 'unknown', 'Checkout modes must never be inferred from the current credentials.');
+expect_return(shop_reporting_live_invoice((object) ['livemode'=>true]) && !shop_reporting_live_invoice((object) ['livemode'=>false])
+    && !shop_reporting_live_invoice((object) []), 'Only confirmed live Stripe invoices may count.');
+$db->exec("INSERT INTO shop_orders (id,order_number,payment_status,order_status,stripe_checkout_session_id,total_cents) VALUES (5,'LS-LIVE','paid','paid','cs_live_example',5000),(6,'LS-UNKNOWN','paid','paid',NULL,9999)");
+$db->exec("CREATE TABLE shop_refunds (id INT PRIMARY KEY,order_id INT,amount_cents INT,status VARCHAR(32),requested_at DATETIME)");
+$db->exec("CREATE TABLE shop_item_refunds (id INT PRIMARY KEY,order_id INT,amount_cents INT,status VARCHAR(32),created_at DATETIME)");
+$db->exec("INSERT INTO shop_refunds VALUES(1,5,500,'succeeded','2026-12-31 01:00:00'),(2,4,900,'succeeded','2026-12-31 01:00:00'),(3,6,900,'succeeded','2026-12-31 01:00:00')");
+$db->exec("INSERT INTO shop_item_refunds VALUES(1,5,100,'succeeded','2026-12-31 01:00:00'),(2,4,1200,'succeeded','2026-12-31 01:00:00'),(3,5,200,'pending','2026-12-31 01:00:00')");
+$db->exec("INSERT INTO shop_precancellations (order_id,request_id,requested_by,request_key,stripe_payment_intent_id,currency,amount_cents,quote_json,status,created_at) VALUES (5,99,9,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','pi_example','usd',200,'{}','succeeded','2026-12-31 01:00:00')");
+$rows = shop_reporting_refund_rows($db,'2026-12-31 00:00:00','2027-01-01 00:00:00');
+expect_return(count($rows) === 3 && array_sum(array_column($rows,'amount_cents')) === 800, 'Only live confirmed full, item and cancellation refunds belong in revenue.');
+expect_return((int) $db->query('SELECT SUM(total_cents) FROM shop_orders o WHERE ' . shop_reporting_live_condition())->fetchColumn()===5000,'Sandbox and unknown checkout totals excluded.');
+echo "Live-only financial reporting integration passed.\n";

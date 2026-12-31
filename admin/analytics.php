@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/app/registration-source.php';
 require_once dirname(__DIR__) . '/app/promotion-codes.php';
 require_once dirname(__DIR__) . '/app/memberships.php';
 require_once dirname(__DIR__) . '/app/stripe.php';
+require_once dirname(__DIR__) . '/app/shop-reporting.php';
 require_once __DIR__ . '/_dashboard.php';
 
 $adminUser = moderation_require_admin();
@@ -1110,7 +1111,7 @@ $selectedPaidStarts = 0;
 $paidShare = 0.0;
 $estimatedMrrCents = 0;
 
-$analyticsWarnings = [];
+$analyticsWarnings = ['Account and promotion activity counts may still include test accounts; these are not verified live-customer statistics.'];
 
 try {
     $accountGrowth['24h'] =
@@ -1667,8 +1668,8 @@ if ($shopAvailable) {
                         paid_at,
                         created_at
                     ) AS paid_at_effective
-                 FROM shop_orders
-                 WHERE payment_status IN (
+                 FROM shop_orders o
+                 WHERE ' . shop_reporting_live_condition() . ' AND payment_status IN (
                         "paid",
                         "refunded",
                         "partially_refunded"
@@ -1755,96 +1756,17 @@ if ($shopAvailable) {
             }
         }
 
-        if (
-            admin_analytics_table_exists(
-                $db,
-                'shop_refunds'
-            )
-        ) {
-            $refundStmt =
-                $db->prepare(
-                    'SELECT
-                        amount_cents,
-                        requested_at
-                     FROM shop_refunds
-                     WHERE status = "succeeded"
-                       AND requested_at >= ?
-                       AND requested_at < ?
-                     ORDER BY requested_at ASC'
-                );
-
-            $refundStmt->execute([
-                $rangeStartSql,
-                $rangeEndSql,
-            ]);
-
-            foreach (
-                $refundStmt->fetchAll(
-                    PDO::FETCH_ASSOC
-                )
-                ?: []
-                as $refund
-            ) {
-                $amount =
-                    max(
-                        0,
-                        (int) (
-                            $refund[
-                                'amount_cents'
-                            ]
-                            ?? 0
-                        )
-                    );
-
-                $shopRefundCents +=
-                    $amount;
-
-                $requestedAt =
-                    trim(
-                        (string) (
-                            $refund[
-                                'requested_at'
-                            ]
-                            ?? ''
-                        )
-                    );
-
-                $timestamp =
-                    $requestedAt !== ''
-                        ? strtotime(
-                            $requestedAt
-                            . ' UTC'
-                        )
-                        : false;
-
-                if ($timestamp !== false) {
-                    $bucketKey =
-                        admin_analytics_bucket_key(
-                            $timestamp,
-                            $bucketType
-                        );
-
-                    if (
-                        array_key_exists(
-                            $bucketKey,
-                            $revenueBuckets
-                        )
-                    ) {
-                        $revenueBuckets[
-                            $bucketKey
-                        ] -=
-                            $amount;
-                    }
-                }
+        foreach (shop_reporting_refund_rows($db,$rangeStartSql,$rangeEndSql) as $refund) {
+            $amount = max(0,(int) $refund['amount_cents']);
+            $shopRefundCents += $amount;
+            $timestamp = strtotime((string) $refund['requested_at'] . ' UTC');
+            if ($timestamp !== false) {
+                $bucketKey = admin_analytics_bucket_key($timestamp,$bucketType);
+                if (array_key_exists($bucketKey,$revenueBuckets)) $revenueBuckets[$bucketKey] -= $amount;
             }
         }
 
-        $shopRevenueCents =
-            max(
-                0,
-                $shopGrossCents
-                - $shopRefundCents
-            );
+        $shopRevenueCents = $shopGrossCents - $shopRefundCents;
 
         $shopAverageOrderCents =
             $shopOrderCount > 0
@@ -1872,7 +1794,7 @@ if ($shopAvailable) {
                      FROM shop_order_items oi
                      INNER JOIN shop_orders o
                         ON o.id = oi.order_id
-                     WHERE o.payment_status IN (
+                     WHERE ' . shop_reporting_live_condition() . ' AND o.payment_status IN (
                             "paid",
                             "refunded",
                             "partially_refunded"
@@ -2042,10 +1964,11 @@ try {
         }
     }
 
-    if (
-        $knownSubscriptionIds
-        || $knownPriceIds
-    ) {
+    $stripeSecret = (string) (llama_stripe_config()['secret_key'] ?? '');
+    if (!str_starts_with($stripeSecret,'sk_live_') && !str_starts_with($stripeSecret,'rk_live_')) {
+        $membershipRevenueAvailable = false;
+        $analyticsWarnings[] = 'Live membership payments are unavailable while Stripe is in test mode.';
+    } elseif ($knownSubscriptionIds || $knownPriceIds) {
         $invoiceCollection =
             llama_stripe_client()
                 ->invoices
@@ -2085,7 +2008,7 @@ try {
             $invoiceIterable
             as $invoice
         ) {
-            if (!is_object($invoice)) {
+            if (!is_object($invoice) || !shop_reporting_live_invoice($invoice)) {
                 continue;
             }
 
@@ -2965,7 +2888,7 @@ $rangeOptions = [
         </p>
 
         <h2>
-            Revenue &amp; Commerce
+            Live Revenue &amp; Commerce
         </h2>
 
     </div>
@@ -2973,6 +2896,7 @@ $rangeOptions = [
 </header>
 
 
+<p>Live checkout payments and confirmed refunds only; excludes sandbox and unverified orders. Amounts are customer payments, not profit.</p>
 <div class="admin-analytics-metrics is-six">
 
     <div>
@@ -3056,7 +2980,7 @@ $rangeOptions = [
     <div>
 
         <span>
-            Units
+            Gross units
         </span>
 
         <strong>
@@ -3100,9 +3024,7 @@ $rangeOptions = [
         Membership payments
 
         <strong>
-            <?= number_format(
-                $membershipPaymentCount
-            ) ?>
+            <?= $membershipRevenueAvailable ? number_format($membershipPaymentCount) : 'Unavailable' ?>
         </strong>
 
     </span>
