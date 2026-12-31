@@ -367,6 +367,13 @@ require __DIR__ . '/_header.php';
                 <div class="research-stat"><span>Last research cost (est.)</span><strong><?= moderation_e('$'.number_format((int)($result['estimated_microusd'] ?? 0)/1000000,4)) ?></strong><a href="<?= !empty($result['rate_screenshot_draft'])?'#screenshot-rate-review':'#research-results' ?>">View results</a></div>
             <?php endif; ?>
         </div>
+        <?php if ($context !== null && (int) ($context['site_count'] ?? 0) > 0): ?>
+            <div class="admin-user-action-box">
+                <strong>Research entire campground</strong>
+                <p>Queue the campground and its individual Sites for background Scouts, or run a free cached review.</p>
+                <a class="admin-button" href="/research-campground.php?id=<?= $placeId ?>">Research entire campground</a>
+            </div>
+        <?php endif; ?>
         <?php if ($context !== null): ?>
         <?php if ($storageReady && $unifiedNonce!==''): ?>
             <?php require_once dirname(__DIR__).'/app/research-scout-unified.php'; ?>
