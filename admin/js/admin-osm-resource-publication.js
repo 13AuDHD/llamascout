@@ -334,6 +334,7 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
         };
         const all=createButton('Select all shown'),clear=createButton('Clear selection'),archive=createButton('Archive selected');
         const publish=set.kind==='held_source'?createButton('Add selected Resources'):null;
+        const campground=set.kind==='held_source'?createButton('Add matched campground taps'):null;
         const pause=createButton('Pause');pause.disabled=true;
         const status=document.createElement('p');
         status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -343,6 +344,7 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
             const count=selected().length;
             archive.disabled=running||!count;
             if(publish)publish.disabled=running||!count;
+            if(campground)campground.disabled=running||!count;
             status.textContent=count.toLocaleString()+' '+set.label+' selected.';
         };
         for(const item of items)item.box.addEventListener('change',sync);
@@ -369,6 +371,7 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
             running=true;paused=false;
             all.disabled=clear.disabled=archive.disabled=true;
             if(publish)publish.disabled=true;
+            if(campground)campground.disabled=true;
             for(const item of items)item.box.disabled=true;
             pause.disabled=false;
             let done=0,affected=0,writing=false;
@@ -388,10 +391,11 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
                     count=list.reduce((n,item)=>n+Number(params(item).expected_count),0);
                 }else count=list.length;
                 if(paused){status.textContent='Paused. No records changed.';return;}
-                const verb=decision==='publish'?'Add':'Archive';
+                const verb=decision==='archive'?'Archive':'Add';
                 const description=set.kind==='published'?'published Resources':'held sources';
                 const warning=set.kind==='published'&&protectedCount?' This explicitly includes '+protectedCount+' protected from automatic cleanup. Preview individual groups separately to preserve exceptions.':'';
-                if(!window.confirm(verb+' '+count.toLocaleString()+' '+description+' across '+list.length.toLocaleString()+' selected '+set.label+'?'+warning+(set.kind==='published'?' Archives can be restored.':set.kind==='held_group'?' Existing published Resources will not change.':''))){
+                const message=decision==='campground_tap'?'Check '+list.length+' selected held sources and add only confirmed campground taps matched to one existing Place? Other sources remain held. Drinking water is not inferred.':verb+' '+count.toLocaleString()+' '+description+' across '+list.length.toLocaleString()+' selected '+set.label+'?'+warning+(set.kind==='published'?' Archives can be restored.':set.kind==='held_group'?' Existing published Resources will not change.':'');
+                if(!window.confirm(message)){
                     status.textContent='No records changed.';return;
                 }
                 for(const item of list){
@@ -411,11 +415,14 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
                         if(n!==Number(payload.expected_count))throw new Error('Group count changed.');
                     }else{
                         writing=true;result=await send(new URLSearchParams({...payload,mode:'held_source',decision}));n=1;
-                        if(result.disposition!==(decision==='publish'?'published':'archived'))throw new Error('Unexpected review result.');
+                        if(decision==='campground_tap'&&result.disposition==='review'){
+                            writing=false;done++;item.box.checked=false;continue;
+                        }
+                        if(result.disposition!==(decision==='archive'?'archived':'published'))throw new Error('Unexpected review result.');
                     }
                     writing=false;affected+=n;done++;item.row.remove();
                 }
-                status.textContent=(paused?'Paused. ':'Done. ')+affected.toLocaleString()+' records '+(decision==='publish'?'added':'archived')+'; '+done+' of '+list.length+' selections processed. Refresh the list to load remaining records.';
+                status.textContent=(paused?'Paused. ':'Done. ')+affected.toLocaleString()+' records '+(decision==='archive'?'archived':'added')+'; '+done+' of '+list.length+' selections processed. Refresh the list to load remaining records.';
                 window.dispatchEvent(new Event('osm-state-changed'));
             }catch(error){
                 status.textContent=done+' of '+list.length+' selections completed. '+(error.message||'Request failed.')+(writing?' Refresh the list before retrying.':'');
@@ -424,10 +431,12 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
                 for(const item of items)item.box.disabled=false;
                 archive.disabled=!selected().length;
                 if(publish)publish.disabled=!selected().length;
+                if(campground)campground.disabled=!selected().length;
             }
         }
         archive.addEventListener('click',()=>run('archive'));
         if(publish)publish.addEventListener('click',()=>run('publish'));
+        if(campground)campground.addEventListener('click',()=>run('campground_tap'));
         sync();
     }
 })();
