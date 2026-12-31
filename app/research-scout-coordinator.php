@@ -47,7 +47,7 @@ function llama_research_scout_jobs(PDO $db,int $limit=100,?string $role=null): a
         $condition = " AND $paused='' AND $inflight IS NULL AND $target $targetCondition";
     }
     $stmt = $db->query("SELECT r.run_id,r.place_id,r.actor_user_id,p.name AS place_name,
-        $cursor AS cursor, JSON_LENGTH(JSON_EXTRACT($json,'$.campground_batch.queue')) AS total,
+        $cursor AS progress_cursor, JSON_LENGTH(JSON_EXTRACT($json,'$.campground_batch.queue')) AS total,
         JSON_UNQUOTE(JSON_EXTRACT($json,'$.campground_batch.revision')) AS revision,
         JSON_UNQUOTE(JSON_EXTRACT($json,'$.campground_batch.mode')) AS mode,
         $target AS target, $paused AS paused, $inflight AS inflight
@@ -59,6 +59,8 @@ function llama_research_scout_jobs(PDO $db,int $limit=100,?string $role=null): a
           $condition ORDER BY r.created_at ASC LIMIT " . $limit);
     $jobs = [];
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $row['cursor'] = (int) $row['progress_cursor'];
+        unset($row['progress_cursor']);
         $row['role'] = $row['target'] === null || $row['paused'] !== '' || $row['inflight'] !== null
             ? null : llama_research_scout_role((int) $row['target']);
         // Never expose the internal claim token to an admin dashboard.
