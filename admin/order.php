@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/app/admin-fulfillment.php';
 require_once dirname(__DIR__) . '/app/admin-fulfillment-safe.php';
 require_once dirname(__DIR__) . '/app/shop-returns.php';
 require_once dirname(__DIR__) . '/app/shop-order-requests.php';
+require_once dirname(__DIR__) . '/app/shop-precancel-preview.php';
 require_once dirname(__DIR__) . '/app/shop-order-mail.php';
 require_once dirname(__DIR__) . '/app/shop-return-refunds.php';
 require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
@@ -38,6 +39,7 @@ if ($orderId < 1) {
 
 $notice = '';
 $error = '';
+$cancellationPreview = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (
@@ -53,7 +55,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_POST['shop_admin_action'] ?? ''
             );
 
-        if ($action === 'review-order-request') {
+        if ($action === 'preview-cancellation') {
+            $cancellationPreview = shop_precancel_preview(
+                $db, $orderId, (int) ($_POST['request_id'] ?? 0), llama_stripe_client()
+            );
+        } elseif ($action === 'review-order-request') {
             shop_order_request_review($db, $orderId, (int) ($_POST['request_id'] ?? 0), $actorUserId, (string) ($_POST['request_status'] ?? ''));
             $notice = 'Customer request updated. No payment or inventory changes were made.';
         } elseif ($action === 'order-status') {
@@ -488,6 +494,34 @@ require __DIR__ . '/_header.php';
             <?php if (!empty($request['reason'])): ?><p><?= moderation_e((string) $request['reason']) ?></p><?php endif; ?>
             <?php if ($request['status'] === 'pending'): ?>
                 <p><?= $request['request_type'] === 'cancel' ? 'Supplier submission is blocked while this request is pending.' : 'Review the return before recording received merchandise.' ?> Closing a request does not change payments, quantities or stock.</p>
+                <?php if ($request['request_type'] === 'cancel'): ?>
+                    <form method="post" class="admin-user-form-actions">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">
+                        <input type="hidden" name="shop_admin_action" value="preview-cancellation">
+                        <input type="hidden" name="request_id" value="<?= (int) $request['id'] ?>">
+                        <button class="admin-button" type="submit">Verify cancellation quote</button>
+                    </form>
+                    <?php if ($cancellationPreview && $cancellationPreview['request_id'] === (int) $request['id']): ?>
+                        <?php if ($cancellationPreview['full_order']): ?>
+                            <p>All items selected. Use the full-order refund workflow after confirming fulfillment is stopped.</p>
+                            <a class="admin-button" href="/refund-order.php?id=<?= (int) $orderId ?>">Manage full refund</a>
+                        <?php else: $currency = (string) $cancellationPreview['currency']; ?>
+                            <strong>Cancellation preview</strong>
+                            <dl class="admin-user-definition-list">
+                                <div><dt>Item refund (paid line total)</dt><dd><?= moderation_e(admin_shop_money($cancellationPreview['item_refund_cents'], $currency)) ?></dd></div>
+                                <div><dt>Original shipping</dt><dd><?= moderation_e(admin_shop_money($cancellationPreview['original_shipping_cents'], $currency)) ?></dd></div>
+                                <div><dt>Remaining shipment</dt><dd><?= moderation_e(admin_shop_money($cancellationPreview['remaining_shipping_cents'], $currency)) ?></dd></div>
+                                <div><dt>Shipping refund</dt><dd><?= moderation_e(admin_shop_money($cancellationPreview['shipping_refund_cents'], $currency)) ?></dd></div>
+                                <?php if (!$cancellationPreview['shipping_tax_review']): ?>
+                                    <div><dt>Refund preview</dt><dd><?= moderation_e(admin_shop_money($cancellationPreview['refund_cents'], $currency)) ?></dd></div>
+                                <?php endif; ?>
+                            </dl>
+                            <?php if ($cancellationPreview['shipping_tax_review']): ?><p>Shipping tax needs verified adjustment before a final refund can be calculated.</p><?php endif; ?>
+                            <p>Preview only. No payment or fulfillment changes were made.</p>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                <?php endif; ?>
                 <form method="post" class="admin-user-form-actions">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">

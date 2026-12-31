@@ -7,6 +7,9 @@ on:
       - '.github/workflows/shop-item-returns.yml'
       - 'tools/tests/shop-item-returns.php'
       - 'tools/tests/shop-order-requests.php'
+      - 'app/shop-precancel-preview.php'
+      - 'app/shop-precancel-calculations.php'
+      - 'tools/tests/shop-precancel-preview.php'
       - 'tools/tests/shop-order-followup-email.php'
       - 'app/shop-order-mail/followups.php'
       - 'app/email/defaults.php'
@@ -56,6 +59,7 @@ jobs:
           php -l tools/tests/shop-item-returns.php
           php -l app/shop-order-requests.php
           php tools/tests/shop-order-requests.php
+          php tools/tests/shop-precancel-preview.php
           php tools/tests/shop-order-followup-email.php
       - name: Verify per-item returns against disposable MariaDB
         env:
