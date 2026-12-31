@@ -50,7 +50,7 @@ check_coordinator(llama_research_scout_jobs($db,20,'site')===[],'Claimed task re
 check_coordinator(llama_research_batch_claim($db,5,str_pad('5',32,'a'),1,0,false,true)===null,'Background worker rejects an unapproved browser-only run.');
 echo "Research Scout coordinator policy and durable dispatch passed.\n";
 
-$db->exec('ALTER TABLE research_scout_runs ADD model_id VARCHAR(80), ADD research_mode VARCHAR(16), ADD context_hash CHAR(64), ADD site_count INT');
+$db->exec("ALTER TABLE research_scout_runs MODIFY status VARCHAR(32) NOT NULL DEFAULT 'running', ADD model_id VARCHAR(80), ADD research_mode VARCHAR(16), ADD context_hash CHAR(64), ADD site_count INT");
 $db->exec("INSERT INTO places VALUES(10,'Web research fixture')");
 $webBatchId=llama_research_batch_start($db,10,1,'web',[42=>[]],true,true);
 $webBatch=llama_research_batch_read($db,10,$webBatchId,1)['result']['campground_batch'];
