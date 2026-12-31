@@ -436,5 +436,40 @@ foreach ($campCases as [$id]) {
     $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
 }
 echo "PASS: one unlinked campground facility pin; guest-only access; manual approval retained.\n";
+// Verified campground geometry permits real taps without inferring potability.
+$db->exec("CREATE TEMPORARY TABLE places (id BIGINT PRIMARY KEY,latitude DECIMAL(10,7),longitude DECIMAL(11,7),status VARCHAR(32));");
+$db->exec("INSERT INTO places VALUES (9879199,38.5,-107.5,'active')");
+$db->exec("CREATE TEMPORARY TABLE place_map_features (place_id BIGINT,feature_type VARCHAR(32),geometry_type VARCHAR(32),is_active TINYINT,geometry POLYGON)");
+$db->exec("INSERT INTO place_map_features VALUES (9879199,'place_boundary','polygon',1,ST_GeomFromText('POLYGON((-107.51 38.49,-107.49 38.49,-107.49 38.51,-107.51 38.51,-107.51 38.49))'))");
+$matchedTags=['man_made'=>'water_tap','llama:context:kind'=>'campground','llama:context:id'=>'way/9879199'];
+foreach ([9879201=>[],9879202=>['drinking_water'=>'no'],9879203=>['access'=>'private']] as $id=>$extra) {
+    $add->execute(['hawaii','node',$id,'water_fill','Matched water '.$id,38.5+($id-9879201)*0.001,-107.5,$date]);
+    $db->prepare('UPDATE osm_nearest_services SET address_tags=? WHERE osm_id=?')->execute([json_encode(array_replace($matchedTags,$extra)),$id]);
+}
+$old->execute([9879202,'hawaii','Non-drinking-water tap; no evidence of a traveller fill station.']);
+$assert(llama_osm_publication_publish($db,'hawaii','',[],42,true)===['published'=>1,'review'=>1],'Unique campground tap publishes; private tap stays held');
+$resolved=llama_osm_publication_review_decide($db,'node/9879202','campground_tap',42,'hawaii');
+$assert($resolved['disposition']==='published','Confirmed non-potable held campground tap safely resolved');
+$skipped=llama_osm_publication_review_decide($db,'node/9879203','campground_tap',42,'hawaii');
+$assert($skipped['disposition']==='review','Restricted tap remains held');
+foreach ([9879201,9879202] as $osmId) {
+    $q=$db->prepare('SELECT id,parent_place_id,access_policy,verified_at,experience_json FROM resources WHERE source_external_id=?');
+    $q->execute(['node/'.$osmId]);$r=$q->fetch();
+    $assert($r && (int)$r['parent_place_id']===9879199 && $r['access_policy']==='registered_guests' && $r['verified_at']===null,'Matched tap attached with unverified guest access');
+    $q=$db->prepare('SELECT service_type FROM resource_services WHERE resource_id=? ORDER BY id');
+    $q->execute([$r['id']]);$assert($q->fetchAll(PDO::FETCH_COLUMN)===['water_fill'],'Matched tap does not advertise potable service');
+}
+$db->exec("DROP TEMPORARY TABLE place_map_features; DROP TEMPORARY TABLE places");
+foreach ([9879201,9879202,9879203] as $id) {
+    $q=$db->prepare("SELECT resource_id FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?");
+    $q->execute([$id]);$rid=$q->fetchColumn();
+    $db->prepare("DELETE FROM osm_resource_publications WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+    if ($rid) {
+        $db->prepare('DELETE FROM resource_services WHERE resource_id=?')->execute([$rid]);
+        $db->prepare('DELETE FROM resources WHERE id=?')->execute([$rid]);
+    }
+    $db->prepare("DELETE FROM osm_nearest_services WHERE region='hawaii' AND osm_type='node' AND osm_id=?")->execute([$id]);
+}
+echo "PASS: verified campground water fills, tap recovery and restricted-access hold.\n";
 // Restore the publication fixture's schema before the next CI suite.
 $db->exec('ALTER TABLE resources DROP COLUMN parent_place_id');
