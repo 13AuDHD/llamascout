@@ -510,7 +510,7 @@ require __DIR__ . '/_header.php';
     <?php foreach ($orderRequests as $request): ?>
         <?php $requestItems = json_decode((string) $request['items_json'], true) ?: []; ?>
         <div class="admin-user-action-box">
-            <strong><?= $request['request_type'] === 'cancel' ? 'Cancellation request' : 'Return request' ?> &middot; <?= moderation_e(ucfirst((string) $request['status'])) ?></strong>
+            <strong><?= $request['request_type'] === 'cancel' ? 'Cancellation request' : 'Return request' ?> &middot; <?= (int) ($refundDisplay['cancellation']['request_id'] ?? 0) === (int) $request['id'] ? 'Refund confirmed' : moderation_e(ucfirst((string) $request['status'])) ?></strong>
             <ul><?php foreach ($requestItems as $requested): ?><li><?= (int) $requested['quantity'] ?> &times; <?= moderation_e((string) $requested['name']) ?><?= !empty($requested['variant']) ? ' &middot; ' . moderation_e((string) $requested['variant']) : '' ?></li><?php endforeach; ?></ul>
             <?php if (!empty($request['reason'])): ?><p><?= moderation_e((string) $request['reason']) ?></p><?php endif; ?>
             <?php if ($request['status'] === 'pending'): ?>
@@ -1649,11 +1649,15 @@ $shippingLabel = admin_fulfillment_label($db, (int) $fulfillment['id']);
 <dl class="admin-user-definition-list">
 <div><dt>Subtotal</dt><dd><?= moderation_e(admin_shop_money((int) $order['subtotal_cents'])) ?></dd></div>
 <div><dt>Discount</dt><dd>-<?= moderation_e(admin_shop_money((int) $order['discount_cents'])) ?></dd></div>
-<div><dt>Shipping</dt><dd><?= moderation_e(admin_shop_money((int) $order['shipping_cents'])) ?></dd></div>
+<div><dt><?= $refundDisplay['cancellation'] ? 'Original shipping' : 'Shipping' ?></dt><dd><?= moderation_e(admin_shop_money((int) $order['shipping_cents'])) ?></dd></div>
 <div><dt>Tax</dt><dd><?= moderation_e(admin_shop_money((int) $order['tax_cents'])) ?></dd></div>
 <div><dt>Original total</dt><dd><?= moderation_e(admin_shop_money((int) $order['total_cents'], (string) $order['currency'])) ?></dd></div>
 <?php if ($refundDisplay['refund_cents'] > 0): ?>
-<div><dt>Refunded</dt><dd>-<?= moderation_e(admin_shop_money($refundDisplay['refund_cents'], (string) $order['currency'])) ?></dd></div>
+<?php if ($refundDisplay['cancellation']): ?>
+<div><dt>Merchandise cancellation refund</dt><dd>-<?= moderation_e(admin_shop_money((int) $refundDisplay['cancellation']['item_cents'], (string) $order['currency'])) ?></dd></div>
+<div><dt>Shipping credit</dt><dd>-<?= moderation_e(admin_shop_money((int) $refundDisplay['cancellation']['shipping_cents'], (string) $order['currency'])) ?></dd></div>
+<?php endif; ?>
+<div><dt><?= $refundDisplay['cancellation'] ? 'Total refunded' : 'Refunded' ?></dt><dd>-<?= moderation_e(admin_shop_money($refundDisplay['refund_cents'], (string) $order['currency'])) ?></dd></div>
 <div><dt>Net paid</dt><dd><?= moderation_e(admin_shop_money($refundDisplay['net_cents'], (string) $order['currency'])) ?></dd></div>
 <?php endif; ?>
 <div><dt>Payment status</dt><dd><?= moderation_e(ucwords(str_replace('_', ' ', $refundDisplay['payment_status']))) ?></dd></div>

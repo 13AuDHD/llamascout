@@ -305,7 +305,7 @@ require dirname(__DIR__) . '/partials/header.php';
         <?php foreach ($orderRequests as $request): ?>
             <?php $requestItems = json_decode((string) $request['items_json'], true) ?: []; ?>
             <article class="account-order-request-status">
-                <strong><?= $request['request_type'] === 'cancel' ? 'Cancellation request' : 'Return request' ?> &middot; <?= htmlspecialchars(ucfirst($request['status']), ENT_QUOTES, 'UTF-8') ?></strong>
+                <strong><?= $request['request_type'] === 'cancel' ? 'Cancellation request' : 'Return request' ?> &middot; <?= (int) ($refundDisplay['cancellation']['request_id'] ?? 0) === (int) $request['id'] ? 'Refund confirmed' : htmlspecialchars(ucfirst($request['status']), ENT_QUOTES, 'UTF-8') ?></strong>
                 <?php foreach ($requestItems as $requested): ?>
                     <span><?= (int) $requested['quantity'] ?> &times; <?= htmlspecialchars((string) $requested['name'], ENT_QUOTES, 'UTF-8') ?><?= !empty($requested['variant']) ? ' &middot; ' . htmlspecialchars((string) $requested['variant'], ENT_QUOTES, 'UTF-8') : '' ?></span>
                 <?php endforeach; ?>
@@ -490,7 +490,7 @@ require dirname(__DIR__) . '/partials/header.php';
     </div>
 
     <div>
-        <dt>Shipping</dt>
+        <dt><?= $refundDisplay['cancellation'] ? 'Original shipping' : 'Shipping' ?></dt>
         <dd>
             <?= htmlspecialchars(
                 shop_customer_money(
@@ -547,7 +547,11 @@ require dirname(__DIR__) . '/partials/header.php';
         </dd>
     </div>
     <?php if ($refundDisplay['refund_cents'] > 0): ?>
-        <div><dt>Refunded</dt><dd>-<?= htmlspecialchars(shop_customer_money($refundDisplay['refund_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
+<?php if ($refundDisplay['cancellation']): ?>
+<div><dt>Merchandise cancellation refund</dt><dd>-<?= htmlspecialchars(shop_customer_money((int) $refundDisplay['cancellation']['item_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
+<div><dt>Shipping credit</dt><dd>-<?= htmlspecialchars(shop_customer_money((int) $refundDisplay['cancellation']['shipping_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
+<?php endif; ?>
+        <div><dt><?= $refundDisplay['cancellation'] ? 'Total refunded' : 'Refunded' ?></dt><dd>-<?= htmlspecialchars(shop_customer_money($refundDisplay['refund_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
         <div class="is-total"><dt>Net paid</dt><dd><?= htmlspecialchars(shop_customer_money($refundDisplay['net_cents'], (string) $order['currency']), ENT_QUOTES, 'UTF-8') ?></dd></div>
     <?php endif; ?>
 </dl>
