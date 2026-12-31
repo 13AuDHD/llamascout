@@ -433,7 +433,7 @@ function shop_run_shipment_email_maintenance(
             $stmt = $db->query(
                 'SELECT r.id FROM shop_item_refunds r
                  LEFT JOIN shop_order_notifications n ON n.order_id = r.order_id
-                    AND n.notification_type = CONCAT("item_refund_", r.id)
+                    AND BINARY n.notification_type = BINARY CONCAT("item_refund_", r.id)
                  WHERE r.status = "succeeded"
                    AND (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))
                  ORDER BY r.id ASC LIMIT ' . $limit
@@ -444,7 +444,7 @@ function shop_run_shipment_email_maintenance(
             $stmt = $db->query(
                 'SELECT r.id FROM shop_order_requests r
                  LEFT JOIN shop_order_notifications n ON n.order_id = r.order_id
-                    AND n.notification_type = CONCAT("req_", r.id, "_", r.status)
+                    AND BINARY n.notification_type = BINARY CONCAT("req_", r.id, "_", r.status)
                  WHERE (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))
                  ORDER BY r.id ASC LIMIT ' . $limit
             );

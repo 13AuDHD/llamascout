@@ -130,3 +130,14 @@ shop_order_request_create($db, 3, 7, '', 'return', [31=>1], 'Return');
 expect_return(!shop_order_request_pending_cancel($db, 3), 'A return request must not hold supplier submission.');
 expect_return(shop_return_received_quantity($db,31) === 0, 'Request does not imply physical receipt.');
 echo "Customer order request integration passed.\n";
+
+$db->exec('CREATE TABLE shop_order_notifications (
+    order_id BIGINT UNSIGNED NOT NULL,
+    notification_type VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+    status VARCHAR(32) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+$db->exec("ALTER TABLE shop_order_requests MODIFY status ENUM('pending','resolved','declined') CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'pending'");
+$db->exec("INSERT INTO shop_order_notifications SELECT order_id, CONCAT('req_',id,'_',status), 'sent' FROM shop_order_requests");
+$matched = $db->query('SELECT COUNT(*) FROM shop_order_requests r INNER JOIN shop_order_notifications n ON n.order_id=r.order_id AND BINARY n.notification_type=BINARY CONCAT("req_",r.id,"_",r.status)')->fetchColumn();
+expect_return((int) $matched === 2, 'Binary notification keys must match across different collations.');
+echo "Notification collation check passed.\n";
