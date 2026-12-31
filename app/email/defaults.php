@@ -830,6 +830,45 @@ TEXT,
 HTML,
         ],
 
+        'membership_changed' => [
+            'template_key' => 'membership_changed',
+            'category' => 'Membership',
+            'name' => 'Membership Changed',
+            'description' => 'Sent when Stripe confirms a change between monthly and annual membership billing.',
+            'enabled' => 1,
+            'variables' => ['display_name','previous_membership_plan','membership_plan','account_url'],
+            'subject' => 'Your Llama Scout membership has changed',
+            'preheader' => 'Your membership billing interval has been updated.',
+            'text_body' => <<<'TEXT'
+Hi {{display_name}},
+
+Your Llama Scout membership has changed.
+
+Previous billing interval: {{previous_membership_plan}}
+New billing interval: {{membership_plan}}
+
+Manage your membership and view any billing adjustments:
+{{account_url}}
+
+Thanks for supporting Llama Scout.
+
+Llama Scout
+Know the place before you go.
+TEXT,
+            'html_body' => <<<'HTML'
+<p style="margin:0 0 8px;color:#667069;font-size:12px;font-weight:700;text-transform:uppercase;">Membership</p>
+<h1 style="margin:0 0 18px;font-size:30px;color:#172822;">Your membership has changed</h1>
+<p>Hi {{display_name}},</p>
+<div style="margin:0 0 20px;padding:14px 16px;background:#f7f7f3;border-radius:10px;line-height:1.7;">
+<strong>Previous billing interval:</strong> {{previous_membership_plan}}<br>
+<strong>New billing interval:</strong> {{membership_plan}}
+</div>
+<p>Manage your membership and view any billing adjustments.</p>
+<p><a href="{{account_url}}">Manage your membership</a></p>
+<p>Thanks for supporting Llama Scout.</p>
+HTML,
+        ],
+
         'membership_started' => [
             'template_key' => 'membership_started',
             'category' => 'Membership',

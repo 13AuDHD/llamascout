@@ -1061,6 +1061,8 @@ function llama_email_sample_context(
 ): array {
     return [
         'display_name' => 'Trail Tester',
+        'previous_membership_plan' => 'Monthly',
+        'membership_plan' => 'Annual',
         'username' => 'trailtester',
         'new_email' => 'new-address@example.com',
         'years_with_us' => '3 years',
