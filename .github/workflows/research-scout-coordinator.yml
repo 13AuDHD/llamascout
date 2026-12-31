@@ -1,0 +1,52 @@
+name: Research Scout Coordinator
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/research-scout-coordinator.yml'
+      - 'app/research-scout-coordinator.php'
+      - 'app/research-scout-batch.php'
+      - 'admin/research-worker.php'
+      - 'admin/research-campground.php'
+      - 'admin/research-scout.php'
+      - 'tools/tests/research-scout-coordinator.php'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coordinator:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: coordinator-test-only
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: llama_research_coordinator_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PHP MySQL extension if needed
+        run: |
+          if ! php -m | grep -qi '^pdo_mysql$'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y php-mysql
+          fi
+      - name: Verify dispatch, permissions and claims against disposable MariaDB
+        env:
+          LLAMA_RESEARCH_COORDINATOR_DSN: mysql:host=127.0.0.1;port=3306;dbname=llama_research_coordinator_test;charset=utf8mb4
+          LLAMA_RESEARCH_COORDINATOR_USER: root
+          LLAMA_RESEARCH_COORDINATOR_PASSWORD: coordinator-test-only
+        run: |
+          php -l admin/research-worker.php
+          php -l admin/research-campground.php
+          php -l admin/research-scout.php
+          php -l app/research-scout-coordinator.php
+          php tools/tests/research-scout-coordinator.php

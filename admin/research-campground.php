@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once dirname(__DIR__) . '/app/research-scout-batch.php';
+require_once dirname(__DIR__) . '/app/research-scout-coordinator.php';
 
 $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
@@ -38,8 +38,13 @@ try {
                 || llama_research_openai_key(app_config()) === null || !function_exists('curl_init'))) {
                 throw new InvalidArgumentException('Paid research is unavailable. Check budget and model settings, or use free research.');
             }
-            $runId = llama_research_batch_start($db,$placeId,$actor,$mode,$models,($_POST['auto_apply'] ?? '') === '1');
-            header('Location: '.$url.'&run='.$runId.'&auto=1',true,303); exit;
+            $background = ($_POST['background'] ?? '') === '1';
+            $runId = llama_research_batch_start($db,$placeId,$actor,$mode,$models,($_POST['auto_apply'] ?? '') === '1',$background);
+            header('Location: '.$url.'&run='.$runId.($background ? '' : '&auto=1'),true,303); exit;
+        }
+        if (in_array($action,['enable_background','pause_background'],true) && $run !== null) {
+            llama_research_scout_set_background($db,$placeId,$runId,$actor,$action==='enable_background');
+            header('Location: '.$url.'&run='.$runId,true,303); exit;
         }
         if (in_array($action,['step','skip_interrupted'],true) && $run !== null) {
             $revision = filter_var($_POST['revision'] ?? null,FILTER_VALIDATE_INT,['options'=>['min_range'=>0]]);
@@ -114,6 +119,13 @@ require __DIR__ . '/_header.php';
                     <?php if (!empty($batch['pending_apply'])): ?> Saved research is awaiting database application.<?php endif; ?></p>
             <?php endif; ?>
 
+            <?php if (!$complete): ?>
+                <p><strong><?= !empty($batch['background']) ? 'Background Scouts enabled' : 'Browser-controlled research' ?></strong>. <?= !empty($batch['background']) ? 'The server scheduler can process this queue while the tab is closed.' : 'Start background work to continue without keeping this tab open.' ?></p>
+                <form method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <button class="admin-button" name="action" value="<?= !empty($batch['background']) ? 'pause_background' : 'enable_background' ?>" <?= empty($batch['background']) && (!empty($batch['inflight']) || $batch['mode']==='web') ? 'disabled' : '' ?>><?= !empty($batch['background']) ? 'Pause background after current step' : 'Enable background research' ?></button>
+                </form>
+            <?php endif; ?>
             <?php if ($batch['paused'] !== ''): ?><p role="status"><?= moderation_e($batch['paused']) ?></p><?php endif; ?>
             <?php if ($batch['review_runs']): ?>
                 <h3>Saved answer groups</h3>
@@ -158,7 +170,7 @@ require __DIR__ . '/_header.php';
                     </form>
                 <?php endif; ?>
             <?php else: ?>
-                <p>Leave this tab open to continue one target at a time. You can close it and reopen the saved batch from research history. No additional per-Site confirmation is required.</p>
+                <p><?= !empty($batch['background']) ? 'Background workers will claim the next eligible target when the scheduler is running. Refresh to see progress.' : 'Leave this tab open to continue one target at a time, or enable background research. No additional per-Site confirmation is required.' ?></p>
                 <form id="research-batch-next" method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="revision" value="<?= (int)$batch['revision'] ?>">
@@ -166,7 +178,7 @@ require __DIR__ . '/_header.php';
                     <button class="admin-button" type="submit">Resume research</button>
                     <a class="admin-button is-muted" href="<?= moderation_e($url.'&run='.$runId) ?>">Pause after this step</a>
                 </form>
-                <?php if (($_GET['auto'] ?? '') === '1' && $batch['paused'] === '' && $error === ''): ?>
+                <?php if (($_GET['auto'] ?? '') === '1' && empty($batch['background']) && $batch['paused'] === '' && $error === ''): ?>
                     <script>window.setTimeout(function(){var f=document.getElementById('research-batch-next');if(f){f.submit();}},1500);</script>
                 <?php endif; ?>
             <?php endif; ?>
@@ -191,6 +203,7 @@ require __DIR__ . '/_header.php';
                 </select>
                 <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically save supported findings</label></p>
                 <p class="research-secondary">Fills missing answers, eligible rates and seasons, and confirmed shared amenities without overwriting existing facts.</p>
+                <p><label><input type="checkbox" name="background" value="1"> Run in background using the selected research mode</label></p>
                 <p><label><input type="checkbox" name="confirm" value="1" required> Authorize the selected research mode</label></p>
                 <p class="research-secondary">Paid research uses the available budget and pauses when the next request cannot fit.</p>
                 <button class="admin-button" type="submit">Start campground research</button>

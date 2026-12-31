@@ -30,11 +30,12 @@ function llama_research_batch_merge(array $base,array $next,int $siteId): array
     return $base;
 }
 
-function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode,array $models,bool $autoApply=false): string
+function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode,array $models,bool $autoApply=false,bool $background=false): string
 {
     if (!in_array($mode,['free','local','web'],true) || !$models || count($models)>1000) {
         throw new InvalidArgumentException('Choose a Place with active Sites and a valid research mode.');
     }
+    if ($background && $mode === 'web') throw new InvalidArgumentException('Web batches remain browser-controlled.');
     // Site 0 is a distinct Place-wide pass; never generalize a Site fact.
     $queue = array_values(array_map('intval',array_keys($models)));
     if ($mode !== 'free') {
@@ -48,9 +49,17 @@ function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode
     $result = llama_research_batch_empty();
     $result['campground_batch'] = ['mode'=>$mode,'queue'=>$queue,'cursor'=>0,'revision'=>0,
         'inflight'=>null,'statuses'=>[],'review_runs'=>[],'paused'=>'',
-        'auto_apply'=>$autoApply,'pending_apply'=>null,'applications'=>[],'rates_runs'=>[]];
+        'auto_apply'=>$autoApply,'pending_apply'=>null,'applications'=>[],'rates_runs'=>[], 'background'=>$background];
     $db->beginTransaction();
     try {
+        if ($background) {
+            $placeLock = $db->prepare('SELECT id FROM places WHERE id=? FOR UPDATE');
+            $placeLock->execute([$placeId]);
+            if (!$placeLock->fetchColumn()) throw new InvalidArgumentException('Place no longer exists.');
+            $active = $db->prepare("SELECT run_id FROM research_scout_runs WHERE place_id=? AND status='partial' AND JSON_UNQUOTE(JSON_EXTRACT(result_json,'$.campground_batch.background'))='true' LIMIT 1");
+            $active->execute([$placeId]);
+            if ($active->fetchColumn()) throw new InvalidArgumentException('This Place already has an active background research batch. Resume that batch instead.');
+        }
         $id = llama_research_run_start($db,$placeId,$actor,$mode === 'web' ? 'web':'local',$context,
             $mode === 'free' ? 'ridb-structured':'gpt-6-luna');
         llama_research_run_save($db,$placeId,$id,$result,'partial');
@@ -77,13 +86,22 @@ function llama_research_batch_read(PDO $db,int $placeId,string $id,int $actor,bo
 }
 
 /** Claim once, commit before any network call. Reloads cannot repeat a charged request. */
-function llama_research_batch_claim(PDO $db,int $placeId,string $id,int $actor,int $revision,bool $skipInterrupted=false): ?array
+function llama_research_batch_claim(PDO $db,int $placeId,string $id,int $actor,int $revision,bool $skipInterrupted=false,bool $backgroundOnly=false): ?array
 {
     $db->beginTransaction();
     try {
+        if ($backgroundOnly) {
+            $actorLock = $db->prepare("SELECT status FROM users WHERE id=? FOR UPDATE");
+            $actorLock->execute([$actor]);
+            if ($actorLock->fetchColumn() !== 'active') { $db->commit(); return null; }
+            $roleLock = $db->prepare("SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.slug IN ('owner','admin') LIMIT 1 FOR UPDATE");
+            $roleLock->execute([$actor]);
+            if (!$roleLock->fetchColumn()) { $db->commit(); return null; }
+        }
         $run = llama_research_batch_read($db,$placeId,$id,$actor,true);
         $result = $run['result']; $batch = $result['campground_batch'];
-        if ($run['status'] === 'completed' || $batch['revision'] !== $revision) {
+        if ($run['status'] === 'completed' || $batch['revision'] !== $revision
+            || ($backgroundOnly && (empty($batch['background']) || ($batch['paused'] ?? '') !== ''))) {
             $db->commit(); return null;
         }
         if ($batch['inflight'] !== null) {
@@ -196,6 +214,9 @@ function llama_research_batch_finish(PDO $db,int $placeId,string $id,int $actor,
             $batch['cursor']++;
             foreach (['input_tokens','output_tokens','estimated_microusd','web_calls'] as $key) $result[$key] += (int)($next[$key] ?? 0);
             $result['web_mode'] = $result['web_mode'] || !empty($next['web_mode']);
+        }
+        if (!empty($batch['background']) && !$pause && (str_contains($status,'not retried') || str_starts_with($status,'Partial:'))) {
+            $batch['paused'] = 'Background paused for review: ' . $status;
         }
         $batch['inflight'] = null; $batch['revision']++;
         $done = $batch['cursor'] >= count($batch['queue']) && empty($batch['pending_apply']);
