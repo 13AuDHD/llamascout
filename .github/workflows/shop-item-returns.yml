@@ -8,6 +8,8 @@ on:
       - 'tools/tests/shop-item-returns.php'
       - 'tools/tests/shop-order-requests.php'
       - 'app/shop-precancel-preview.php'
+      - 'app/shop-reporting.php'
+      - 'admin/analytics.php'
       - 'app/shop-precancel-ledger.php'
       - 'app/shop-precancel-execution.php'
       - 'app/shop-precancel-finalize.php'
@@ -61,6 +63,8 @@ jobs:
       - name: Verify syntax
         run: |
           php -l app/shop-returns.php
+          php -l app/shop-reporting.php
+          php -l admin/analytics.php
           php -l app/shop-precancel-ledger.php
           php -l app/shop-precancel-execution.php
           php -l app/shop-precancel-finalize.php
