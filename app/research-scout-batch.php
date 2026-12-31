@@ -35,11 +35,12 @@ function llama_research_batch_start(PDO $db,int $placeId,int $actor,string $mode
     if (!in_array($mode,['free','local','web'],true) || !$models || count($models)>1000) {
         throw new InvalidArgumentException('Choose a Place with active Sites and a valid research mode.');
     }
-    if ($background && $mode === 'web') throw new InvalidArgumentException('Web batches remain browser-controlled.');
     // Site 0 is a distinct Place-wide pass; never generalize a Site fact.
     $queue = array_values(array_map('intval',array_keys($models)));
     if ($mode !== 'free') {
         array_unshift($queue,0);
+        // Once per linked campground, aggregate mobile ratings before individual Site passes.
+        if ($mode === 'web') array_splice($queue,1,0,[-3]);
         // Rates depend on the Site facts applied earlier in this batch.
         $queue[] = -1;
     }
@@ -325,11 +326,14 @@ function llama_research_batch_apply(PDO $db,int $placeId,int $actor,array $pendi
     $agencyPages = llama_research_linked_agency_pages((string)$place['name'],$official);
     $fireAgencyPages=llama_research_fire_agency_pages($agencyPages,$official);
     $selected = [];
+    if ($pending['site_id'] === -3) require_once __DIR__ . '/research-scout-external-baselines.php';
     foreach ($pending['hashes'] as $hash) {
         $item = $proposals[$hash] ?? null;
         if (!$item) throw new RuntimeException('Saved proposal changed.');
-        if (($states[$hash]['decision'] ?? 'pending') === 'pending'
-            && llama_research_auto_eligible($item,$linked,($item['key']??'')==='current_fire_restrictions_url'?$fireAgencyPages:$agencyPages)) $selected[] = $hash;
+        $eligible = $pending['site_id'] === -3
+            ? (!empty($item['campground_coverage']) && llama_research_coverage_proposal_valid($item,$linked))
+            : llama_research_auto_eligible($item,$linked,($item['key']??'')==='current_fire_restrictions_url'?$fireAgencyPages:$agencyPages);
+        if (($states[$hash]['decision'] ?? 'pending') === 'pending' && $eligible) $selected[] = $hash;
     }
     if ($selected) {
         llama_research_review_save($db,$placeId,$id,$actor,$selected,'approved',true,
@@ -401,6 +405,7 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
         $result['resource_findings'] = llama_research_resource_discover($db,$placeId,$claim['parent_run_id']);
         return ['result'=>$result,'status'=>count($result['resource_findings']).' shared amenity Resource candidates','pause'=>false];
     }
+    if ($siteId === -3) return llama_research_batch_coverage_target($db,$placeId,$mode);
     if ($siteId === -1) {
         if (function_exists('llama_database_handles')
             && (llama_database_handles()['ridb_database'] ?? null) === $cache
@@ -409,6 +414,7 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
     }
     $result = llama_research_batch_empty();
     $context = null;
+    $freeStatus = '';
     if ($siteId === 0) {
         $context = llama_research_pilot_context($db,$placeId);
         // Individual Site passes handle actual Site identities.
@@ -418,6 +424,7 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
             $models = llama_research_apply_site_models($db,$placeId);
             $free = llama_research_individual_preview($db,$cache,$placeId,$siteId,$models);
             $result = $free['result'];
+            $freeStatus = (string) ($free['statuses'][$siteId] ?? 'Cached source did not supply a status.');
             if ($mode !== 'free') {
                 $context = llama_research_site_ai_context($db,$cache,$placeId,$siteId,$models);
                 foreach ($result['proposals'] as $proposal) unset($context['fields'][$proposal['key']]);
@@ -426,8 +433,15 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
             return ['result'=>$result,'status'=>'No eligible verified Site source or active Site','pause'=>false];
         }
     }
-    if ($mode === 'free' || !$context || !$context['fields'] || ($mode === 'local' && $context['source'] === '')) {
-        return ['result'=>$result,'status'=>$result['proposals'] ? 'Cached facts found':'No additional eligible facts','pause'=>false];
+    if ($mode === 'free') {
+        return ['result'=>$result,'status'=>$result['proposals'] ? 'Cached facts found: ' . $freeStatus
+            : 'Cached scan: ' . $freeStatus . '. No new supported facts; web research may be needed.','pause'=>false];
+    }
+    if (!$context || !$context['fields']) {
+        return ['result'=>$result,'status'=>$result['proposals'] ? 'Cached facts found; no additional eligible questions.':'No remaining eligible questions for this source identity.','pause'=>false];
+    }
+    if ($mode === 'local' && $context['source'] === '') {
+        return ['result'=>$result,'status'=>count($context['fields']).' unanswered eligible questions, but no cached evidence. Official web research needed.','pause'=>false];
     }
     $budget = llama_research_budget_snapshot($db);
     $maximum = $mode === 'web' ? llama_research_pilot_workflow_reservation($context['source'] !== '') : llama_research_pilot_reservation();
@@ -447,12 +461,43 @@ function llama_research_batch_target(PDO &$db,PDO $cache,int $placeId,array $cla
         };
         $paid = $runner($context,$mode);
         $merged = llama_research_batch_merge($result,$paid,$siteId);
-        return ['result'=>$merged,'status'=>!empty($paid['web_error']) ? 'Partial: official web pass unavailable; cached results retained' : 'Research completed','pause'=>false];
+        $status = !empty($paid['web_error']) ? 'Partial: official web pass unavailable; cached results retained'
+            : (count($merged['proposals']) > 0 ? count($merged['proposals']).' supported findings' : 'No supported findings from ' . ($mode === 'web' ? 'official web research' : 'cached AI research') . '; unresolved questions remain.');
+        return ['result'=>$merged,'status'=>$status,'pause'=>false];
     } catch (Throwable $e) {
         return ['result'=>$result,'status'=>'Paid research did not complete; cached facts retained. Check usage ledger; not retried.','pause'=>false];
     }
 }
 
+
+/** One official aggregate mobile-coverage pass per campground, never one paid
+ * request per campsite for the same published aggregate. */
+function llama_research_batch_coverage_target(PDO &$db,int $placeId,string $mode,?callable $runner=null): array
+{
+    require_once __DIR__ . '/research-scout-broad.php';
+    $result = llama_research_batch_empty();
+    if ($mode !== 'web') return ['result'=>$result,'status'=>'Official mobile coverage requires authorized web research','pause'=>false];
+    $ctx = llama_research_broad_context($db,llama_research_pilot_context($db,$placeId),true);
+    if (empty($ctx['research_coverage']) || count($ctx['ridb_ids']) !== 1) {
+        return ['result'=>$result,'status'=>'No missing coverage with one verified campground ratings page','pause'=>false];
+    }
+    // Limit this call to the published aggregate, not individual reviews or other research.
+    $ctx['fields']=[]; $ctx['place_fields']=[]; $ctx['site_fields']=[]; $ctx['targets']=[];
+    $ctx['research_base_pricing']=false;
+    $budget=llama_research_budget_snapshot($db);
+    if ($budget['model_id']!=='gpt-6-luna' || $budget['available']<llama_research_pilot_reservation(true)
+        || llama_research_openai_key(app_config())===null || !function_exists('curl_init')) {
+        return ['result'=>$result,'status'=>'Paused: insufficient available budget or configuration for mobile coverage','pause'=>true];
+    }
+    try {
+        $runner ??= static function(array $input) use (&$db): array { return llama_research_pilot_run($db,$input,true); };
+        $result = $runner($ctx);
+        $result['proposals']=array_values(array_filter($result['proposals']??[],static fn(array $p): bool => !empty($p['campground_coverage'])));
+        return ['result'=>$result,'status'=>count($result['proposals']).' verified published campground carrier averages; no invented Site measurements','pause'=>false];
+    } catch (Throwable $e) {
+        return ['result'=>$result,'status'=>'Mobile coverage research did not complete; not retried. Check usage ledger.','pause'=>false];
+    }
+}
 
 /** The price/season step is kept distinct from ordinary question answers.
  * Source excerpts are validated by the existing rates extractor. No network

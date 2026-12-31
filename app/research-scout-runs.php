@@ -13,7 +13,7 @@ function llama_research_run_start(PDO $db,int $placeId,int $actor,string $mode,a
 {
     if ($placeId < 1 || $actor < 1 || ($context['id'] ?? 0) !== $placeId
         || !in_array($mode,['local','web'],true) || !in_array($model,['gpt-6-luna','ridb-structured','ridb-rates','gpt-6-luna-rates'],true)
-        || (in_array($model,['ridb-structured','ridb-rates','gpt-6-luna-rates'],true) && $mode !== 'local')) throw new InvalidArgumentException('Invalid research run.');
+        || (in_array($model,['ridb-structured','ridb-rates'],true) && $mode !== 'local')) throw new InvalidArgumentException('Invalid research run.');
     $id = bin2hex(random_bytes(16));
     // This insert must succeed before any paid request can begin.
     $stmt = $db->prepare('INSERT INTO research_scout_runs

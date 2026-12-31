@@ -17,7 +17,7 @@ function llama_research_scout_roles(): array
 function llama_research_scout_role(int $target): string
 {
     return match ($target) {
-        0 => 'place',
+        0, -3 => 'place',
         -1 => 'rates',
         -2 => 'resource',
         default => $target > 0 ? 'site' : throw new InvalidArgumentException('Unknown research target.'),
@@ -43,7 +43,7 @@ function llama_research_scout_jobs(PDO $db,int $limit=100,?string $role=null): a
     $inflight = "NULLIF(JSON_UNQUOTE(JSON_EXTRACT($json,'$.campground_batch.inflight.token')),'null')";
     $condition = '';
     if ($role !== null) {
-        $targetCondition = match($role) {'place'=>'=0','site'=>'>0','rates'=>'=-1','resource'=>'=-2'};
+        $targetCondition = match($role) {'place'=>'IN (0,-3)','site'=>'>0','rates'=>'=-1','resource'=>'=-2'};
         $condition = " AND $paused='' AND $inflight IS NULL AND $target $targetCondition";
     }
     $stmt = $db->query("SELECT r.run_id,r.place_id,r.actor_user_id,p.name AS place_name,
@@ -87,7 +87,7 @@ function llama_research_scout_set_background(PDO $db,int $placeId,string $runId,
         $result = $run['result'];
         $batch = $result['campground_batch'];
         if ($enabled && !empty($batch['inflight'])) throw new InvalidArgumentException('Resolve the current uncertain step before resuming background.');
-        if ($enabled && !in_array($batch['mode'],['free','local'],true)) throw new InvalidArgumentException('Existing web batches remain browser-controlled.');
+        if ($enabled && !in_array($batch['mode'],['free','local','web'],true)) throw new InvalidArgumentException('Unknown research mode.');
         $batch['background']=$enabled;
         if ($enabled) $batch['paused']='';
         // Never change the inflight claim token. A running step finishes and keeps the pause.

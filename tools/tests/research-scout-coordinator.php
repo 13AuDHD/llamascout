@@ -5,7 +5,7 @@ require_once dirname(__DIR__,2) . '/app/research-scout-coordinator.php';
 function check_coordinator(bool $ok,string $reason): void {
     if (!$ok) throw new RuntimeException($reason);
 }
-check_coordinator(llama_research_scout_role(0)==='place' && llama_research_scout_role(6)==='site'
+check_coordinator(llama_research_scout_role(0)==='place' && llama_research_scout_role(-3)==='place' && llama_research_scout_role(6)==='site'
     && llama_research_scout_role(-1)==='rates' && llama_research_scout_role(-2)==='resource','Target maps to exact specialty.');
 $batch = ['background'=>true,'queue'=>[0,42,-1,-2],'cursor'=>1,'inflight'=>null,'paused'=>'','pending_apply'=>null,'mode'=>'local','revision'=>0];
 check_coordinator(llama_research_scout_next($batch)==='site','Next Site task selected.');
@@ -49,3 +49,23 @@ check_coordinator(llama_research_batch_claim($db,2,$id,1,0,false,true)===null,'D
 check_coordinator(llama_research_scout_jobs($db,20,'site')===[],'Claimed task removed from available queue.');
 check_coordinator(llama_research_batch_claim($db,5,str_pad('5',32,'a'),1,0,false,true)===null,'Background worker rejects an unapproved browser-only run.');
 echo "Research Scout coordinator policy and durable dispatch passed.\n";
+
+$db->exec("ALTER TABLE research_scout_runs MODIFY status VARCHAR(32) NOT NULL DEFAULT 'running', ADD model_id VARCHAR(80), ADD research_mode VARCHAR(16), ADD context_hash CHAR(64), ADD site_count INT");
+$db->exec("INSERT INTO places VALUES(10,'Web research fixture')");
+$webBatchId=llama_research_batch_start($db,10,1,'web',[42=>[]],true,true);
+$webBatch=llama_research_batch_read($db,10,$webBatchId,1)['result']['campground_batch'];
+check_coordinator($webBatch['background'] && $webBatch['mode']==='web' && $webBatch['queue']===[0,-3,42,-1,-2],'Explicit web background job routes to all four specialties.');
+$rateId=llama_research_run_start($db,10,1,'web',['id'=>10,'site_count'=>1],'gpt-6-luna-rates');
+check_coordinator(strlen($rateId)===32,'Web rate findings can be stored in a durable review run.');
+$ctx=['id'=>10,'name'=>'Fixture','individual_site'=>['site_label'=>'Site 4','ridb_site_id'=>'456','ridb_facility_id'=>'123'],
+    'source'=>'','fields'=>['hookup_electric_service'=>['label'=>'Electrical hookup','type'=>'select','options'=>['none'=>'None']]]];
+$calls=[];
+$runner=static function(array $input,bool $web) use (&$calls): array {
+    $calls[]=$web;
+    return llama_research_batch_empty();
+};
+$result=llama_research_pilot_run_workflow($db,$ctx,$runner);
+check_coordinator($calls===[true] && $result['web_attempted'],'An empty cached source skips paid local inference and uses explicitly authorized web pass.');
+$payload=llama_research_pilot_payload($ctx,true);
+check_coordinator($payload['tools'][0]['filters']['allowed_domains']===['recreation.gov'],'Site Scout web sources remain bound to official site pages.');
+echo "Authorized official web routing and no-cache fallback passed.\n";

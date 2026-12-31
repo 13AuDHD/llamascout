@@ -70,10 +70,15 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
         $form = admin_place_site_applicability_input($model['values']);
         $form['type'] = (string)$model['place_type'];
         $candidates = [];
+        $alreadyRecorded = 0;
         foreach ($facts as $key=>$fact) {
             $question = $fields[$key] ?? null;
-            if (!$question || array_key_exists($key,$model['values']) || array_key_exists($key,$model['overrides'])
-                || array_key_exists($key,$model['baseline']) || array_key_exists($key,$model['imported'])) continue;
+            if (!$question) continue;
+            if (array_key_exists($key,$model['values']) || array_key_exists($key,$model['overrides'])
+                || array_key_exists($key,$model['baseline']) || array_key_exists($key,$model['imported'])) {
+                $alreadyRecorded++;
+                continue;
+            }
             try {
                 if (strlen($fact['evidence'])>1500 || (in_array($question['type'],['tri','select'],true)
                     && !array_key_exists($fact['value'],$question['options']))) continue;
@@ -99,7 +104,7 @@ function llama_research_individual_preview(PDO $db,PDO $cache,int $placeId,int $
                 }
             }
         } while ($removed);
-        $statuses[$id] = count($candidates).' missing supported answers'
+        $statuses[$id] = count($candidates).' missing supported answers; '.count($facts).' cached facts extracted; '.$alreadyRecorded.' already present'
             . (count($records)>1 ? ' from '.count($records).' linked records; '.count($extracted['blocked']).' conflicting or unresolved fields withheld' : '');
         foreach ($candidates as $key=>$item) {
             $proposals[] = $item;
