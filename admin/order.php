@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/app/admin-fulfillment.php';
 require_once dirname(__DIR__) . '/app/admin-fulfillment-safe.php';
 require_once dirname(__DIR__) . '/app/shop-returns.php';
 require_once dirname(__DIR__) . '/app/shop-order-requests.php';
+require_once dirname(__DIR__) . '/app/shop-order-mail.php';
 require_once dirname(__DIR__) . '/app/shop-return-refunds.php';
 require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
 require_once dirname(__DIR__) . '/app/shipping.php';

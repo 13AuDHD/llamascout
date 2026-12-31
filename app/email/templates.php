@@ -1138,6 +1138,9 @@ function llama_email_sample_context(
         'tracking_url' =>
             'https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899560000000000',
         'refund_amount' => '$44.68',
+        'order_request_type' => 'Return',
+        'order_request_status' => 'received',
+        'order_request_message' => 'We received your return request. It is awaiting review; no refund has been issued.',
 
         'recipient_name' => 'Trail Tester',
         'invite_email' => 'trailtester@example.com',

@@ -105,6 +105,13 @@ function shop_send_refund_confirmation(
             'Llama Scout order';
     }
 
+    // A fully refunded order can also result from multiple item refunds.
+    // Only send this whole-order confirmation for a successful full refund record.
+    $refundStmt = $db->prepare('SELECT amount_cents FROM shop_refunds WHERE order_id = ? AND status = "succeeded" LIMIT 1');
+    $refundStmt->execute([$orderId]);
+    $fullRefundAmount = $refundStmt->fetchColumn();
+    if ($fullRefundAmount === false) return false;
+
     $context = [
         'customer_name' =>
             shop_order_mail_customer_name(
@@ -118,8 +125,7 @@ function shop_send_refund_confirmation(
         'refund_amount' =>
             shop_order_mail_money(
                 (int) (
-                    $order['total_cents']
-                    ?? 0
+                    $fullRefundAmount
                 ),
                 (string) (
                     $order['currency']

@@ -30,4 +30,8 @@ require_once
 
 require_once
     __DIR__
+    . '/shop-order-mail/followups.php';
+
+require_once
+    __DIR__
     . '/shop-order-mail/maintenance.php';
