@@ -147,7 +147,7 @@ function llama_printful_fulfillment_items(
          FROM shop_order_fulfillment_items fi
          INNER JOIN shop_order_items oi
             ON oi.id = fi.order_item_id
-         WHERE fi.fulfillment_id = ?
+         WHERE fi.fulfillment_id = ? AND fi.quantity > 0
          ORDER BY fi.order_item_id ASC'
     );
 

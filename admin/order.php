@@ -9,7 +9,7 @@ require_once dirname(__DIR__) . '/app/admin-fulfillment.php';
 require_once dirname(__DIR__) . '/app/admin-fulfillment-safe.php';
 require_once dirname(__DIR__) . '/app/shop-returns.php';
 require_once dirname(__DIR__) . '/app/shop-order-requests.php';
-require_once dirname(__DIR__) . '/app/shop-precancel-preview.php';
+require_once dirname(__DIR__) . '/app/shop-precancel-execution.php';
 require_once dirname(__DIR__) . '/app/shop-order-mail.php';
 require_once dirname(__DIR__) . '/app/shop-return-refunds.php';
 require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
@@ -40,6 +40,7 @@ if ($orderId < 1) {
 $notice = '';
 $error = '';
 $cancellationPreview = null;
+$cancellationKey = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (
@@ -59,6 +60,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cancellationPreview = shop_precancel_preview(
                 $db, $orderId, (int) ($_POST['request_id'] ?? 0), llama_stripe_client()
             );
+            if (!$cancellationPreview['full_order'] && !$cancellationPreview['shipping_tax_review']
+                && shop_precancel_available($db) && $cancellationPreview['refund_cents'] > 0
+                && str_starts_with((string) shop_item_refund_order($db,$orderId)['stripe_checkout_session_id'],'cs_test_')) {
+                shop_precancel_plan($db,$orderId,$cancellationPreview);
+                $cancellationKey = bin2hex(random_bytes(16));
+                $_SESSION['shop_precancel_quote'][$orderId] = ['key'=>$cancellationKey,'actor'=>$actorUserId,'quote'=>$cancellationPreview,'expires'=>time()+900];
+            }
+        } elseif ($action === 'issue-cancellation') {
+            $state = $_SESSION['shop_precancel_quote'][$orderId] ?? null;
+            $key = (string) ($_POST['quote_key'] ?? '');
+            if (!$state || !hash_equals((string) $state['key'],$key) || (int) $state['actor'] !== $actorUserId || (int) $state['expires'] < time()) {
+                throw new InvalidArgumentException('Cancellation confirmation expired. Verify a new quote.');
+            }
+            $result = shop_precancel_issue($db,$orderId,$actorUserId,$state['quote'],$key,llama_stripe_client());
+            unset($_SESSION['shop_precancel_quote'][$orderId]);
+            $notice = 'Cancellation refund status: ' . $result['status'] . '.';
+        } elseif ($action === 'recheck-cancellation') {
+            $result = shop_precancel_recheck($db,$orderId,llama_stripe_client());
+            $notice = 'Cancellation refund status: ' . $result['status'] . '.';
         } elseif ($action === 'review-order-request') {
             shop_order_request_review($db, $orderId, (int) ($_POST['request_id'] ?? 0), $actorUserId, (string) ($_POST['request_status'] ?? ''));
             $notice = 'Customer request updated. No payment or inventory changes were made.';
@@ -274,6 +294,7 @@ $items = admin_shop_order_items(
     $orderId
 );
 $orderRequests = shop_order_requests_for_order($db, $orderId);
+$cancellationRecord = shop_precancel_record($db,$orderId);
 
 $refundDisplay = shop_order_refund_display($db, $order);
 $returnSummary = [];
@@ -495,6 +516,15 @@ require __DIR__ . '/_header.php';
             <?php if ($request['status'] === 'pending'): ?>
                 <p><?= $request['request_type'] === 'cancel' ? 'Supplier submission is blocked while this request is pending.' : 'Review the return before recording received merchandise.' ?> Closing a request does not change payments, quantities or stock.</p>
                 <?php if ($request['request_type'] === 'cancel'): ?>
+                    <?php if ($cancellationRecord && (int) $cancellationRecord['request_id'] === (int) $request['id']): ?>
+                        <p>Cancellation refund status: <strong><?= moderation_e((string) $cancellationRecord['status']) ?></strong>. Supplier hold remains while unresolved.</p>
+                        <form method="post" class="admin-user-form-actions">
+                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                            <input type="hidden" name="order_id" value="<?= $orderId ?>">
+                            <input type="hidden" name="shop_admin_action" value="recheck-cancellation">
+                            <button class="admin-button" type="submit">Recheck Stripe cancellation refund</button>
+                        </form>
+                    <?php else: ?>
                     <form method="post" class="admin-user-form-actions">
                         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                         <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">
@@ -519,9 +549,20 @@ require __DIR__ . '/_header.php';
                             </dl>
                             <?php if ($cancellationPreview['shipping_tax_review']): ?><p>Shipping tax needs verified adjustment before a final refund can be calculated.</p><?php endif; ?>
                             <p>Preview only. No payment or fulfillment changes were made.</p>
+                            <?php if ($cancellationKey !== ''): ?>
+                                <form method="post" class="admin-user-form-actions">
+                                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                                    <input type="hidden" name="order_id" value="<?= $orderId ?>">
+                                    <input type="hidden" name="shop_admin_action" value="issue-cancellation">
+                                    <input type="hidden" name="quote_key" value="<?= moderation_e($cancellationKey) ?>">
+                                    <button class="admin-button" type="submit" onclick="return confirm('Issue this test refund and remove the canceled quantities from fulfillment after Stripe confirms?')">Confirm test cancellation and refund</button>
+                                </form>
+                            <?php else: ?><p>Automatic execution requires the migration, an eligible test order and a verified shipping-tax amount.</p><?php endif; ?>
                         <?php endif; ?>
                     <?php endif; ?>
+                    <?php endif; ?>
                 <?php endif; ?>
+                <?php if (!$cancellationRecord || (int) $cancellationRecord['request_id'] !== (int) $request['id'] || !shop_precancel_active($cancellationRecord)): ?>
                 <form method="post" class="admin-user-form-actions">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="order_id" value="<?= (int) $orderId ?>">
@@ -530,6 +571,7 @@ require __DIR__ . '/_header.php';
                     <button class="admin-button" name="request_status" value="resolved" onclick="return confirm('Only close this request after resolving it. This releases any cancellation hold without issuing a refund. Continue?')">Mark handled</button>
                     <button class="admin-button" name="request_status" value="declined" onclick="return confirm('Decline this request and release any cancellation hold?')">Decline</button>
                 </form>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
     <?php endforeach; ?>

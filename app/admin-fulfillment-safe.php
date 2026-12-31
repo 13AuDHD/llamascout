@@ -16,6 +16,8 @@ function admin_safe_create_fulfillment(
     int $orderId,
     array $data
 ): int {
+    require_once __DIR__ . '/shop-order-requests.php';
+    shop_order_request_assert_no_cancel_hold($db,$orderId);
     $order = admin_shop_order($db, $orderId);
 
     if (!$order) {
@@ -186,6 +188,7 @@ function admin_safe_create_fulfillment(
             );
         }
 
+        shop_order_request_assert_no_cancel_hold($db,$orderId);
         $itemStmt = $db->prepare(
             'SELECT oi.*
              FROM shop_order_items oi

@@ -7,6 +7,7 @@ require_once __DIR__ . '/app/shop-checkout.php';
 require_once __DIR__ . '/app/shop-fulfillment-routing.php';
 require_once __DIR__ . '/app/shop-order-mail.php';
 require_once __DIR__ . '/app/shop-refunds.php';
+require_once __DIR__ . '/app/shop-precancel-execution.php';
 require_once __DIR__ . '/app/stripe-webhook-events.php';
 
 
@@ -171,7 +172,7 @@ try {
         );
 
     if ($refundEvent) {
-        if (!in_array($checkoutType, ['shop_refund', 'shop_item_refund'], true)) {
+        if (!in_array($checkoutType, ['shop_refund', 'shop_item_refund', 'shop_precancel'], true)) {
             http_response_code(200);
 
             echo 'ignored';
@@ -329,7 +330,11 @@ try {
 
     try {
         if ($refundEvent) {
-            if ($checkoutType === 'shop_item_refund') {
+            if ($checkoutType === 'shop_precancel') {
+                $refundId = trim((string) ($object->id ?? ''));
+                if ($refundId === '') throw new RuntimeException('Cancellation refund event is missing its refund ID.');
+                shop_precancel_sync($db, llama_stripe_client()->refunds->retrieve($refundId, []));
+            } elseif ($checkoutType === 'shop_item_refund') {
                 $refundId = trim((string) ($object->id ?? ''));
                 if ($refundId === '') {
                     throw new RuntimeException('Stripe item refund event is missing its refund ID.');

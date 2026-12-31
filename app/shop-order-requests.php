@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/shop-customer-orders.php';
 require_once __DIR__ . '/shop-returns.php';
+require_once __DIR__ . '/shop-precancel-ledger.php';
 
 function shop_order_requests_available(PDO $db): bool
 {
@@ -46,7 +47,7 @@ function shop_order_request_can_cancel(array $order, array $fulfillments): bool
 function shop_order_request_limits(PDO $db, array $order, array $items, array $fulfillments): array
 {
     if (!in_array($order['payment_status'] ?? '', ['paid', 'partially_refunded'], true)) return [];
-    $type = shop_order_request_can_cancel($order, $fulfillments) ? 'cancel' : 'return';
+    $type = shop_order_request_can_cancel($order, $fulfillments) && !shop_precancel_record($db,(int) $order['id']) ? 'cancel' : 'return';
     $shipped = $type === 'return' && shop_returns_table_exists($db)
         ? shop_return_shipped_quantities($db, (int) $order['id']) : [];
     $limits = [];
@@ -140,9 +141,21 @@ function shop_order_request_create(PDO $db, int $orderId, int $userId, string $e
 function shop_order_request_review(PDO $db, int $orderId, int $requestId, int $adminId, string $status): void
 {
     if (!in_array($status, ['resolved','declined'], true)) throw new InvalidArgumentException('Choose a valid review action.');
-    $stmt = $db->prepare("UPDATE shop_order_requests SET status = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND order_id = ? AND status = 'pending'");
-    $stmt->execute([$status, $adminId, $requestId, $orderId]);
-    if ($stmt->rowCount() !== 1) throw new InvalidArgumentException('This request has already been reviewed.');
+    $db->beginTransaction();
+    try {
+        $lock = $db->prepare('SELECT id FROM shop_orders WHERE id = ? FOR UPDATE');
+        $lock->execute([$orderId]);
+        if (!$lock->fetchColumn()) throw new InvalidArgumentException('Order not found.');
+        $cancel = shop_precancel_record($db,$orderId,true);
+        if (shop_precancel_active($cancel) && (int) $cancel['request_id'] === $requestId) throw new InvalidArgumentException('A cancellation refund is already recorded. Recheck the refund instead of releasing its hold.');
+        $stmt = $db->prepare("UPDATE shop_order_requests SET status = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND order_id = ? AND status = 'pending'");
+        $stmt->execute([$status, $adminId, $requestId, $orderId]);
+        if ($stmt->rowCount() !== 1) throw new InvalidArgumentException('This request has already been reviewed.');
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
     if (function_exists('shop_send_followup_safely')) {
         shop_send_followup_safely($db, 'request', $requestId);
     }

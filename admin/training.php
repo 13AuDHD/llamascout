@@ -94,7 +94,7 @@ require __DIR__ . '/_header.php';
         <li>For an unsubmitted order, choose <strong>Verify cancellation quote</strong>.</li>
         <li>Review the exact paid merchandise amount, original shipping, new shipping for the remaining items, and any positive shipping difference. The original purchase record must remain unchanged.</li>
         <li>If every item is being canceled, use the existing full-order refund workflow, after verifying that supplier fulfillment is stopped.</li>
-        <li>If only some items are being canceled, leave the request pending and escalate for review. The preview is available, but the automatic partial-cancellation refund and remaining-fulfillment adjustment are not implemented yet. A shipping-tax adjustment can also need review.</li>
+        <li>For an eligible single-provider, untracked print-on-demand test order, review the verified total and use <strong>Confirm test cancellation and refund</strong>. Stripe must confirm success before remaining fulfillment quantities change. If a refund is unresolved, use Recheck Stripe cancellation refund and keep the supplier hold. Live orders, repeat cancellations, and unresolved shipping tax require manual review.</li>
         <li><strong>Mark handled</strong> closes the request and releases any cancellation hold. It does not refund, remove an item, or alter stock. Use it only after the request has actually been resolved. <strong>Decline</strong> closes the request without refunding it and releases the hold.</li>
     </ol>
     <p>Do not mark merchandise returned when it was never shipped. Do not submit a held order merely to make the return workflow available.</p>
@@ -182,7 +182,7 @@ require __DIR__ . '/_header.php';
     </header>
     <p>Paid launch requires approved Stripe account activation, the correct legal business identity and tax registrations/classifications. Memberships are configured for Stripe Managed Payments for eligible digital services; physical merchandise uses standard Stripe and Stripe Tax. Shop automatic tax was off in sandbox testing and must be properly configured and verified before accepting taxable live sales. Do not treat a sandbox success as production readiness.</p>
     <p>Before switching modes, back up and explicitly verify the relevant database, isolate test transactions and subscriptions from real reports, reconcile inventory and fulfillment records, and verify live Stripe prices and webhook settings. Keep supplier auto-submission off until approved. Never reset order IDs or delete records without a reviewed, backed-up cleanup plan.</p>
-    <p>Outstanding as of this revision: automated pre-shipment partial cancellation, exact shipping-tax adjustment, and live activation. Keep this manual updated when those change.</p>
+    <p>Outstanding as of this revision: end-to-end partial cancellation testing, broader cancellation eligibility, exact shipping-tax adjustment, and live activation. Keep this manual updated when those change.</p>
 </section>
 </div>
 
