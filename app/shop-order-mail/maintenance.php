@@ -440,21 +440,37 @@ function shop_run_shipment_email_maintenance(
             );
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) $followups[] = ['item_refund', (int) $id];
         }
+        if (shop_precancel_available($db) && llama_shop_order_email_enabled($db,'cancellation_refund_confirmation')) {
+            $stmt = $db->query(
+                'SELECT c.id FROM shop_precancellations c
+                 LEFT JOIN shop_order_notifications n ON n.order_id=c.order_id
+                    AND BINARY n.notification_type=BINARY CONCAT("precancel_",c.id)
+                 WHERE c.status="succeeded"
+                   AND (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))
+                 ORDER BY c.id ASC LIMIT ' . $limit
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) $followups[] = ['precancel',(int) $id];
+        }
         if (shop_order_requests_available($db) && llama_shop_order_email_enabled($db, 'order_request_update')) {
+            $skipConfirmedCancellation = shop_precancel_available($db)
+                ? ' AND NOT EXISTS (SELECT 1 FROM shop_precancellations c WHERE c.request_id=r.id AND c.order_id=r.order_id AND c.status="succeeded")'
+                : '';
             $stmt = $db->query(
                 'SELECT r.id FROM shop_order_requests r
                  LEFT JOIN shop_order_notifications n ON n.order_id = r.order_id
                     AND BINARY n.notification_type = BINARY CONCAT("req_", r.id, "_", r.status)
-                 WHERE (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))
-                 ORDER BY r.id ASC LIMIT ' . $limit
+                 WHERE (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))'
+                 . $skipConfirmedCancellation . ' ORDER BY r.id ASC LIMIT ' . $limit
             );
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) $followups[] = ['request', (int) $id];
         }
         foreach ($followups as [$kind, $id]) {
             try {
-                $sent = $kind === 'item_refund'
-                    ? shop_send_item_refund_confirmation($db, $id)
-                    : shop_send_order_request_update($db, $id);
+                $sent = match ($kind) {
+                    'item_refund' => shop_send_item_refund_confirmation($db,$id),
+                    'precancel' => shop_send_cancellation_refund_confirmation($db,$id),
+                    default => shop_send_order_request_update($db,$id),
+                };
                 if ($sent) $summary['sent']++;
             } catch (Throwable $exception) {
                 $summary['failed']++;

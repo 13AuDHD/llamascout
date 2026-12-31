@@ -1205,6 +1205,7 @@ function llama_shop_order_email_template_key(
         'refund_confirmation' =>
             'refund_confirmation',
         'item_refund_confirmation' => 'item_refund_confirmation',
+        'cancellation_refund_confirmation' => 'cancellation_refund_confirmation',
         'order_request_update' => 'order_request_update',
         default =>
             throw new InvalidArgumentException(

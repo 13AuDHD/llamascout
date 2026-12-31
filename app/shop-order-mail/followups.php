@@ -82,12 +82,49 @@ function shop_order_request_email_context(array $request): array
     ];
 }
 
+function shop_cancellation_refund_email_context(array $request, array $row): array
+{
+    $quote = json_decode((string) $row['quote_json'],true,512,JSON_THROW_ON_ERROR);
+    $itemCents = array_sum(array_column($quote['lines'],'amount_cents'));
+    $shippingCents = (int) $row['amount_cents'] - $itemCents;
+    if (($row['status'] ?? '') !== 'succeeded' || $shippingCents < 0
+        || (int) $request['id'] !== (int) $row['request_id']) throw new InvalidArgumentException('Cancellation refund is not confirmed.');
+    $currency = (string) $row['currency'];
+    return [
+        'order_items'=>shop_order_request_email_context($request)['order_items'],
+        'merchandise_refund_amount'=>shop_order_mail_money($itemCents,$currency),
+        'shipping_refund_amount'=>shop_order_mail_money($shippingCents,$currency),
+        'refund_amount'=>shop_order_mail_money((int) $row['amount_cents'],$currency),
+    ];
+}
+
+function shop_send_cancellation_refund_confirmation(PDO $db, int $id): bool
+{
+    if (!shop_precancel_available($db)) return false;
+    $stmt = $db->prepare("SELECT * FROM shop_precancellations WHERE id=? AND status='succeeded'");
+    $stmt->execute([$id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) return false;
+    $stmt = $db->prepare("SELECT * FROM shop_order_requests WHERE id=? AND order_id=? AND request_type='cancel' AND status='resolved'");
+    $stmt->execute([$row['request_id'],$row['order_id']]);
+    $request = $stmt->fetch(PDO::FETCH_ASSOC);
+    $order = shop_order_mail_customer($db,(int) $row['order_id']);
+    if (!$request || !$order) return false;
+    return shop_send_followup_email($db,$order,'precancel_' . $id,'cancellation_refund_confirmation',shop_cancellation_refund_email_context($request,$row));
+}
+
 function shop_send_order_request_update(PDO $db, int $requestId): bool
 {
     $stmt = $db->prepare('SELECT * FROM shop_order_requests WHERE id = ?');
     $stmt->execute([$requestId]);
     $request = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$request) return false;
+    if ($request['request_type'] === 'cancel' && $request['status'] === 'resolved') {
+        $cancel = shop_precancel_record($db,(int) $request['order_id']);
+        if (($cancel['status'] ?? '') === 'succeeded' && (int) $cancel['request_id'] === $requestId) {
+            return shop_send_cancellation_refund_confirmation($db,(int) $cancel['id']);
+        }
+    }
     $order = shop_order_mail_customer($db, (int) $request['order_id']);
     if (!$order) return false;
     return shop_send_followup_email($db, $order, 'req_' . $requestId . '_' . $request['status'], 'order_request_update', shop_order_request_email_context($request));
@@ -99,6 +136,7 @@ function shop_send_followup_safely(PDO $db, string $kind, int $id): void
     try {
         if ($kind === 'item_refund') shop_send_item_refund_confirmation($db, $id);
         elseif ($kind === 'request') shop_send_order_request_update($db, $id);
+        elseif ($kind === 'precancel') shop_send_cancellation_refund_confirmation($db,$id);
     } catch (Throwable $e) {
         if (function_exists('llama_log_caught_exception')) {
             llama_log_caught_exception($e, 'shop.followup_notification', ['kind' => $kind, 'id' => $id]);

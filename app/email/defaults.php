@@ -795,6 +795,50 @@ TEXT,
 HTML,
         ],
 
+        'cancellation_refund_confirmation' => [
+            'template_key' => 'cancellation_refund_confirmation',
+            'category' => 'Commerce',
+            'name' => 'Cancellation Refund Confirmation',
+            'description' => 'Sent when Stripe confirms a pre-shipment cancellation refund.',
+            'enabled' => 1,
+            'variables' => ['customer_name','order_number','order_items','merchandise_refund_amount','shipping_refund_amount','refund_amount','order_action_url'],
+            'subject' => 'Cancellation confirmed: {{order_number}}',
+            'preheader' => 'Your requested items were canceled and your refund has been confirmed.',
+            'text_body' => <<<'TEXT'
+Hi {{customer_name}},
+
+Your requested items have been canceled and your refund has been confirmed. The remaining items on your order are unchanged.
+
+Order: {{order_number}}
+{{order_items}}
+
+Merchandise refund: {{merchandise_refund_amount}}
+Shipping credit: {{shipping_refund_amount}}
+Total refund: {{refund_amount}}
+
+Your bank or card provider may take additional time to post the credit.
+View your order: {{order_action_url}}
+
+Llama Scout
+Know the place before you go.
+TEXT,
+            'html_body' => <<<'HTML'
+<p style="margin:0 0 8px;color:#667069;font-size:12px;font-weight:700;text-transform:uppercase;">Llama Scout Shop</p>
+<h1 style="margin:0 0 18px;font-size:30px;color:#172822;">Cancellation confirmed</h1>
+<p>Hi {{customer_name}},</p>
+<p>Your requested items have been canceled and your refund has been confirmed. The remaining items on your order are unchanged.</p>
+<div style="margin:0 0 20px;padding:14px 16px;background:#f7f7f3;border-radius:10px;line-height:1.7;">
+  <strong>Order:</strong> {{order_number}}<br>
+  {{order_items}}<br>
+  Merchandise refund: {{merchandise_refund_amount}}<br>
+  Shipping credit: {{shipping_refund_amount}}<br>
+  <strong>Total refund:</strong> {{refund_amount}}
+</div>
+<p>Your bank or card provider may take additional time to post the credit.</p>
+<p><a href="{{order_action_url}}">View your order</a></p>
+HTML,
+        ],
+
         'order_request_update' => [
             'template_key' => 'order_request_update',
             'category' => 'Commerce',

@@ -5,6 +5,7 @@ require_once __DIR__ . '/shop-precancel-ledger.php';
 /** Read-only view of confirmed refunds. Never rewrite the original purchase. */
 function shop_order_refund_summary(array $order, array $itemRefunds, ?array $fullRefund, ?array $cancel = null): array
 {
+    $cancellation = null;
     if (($cancel['status'] ?? '') === 'succeeded') {
         $itemCents = 0;
         foreach (shop_precancel_confirmed_items($cancel) as $line) {
@@ -12,7 +13,9 @@ function shop_order_refund_summary(array $order, array $itemRefunds, ?array $ful
             $itemCents += (int) $line['amount_cents'];
         }
         // Shipping credit contributes to the net paid total, not any merchandise line.
-        $itemRefunds[] = ['status'=>'succeeded','amount_cents'=>(int) $cancel['amount_cents']-$itemCents,'quantity'=>0,'order_item_id'=>0];
+        $shippingCredit = (int) $cancel['amount_cents'] - $itemCents;
+        $cancellation = ['request_id'=>(int) ($cancel['request_id'] ?? 0), 'item_cents'=>$itemCents, 'shipping_cents'=>$shippingCredit, 'total_cents'=>(int) $cancel['amount_cents']];
+        $itemRefunds[] = ['status'=>'succeeded','amount_cents'=>$shippingCredit,'quantity'=>0,'order_item_id'=>0];
     }
     $items = [];
     $refunded = 0;
@@ -37,6 +40,7 @@ function shop_order_refund_summary(array $order, array $itemRefunds, ?array $ful
         'refund_cents' => $refunded,
         'net_cents' => $original - $refunded,
         'payment_status' => $status,
+        'cancellation' => $cancellation,
     ];
 }
 
