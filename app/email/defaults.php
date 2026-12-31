@@ -755,6 +755,81 @@ HTML,
         ],
 
 
+
+        'item_refund_confirmation' => [
+            'template_key' => 'item_refund_confirmation',
+            'category' => 'Commerce',
+            'name' => 'Item Refund Confirmation',
+            'description' => 'Sent when Stripe confirms an individual merchandise refund.',
+            'enabled' => 1,
+            'variables' => ['customer_name', 'order_number', 'order_items', 'refund_amount', 'order_action_url'],
+            'subject' => 'Item refund confirmed: {{order_number}}',
+            'preheader' => 'Your refund for the selected merchandise has been confirmed.',
+            'text_body' => <<<'TEXT'
+Hi {{customer_name}},
+
+Your item refund has been confirmed.
+
+Order: {{order_number}}
+{{order_items}}
+Refund: {{refund_amount}}
+
+Your bank or card provider may take additional time to post the credit.
+View your order: {{order_action_url}}
+
+Llama Scout
+Know the place before you go.
+TEXT,
+            'html_body' => <<<'HTML'
+<p style="margin:0 0 8px;color:#667069;font-size:12px;font-weight:700;text-transform:uppercase;">Llama Scout Shop</p>
+<h1 style="margin:0 0 18px;font-size:30px;color:#172822;">Item refund confirmed</h1>
+<p>Hi {{customer_name}},</p>
+<p>Your item refund has been confirmed.</p>
+<div style="margin:0 0 20px;padding:14px 16px;background:#f7f7f3;border-radius:10px;line-height:1.7;">
+  <strong>Order:</strong> {{order_number}}<br>
+  {{order_items}}<br>
+  <strong>Refund:</strong> {{refund_amount}}
+</div>
+<p>Your bank or card provider may take additional time to post the credit.</p>
+<p><a href="{{order_action_url}}">View your order</a></p>
+HTML,
+        ],
+
+        'order_request_update' => [
+            'template_key' => 'order_request_update',
+            'category' => 'Commerce',
+            'name' => 'Order Request Update',
+            'description' => 'Sent after a customer cancellation or return request is submitted or reviewed.',
+            'enabled' => 1,
+            'variables' => ['customer_name', 'order_number', 'order_items', 'order_request_type', 'order_request_status', 'order_request_message', 'order_action_url'],
+            'subject' => '{{order_request_type}} request {{order_request_status}}: {{order_number}}',
+            'preheader' => 'An update to your Llama Scout Shop request.',
+            'text_body' => <<<'TEXT'
+Hi {{customer_name}},
+
+{{order_request_message}}
+
+Order: {{order_number}}
+{{order_items}}
+
+View your order: {{order_action_url}}
+
+Llama Scout
+Know the place before you go.
+TEXT,
+            'html_body' => <<<'HTML'
+<p style="margin:0 0 8px;color:#667069;font-size:12px;font-weight:700;text-transform:uppercase;">Llama Scout Shop</p>
+<h1 style="margin:0 0 18px;font-size:30px;color:#172822;">{{order_request_type}} request {{order_request_status}}</h1>
+<p>Hi {{customer_name}},</p>
+<p>{{order_request_message}}</p>
+<div style="margin:0 0 20px;padding:14px 16px;background:#f7f7f3;border-radius:10px;line-height:1.7;">
+  <strong>Order:</strong> {{order_number}}<br>
+  {{order_items}}
+</div>
+<p><a href="{{order_action_url}}">View your order</a></p>
+HTML,
+        ],
+
         'membership_started' => [
             'template_key' => 'membership_started',
             'category' => 'Membership',

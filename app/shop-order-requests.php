@@ -121,6 +121,7 @@ function shop_order_request_create(PDO $db, int $orderId, int $userId, string $e
         }
         $stmt = $db->prepare("INSERT INTO shop_order_requests (order_id, requested_by, request_type, items_json, reason, status) VALUES (?, ?, ?, ?, ?, 'pending')");
         $stmt->execute([$orderId, $userId, $type, json_encode($snapshot, JSON_THROW_ON_ERROR), $reason !== '' ? $reason : null]);
+        $requestId = (int) $db->lastInsertId();
         $db->commit();
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
@@ -131,6 +132,9 @@ function shop_order_request_create(PDO $db, int $orderId, int $userId, string $e
             $stmt->execute([$lock]);
         }
     }
+    if (function_exists('shop_send_followup_safely')) {
+        shop_send_followup_safely($db, 'request', $requestId);
+    }
 }
 
 function shop_order_request_review(PDO $db, int $orderId, int $requestId, int $adminId, string $status): void
@@ -139,6 +143,9 @@ function shop_order_request_review(PDO $db, int $orderId, int $requestId, int $a
     $stmt = $db->prepare("UPDATE shop_order_requests SET status = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND order_id = ? AND status = 'pending'");
     $stmt->execute([$status, $adminId, $requestId, $orderId]);
     if ($stmt->rowCount() !== 1) throw new InvalidArgumentException('This request has already been reviewed.');
+    if (function_exists('shop_send_followup_safely')) {
+        shop_send_followup_safely($db, 'request', $requestId);
+    }
 }
 
 function shop_order_pending_request_ids(PDO $db): array

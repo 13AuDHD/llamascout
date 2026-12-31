@@ -282,6 +282,9 @@ function shop_item_refund_sync(PDO $db, object $refund): array
         $db->commit();
         $row['stripe_refund_id'] = $id;
         $row['status'] = $status;
+        if ($status === 'succeeded' && function_exists('shop_send_followup_safely')) {
+            shop_send_followup_safely($db, 'item_refund', (int) $row['id']);
+        }
         return $row;
     } catch (Throwable $error) {
         if ($db->inTransaction()) {

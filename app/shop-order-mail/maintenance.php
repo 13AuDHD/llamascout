@@ -361,6 +361,7 @@ function shop_run_shipment_email_maintenance(
         $refundStmt = $db->query(
             'SELECT o.id
              FROM shop_orders o
+             INNER JOIN shop_refunds r ON r.order_id = o.id AND r.status = "succeeded"
              LEFT JOIN shop_order_notifications refund_notice
                 ON refund_notice.order_id = o.id
                AND refund_notice.notification_type =
@@ -421,6 +422,44 @@ function shop_run_shipment_email_maintenance(
                                 (int) $orderId,
                         ]
                     );
+                }
+            }
+        }
+
+        // Retry missing confirmed item refund messages and current customer
+        // request updates. Never backfill a stale pending request after review.
+        $followups = [];
+        if (shop_item_refund_table_exists($db) && llama_shop_order_email_enabled($db, 'item_refund_confirmation')) {
+            $stmt = $db->query(
+                'SELECT r.id FROM shop_item_refunds r
+                 LEFT JOIN shop_order_notifications n ON n.order_id = r.order_id
+                    AND n.notification_type = CONCAT("item_refund_", r.id)
+                 WHERE r.status = "succeeded"
+                   AND (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))
+                 ORDER BY r.id ASC LIMIT ' . $limit
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) $followups[] = ['item_refund', (int) $id];
+        }
+        if (shop_order_requests_available($db) && llama_shop_order_email_enabled($db, 'order_request_update')) {
+            $stmt = $db->query(
+                'SELECT r.id FROM shop_order_requests r
+                 LEFT JOIN shop_order_notifications n ON n.order_id = r.order_id
+                    AND n.notification_type = CONCAT("req_", r.id, "_", r.status)
+                 WHERE (n.id IS NULL OR (n.status <> "sent" AND (n.failed_at IS NULL OR n.failed_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))))
+                 ORDER BY r.id ASC LIMIT ' . $limit
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) $followups[] = ['request', (int) $id];
+        }
+        foreach ($followups as [$kind, $id]) {
+            try {
+                $sent = $kind === 'item_refund'
+                    ? shop_send_item_refund_confirmation($db, $id)
+                    : shop_send_order_request_update($db, $id);
+                if ($sent) $summary['sent']++;
+            } catch (Throwable $exception) {
+                $summary['failed']++;
+                if (function_exists('llama_log_caught_exception')) {
+                    llama_log_caught_exception($exception, 'shop.followup_notification_maintenance', ['kind' => $kind, 'id' => $id]);
                 }
             }
         }

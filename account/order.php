@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 require_once dirname(__DIR__) . '/app/shop-customer-orders.php';
 require_once dirname(__DIR__) . '/app/shop-order-requests.php';
+require_once dirname(__DIR__) . '/app/shop-order-mail.php';
 require_once dirname(__DIR__) . '/app/shop-order-refund-summary.php';
 
 require_login();
