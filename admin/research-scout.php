@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
-require_once dirname(__DIR__) . '/app/research-scout-budget.php';
+require_once dirname(__DIR__) . '/app/research-scout-coordinator.php';
 
 $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
@@ -46,12 +46,37 @@ try {
     // Fail closed if the ledger or settings are unavailable.
 }
 if (($_GET['saved'] ?? '') === '1' && $budget !== null) $notice = 'Research settings saved.';
+$scoutJobs = [];
+try { $scoutJobs = llama_research_scout_jobs($db,100); }
+catch (Throwable $e) { $scoutQueueUnavailable = true; }
 $money = static fn (int $micros): string => '$' . number_format($micros / 1000000, 6, '.', '');
 $adminPageTitle = 'Research Scout';
 $adminPageEyebrow = 'Map Data';
 $adminActiveNav = 'research-scout';
 require __DIR__ . '/_header.php';
 ?>
+<section class="admin-panel">
+    <header class="admin-panel-header"><div><p>Coordinator</p><h2>Research Scout team</h2></div></header>
+    <div class="admin-panel-body">
+        <p>Four specialties share one campground queue and one spending ledger. Start a background batch from a Place's Research entire campground page. Each worker claims one task; supported findings use the existing canonical writers and exception rules.</p>
+        <?php if (!empty($scoutQueueUnavailable)): ?><p>Background queue unavailable. Verify research storage.</p><?php else: ?>
+            <table><thead><tr><th>Scout</th><th>Ready assignments (up to 100 batches)</th></tr></thead><tbody>
+            <?php foreach (llama_research_scout_roles() as $key=>$name): ?>
+                <tr><td><?= moderation_e($name) ?></td><td><?= count(array_filter($scoutJobs,static fn($job)=>$job['role']===$key)) ?></td></tr>
+            <?php endforeach; ?>
+            </tbody></table>
+            <?php if ($scoutJobs): ?>
+                <h3>Background campground batches</h3>
+                <ul><?php foreach ($scoutJobs as $job): ?>
+                    <li><?= moderation_e((string)$job['place_name']) ?> · <?= (int)$job['cursor'] ?>/<?= (int)$job['total'] ?> · <?= moderation_e((string)$job['mode']) ?> · <?= $job['inflight'] ? 'In progress / awaiting reconciliation' : ($job['paused'] !== '' ? 'Paused for review' : moderation_e(llama_research_scout_roles()[$job['role']] ?? 'Waiting')) ?>
+                        <?php if ((int)$job['actor_user_id']===(int)$adminUser['id']): ?><a href="/research-campground.php?id=<?= (int)$job['place_id'] ?>&amp;run=<?= rawurlencode($job['run_id']) ?>">View batch</a><?php endif; ?>
+                    </li>
+                <?php endforeach; ?></ul>
+            <?php else: ?><p>No authorized background batches.</p><?php endif; ?>
+        <?php endif; ?>
+        <p>Background execution requires the server scheduler. Free batches use cached Site and Resource findings; explicitly authorized cached AI batches also include Place and Rates assignments. Existing budget limits still apply.</p>
+    </div>
+</section>
 <section class="admin-panel">
     <header class="admin-panel-header">
         <div>
@@ -102,7 +127,7 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>Safety and spending</p><h2>Research pilot</h2></div></header>
     <div class="admin-panel-body">
-        <p>The expanded official-source extraction pilot is available from an individual Place editor using Research missing answers. Only GPT-6 Luna can run paid extraction in this phase. No automatic or batch research is enabled.</p>
+        <p>The expanded official-source extraction pilot is available from an individual Place editor using Research missing answers. Only GPT-6 Luna can run paid extraction in this phase. Background batches require explicit authorization and use the same budget ledger.</p>
         <p>This total pilot budget does not reset monthly. It accounts only for requests made through Research Scout, not other OpenAI applications. Recorded costs are conservative token-based estimates, not invoices.</p>
         <?php if ($notice !== ''): ?>
             <div class="admin-notice is-success" role="status"><p><?= moderation_e($notice) ?></p></div>
