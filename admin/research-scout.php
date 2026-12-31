@@ -74,7 +74,7 @@ require __DIR__ . '/_header.php';
                 <?php endforeach; ?></ul>
             <?php else: ?><p>No authorized background batches.</p><?php endif; ?>
         <?php endif; ?>
-        <p>Background execution requires the server scheduler. Free batches use cached Site and Resource findings; explicitly authorized cached AI batches also include Place and Rates assignments. Existing budget limits still apply.</p>
+        <p>Background execution requires the server scheduler. Free batches use cached Site and Resource findings. Explicitly authorized paid batches also include Place and Rates assignments; official web mode researches missing information on verified official pages. Existing budget limits still apply.</p>
     </div>
 </section>
 <section class="admin-panel">

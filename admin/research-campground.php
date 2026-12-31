@@ -32,7 +32,7 @@ try {
             }
             unset($_SESSION['research_campground_nonce']);
             $mode = $_POST['mode'];
-            if (!in_array($mode,['free','local'],true)) throw new InvalidArgumentException('Start new web research from Research Place & Sites.');
+            if (!in_array($mode,['free','local','web'],true)) throw new InvalidArgumentException('Choose a known research mode.');
             if ($mode !== 'free' && (!$budget || $budget['model_id'] !== 'gpt-6-luna'
                 || $budget['available'] < llama_research_pilot_reservation($mode === 'web')
                 || llama_research_openai_key(app_config()) === null || !function_exists('curl_init'))) {
@@ -123,7 +123,7 @@ require __DIR__ . '/_header.php';
                 <p><strong><?= !empty($batch['background']) ? 'Background Scouts enabled' : 'Browser-controlled research' ?></strong>. <?= !empty($batch['background']) ? 'The server scheduler can process this queue while the tab is closed.' : 'Start background work to continue without keeping this tab open.' ?></p>
                 <form method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <button class="admin-button" name="action" value="<?= !empty($batch['background']) ? 'pause_background' : 'enable_background' ?>" <?= empty($batch['background']) && (!empty($batch['inflight']) || $batch['mode']==='web') ? 'disabled' : '' ?>><?= !empty($batch['background']) ? 'Pause background after current step' : 'Enable background research' ?></button>
+                    <button class="admin-button" name="action" value="<?= !empty($batch['background']) ? 'pause_background' : 'enable_background' ?>" <?= empty($batch['background']) && !empty($batch['inflight']) ? 'disabled' : '' ?>><?= !empty($batch['background']) ? 'Pause background after current step' : 'Enable background research' ?></button>
                 </form>
             <?php endif; ?>
             <?php if ($batch['paused'] !== ''): ?><p role="status"><?= moderation_e($batch['paused']) ?></p><?php endif; ?>
@@ -182,16 +182,17 @@ require __DIR__ . '/_header.php';
                     <script>window.setTimeout(function(){var f=document.getElementById('research-batch-next');if(f){f.submit();}},1500);</script>
                 <?php endif; ?>
             <?php endif; ?>
+            <?php if ($batch['mode'] === 'free'): ?><p><a href="<?= moderation_e($url) ?>">Start a new official web research batch</a> after pausing or completing this free batch. No paid mode is selected automatically.</p><?php endif; ?>
             <?php if ($batch['statuses']): ?>
                 <details><summary>Completed target results (<?= count($batch['statuses']) ?>)</summary>
                     <ul><?php foreach ($batch['statuses'] as $status): ?>
-                        <li><?= (int)$status['site_id'] === -2 ? 'Resources' : ((int)$status['site_id'] === -1 ? 'Rates &amp; Closures' : ((int)$status['site_id'] === 0 ? 'Place':'Site record #'.(int)$status['site_id'])) ?>: <?= moderation_e($status['status']) ?> · <?= (int)$status['count'] ?> proposed answers</li>
+                        <li><?= (int)$status['site_id'] === -2 ? 'Resources' : ((int)$status['site_id'] === -1 ? 'Rates &amp; Closures' : ((int)$status['site_id'] === -3 ? 'Campground cellular coverage' : ((int)$status['site_id'] === 0 ? 'Place':'Site record #'.(int)$status['site_id']))) ?>: <?= moderation_e($status['status']) ?> · <?= (int)$status['count'] ?> proposed answers</li>
                     <?php endforeach; ?></ul>
                 </details>
             <?php endif; ?>
         <?php elseif ($models && $nonce !== ''): ?>
             <h3>Choose how to research</h3>
-            <p class="research-secondary">Free research scans cached Site facts. The optional paid cached mode also researches Place facts, individual Sites, rates and seasons. For one broad web pass, use <a href="/research-place.php?id=<?= $placeId ?>">Research Place &amp; Sites</a>.</p>
+            <p class="research-secondary">Free research checks existing cached facts. Official web research searches verified campground, exact individual Site and agency pages for missing information. Only choose a paid mode if you want to use your Research Scout budget.</p>
             <form method="post" action="<?= moderation_e($url) ?>">
                 <input type="hidden" name="action" value="start">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
@@ -199,16 +200,17 @@ require __DIR__ . '/_header.php';
                 <label for="batch-mode">Research mode</label>
                 <select id="batch-mode" name="mode">
                     <option value="free">Free cached structured Site facts</option>
-                    <option value="local">Cached facts + AI for Place and Sites</option>
+                    <option value="local">Cached facts + AI (no web)</option>
+                    <option value="web">Official web research (cached facts first)</option>
                 </select>
                 <p><label><input type="checkbox" name="auto_apply" value="1" checked> Automatically save supported findings</label></p>
                 <p class="research-secondary">Fills missing answers, eligible rates and seasons, and confirmed shared amenities without overwriting existing facts.</p>
                 <p><label><input type="checkbox" name="background" value="1"> Run in background using the selected research mode</label></p>
                 <p><label><input type="checkbox" name="confirm" value="1" required> Authorize the selected research mode</label></p>
-                <p class="research-secondary">Paid research uses the available budget and pauses when the next request cannot fit.</p>
+                <p class="research-secondary">Paid research uses the available budget and pauses when the next request cannot fit. An official web request can temporarily reserve up to $<?= number_format(llama_research_pilot_reservation(true)/1000000,2) ?>, plus $<?= number_format(llama_research_pilot_reservation(false)/1000000,2) ?> if a separate cached AI pass is needed. Actual estimated usage is settled in the same ledger; this is not an additional fee.</p>
                 <button class="admin-button" type="submit">Start campground research</button>
             </form>
-            <details class="research-disclosure"><summary>How campground research works</summary><p>Cached facts are checked first. Confirmed shared amenities are matched to existing mapped Resources before any missing Resources are created. Existing saved web batches can still be resumed; new broad web research runs from Research Place.</p><p>Actual usage varies. Conservative holds are released when usage is settled; uncertain requests may retain a hold.</p></details>
+            <details class="research-disclosure"><summary>How campground research works</summary><p>Cached facts are checked first. Confirmed shared amenities are matched to existing mapped Resources before any missing Resources are created. Official web batches search the exact linked Site or campground and the approved managing agency. Missing or conflicting evidence remains unresolved.</p><p>Actual usage varies. Conservative holds are released when usage is settled; uncertain requests may retain a hold.</p></details>
         <?php else: ?><p>No active Site inventory available for campground-wide research.</p><?php endif; ?>
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
     </div>
