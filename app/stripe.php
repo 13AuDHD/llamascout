@@ -7,6 +7,8 @@ require_once
     __DIR__
     . '/memberships.php';
 
+require_once __DIR__ . '/membership-plan-change-events.php';
+
 
 
 /* =========================================================
@@ -1197,6 +1199,16 @@ function llama_sync_stripe_subscription(
        Scout activity, or lifetime contribution points.
        ===================================================== */
 
+    $queueReady = llama_membership_plan_change_storage_ready($db);
+    $ownTransaction = $queueReady && !$db->inTransaction();
+    if ($ownTransaction) $db->beginTransaction();
+    try {
+        $previous = [];
+        if ($queueReady) {
+            $lock = $db->prepare('SELECT stripe_subscription_id, membership_interval, membership_status FROM users WHERE id = ? FOR UPDATE');
+            $lock->execute([$userId]);
+            $previous = $lock->fetch(PDO::FETCH_ASSOC) ?: [];
+        }
     $stmt =
         $db->prepare(
             '
@@ -1233,6 +1245,15 @@ function llama_sync_stripe_subscription(
         $userId,
     ]);
 
+        if ($queueReady && llama_membership_plan_change_detect($previous, $subscriptionId, $interval, $membershipStatus)) {
+            $insert = $db->prepare('INSERT INTO membership_plan_change_events (user_id, stripe_subscription_id, from_interval, to_interval) VALUES (?, ?, ?, ?)');
+            $insert->execute([$userId, $subscriptionId, $previous['membership_interval'], $interval]);
+        }
+        if ($ownTransaction) $db->commit();
+    } catch (Throwable $error) {
+        if ($ownTransaction && $db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
 
     return
         $userId;

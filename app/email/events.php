@@ -1035,6 +1035,7 @@ function llama_membership_lifecycle_email_enabled(
     $allowedTemplates = [
         'llamaversary',
         'membership_started',
+        'membership_changed',
         'membership_cancel_scheduled',
         'membership_payment_failed',
         'membership_ended',
@@ -1064,6 +1065,7 @@ function send_membership_lifecycle_email(
     $allowedTemplates = [
         'llamaversary',
         'membership_started',
+        'membership_changed',
         'membership_cancel_scheduled',
         'membership_payment_failed',
         'membership_ended',

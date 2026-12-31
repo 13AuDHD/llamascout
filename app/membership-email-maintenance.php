@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/mail.php';
+require_once __DIR__ . '/membership-plan-change-events.php';
 
 
 const LLAMA_MEMBERSHIP_EMAIL_INTERVAL_SECONDS = 60;
@@ -425,7 +426,8 @@ function llama_membership_email_send_once(
     PDO $db,
     array $user,
     string $templateKey,
-    string $eventKey
+    string $eventKey,
+    array $contextOverrides = []
 ): bool {
     $userId =
         (int) (
@@ -461,9 +463,7 @@ function llama_membership_email_send_once(
             $db,
             $user,
             $templateKey,
-            llama_membership_email_user_context(
-                $user
-            )
+            array_replace(llama_membership_email_user_context($user), $contextOverrides)
         );
 
     if (!$sent) {
@@ -1450,6 +1450,43 @@ function llama_run_membership_email_maintenance(
                                 ),
                         ]
                     );
+                }
+            }
+        }
+
+        if (llama_membership_plan_change_storage_ready($db)
+            && llama_membership_lifecycle_email_enabled($db, 'membership_changed')) {
+            $stmt = $db->query(
+                'SELECT u.id, u.email, u.username, u.display_name, u.timezone, u.created_at, u.membership_interval, u.membership_ends_at,
+                        c.id AS change_id, c.from_interval, c.to_interval
+                 FROM membership_plan_change_events c INNER JOIN users u ON u.id = c.user_id
+                 WHERE c.sent_at IS NULL
+                   AND BINARY u.stripe_subscription_id = BINARY c.stripe_subscription_id
+                   AND u.membership_status IN ("active","trialing")
+                   AND u.email_verified_at IS NOT NULL AND u.anonymized_at IS NULL
+                   AND (u.status IS NULL OR u.status NOT IN ("suspended","disabled"))
+                   AND (c.last_attempt_at IS NULL OR c.last_attempt_at <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR))
+                 ORDER BY c.id ASC LIMIT ' . $limit
+            );
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $user) {
+                $changeId = (int) $user['change_id'];
+                $eventKey = llama_membership_email_event_key('membership_changed', (string) $changeId);
+                try {
+                    $db->prepare('UPDATE membership_plan_change_events SET last_attempt_at = UTC_TIMESTAMP() WHERE id = ?')->execute([$changeId]);
+                    $sent = llama_membership_email_send_once($db, $user, 'membership_changed', $eventKey, [
+                        'previous_membership_plan' => llama_membership_email_plan($user['from_interval']),
+                        'membership_plan' => llama_membership_email_plan($user['to_interval']),
+                        'account_url' => 'https://account.llamascout.com/billing.php',
+                    ]);
+                    if ($sent || llama_membership_email_event_sent($db, (int) $user['id'], $eventKey)) {
+                        $db->prepare('UPDATE membership_plan_change_events SET sent_at = UTC_TIMESTAMP() WHERE id = ?')->execute([$changeId]);
+                        if ($sent) $summary['sent']++;
+                    }
+                } catch (Throwable $exception) {
+                    $summary['failed']++;
+                    if (function_exists('llama_log_caught_exception')) {
+                        llama_log_caught_exception($exception, 'membership.plan_change_email', ['change_id' => $changeId]);
+                    }
                 }
             }
         }
