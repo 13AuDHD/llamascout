@@ -557,6 +557,15 @@ if (
 }
 
 
+$scheduledCancelAt = (string) (
+    $billingSnapshot['subscription']['cancel_at'] ?? ''
+);
+
+if ($scheduledCancelAt === '') {
+    $scheduledCancelAt = $periodEnd;
+}
+
+
 /* =========================================================
    PAGE
    ========================================================= */
@@ -1352,7 +1361,7 @@ require dirname(__DIR__)
                     You keep member access through
                     <?= billing_e(
                         billing_date(
-                            $periodEnd
+                            $scheduledCancelAt
                         )
                     ) ?>.
                     You can restore automatic renewal before then.

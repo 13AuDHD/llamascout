@@ -869,10 +869,31 @@ function llama_subscription_cancel_at_period_end(
 ): bool {
 
     return
-        !empty(
-            $subscription
-                ->cancel_at_period_end
-        );
+        !empty($subscription->cancel_at_period_end)
+        || llama_subscription_scheduled_cancel_at($subscription) !== null;
+}
+
+function llama_subscription_scheduled_cancel_at(
+    object $subscription
+): ?string {
+    $cancelAt = $subscription->cancel_at ?? null;
+    return is_numeric($cancelAt) && (int) $cancelAt > 0
+        ? llama_stripe_timestamp($cancelAt)
+        : null;
+}
+
+function llama_subscription_reactivation_params(
+    object $subscription
+): array {
+    // Flexible billing may schedule a timestamp with the legacy flag false.
+    if (
+        empty($subscription->cancel_at_period_end)
+        && llama_subscription_scheduled_cancel_at($subscription) !== null
+    ) {
+        return ['cancel_at' => ''];
+    }
+
+    return ['cancel_at_period_end' => false];
 }
 
 
@@ -1629,6 +1650,8 @@ function llama_stripe_billing_snapshot(
                 'status' => (string) ($subscription->status ?? ''),
                 'cancel_at_period_end' =>
                     llama_subscription_cancel_at_period_end($subscription),
+                'cancel_at' =>
+                    llama_subscription_scheduled_cancel_at($subscription),
                 'period_end' =>
                     llama_subscription_period_end($subscription),
                 'item_id' => $subscriptionItemId,
