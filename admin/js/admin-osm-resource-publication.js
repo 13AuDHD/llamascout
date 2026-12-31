@@ -240,3 +240,66 @@ for (const form of document.querySelectorAll('[data-published-property-selected]
     });
     refreshSelection();
 }
+
+(() => {
+    'use strict';
+    const status=document.querySelector('[data-property-group-status]');
+    const buttons=Array.from(document.querySelectorAll('[data-property-group-archive]'));
+    if (!status || !buttons.length) return;
+    let busy=false;
+    for (const button of buttons) {
+        button.hidden=false;
+        button.addEventListener('click',async()=>{
+            if (busy) return;
+            busy=true;
+            for (const b of buttons) b.disabled=true;
+            const property=button.form.elements.namedItem('property_id').value;
+            const params={region:button.dataset.region,property_id:property,csrf_token:button.form.elements.namedItem('csrf_token').value};
+            const name=button.dataset.name;
+            let writing=false;
+            async function request(body) {
+                const response=await fetch('/resource-property-cleanup.php',{
+                    method:'POST',credentials:'same-origin',cache:'no-store',
+                    body,headers:{Accept:'application/json'}
+                });
+                const data=await response.json();
+                if (!response.ok||!data.ok) throw new Error(data.error||'Property cleanup failed.');
+                return data;
+            }
+            try {
+                status.textContent='Checking '+name+'…';
+                const preview=await request(new URLSearchParams({...params,mode:'preview'}));
+                if (!Array.isArray(preview.rows)||!preview.token) throw new Error('Invalid preview response.');
+                if (!preview.rows.length) {
+                    button.closest('tr').remove();
+                    status.textContent=name+' has no remaining published fixtures.';
+                    return;
+                }
+                const protectedCount=preview.rows.filter(row=>row.reason).length;
+                const count=preview.rows.length;
+                const reasons=[...new Set(preview.rows.filter(row=>row.reason).map(row=>row.reason))].join('; ');
+                const message='Archive all '+count.toLocaleString()+' published Resources at '+name+'?'
+                    +(protectedCount?' This explicitly includes '+protectedCount.toLocaleString()+' protected from automatic cleanup ('+reasons+'). Use Preview cleanup to select exceptions.':'')
+                    +' They can be restored from Archived Resources.';
+                if (!window.confirm(message)) { status.textContent='No Resources changed.'; return; }
+                const body=new URLSearchParams({...params,mode:'archive',preview_token:preview.token});
+                for (const row of preview.rows) body.append('selected_resource_ids[]',String(row.id));
+                writing=true;
+                status.textContent='Archiving '+name+'…';
+                const result=await request(body);
+                if (Number(result.archived)!==count) throw new Error('Archive count differs from preview. Refresh the list.');
+                button.closest('tr').remove();
+                const detail=document.querySelector('#published-property-preview');
+                if (detail?.dataset.propertyId===property) detail.replaceChildren();
+                status.textContent=count.toLocaleString()+' Resources archived at '+name+'.'
+                    +(document.querySelector('[data-property-group-archive]')?'':' Refresh to load any remaining property groups.');
+                window.dispatchEvent(new Event('osm-state-changed'));
+            } catch(error) {
+                status.textContent=(error.message||'Property cleanup failed.')+(writing?' Check the current list before retrying.':'');
+            } finally {
+                busy=false;
+                for (const b of buttons) b.disabled=false;
+            }
+        });
+    }
+})();

@@ -406,7 +406,8 @@ require __DIR__ . '/_header.php';
         <?php if ($view==='cleanup'): ?>
         <h3 id="resource-cleanup">Resource cleanup</h3>
         <h4 id="published-property-cleanup">Published Resources by property</h4>
-        <p>Preview mapped campuses, malls and other institutional properties before archiving any existing Resources. Only untouched, unverified fixtures without recorded details or contributions qualify.</p>
+        <p>Archive a whole unwanted property group from this list, or preview individual Resources first. All archives are reversible. The group action requires explicit confirmation, including any protected Resources.</p>
+        <p data-property-group-status role="status" aria-live="polite"></p>
         <?php if (!$publishedPropertyReady): ?>
             <p>Resource cleanup protection tables are unavailable.</p>
         <?php elseif (!$publishedPropertySnapshot): ?>
@@ -423,13 +424,14 @@ require __DIR__ . '/_header.php';
                         <td><form method="post" action="<?= $e($stateUrl) ?>#published-property-preview">
                             <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
                             <input type="hidden" name="property_id" value="<?= $e($group['property_id']) ?>">
-                            <button class="admin-button" name="action" value="preview_published_property">Preview cleanup</button>
+                            <button type="button" class="admin-button" data-property-group-archive hidden data-region="<?= $e($region) ?>" data-name="<?= $e($group['property_name']?:$group['property_id']) ?>">Archive group</button>
+                            <button class="admin-button is-muted" name="action" value="preview_published_property">Preview cleanup</button>
                         </form></td>
                     </tr>
                 <?php endforeach; ?></tbody>
             </table></div>
         <?php endif; ?>
-        <div id="published-property-preview">
+        <div id="published-property-preview" data-property-id="<?= $e($previewProperty) ?>">
         <?php if (($_POST['action']??'')==='archive_published_resource' && $error!==''): ?><p role="alert"><?= $e($error) ?></p><?php endif; ?>
         <?php if ($publishedPropertyPreview!==null):
             $eligibleCount=count($publishedPropertyPreview['eligible']); ?>
@@ -582,6 +584,6 @@ require __DIR__ . '/_header.php';
 <?php if ($ready && $view==='source') require __DIR__.'/_state-source-recovery.php'; ?>
 <script src="/js/admin-osm-resource-import.js?v=20261227-status" defer></script>
 <?php if ($publicationReady): ?>
-<script src="/js/admin-osm-resource-publication.js?v=20261228-selection" defer></script>
+<script src="/js/admin-osm-resource-publication.js?v=20261231-group" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
