@@ -85,6 +85,16 @@ try {
 catch (Throwable $e) { $error = 'Campground research could not complete. Saved progress is retained; do not repeat uncertain paid requests.'; }
 
 $batch = $run['result']['campground_batch'] ?? null;
+$progressOnly = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && ($_GET['progress'] ?? '') === '1';
+if ($progressOnly && (!$batch || $error !== '')) {
+    http_response_code(404); exit;
+}
+$targetLabel = static fn(int $id): string => match ($id) {
+    -3 => 'Campground cellular coverage', -2 => 'Resources', -1 => 'Rates and closures',
+    0 => 'Place', default => 'Site record #'.$id
+};
+$live = $batch !== null && $run['status'] !== 'completed'
+    && !empty($batch['background']) && ($batch['paused'] ?? '') === '';
 $nonce = '';
 if (!$batch && $models && session_status() === PHP_SESSION_ACTIVE) {
     $nonce = bin2hex(random_bytes(32));
@@ -93,9 +103,9 @@ if (!$batch && $models && session_status() === PHP_SESSION_ACTIVE) {
 $adminPageTitle = 'Research entire campground';
 $adminPageEyebrow = 'Research Scout';
 $adminActiveNav = 'research-scout';
-require __DIR__ . '/_header.php';
+if (!$progressOnly) require __DIR__ . '/_header.php';
 ?>
-<section class="admin-panel research-workspace">
+<section id="research-batch-panel" class="admin-panel research-workspace" data-live="<?= $live ? '1' : '0' ?>">
     <header class="admin-panel-header"><div><p>Campground-wide research</p><h2><?= moderation_e((string)($place['name'] ?? 'Choose a Place')) ?></h2></div>
         <a class="admin-button is-muted" href="/research-place.php?id=<?= $placeId ?>">Back to Research Place</a>
     </header>
@@ -112,6 +122,16 @@ require __DIR__ . '/_header.php';
             <?php $total = count($batch['queue']); $done = (int)$batch['cursor']; $complete = $run['status'] === 'completed'; ?>
             <p><strong><?= $done ?> / <?= $total ?> research targets processed</strong> · <?= moderation_e($batch['mode']) ?> mode</p>
             <progress max="<?= max(1,$total) ?>" value="<?= $done ?>"><?= $done ?> / <?= $total ?></progress>
+            <?php if ($live): ?><p>Live progress · updates automatically every 10 seconds while this tab is visible.</p><?php endif; ?>
+            <?php if (!$complete && $batch['paused'] === ''): ?>
+                <?php $current = $batch['inflight'] ?? null;
+                    $next = $batch['pending_apply']['site_id'] ?? $batch['queue'][$done] ?? null; ?>
+                <?php if ($current !== null): ?>
+                    <p><strong><?= ($current['kind'] ?? '') === 'apply' ? 'Saving findings for' : 'Researching' ?> <?= moderation_e($targetLabel((int)$current['site_id'])) ?></strong> · <?= time()-(int)$current['started'] >= 240 ? 'Outcome uncertain; check before retrying.' : 'Awaiting saved result.' ?></p>
+                <?php elseif ($next !== null && $live): ?>
+                    <p><strong>Waiting for Scout:</strong> <?= moderation_e($targetLabel((int)$next)) ?></p>
+                <?php endif; ?>
+            <?php endif; ?>
             <?php if (!empty($batch['auto_apply'])): ?>
                 <?php $answerApplications = array_filter($batch['applications'] ?? [],static fn(array $a): bool => $a['site_id'] !== -2); ?>
                 <p><strong><?= array_sum(array_column($answerApplications,'applied')) ?> answers and pricing findings saved automatically</strong> ·
@@ -160,7 +180,7 @@ require __DIR__ . '/_header.php';
             <?php if ($complete): ?>
                 <p><strong><?= !empty($batch['auto_apply']) ? 'Research and automatic enrichment complete.':'Research queue complete.' ?></strong> Unavailable or interrupted sources are listed below, not assumed to be No answers.</p>
             <?php elseif ($batch['inflight'] !== null): ?>
-                <p>One research request is in progress or its outcome is uncertain. Reload to see its saved result. It will not be retried automatically.</p>
+                <p>One research request is in progress or its outcome is uncertain. <?= $live ? 'Live progress will show its saved result.' : 'Reload to see its saved result.' ?> It will not be retried automatically.</p>
                 <p><a class="admin-button is-muted" href="<?= moderation_e($url.'&run='.$runId) ?>">Refresh progress</a></p>
                 <?php if (time()-(int)$batch['inflight']['started']>=240): ?>
                     <form method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
@@ -170,7 +190,7 @@ require __DIR__ . '/_header.php';
                     </form>
                 <?php endif; ?>
             <?php else: ?>
-                <p><?= !empty($batch['background']) ? 'Background workers will claim the next eligible target when the scheduler is running. Refresh to see progress.' : 'Leave this tab open to continue one target at a time, or enable background research. No additional per-Site confirmation is required.' ?></p>
+                <p><?= !empty($batch['background']) ? 'Background workers will claim the next eligible target when the scheduler is running.' : 'Leave this tab open to continue one target at a time, or enable background research. No additional per-Site confirmation is required.' ?></p>
                 <form id="research-batch-next" method="post" action="<?= moderation_e($url.'&run='.$runId) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="revision" value="<?= (int)$batch['revision'] ?>">
@@ -215,4 +235,69 @@ require __DIR__ . '/_header.php';
         <p><a href="/research-scout.php">Research Scout settings and usage</a></p>
     </div>
 </section>
-<?php require __DIR__ . '/_footer.php'; ?>
+<?php if (!$progressOnly): ?>
+    <?php if ($live): ?>
+        <p id="research-live-connection" class="research-secondary"></p>
+        <script>
+        (() => {
+            const endpoint = new URL(window.location.href);
+            endpoint.searchParams.set('progress', '1');
+            endpoint.searchParams.delete('auto');
+            const connection = document.getElementById('research-live-connection');
+            let timer;
+            let busy = false;
+            function schedule(delay = 10000) {
+                window.clearTimeout(timer);
+                const panel = document.getElementById('research-batch-panel');
+                if (panel && panel.dataset.live === '1' && !document.hidden) {
+                    timer = window.setTimeout(refresh, delay);
+                }
+            }
+            async function refresh() {
+                if (busy || document.hidden) return;
+                busy = true;
+                let delay = 10000;
+                const controller = new AbortController();
+                const timeout = window.setTimeout(() => controller.abort(), 15000);
+                try {
+                    const response = await fetch(endpoint, {
+                        method: 'GET', credentials: 'same-origin', cache: 'no-store',
+                        signal: controller.signal
+                    });
+                    if (!response.ok) throw new Error('Progress unavailable');
+                    const html = await response.text();
+                    const incoming = new DOMParser().parseFromString(html, 'text/html')
+                        .getElementById('research-batch-panel');
+                    const current = document.getElementById('research-batch-panel');
+                    if (!incoming || !current) throw new Error('Progress unavailable');
+                    // Keep the operator's open disclosures and selection; never trigger a form.
+                    const open = Array.from(current.querySelectorAll('details'), item => item.open);
+                    incoming.querySelectorAll('details').forEach((item, index) => {
+                        if (index < open.length) item.open = open[index];
+                    });
+                    const active = document.activeElement;
+                    const summaryIndex = Array.from(current.querySelectorAll('summary')).indexOf(active);
+                    const interacting = current.contains(active) && summaryIndex < 0;
+                    if (!document.hidden && !interacting
+                        && !window.getSelection()?.toString()
+                        && incoming.outerHTML !== current.outerHTML) {
+                        current.replaceWith(incoming);
+                        if (summaryIndex >= 0) incoming.querySelectorAll('summary')[summaryIndex]?.focus({preventScroll: true});
+                    }
+                    connection.textContent = '';
+                } catch (error) {
+                    connection.textContent = 'Live progress temporarily unavailable. Retrying; your research continues on the server if enabled.';
+                    delay = 30000;
+                } finally {
+                    window.clearTimeout(timeout);
+                    busy = false;
+                    schedule(delay);
+                }
+            }
+            document.addEventListener('visibilitychange', () => schedule(document.hidden ? 10000 : 0));
+            schedule();
+        })();
+        </script>
+    <?php endif; ?>
+    <?php require __DIR__ . '/_footer.php'; ?>
+<?php endif; ?>
