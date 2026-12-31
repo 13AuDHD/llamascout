@@ -347,6 +347,16 @@ if (
     }
 }
 
+// The import has committed. Offer direct navigation to each successfully saved Place.
+$researchPlaces = [];
+if (!$coverageOnly) {
+    foreach ($results as $saved) {
+        $id = (int)($saved['place_id'] ?? 0);
+        if (!empty($saved['ok']) && $id > 0) $researchPlaces[$id] = true;
+    }
+}
+$singleResearchPlace = count($researchPlaces) === 1 ? (int)array_key_first($researchPlaces) : 0;
+
 require __DIR__ . '/_header.php';
 ?>
 
@@ -372,16 +382,15 @@ require __DIR__ . '/_header.php';
 <?php if ($coverageOnly): ?>
 <p>Read-only comparison of the local RIDB cache and existing questionnaire answers. No download or import is performed.</p>
 <?php else: ?>
-<p>
-    New facilities receive a complete RIDB import. Existing imported
-    Places use a conservative source synchronization that refreshes RIDB-owned
-    facility and campsite data while preserving existing human-entered Place
-    fields, amenity answers, Scout observations, and Scout photos.
-</p>
+<p><?= $researchPlaces ? 'Saved Places are ready for research. Existing Scout answers and photos are protected.' : 'Import or refresh RIDB data without overwriting existing Scout answers and photos.' ?></p>
 <?php endif; ?>
 
 <div class="admin-user-form-actions">
-<a class="admin-button is-secondary" href="/nps-place-import.php">Import NPS campgrounds</a>
+<?php if ($singleResearchPlace > 0): ?>
+    <a class="admin-button" href="/research-campground.php?id=<?= $singleResearchPlace ?>">Research entire campground</a>
+<?php elseif (!$results && !$coverageOnly): ?>
+    <a class="admin-button is-secondary" href="/nps-place-import.php">Import NPS campgrounds</a>
+<?php endif; ?>
 <a
     class="admin-button is-secondary"
     href="<?= moderation_e(
@@ -600,6 +609,9 @@ require __DIR__ . '/_header.php';
 </td>
 
 <td data-label="Action">
+    <?php if ($singleResearchPlace === 0 && !empty($result['ok']) && isset($researchPlaces[(int)($result['place_id'] ?? 0)])): ?>
+        <a class="admin-button" href="/research-campground.php?id=<?= (int)$result['place_id'] ?>">Research entire campground</a>
+    <?php endif; ?>
     <?php if (!empty($result['slug'])): ?>
         <a
             class="admin-button"
