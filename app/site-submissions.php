@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/place-report.php';
+require_once __DIR__ . '/points.php';
 require_once __DIR__ . '/place-report/scoped-answers.php';
 require_once __DIR__ . '/location-photo-policy.php';
 require_once __DIR__ . '/photo-staging.php';
@@ -739,6 +740,16 @@ function llama_site_submission_moderate(
                     null, (int) $item['submitted_by'], 'Llama Scout'
                 );
             }
+
+            // Only facts actually submitted to this Site are eligible, not inherited context.
+            $pointInput = llama_site_parent_report_context($db, $placeId);
+            foreach ($facts as $key => $answer) {
+                $field = llama_report_question((string) $key);
+                if ($field) $pointInput[$key] = llama_place_report_answer_form_value($field, $answer);
+            }
+            $pointEstimate = llama_points_estimate_scoped_update($db, $pointInput, 'site', array_keys($facts));
+            llama_points_record($db, (int) $item['submitted_by'], (int) $pointEstimate['estimated_points'],
+                'site_submission', $submissionId, 'Approved Site answers.', $reviewerId);
 
             $bundleKey = 'site-submission:' . $submissionId;
             llama_scout_report_record_approved(

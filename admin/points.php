@@ -248,6 +248,7 @@ require
     </header>
 
 
+<div class="admin-panel-body"><p>Approved contributions earn one internal point per applicable, directly answered question. Blank, duplicate, and automatic values do not earn points. Existing awards are retained.</p></div>
 <?php if ($policyRows): ?>
 
     <form method="post">
@@ -433,7 +434,7 @@ if (is_array($manualAdjustmentSelected)) {
     $selectedMemberMeta =
         trim(
             implode(
-                ' Â· ',
+                ' · ',
                 array_filter(
                     [
                         $selectedUsername !== ''
@@ -591,7 +592,7 @@ if (is_array($manualAdjustmentSelected)) {
                             data-member-meta="<?= moderation_e(
                                 trim(
                                     implode(
-                                        ' Â· ',
+                                        ' · ',
                                         array_filter(
                                             [
                                                 $memberUsername !== ''
@@ -619,12 +620,12 @@ if (is_array($manualAdjustmentSelected)) {
                             <small>
                                 <?php if ($memberUsername !== ''): ?>
                                     @<?= moderation_e($memberUsername) ?>
-                                    Â·
+                                    ·
                                 <?php endif; ?>
 
                                 <?= moderation_e($memberEmail) ?>
 
-                                Â· #<?= $memberId ?>
+                                · #<?= $memberId ?>
                             </small>
                         </button>
 
@@ -732,19 +733,10 @@ if (is_array($manualAdjustmentSelected)) {
                         </span>
 
                         <small>
-                            <?= moderation_e(
-                                (string) $entry['source_type']
-                            ) ?>
-                            Â·
-                            <?= moderation_e(
-                                llama_format_viewer_datetime(
-                                    (string) $entry['created_at']
-                                )
-                            ) ?>
-                            Â· by
-                            <?= moderation_e(
-                                (string) $entry['awarded_by_name']
-                            ) ?>
+                            <?= moderation_e(llama_format_viewer_datetime((string) $entry['created_at'])) ?>
+                            <?php if (!empty($entry['awarded_by']) && (int) $entry['awarded_by'] !== (int) $entry['user_id']): ?>
+                                &middot; Reviewed by <?= moderation_e((string) $entry['awarded_by_name']) ?>
+                            <?php endif; ?>
                         </small>
                     </div>
 

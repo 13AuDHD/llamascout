@@ -5,48 +5,6 @@ declare(strict_types=1);
 function admin_points_policy_definitions(): array
 {
     return [
-        'new_place_points_per_percent' => [
-            'group' => 'Place Report Points',
-            'label' => 'New Place points per 1% completion',
-            'description' =>
-                'Points awarded for each percentage point of approved New Place completion.',
-        ],
-
-        'new_place_max_points' => [
-            'group' => 'Place Report Points',
-            'label' => 'New Place maximum points',
-            'description' =>
-                'Maximum points available from one approved New Place.',
-        ],
-
-        'new_place_minimum_approval_percent' => [
-            'group' => 'Place Report Points',
-            'label' => 'Minimum approval completion',
-            'description' =>
-                'Minimum completion percentage required before a New Place can be approved.',
-        ],
-
-        'place_update_percent_per_point' => [
-            'group' => 'Place Report Points',
-            'label' => 'Update percent per point',
-            'description' =>
-                'Percentage of applicable report questions changed for each update point.',
-        ],
-
-        'place_update_max_points' => [
-            'group' => 'Place Report Points',
-            'label' => 'Update maximum points',
-            'description' =>
-                'Maximum points available from one approved update or correction.',
-        ],
-
-        'points_global_multiplier' => [
-            'group' => 'Place Report Points',
-            'label' => 'Global points multiplier',
-            'description' =>
-                'Stored as a percentage. 100 = 1.00x, 150 = 1.50x, 200 = 2.00x.',
-        ],
-
         'place_checkin' => [
             'group' => 'Other Contributions',
             'label' => 'Place Check In',

@@ -7653,8 +7653,8 @@ $check('Add Place presentation uses final Visit Details and Site-only name sugge
     $assert(!str_contains($place, 'name="visited_at"') && str_contains($form, "foreach (['visited_at','visit_length_of_stay'] as")
         && !str_contains($form, "$" . "fieldKey === 'description'"),
         'Standalone visit details belong together after the ordinary questionnaire');
-    $assert(str_contains($place, 'data-scout-card-meter') && strpos($place, 'data-scout-card-controls') > strpos($place, '/partials/place-report/form.php'),
-        'Guided progress and below-question navigation required');
+    $assert(!str_contains($place, 'data-scout-card-meter') && !str_contains($site, 'data-scout-card-meter') && strpos($place, 'data-scout-card-controls') > strpos($place, '/partials/place-report/form.php'),
+        'Guided navigation required without a visible score');
 });
 
 $check('Guided Place inline answer help and outer-only accent', static function () use ($assert): void {

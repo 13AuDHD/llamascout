@@ -51,11 +51,6 @@ $sections = [
         'master_scout_points_required',
         'master_scout_requires_current_period',
     ],
-    'Contribution Point Caps' => [
-        'new_place_max_points',
-        'place_update_max_points',
-        'place_correction_points',
-    ],
     'Place Check In' => [
         'place_checkin_cooldown_days',
         'place_checkin_radius_meters',

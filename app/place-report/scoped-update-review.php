@@ -1051,6 +1051,7 @@ function llama_scoped_update_point_estimate(
         if ($field) { $effectiveInput[$key] = llama_place_report_answer_form_value($field, $value); }
     }
 
+    $changedFieldKeys = [];
     foreach (
         $answers
         as $fieldKey => $value
@@ -1063,8 +1064,11 @@ function llama_scoped_update_point_estimate(
             $scope
         );
 
-        $effectiveInput[$fieldKey] = llama_place_report_answer_form_value(
-            llama_report_question((string) $fieldKey), $value);
+        $field = llama_report_question($fieldKey);
+        if (!array_key_exists($fieldKey, $resolved['values']) || !llama_place_report_values_equal($resolved['values'][$fieldKey], $value, $field)) {
+            $changedFieldKeys[] = $fieldKey;
+        }
+        $effectiveInput[$fieldKey] = llama_place_report_answer_form_value($field, $value);
     }
 
     return
@@ -1072,9 +1076,7 @@ function llama_scoped_update_point_estimate(
             $db,
             $effectiveInput,
             $scope,
-            array_keys(
-                $answers
-            )
+            $changedFieldKeys
         );
 }
 
