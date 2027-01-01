@@ -349,6 +349,37 @@ function llama_closure_save(
     ]);
 }
 
+/** Delete only an administrator-verified closure, retaining its details in the audit log. */
+function llama_closure_delete(PDO $db, int $closureId, int $actorId, ?int $scopePlaceId = null): void
+{
+    if ($closureId < 1 || $actorId < 1 || $db->inTransaction()) {
+        throw new InvalidArgumentException('Select a valid closure to remove.');
+    }
+    $db->beginTransaction();
+    try {
+        $stmt = $db->prepare('SELECT * FROM place_operating_closures WHERE id = ? FOR UPDATE');
+        $stmt->execute([$closureId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row || ($scopePlaceId !== null && (int) $row['place_id'] !== $scopePlaceId)) {
+            throw new InvalidArgumentException('Closure record not found in this Place.');
+        }
+        $stmt = $db->prepare('DELETE FROM place_operating_closures WHERE id = ?');
+        $stmt->execute([$closureId]);
+        if ($stmt->rowCount() !== 1) {
+            throw new InvalidArgumentException('Closure record no longer exists.');
+        }
+        admin_users_audit($db, $actorId, null, 'place.closure_deleted', 'Removed a verified closure schedule.', [
+            'place_id' => (int) $row['place_id'],
+            'closure_id' => $closureId,
+            'previous_closure' => $row,
+        ]);
+        $db->commit();
+    } catch (Throwable $exception) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $exception;
+    }
+}
+
 /** Overdue first, then today, upcoming, and closures without review dates. */
 function llama_closure_admin_list(
     PDO $db,

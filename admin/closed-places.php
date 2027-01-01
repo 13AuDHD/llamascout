@@ -31,11 +31,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $error = 'Your session expired. Reload the page and try again.';
     } else {
         try {
-            if ($scopePlace && (int) ($_POST['place_id'] ?? 0) !== $scopePlaceId) {
-                throw new InvalidArgumentException('Choose a Site within the selected Place.');
+            $actorId = (int) ($adminUser['id'] ?? 0);
+            $delete = ($_POST['closure_action'] ?? '') === 'delete';
+            if ($delete) {
+                llama_closure_delete($db, (int) ($_POST['closure_id'] ?? 0), $actorId, $scopePlace ? $scopePlaceId : null);
+            } else {
+                if ($scopePlace && (int) ($_POST['place_id'] ?? 0) !== $scopePlaceId) {
+                    throw new InvalidArgumentException('Choose a Site within the selected Place.');
+                }
+                llama_closure_save($db, $_POST, $actorId);
             }
-            llama_closure_save($db, $_POST, (int) ($adminUser['id'] ?? 0));
-            header('Location: ' . $closureUrl . ($scopePlace ? '&' : '?') . 'updated=1', true, 303);
+            header('Location: ' . $closureUrl . ($scopePlace ? '&' : '?') . ($delete ? 'deleted=1' : 'updated=1'), true, 303);
             exit;
         } catch (InvalidArgumentException $exception) {
             $error = $exception->getMessage();
@@ -141,17 +147,15 @@ require __DIR__ . '/_header.php';
         </div>
         <h2><?= moderation_e((string) $scopePlace['name']) ?></h2>
     <?php endif; ?>
-    <header class="closure-page-header">
-        <div>
-            <p class="eyebrow">Operating status &amp; verification</p>
-            <h2>Closure management</h2>
-            <p>Verify closures, schedule follow-up reviews, and manage reopening without removing Places from Llama Scout.</p>
-        </div>
+    <div class="closure-page-header">
+        <p>Verify closures, schedule follow-up reviews, and manage reopening without removing Places from Llama Scout.</p>
         <a class="admin-button is-muted" href="/places.php">All Places</a>
-    </header>
+    </div>
 
     <?php if ($error !== ''): ?>
         <div class="closure-notice is-error" role="alert"><?= moderation_e($error) ?></div>
+    <?php elseif (isset($_GET['deleted'])): ?>
+        <div class="closure-notice is-success" role="status">Closure removed. Normal operating schedules remain in effect.</div>
     <?php elseif (isset($_GET['updated'])): ?>
         <div class="closure-notice is-success" role="status">Operating status saved and verified.</div>
     <?php endif; ?>
@@ -199,15 +203,26 @@ require __DIR__ . '/_header.php';
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
 
                 <div class="closure-form-grid">
-                    <label class="closure-field closure-span-8">
-                        <span>Place <abbr title="Required">*</abbr></span>
-                        <select name="place_id" id="closure-place-id" required>
-                            <option value="">Choose a Place:</option>
-                            <?php foreach ($placeChoices as $place): ?>
-                                <option value="<?= (int) $place['id'] ?>" <?= $fieldValue('place_id') === (string) $place['id'] ? 'selected' : '' ?>><?= moderation_e((string) $place['name'] . ' · ' . (string) ($place['state'] ?? '') . ' · #' . $place['id']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
+                    <?php
+                        $selectedPlaceId = (int) $fieldValue('place_id');
+                        $selectedPlaceLabel = '';
+                        if ($selectedPlaceId > 0) {
+                            $selectedStmt = $db->prepare('SELECT id, name, state FROM places WHERE id = ? AND status NOT IN ("removed", "archived")');
+                            $selectedStmt->execute([$selectedPlaceId]);
+                            $selectedPlace = $selectedStmt->fetch(PDO::FETCH_ASSOC);
+                            if ($selectedPlace) {
+                                $selectedPlaceLabel = (string) $selectedPlace['name'] . ' · ' . (string) ($selectedPlace['state'] ?? '') . ' · #' . $selectedPlace['id'];
+                            }
+                        }
+                    ?>
+                    <div class="closure-field closure-span-8">
+                        <label for="closure-place-search"><span>Place <abbr title="Required">*</abbr></span></label>
+                        <input type="hidden" name="place_id" id="closure-place-id" value="<?= $selectedPlaceLabel !== '' ? $selectedPlaceId : '' ?>">
+                        <input type="search" id="closure-place-search" value="<?= moderation_e($selectedPlaceLabel) ?>" placeholder="Search by name, city, state or ID" autocomplete="off" required <?= $scopePlace ? 'readonly' : 'aria-controls="closure-place-results" aria-expanded="false"' ?>>
+                        <?php if (!$scopePlace): ?>
+                            <div id="closure-place-results" class="closure-place-results" aria-label="Matching Places" hidden></div>
+                        <?php endif; ?>
+                    </div>
 
                     <label class="closure-field closure-span-4">
                         <span>Campsite ID <small>optional</small></span>
@@ -323,6 +338,12 @@ require __DIR__ . '/_header.php';
                                     <div class="closure-review-actions">
                                         <a class="admin-button is-muted"
                                             href="/closed-places.php?edit=<?= (int) $row['id'] ?><?= $scopePlace ? '&amp;place_id=' . $scopePlaceId : '' ?>#closure-editor-title">Edit / verify</a>
+                                        <form method="post" action="<?= moderation_e($closureUrl) ?>" onsubmit="return confirm('Delete this verified closure? The Place, normal seasonal schedules, and report history will be retained.');">
+                                            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                                            <input type="hidden" name="closure_action" value="delete">
+                                            <input type="hidden" name="closure_id" value="<?= (int) $row['id'] ?>">
+                                            <button class="admin-button is-danger" type="submit">Delete</button>
+                                        </form>
                                         <a class="admin-button is-muted" href="/place.php?id=<?= (int) $row['place_id'] ?>">View Place</a>
                                         <a class="admin-button is-muted" href="/campsite-pricing.php?place_id=<?= (int) $row['place_id'] ?>">Rates &amp; Closures</a>
                                     </div>
