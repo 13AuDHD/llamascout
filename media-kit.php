@@ -25,7 +25,7 @@ require __DIR__ . '/partials/header.php';
             </div>
             <div class="mk-hero-mark">
                 <span class="mk-mark-label">The official mark</span>
-                <img src="/images/media-kit/forest-primary-pin.png" width="1254" height="1254" alt="Llama Scout green map pin with a white llama wearing sunglasses">
+                <img src="/images/brand/keyline-primary-pin.png" width="1254" height="1254" alt="Llama Scout green map pin with a white llama wearing sunglasses">
                 <span class="mk-mark-label">Made for every kind of adventure.</span>
             </div>
         </div>
@@ -58,36 +58,36 @@ require __DIR__ . '/partials/header.php';
                 <p class="mk-index">02 / Logos</p>
                 <h2>Recognizable, wherever we roam.</h2>
             </div>
-            <p>Use the full approved Llama Scout logo whenever there is room. For compact placements, use the original llama map pin. All three color variants use our exact Forest green: #0A3D25. Download the PNG or scalable SVG artwork below and keep its proportions intact.</p>
+            <p>Use the full approved Llama Scout logo whenever there is room. For compact placements, use the original llama map pin. All three color variants use our exact Forest green (#0A3D25), with a fine white outline around the outer pin so it stays defined on dark backgrounds. Download the PNG or scalable SVG artwork below and keep its proportions intact.</p>
         </div>
         <div class="mk-assets">
             <article class="mk-asset">
-                <div class="mk-art mk-light"><img src="/images/media-kit/forest-full-logo-green.png" width="2800" height="1271" alt="Llama Scout logo with green lettering" loading="lazy"></div>
+                <div class="mk-art mk-light"><img src="/images/brand/keyline-full-logo-green.png" width="2800" height="1271" alt="Llama Scout logo with green lettering" loading="lazy"></div>
                 <div class="mk-asset-info">
                     <div><h3>Full logo · Green</h3><p>For light backgrounds.</p></div>
                     <div class="mk-downloads">
-                        <a class="mk-download" href="/images/media-kit/forest-full-logo-green.png" download="Llama-Scout-Logo-Green.png">PNG <span aria-hidden="true">↓</span></a>
-                        <a class="mk-download" href="/images/media-kit/forest-full-logo-green.svg" download="Llama-Scout-Logo-Green.svg">SVG <span aria-hidden="true">↓</span></a>
+                        <a class="mk-download" href="/images/brand/keyline-full-logo-green.png" download="Llama-Scout-Logo-Green.png">PNG <span aria-hidden="true">↓</span></a>
+                        <a class="mk-download" href="/images/brand/keyline-full-logo-green.svg" download="Llama-Scout-Logo-Green.svg">SVG <span aria-hidden="true">↓</span></a>
                     </div>
                 </div>
             </article>
             <article class="mk-asset">
-                <div class="mk-art mk-dark"><img src="/images/media-kit/forest-full-logo-white.png" width="2800" height="1271" alt="Llama Scout logo with white lettering and green pin" loading="lazy"></div>
+                <div class="mk-art mk-dark"><img src="/images/brand/keyline-full-logo-white.png" width="2800" height="1271" alt="Llama Scout logo with white lettering and green pin" loading="lazy"></div>
                 <div class="mk-asset-info">
-                    <div><h3>Full logo · White</h3><p>For dark backgrounds. Make sure the pin remains legible.</p></div>
+                    <div><h3>Full logo · White</h3><p>For dark backgrounds. The white keyline keeps the green pin distinct.</p></div>
                     <div class="mk-downloads">
-                        <a class="mk-download" href="/images/media-kit/forest-full-logo-white.png" download="Llama-Scout-Logo-White.png">PNG <span aria-hidden="true">↓</span></a>
-                        <a class="mk-download" href="/images/media-kit/forest-full-logo-white.svg" download="Llama-Scout-Logo-White.svg">SVG <span aria-hidden="true">↓</span></a>
+                        <a class="mk-download" href="/images/brand/keyline-full-logo-white.png" download="Llama-Scout-Logo-White.png">PNG <span aria-hidden="true">↓</span></a>
+                        <a class="mk-download" href="/images/brand/keyline-full-logo-white.svg" download="Llama-Scout-Logo-White.svg">SVG <span aria-hidden="true">↓</span></a>
                     </div>
                 </div>
             </article>
             <article class="mk-asset">
-                <div class="mk-art mk-pin"><img src="/images/media-kit/forest-primary-pin.png" width="1254" height="1254" alt="Official Llama Scout primary map pin" loading="lazy"></div>
+                <div class="mk-art mk-pin"><img src="/images/brand/keyline-primary-pin.png" width="1254" height="1254" alt="Official Llama Scout primary map pin" loading="lazy"></div>
                 <div class="mk-asset-info">
                     <div><h3>Primary logo mark</h3><p>For avatars, small placements and digital use.</p></div>
                     <div class="mk-downloads">
-                        <a class="mk-download" href="/images/media-kit/forest-primary-pin.png" download="Llama-Scout-Primary-Pin.png">PNG <span aria-hidden="true">↓</span></a>
-                        <a class="mk-download" href="/images/media-kit/forest-primary-pin.svg" download="Llama-Scout-Primary-Pin.svg">SVG <span aria-hidden="true">↓</span></a>
+                        <a class="mk-download" href="/images/brand/keyline-primary-pin.png" download="Llama-Scout-Primary-Pin.png">PNG <span aria-hidden="true">↓</span></a>
+                        <a class="mk-download" href="/images/brand/keyline-primary-pin.svg" download="Llama-Scout-Primary-Pin.svg">SVG <span aria-hidden="true">↓</span></a>
                     </div>
                 </div>
             </article>

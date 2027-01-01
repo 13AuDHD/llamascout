@@ -120,7 +120,7 @@ $promotionBannerEndsAt = $activeWebsitePromotion
 
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="icon" type="image/svg+xml" href="/images/brand/keyline-primary-pin.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -343,9 +343,9 @@ $promotionBannerEndsAt = $activeWebsitePromotion
             aria-label="Llama Scout home"
         >
             <span class="site-header-pin" aria-hidden="true">
-                <img class="site-header-pin-icon" alt="" src="<?= htmlspecialchars($siteUrl . '/images/header-pins/' . $activeHeaderPin . '.webp', ENT_QUOTES, 'UTF-8') ?>">
-                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="<?= htmlspecialchars($siteUrl . '/images/header-pins/wordmark-green.svg', ENT_QUOTES, 'UTF-8') ?>">
-                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="<?= htmlspecialchars($siteUrl . '/images/header-pins/wordmark-white.svg', ENT_QUOTES, 'UTF-8') ?>">
+                <img class="site-header-pin-icon" alt="" src="<?= htmlspecialchars(llama_header_pin_asset_url($siteUrl, $activeHeaderPin), ENT_QUOTES, 'UTF-8') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="<?= htmlspecialchars($siteUrl . '/images/brand/keyline-wordmark-green.svg', ENT_QUOTES, 'UTF-8') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="<?= htmlspecialchars($siteUrl . '/images/brand/keyline-wordmark-white.svg', ENT_QUOTES, 'UTF-8') ?>">
             </span>
         </a>
 

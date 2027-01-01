@@ -63,9 +63,9 @@ assert.equal(open('account.llamascout.com', map(), true).controls.get('theme-sel
 open('admin.llamascout.com', map([['llama-theme', 'dark']]));
 assert.equal(shared, 'llama-theme=system', 'Do not overwrite the public preference from Basecamp');
 const header = fs.readFileSync(path.join(root,'partials/header.php'),'utf8');
-for (const asset of ['wordmark-green.svg', 'wordmark-white.svg']) {
-    assert(header.includes("$siteUrl . '/images/header-pins/" + asset + "'"));
+for (const asset of ['keyline-wordmark-green.svg', 'keyline-wordmark-white.svg']) {
+    assert(header.includes("$siteUrl . '/images/brand/" + asset + "'"));
 }
-assert(header.includes("$siteUrl . '/images/header-pins/' . $activeHeaderPin"));
+assert(header.includes("llama_header_pin_asset_url($siteUrl, $activeHeaderPin)"));
 assert(header.includes("$siteUrl . '/js/theme-preference.js?v='"));
 console.log('PASS: public/account theme, reset, back/forward cache, fallback, and canonical logo URLs.');

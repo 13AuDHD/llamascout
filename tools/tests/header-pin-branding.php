@@ -57,7 +57,32 @@ $css = file_get_contents(dirname(__DIR__, 2) . '/css/site.css');
 if (!preg_match('/\.site-header-pin\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*(\d+)fr\)\s*minmax\(0,\s*(\d+)fr\)/s', $css, $columns)) {
     throw new RuntimeException('Could not determine the split header logo column widths.');
 }
-$wordmarkHeight = (int) $columns[2] * 461 / 778;
+$brandRoot = dirname(__DIR__, 2) . '/images/brand/';
+foreach (['keyline-primary-pin.svg', 'keyline-wordmark-green.svg', 'keyline-wordmark-white.svg'] as $asset) {
+    if (!is_file($brandRoot . $asset)) {
+        throw new RuntimeException("Missing canonical keyline asset $asset.");
+    }
+}
+$pinSvg = file_get_contents($brandRoot . 'keyline-primary-pin.svg');
+if (!str_contains($pinSvg, 'stroke="#FFFFFF"') || !str_contains($pinSvg, 'fill="#0A3D25"')
+    || !preg_match('/viewBox="[-\d.]+ [-\d.]+ (\d+) (\d+)"/', $pinSvg, $pinView) || $pinView[1] !== $pinView[2]) {
+    throw new RuntimeException('Default pin must use square Forest vector artwork with a white keyline.');
+}
+$wordmark = file_get_contents($brandRoot . 'keyline-wordmark-green.svg');
+if (!preg_match('/viewBox="[-\d.]+ [-\d.]+ (\d+) (\d+)"/', $wordmark, $wordmarkView)) {
+    throw new RuntimeException('Could not determine canonical wordmark dimensions.');
+}
+$wordmarkHeight = (int) $columns[2] * (int) $wordmarkView[2] / (int) $wordmarkView[1];
+$base = 'https://llamascout.com';
+if (llama_header_pin_asset_url($base, 'original') !== $base . '/images/brand/keyline-primary-pin.svg'
+    || llama_header_pin_asset_url($base, 'invalid') !== $base . '/images/brand/keyline-primary-pin.svg') {
+    throw new RuntimeException('Default header pin must use the canonical outlined primary SVG.');
+}
+foreach ($pins as $pin) {
+    if ($pin !== 'original' && llama_header_pin_asset_url($base, $pin) !== $base . '/images/header-pins/' . $pin . '.webp') {
+        throw new RuntimeException("Scheduled asset changed for $pin.");
+    }
+}
 foreach ($pins as $pin) {
     $dimensions = getimagesize(dirname(__DIR__, 2) . '/images/header-pins/' . $pin . '.webp');
     if ($dimensions === false) {
@@ -72,8 +97,9 @@ foreach ($pins as $pin) {
 
 $header = file_get_contents(dirname(__DIR__, 2) . '/partials/header.php');
 if (substr_count($header, 'class="site-header-pin"') !== 1
-    || !str_contains($header, '/images/header-pins/wordmark-green.svg')
-    || !str_contains($header, '/images/header-pins/wordmark-white.svg')
+    || !str_contains($header, 'llama_header_pin_asset_url($siteUrl, $activeHeaderPin)')
+    || !str_contains($header, '/images/brand/keyline-wordmark-green.svg')
+    || !str_contains($header, '/images/brand/keyline-wordmark-white.svg')
     || str_contains($header, 'llama_brand_logo_dark_url()')) {
     throw new RuntimeException('The public header must use the same split wordmark for every pin.');
 }
@@ -81,8 +107,9 @@ if (substr_count($header, 'class="site-header-pin"') !== 1
 $adminHeader = file_get_contents(dirname(__DIR__, 2) . '/admin/_header.php');
 $adminCss = file_get_contents(dirname(__DIR__, 2) . '/css/admin/core.css');
 if (!str_contains($adminHeader, 'llama_active_header_pin(llama_site_setting(db(), LLAMA_HEADER_PIN_SETTING))')
-    || !str_contains($adminHeader, '/images/header-pins/wordmark-green.svg')
-    || !str_contains($adminHeader, '/images/header-pins/wordmark-white.svg')
+    || !str_contains($adminHeader, 'llama_header_pin_asset_url($siteUrl, $adminActiveHeaderPin)')
+    || !str_contains($adminHeader, '/images/brand/keyline-wordmark-green.svg')
+    || !str_contains($adminHeader, '/images/brand/keyline-wordmark-white.svg')
     || !str_contains($adminHeader, 'class="admin-dashboard-pin"')
     || substr_count($adminHeader, 'moderation_e($adminActiveHeaderPinUrl)') !== 2
     || str_contains($adminHeader, 'llama_brand_logo_dark_url()')
