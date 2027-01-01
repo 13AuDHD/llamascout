@@ -716,10 +716,24 @@ require __DIR__ . '/_header.php';
             <a class="admin-button is-muted" href="?pin_month=<?= moderation_e($headerPinMonth->modify('-1 month')->format('Y-m')) ?>#public-header-pin" aria-label="Previous month">‹</a>
             <h3><?= moderation_e($headerPinMonth->format('F Y')) ?></h3>
             <a class="admin-button is-muted" href="?pin_month=<?= moderation_e($headerPinMonth->modify('+1 month')->format('Y-m')) ?>#public-header-pin" aria-label="Next month">›</a>
-            <form method="get" action="#public-header-pin" class="admin-pin-calendar-jump">
-                <input type="month" name="pin_month" aria-label="Choose month" value="<?= moderation_e($headerPinMonthValue) ?>">
-                <button class="admin-button is-muted" type="submit">Go</button>
-            </form>
+            <details class="admin-pin-calendar-jump">
+                <summary class="admin-button is-muted">Jump to month</summary>
+                <div class="admin-pin-calendar-jump-menu">
+                    <div class="admin-pin-calendar-jump-year">
+                        <a href="?pin_month=<?= moderation_e($headerPinMonth->modify('-1 year')->format('Y-m')) ?>#public-header-pin" aria-label="Previous year">‹</a>
+                        <strong><?= moderation_e($headerPinMonth->format('Y')) ?></strong>
+                        <a href="?pin_month=<?= moderation_e($headerPinMonth->modify('+1 year')->format('Y-m')) ?>#public-header-pin" aria-label="Next year">›</a>
+                    </div>
+                    <div class="admin-pin-calendar-jump-months">
+                        <?php for ($monthNumber = 1; $monthNumber <= 12; $monthNumber++):
+                            $jumpMonth = $headerPinMonth->setDate((int) $headerPinMonth->format('Y'), $monthNumber, 1);
+                            $isCurrentMonth = $jumpMonth->format('Y-m') === $headerPinMonthValue;
+                        ?>
+                            <a href="?pin_month=<?= moderation_e($jumpMonth->format('Y-m')) ?>#public-header-pin"<?= $isCurrentMonth ? ' aria-current="date"' : '' ?>><?= moderation_e($jumpMonth->format('M')) ?></a>
+                        <?php endfor; ?>
+                    </div>
+                </div>
+            </details>
             <a class="admin-button is-muted" href="?pin_month=<?= moderation_e(substr($headerPinToday, 0, 7)) ?>#public-header-pin">Today</a>
         </div>
         <div class="admin-pin-calendar" aria-label="Header pin schedule for <?= moderation_e($headerPinMonth->format('F Y')) ?>">

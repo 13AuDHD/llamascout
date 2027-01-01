@@ -638,8 +638,14 @@
 .admin-pin-calendar-body { display: grid; gap: 1rem; }
 .admin-pin-calendar-toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .admin-pin-calendar-toolbar h3 { margin: 0 auto 0 0; }
-.admin-pin-calendar-jump { display: flex; gap: .35rem; align-items: center; }
-.admin-pin-calendar-jump input { min-width: 0; max-width: 100%; }
+.admin-pin-calendar-jump { position: relative; }
+.admin-pin-calendar-jump summary { cursor: pointer; list-style: none; }
+.admin-pin-calendar-jump summary::-webkit-details-marker { display: none; }
+.admin-pin-calendar-jump-menu { position: absolute; z-index: 10; right: 0; top: calc(100% + .35rem); width: 12rem; padding: .5rem; background: #fff; border: 1px solid #d6ded8; border-radius: 8px; box-shadow: 0 4px 12px #26334426; }
+.admin-pin-calendar-jump-year { display: flex; align-items: center; justify-content: space-between; margin-bottom: .35rem; }
+.admin-pin-calendar-jump-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .25rem; }
+.admin-pin-calendar-jump-menu a { padding: .35rem; border-radius: 4px; text-align: center; color: #0a3d25; text-decoration: none; }
+.admin-pin-calendar-jump-menu a:hover, .admin-pin-calendar-jump-menu a:focus-visible, .admin-pin-calendar-jump-menu a[aria-current] { background: #e8eee9; }
 .admin-pin-calendar { border: 1px solid #d6ded8; border-radius: 8px; overflow: hidden; }
 .admin-pin-calendar-days, .admin-pin-calendar-events { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .admin-pin-calendar-days > span { padding: .35rem; min-width: 0; }
