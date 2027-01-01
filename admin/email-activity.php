@@ -30,6 +30,25 @@ $schemaReady =
         'email_send_log'
     );
 
+$periodFilter = is_string($_GET['period'] ?? null) ? $_GET['period'] : 'launch';
+if (!in_array($periodFilter, ['launch', 'prelaunch', 'all'], true)) {
+    $periodFilter = 'launch';
+}
+// Midnight Mountain time on Llama Scout's official launch date.
+$launchUtc = (new DateTimeImmutable('2027-01-01 00:00:00', new DateTimeZone('America/Denver')))
+    ->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+$periodWhere = match ($periodFilter) {
+    'launch' => 'sent_at >= ?',
+    'prelaunch' => 'sent_at < ?',
+    default => '',
+};
+$periodParams = $periodWhere !== '' ? [$launchUtc] : [];
+$periodLabel = match ($periodFilter) {
+    'launch' => 'Since launch · January 1, 2027',
+    'prelaunch' => 'Pre-launch history',
+    default => 'All time',
+};
+
 $statusFilter =
     strtolower(
         trim(
@@ -152,7 +171,7 @@ $error = '';
 if ($schemaReady) {
     try {
         $totalsStmt =
-            $db->query(
+            $db->prepare(
                 'SELECT
                     COUNT(*) AS total,
                     SUM(send_status = "sent") AS sent,
@@ -166,8 +185,9 @@ if ($schemaReady) {
                             INTERVAL 1 DAY
                         )
                     ) AS today_count
-                 FROM email_send_log'
+                 FROM email_send_log' . ($periodWhere !== '' ? ' WHERE ' . $periodWhere : '')
             );
+        $totalsStmt->execute($periodParams);
 
         $totals =
             $totalsStmt
@@ -209,8 +229,8 @@ if ($schemaReady) {
             ];
         }
 
-        $where = [];
-        $params = [];
+        $where = $periodWhere !== '' ? [$periodWhere] : [];
+        $params = $periodParams;
 
         if ($statusFilter !== '') {
             $where[] =
