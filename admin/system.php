@@ -784,15 +784,21 @@ require __DIR__ . '/_header.php';
                         <input type="hidden" name="header_pin_revision" value="<?= moderation_e($headerPinRevision) ?>">
                         <fieldset class="admin-header-pin-window">
                             <legend><?= $headerPinSelectedIndex === -1 ? 'Add a pin window' : 'Edit ' . moderation_e($headerPinOptions[$headerPinEditor['pin']]) ?></legend>
-                            <label>Pin
-                                <select name="header_pin" required>
-                                    <option value="">Choose a pin</option>
-                                    <?php foreach ($headerPinOptions as $key => $label): ?>
-                                        <?php if ($key === 'original') continue; ?>
-                                        <option value="<?= moderation_e($key) ?>" <?= $key === $headerPinEditor['pin'] ? 'selected' : '' ?>><?= moderation_e($label) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
+                            <div class="admin-header-pin-choice">
+                                <label>Pin
+                                    <select id="header-pin-select" name="header_pin" required>
+                                        <option value="">Choose a pin</option>
+                                        <?php foreach ($headerPinOptions as $key => $label): ?>
+                                            <?php if ($key === 'original') continue; ?>
+                                            <option value="<?= moderation_e($key) ?>" data-preview-url="<?= moderation_e(llama_header_pin_asset_url($siteUrl, $key)) ?>" <?= $key === $headerPinEditor['pin'] ? 'selected' : '' ?>><?= moderation_e($label) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                                <div class="admin-header-pin-preview" aria-label="Selected pin preview">
+                                    <img id="header-pin-preview-image" <?php if ($headerPinEditor['pin'] !== ''): ?>src="<?= moderation_e(llama_header_pin_asset_url($siteUrl, $headerPinEditor['pin'])) ?>" alt="<?= moderation_e($headerPinOptions[$headerPinEditor['pin']]) ?>"<?php else: ?>alt="" hidden<?php endif; ?> width="76" height="76">
+                                    <span id="header-pin-preview-empty"<?= $headerPinEditor['pin'] !== '' ? ' hidden' : '' ?>>Preview</span>
+                                </div>
+                            </div>
                             <label>First day
                                 <input type="date" name="header_pin_start" value="<?= moderation_e(llama_header_pin_calendar_date_value($headerPinEditor['start'])) ?>">
                             </label>
@@ -817,6 +823,29 @@ require __DIR__ . '/_header.php';
         <?php endif; ?>
     </div>
 </section>
+<script>
+(() => {
+    const select = document.getElementById('header-pin-select');
+    const image = document.getElementById('header-pin-preview-image');
+    const empty = document.getElementById('header-pin-preview-empty');
+    if (!select || !image || !empty) return;
+    const update = () => {
+        const option = select.selectedOptions[0];
+        const url = option?.dataset.previewUrl || '';
+        if (url) {
+            image.src = url;
+            image.alt = option.textContent.trim();
+        } else {
+            image.removeAttribute('src');
+            image.alt = '';
+        }
+        image.hidden = !url;
+        empty.hidden = !!url;
+    };
+    select.addEventListener('change', update);
+    update();
+})();
+</script>
 
 <section class="admin-panel" id="contribution-fallback-photo">
     <header class="admin-panel-header">
