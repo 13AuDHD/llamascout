@@ -3176,8 +3176,8 @@ if (
 
         <?= $interval ===
             LLAMA_MEMBERSHIP_INTERVAL_ANNUAL
-                ? ' Â· Required'
-                : ' Â· Optional'
+                ? ' · Required'
+                : ' · Optional'
         ?>
 
     </strong>
@@ -4375,7 +4375,7 @@ if (
         )
     ) ?>
 
-    Â·
+    ·
 
     <?= moderation_e(
         membership_admin_discount_label(
