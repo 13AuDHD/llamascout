@@ -481,3 +481,6 @@
 
 /* Verified records always pair the start/end dates and review/verification dates. */
 .closure-review-facts.is-verified-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.closure-seasonal-filter { margin-bottom: 12px; }
+.closure-review-card[hidden], #seasonally-closed-empty[hidden] { display: none; }

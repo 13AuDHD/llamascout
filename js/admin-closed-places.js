@@ -113,6 +113,27 @@
         });
     }
 
+    const seasonalSearch = document.getElementById('seasonally-closed-search');
+    const seasonalList = document.getElementById('seasonally-closed-list');
+    const seasonalCount = document.getElementById('seasonally-closed-count');
+    const seasonalEmpty = document.getElementById('seasonally-closed-empty');
+    if (seasonalSearch && seasonalList && seasonalCount && seasonalEmpty) {
+        const cards = Array.from(seasonalList.querySelectorAll('[data-seasonal-place]'));
+        const filterSeasonal = () => {
+            const query = seasonalSearch.value.trim().toLocaleLowerCase();
+            let matches = 0;
+            for (const card of cards) {
+                const visible = String(card.dataset.seasonalPlace || '').toLocaleLowerCase().includes(query);
+                card.hidden = !visible;
+                if (visible) matches++;
+            }
+            seasonalCount.textContent = query ? matches + ' of ' + cards.length + ' Places' : cards.length + ' Places';
+            seasonalEmpty.hidden = matches !== 0;
+        };
+        seasonalSearch.addEventListener('input', filterSeasonal);
+        filterSeasonal();
+    }
+
     const escapeHtml = value =>
         String(value ?? '')
             .replaceAll('&', '&amp;')

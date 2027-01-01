@@ -381,15 +381,20 @@ require __DIR__ . '/_header.php';
                 <h2 id="calendar-closed-title">Seasonally closed Places</h2>
                 <p>From Rates &amp; Closures. No separate verified record is needed for a normal winter closure.</p>
             </div>
-            <span class="closure-count"><?= count($calendarClosed) ?> Places</span>
+            <span class="closure-count" id="seasonally-closed-count" aria-live="polite"><?= count($calendarClosed) ?> Places</span>
         </header>
         <div class="admin-panel-body closure-review-body">
             <?php if (!$calendarClosed): ?>
                 <p>No seasonal closures found in the saved operating calendars.</p>
             <?php else: ?>
-                <div class="closure-review-list">
+                <label class="closure-field closure-seasonal-filter">
+                    <span>Search seasonally closed Places</span>
+                    <input type="search" id="seasonally-closed-search" placeholder="Search by Place or state" autocomplete="off">
+                </label>
+                <p class="closure-help" id="seasonally-closed-empty" hidden>No matching seasonally closed Places.</p>
+                <div class="closure-review-list" id="seasonally-closed-list">
                     <?php foreach ($calendarClosed as $row): ?>
-                        <article class="closure-review-card is-active">
+                        <article class="closure-review-card is-active" data-seasonal-place="<?= moderation_e($row['place_name'] . ' ' . $row['state'] . ' #' . $row['place_id']) ?>">
                             <div class="closure-review-main">
                                 <div class="closure-review-title-row">
                                     <div>
