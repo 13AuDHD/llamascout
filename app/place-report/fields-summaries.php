@@ -18,11 +18,6 @@ function llama_place_report_add_summary_fields(
     $add('sensory_summary', 'Sensory summary', 'summaries', 'textarea', 'sensory_summary', [
         'wide' => true,
         'rows' => 4,
-        'min_characters' =>
-            llama_place_report_requirement_int(
-                'place_report_sensory_summary_min_characters',
-                1500
-            ),
         'display_section' => 'sensory',
         'placeholder' => 'Describe the overall sensory experience and any major day/night differences.',
     ]);

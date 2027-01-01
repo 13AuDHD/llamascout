@@ -77,30 +77,6 @@ function llama_place_report_requirement_int(
     return $cache[$settingKey];
 }
 
-function llama_place_report_form_requirements(): array
-{
-    return [
-        'description_min_characters' =>
-            llama_place_report_requirement_int(
-                'place_report_description_min_characters',
-                1500
-            ),
-
-        'access_summary_min_characters' =>
-            llama_place_report_requirement_int(
-                'place_report_access_summary_min_characters',
-                1500
-            ),
-
-        'sensory_summary_min_characters' =>
-            llama_place_report_requirement_int(
-                'place_report_sensory_summary_min_characters',
-                1500
-            ),
-    ];
-}
-
-
 /**
  * The migration completion marker is the single cutover switch.
  * No request can opt into the new interpretation by sending a form value.
