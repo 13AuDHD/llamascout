@@ -248,7 +248,7 @@ $badgeThresholdMetricLabels =
 $badgeThresholdMetricDescriptions =
     llama_badge_threshold_metric_descriptions();
 
-$badgeScopeLabels = llama_badge_scope_labels();
+$badgeScopeLabels = llama_badge_creation_scope_labels();
 $badgeScopeDescriptions = llama_badge_scope_descriptions();
 $badgeRecognitionLabels = llama_badge_recognition_labels();
 $badgeRecognitionDescriptions = llama_badge_recognition_descriptions();

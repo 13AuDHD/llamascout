@@ -504,6 +504,17 @@ function admin_badges_save_definition(
         );
     }
 
+    if (!isset(llama_badge_creation_scope_labels()[$eligibilityScope])) {
+        // A retired badge can retain its original track while inactive.
+        // It cannot be used to create or reactivate a badge.
+        $retainingInactiveHistory = $existing
+            && (string) ($data['is_active'] ?? '0') !== '1'
+            && llama_badge_scope_normalize($existing['eligibility_scope'] ?? '') === $eligibilityScope;
+        if (!$retainingInactiveHistory) {
+            throw new RuntimeException('Choose All Members, Master Scouts, Admin / Owner, or Credential based.');
+        }
+    }
+
     $recognitionMode = llama_badge_recognition_normalize(
         $data['recognition_mode'] ?? LLAMA_BADGE_RECOGNITION_PERMANENT
     );
@@ -570,6 +581,13 @@ function admin_badges_save_definition(
             throw new RuntimeException(
                 'Choose a valid automatic badge threshold type.'
             );
+        }
+
+        if ($thresholdMetric === 'master_reviews' && $eligibilityScope !== LLAMA_BADGE_SCOPE_MASTER_SCOUT) {
+            throw new RuntimeException('Master Scout review badges require the Master Scouts track.');
+        }
+        if ($thresholdMetric === 'new_resources' && $eligibilityScope !== LLAMA_BADGE_SCOPE_ALL_MEMBERS) {
+            throw new RuntimeException('Resource contribution badges use the All Members track.');
         }
 
         if (

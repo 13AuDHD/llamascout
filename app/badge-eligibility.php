@@ -28,6 +28,17 @@ function llama_badge_scope_labels(): array
     ];
 }
 
+/** Current badge creation tracks; historical scopes remain interpretable. */
+function llama_badge_creation_scope_labels(): array
+{
+    return array_intersect_key(llama_badge_scope_labels(), array_fill_keys([
+        LLAMA_BADGE_SCOPE_ALL_MEMBERS,
+        LLAMA_BADGE_SCOPE_MASTER_SCOUT,
+        LLAMA_BADGE_SCOPE_ADMIN,
+        LLAMA_BADGE_SCOPE_CREDENTIAL,
+    ], true));
+}
+
 function llama_badge_scope_descriptions(): array
 {
     return [
