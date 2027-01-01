@@ -1457,21 +1457,43 @@
         }
         syncSeasonEndDate($('season-start'),$('season-end'));
     };
+    // Keep the dated draft for a round-trip toggle. When editing an existing
+    // annual season, use the current year and advance a cross-year end.
+    let seasonDatedDraft = [];
+    const recurringToDated = (values, previous, currentYear) => {
+        const dates = values.map(value => nextSeasonDay('2000-' + value) ? value : '');
+        if (previous.length === 2 && dates.every((value,index) =>
+            value === (nextSeasonDay(previous[index]) ? previous[index].slice(5) : ''))) {
+            return previous.slice();
+        }
+        const hint = previous.find(value => nextSeasonDay(value));
+        const firstYear = hint ? Number(hint.slice(0,4)) : currentYear;
+        const crossesYear = dates[0] && dates[1] && dates[1] < dates[0];
+        // Feb 29 can be valid annually but not in every dated year. Choose
+        // the next matching year rather than silently blanking that date.
+        for (let year = firstYear; year <= firstYear + 8; year++) {
+            const converted = dates.map((value,index) => value
+                ? String(year + (index === 1 && crossesYear ? 1 : 0)) + '-' + value : '');
+            if (converted.every(value => !value || nextSeasonDay(value))) return converted;
+        }
+        return ['', ''];
+    };
     $('season-repeat').addEventListener('change', () => {
         const repeating = $('season-repeat').checked;
-        const dates = ['season-start', 'season-end'].map(id => $(id).value);
+        const ids = ['season-start', 'season-end'];
+        const dates = ids.map(id => $(id).value);
+        if (repeating) seasonDatedDraft = dates.slice();
+        const converted = repeating
+            ? dates.map(value => nextSeasonDay(value) ? value.slice(5) : '')
+            : recurringToDated(dates, seasonDatedDraft, new Date().getFullYear());
         setSeasonDateMode(true);
-        if (repeating) {
-            ['season-start', 'season-end'].forEach((id, index) => {
-                const value = dates[index];
-                $(id).value = nextSeasonDay(value) ? value.slice(5) : '';
-            });
-            syncSeasonEndDate($('season-start'), $('season-end'));
-        }
+        ids.forEach((id, index) => { $(id).value = converted[index]; });
+        syncSeasonEndDate($('season-start'), $('season-end'));
     });
     $('season-start').addEventListener('input', () => syncSeasonEndDate($('season-start'),$('season-end'),true));
     $('season-start').addEventListener('change', () => syncSeasonEndDate($('season-start'),$('season-end'),true));
     const fillSeasonForm = id => {
+        seasonDatedDraft = [];
         const data = state.allSeasons.find(s => String(s.id) === String(id));
         seasonChoice.value = data ? String(data.id) : '';
         $('season-dialog-title').textContent = data ? 'Edit Season' : 'Add Season';

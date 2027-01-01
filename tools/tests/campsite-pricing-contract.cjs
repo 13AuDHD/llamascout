@@ -334,6 +334,16 @@ repeatFields['season-repeat'].toggle();
 assert.equal(repeatFields['season-start'].type,'text');
 assert.equal(repeatFields['season-start'].value,'05-28');
 assert.equal(repeatFields['season-end'].value,'09-05');
+repeatFields['season-repeat'].checked=false;
+repeatFields['season-repeat'].toggle();
+assert.equal(repeatFields['season-start'].type,'date');
+assert.equal(repeatFields['season-start'].value,'2027-05-28');
+assert.equal(repeatFields['season-end'].value,'2027-09-05');
+const annualToDated=vm.runInNewContext(browser.slice(defaultsStart,repeatEnd)+'; recurringToDated',{$:id=>repeatFields[id]});
+assert.deepEqual(Array.from(annualToDated(['11-01','04-30'],[],2027)),['2027-11-01','2028-04-30']);
+assert.deepEqual(Array.from(annualToDated(['05-28','09-05'],[],2027)),['2027-05-28','2027-09-05']);
+assert.deepEqual(Array.from(annualToDated(['02-29','09-05'],[],2027)),['2028-02-29','2028-09-05']);
+
 assert.match(browser,/\$\('season-default'\)\.checked = data\s*\? Boolean\(data\.default\) : false;/);
 console.log('PASS: annual toggle preserves selected month and day; new fallback is opt-in');
 
