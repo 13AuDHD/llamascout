@@ -267,6 +267,16 @@ assert.equal(pickerPriceFn({rate_unit:'night',picker_rates:{1:{weekday:0}}},1).l
 assert.equal(pickerPriceFn({rate_unit:'day',picker_rates:{1:{weekday:5,weekend:10}}},1).label,'$5.00–$10.00/day');
 console.log('PASS: Listed switches, sortable Site columns, and exact prices including explicit zero');
 
+const labelsStart = browser.indexOf('    const bulkLabels = ');
+const labelsEnd = browser.indexOf('    const bulkRateKeys = ',labelsStart);
+const statusStart = browser.indexOf('    const pickerStatus = ');
+const statusEnd = browser.indexOf('    const pickerValue = ',statusStart);
+const statusState = {bulk:{picker_statuses:{1:'reservable',2:'reservation_required',3:'reservation_optional',4:'available',5:'fcfs',6:'unavailable',7:'unknown'}},seasons:[]};
+const pickerBookingStatus = vm.runInNewContext(browser.slice(labelsStart,labelsEnd)+browser.slice(statusStart,statusEnd)+'; pickerStatus',{state:statusState});
+assert.deepEqual(Array.from({length:7},(_,i)=>pickerBookingStatus({id:i+1})),['Reservable','Reservable','Reservable','Non-reservable','First-come, first-served','Seasonally unavailable','Not reported']);
+console.log('PASS: concise Site picker reservation labels preserve closed and unreported states');
+
+
 
 // Remove per-Site review scheduling from Rates & Closures without changing stored review records.
 assert.doesNotMatch(controller,/Paid Site review queue|cpr-review-dialog|save-review|admin_cpr_paid_site_queue|review_queue_ready/);
