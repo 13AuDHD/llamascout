@@ -33,7 +33,7 @@ $footerUser = current_user();
                 aria-label="Llama Scout home"
             >
                 <img
-                    src="<?= htmlspecialchars($footerSiteBase . '/images/brand/camp-llama-footer.webp', ENT_QUOTES, 'UTF-8') ?>"
+                    src="<?= htmlspecialchars($footerSiteBase . '/images/brand/camp-llama-footer.png', ENT_QUOTES, 'UTF-8') ?>"
                     alt="Llama Scout — know the place before you go."
                 >
             </a>
