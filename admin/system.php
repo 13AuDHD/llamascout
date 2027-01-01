@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/app/printful-webhook-security.php';
 require_once dirname(__DIR__) . '/app/admin-testing.php';
 require_once dirname(__DIR__) . '/app/place-report/diagnostics.php';
 require_once dirname(__DIR__) . '/app/branding.php';
+require_once dirname(__DIR__) . '/app/header-pin-calendar.php';
 require_once dirname(__DIR__) . '/app/contribution-presentation.php';
 require_once __DIR__ . '/_dashboard.php';
 
@@ -25,6 +26,8 @@ $actorIsOwner = admin_users_current_is_owner(
 
 $notice = '';
 $error = '';
+$headerPinSavedMonth = null;
+$headerPinSaveComplete = false;
 $fallbackPhotoPath = llama_site_setting($db, LLAMA_CONTRIBUTION_PHOTO_SETTING, '') ?? '';
 
 function admin_system_local_input_to_utc(
@@ -172,6 +175,10 @@ if (
                 $windows = llama_header_pin_normalize_windows($windows);
                 llama_set_site_setting($db, LLAMA_HEADER_PIN_SETTING, json_encode(['windows' => $windows], JSON_THROW_ON_ERROR));
                 $notice = $action === 'remove_header_pin' ? 'Header pin window removed.' : 'Header pin window saved.';
+                $headerPinSaveComplete = true;
+                if ($action === 'save_header_pin' && $window['start'] !== '') {
+                    $headerPinSavedMonth = substr(llama_header_pin_as_local($window['start']), 0, 7);
+                }
             } elseif ($action === 'prune_invalid_report_answers') {
                 if (!$actorIsOwner) {
                     throw new RuntimeException('Only the Owner may remove obsolete current answers.');
@@ -533,11 +540,19 @@ $adminFeatureStyles = [
 $headerPinState = llama_site_setting($db, LLAMA_HEADER_PIN_SETTING);
 $headerPinWindows = llama_header_pin_decode($headerPinState);
 $headerPinRevision = hash('sha256', $headerPinState ?? '');
-$headerPinForms = $headerPinWindows;
-if (count($headerPinWindows) < LLAMA_HEADER_PIN_MAX_WINDOWS) {
-    $headerPinForms[-1] = ['pin' => '', 'start' => '', 'end' => ''];
-}
 $headerPinOptions = llama_header_pin_options();
+$headerPinMonth = llama_header_pin_calendar_month($headerPinSavedMonth ?? (is_string($_GET['pin_month'] ?? null) ? $_GET['pin_month'] : ''));
+$headerPinMonthValue = $headerPinMonth->format('Y-m');
+$headerPinToday = (new DateTimeImmutable('now', new DateTimeZone(LLAMA_HEADER_PIN_TIMEZONE)))->format('Y-m-d');
+$headerPinWeeks = llama_header_pin_calendar_weeks($headerPinMonth, $headerPinWindows);
+$headerPinCanAdd = count($headerPinWindows) < LLAMA_HEADER_PIN_MAX_WINDOWS;
+$headerPinSelectedIndex = $headerPinSaveComplete ? -1 : filter_var($_GET['pin_window'] ?? -1, FILTER_VALIDATE_INT);
+if ($headerPinSelectedIndex === false || $headerPinSelectedIndex < 0 || !isset($headerPinWindows[$headerPinSelectedIndex])) {
+    $headerPinSelectedIndex = -1;
+}
+$headerPinEditor = $headerPinSelectedIndex === -1
+    ? ['pin' => '', 'start' => '', 'end' => '']
+    : $headerPinWindows[$headerPinSelectedIndex];
 
 require __DIR__ . '/_header.php';
 ?>
@@ -696,58 +711,97 @@ require __DIR__ . '/_header.php';
         <div><p>Branding</p><h2>Public Header Pin</h2></div>
         <span>Showing: <?= moderation_e($headerPinOptions[llama_active_header_pin($headerPinState)]) ?></span>
     </header>
-    <p>All times are Mountain time (Denver), including daylight saving. Original fills gaps between windows.
-        To switch pins without a gap, end one window at the same time the next starts.</p>
-    <?php if (!$headerPinWindows): ?>
-        <p>No pin windows saved.</p>
-    <?php endif; ?>
-    <?php foreach ($headerPinForms as $index => $window): ?>
-        <?php if (!$actorIsOwner): ?>
-            <?php if ($index !== -1): ?>
-                <p><?= moderation_e($headerPinOptions[$window['pin']]) ?>:
-                    <?= moderation_e(str_replace('T', ' ', llama_header_pin_as_local($window['start'])) ?: 'No start limit') ?>
-                    to <?= moderation_e(str_replace('T', ' ', llama_header_pin_as_local($window['end'])) ?: 'No end limit') ?>
-                </p>
-            <?php endif; ?>
-            <?php continue; ?>
-        <?php endif; ?>
-        <form class="admin-system-maintenance-form" method="post" action="#public-header-pin">
-            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="header_pin_index" value="<?= (int) $index ?>">
-            <input type="hidden" name="header_pin_revision" value="<?= moderation_e($headerPinRevision) ?>">
-            <fieldset class="admin-header-pin-window">
-                <legend><?= $index === -1 ? 'Add a pin window' : 'Pin window ' . ($index + 1) ?></legend>
-                <label>Pin
-                    <select name="header_pin" required>
-                        <option value="">Choose a pin</option>
-                        <?php foreach ($headerPinOptions as $key => $label): ?>
-                            <?php if ($key === 'original') continue; ?>
-                            <option value="<?= moderation_e($key) ?>" <?= $key === $window['pin'] ? 'selected' : '' ?>>
-                                <?= moderation_e($label) ?>
-                            </option>
+    <div class="admin-panel-body admin-pin-calendar-body">
+        <div class="admin-pin-calendar-toolbar">
+            <a class="admin-button is-muted" href="?pin_month=<?= moderation_e($headerPinMonth->modify('-1 month')->format('Y-m')) ?>#public-header-pin" aria-label="Previous month">‹</a>
+            <h3><?= moderation_e($headerPinMonth->format('F Y')) ?></h3>
+            <a class="admin-button is-muted" href="?pin_month=<?= moderation_e($headerPinMonth->modify('+1 month')->format('Y-m')) ?>#public-header-pin" aria-label="Next month">›</a>
+            <form method="get" action="#public-header-pin" class="admin-pin-calendar-jump">
+                <input type="month" name="pin_month" aria-label="Choose month" value="<?= moderation_e($headerPinMonthValue) ?>">
+                <button class="admin-button is-muted" type="submit">Go</button>
+            </form>
+            <a class="admin-button is-muted" href="?pin_month=<?= moderation_e(substr($headerPinToday, 0, 7)) ?>#public-header-pin">Today</a>
+        </div>
+        <div class="admin-pin-calendar" aria-label="Header pin schedule for <?= moderation_e($headerPinMonth->format('F Y')) ?>">
+            <div class="admin-pin-calendar-days admin-pin-calendar-weekdays">
+                <?php foreach (['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as $weekday): ?>
+                    <span><?= $weekday ?></span>
+                <?php endforeach; ?>
+            </div>
+            <?php foreach ($headerPinWeeks as $week): ?>
+                <div class="admin-pin-calendar-week">
+                    <div class="admin-pin-calendar-days">
+                        <?php foreach ($week['days'] as $day): ?>
+                            <span class="<?= $day && $day->format('Y-m-d') === $headerPinToday ? 'is-today' : '' ?>"><?= $day ? $day->format('j') : '' ?></span>
                         <?php endforeach; ?>
-                    </select>
-                </label>
-                <label>Start (Mountain)
-                    <input type="datetime-local" name="header_pin_start" value="<?= moderation_e(llama_header_pin_as_local($window['start'])) ?>">
-                </label>
-                <label>End (Mountain)
-                    <input type="datetime-local" name="header_pin_end" value="<?= moderation_e(llama_header_pin_as_local($window['end'])) ?>">
-                </label>
-                <div>
-                    <button class="admin-button" type="submit" name="action" value="save_header_pin"><?= $index === -1 ? 'Add window' : 'Save window' ?></button>
-                    <?php if ($index !== -1): ?>
-                        <button class="admin-button is-muted" type="submit" name="action" value="remove_header_pin" formnovalidate>Remove window</button>
-                    <?php endif; ?>
+                    </div>
+                    <div class="admin-pin-calendar-events">
+                        <?php foreach ($week['segments'] as $segment):
+                            $index = $segment['index'];
+                            $window = $headerPinWindows[$index];
+                            $name = $headerPinOptions[$window['pin']];
+                            $range = $name . ': ' . (llama_header_pin_as_local($window['start']) ?: 'No start limit') . ' to ' . (llama_header_pin_as_local($window['end']) ?: 'No end limit');
+                            $position = 'grid-column:' . $segment['column'] . '/span ' . $segment['span'] . ';grid-row:' . $segment['row'];
+                        ?>
+                            <?php if ($actorIsOwner): ?>
+                                <a class="admin-pin-calendar-event<?= $index === $headerPinSelectedIndex ? ' is-selected' : '' ?>"
+                                    style="<?= moderation_e($position) ?>" title="<?= moderation_e($range) ?>"
+                                    aria-label="<?= moderation_e($range . ', edit window') ?>"
+                                    href="?pin_month=<?= moderation_e($headerPinMonthValue) ?>&amp;pin_window=<?= (int) $index ?>#header-pin-editor"><?= moderation_e($name) ?></a>
+                            <?php else: ?>
+                                <span class="admin-pin-calendar-event" style="<?= moderation_e($position) ?>" title="<?= moderation_e($range) ?>"><?= moderation_e($name) ?></span>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
-            </fieldset>
-        </form>
-    <?php endforeach; ?>
-    <?php if ($actorIsOwner): ?>
-        <p>A blank start applies immediately. A blank end stays active until you add an end or remove the window.</p>
-    <?php else: ?>
-        <p>Only the Owner can change the public header pin.</p>
-    <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+        <p class="admin-pin-calendar-meta"><?= count($headerPinWindows) ?> scheduled windows · Mountain time (Denver). Unscheduled dates use the original pin.</p>
+
+        <?php if ($actorIsOwner): ?>
+            <div id="header-pin-editor">
+                <?php if ($headerPinSelectedIndex !== -1 && $headerPinCanAdd): ?>
+                    <a class="admin-button is-muted" href="?pin_month=<?= moderation_e($headerPinMonthValue) ?>#header-pin-editor">Add another window</a>
+                <?php endif; ?>
+                <?php if ($headerPinSelectedIndex !== -1 || $headerPinCanAdd): ?>
+                    <form class="admin-system-maintenance-form" method="post" action="?pin_month=<?= moderation_e($headerPinMonthValue) ?>&amp;pin_window=<?= (int) $headerPinSelectedIndex ?>#public-header-pin">
+                        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="header_pin_index" value="<?= (int) $headerPinSelectedIndex ?>">
+                        <input type="hidden" name="header_pin_revision" value="<?= moderation_e($headerPinRevision) ?>">
+                        <fieldset class="admin-header-pin-window">
+                            <legend><?= $headerPinSelectedIndex === -1 ? 'Add a pin window' : 'Edit ' . moderation_e($headerPinOptions[$headerPinEditor['pin']]) ?></legend>
+                            <label>Pin
+                                <select name="header_pin" required>
+                                    <option value="">Choose a pin</option>
+                                    <?php foreach ($headerPinOptions as $key => $label): ?>
+                                        <?php if ($key === 'original') continue; ?>
+                                        <option value="<?= moderation_e($key) ?>" <?= $key === $headerPinEditor['pin'] ? 'selected' : '' ?>><?= moderation_e($label) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label>Start (Mountain)
+                                <input type="datetime-local" name="header_pin_start" value="<?= moderation_e(llama_header_pin_as_local($headerPinEditor['start'])) ?>">
+                            </label>
+                            <label>End (Mountain)
+                                <input type="datetime-local" name="header_pin_end" value="<?= moderation_e(llama_header_pin_as_local($headerPinEditor['end'])) ?>">
+                            </label>
+                            <div>
+                                <button class="admin-button" type="submit" name="action" value="save_header_pin"><?= $headerPinSelectedIndex === -1 ? 'Add window' : 'Save window' ?></button>
+                                <?php if ($headerPinSelectedIndex !== -1): ?>
+                                    <button class="admin-button is-muted" type="submit" name="action" value="remove_header_pin" formnovalidate>Remove window</button>
+                                <?php endif; ?>
+                            </div>
+                        </fieldset>
+                    </form>
+                <?php else: ?>
+                    <p>Select a scheduled pin to edit it. All <?= LLAMA_HEADER_PIN_MAX_WINDOWS ?> windows are in use.</p>
+                <?php endif; ?>
+                <p>A blank start applies immediately. A blank end stays active until you add an end or remove the window.</p>
+            </div>
+        <?php else: ?>
+            <p>Only the Owner can change the public header pin.</p>
+        <?php endif; ?>
+    </div>
 </section>
 
 <section class="admin-panel" id="contribution-fallback-photo">
