@@ -256,6 +256,9 @@ $adminNavCounts = [
 $adminPageTitle = 'Users';
 $adminPageEyebrow = 'People';
 $adminActiveNav = 'users';
+if (admin_users_current_is_owner($db,(int)$adminUser['id'])) {
+    $adminPageActions = '<a class="admin-button" href="/staff-management.php">Staff Management</a>';
+}
 
 $adminUsesSplitCss = true;
 
