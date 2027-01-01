@@ -20,8 +20,8 @@ function llama_badge_scope_labels(): array
     return [
         LLAMA_BADGE_SCOPE_ALL_MEMBERS => 'All members',
         LLAMA_BADGE_SCOPE_COMMUNITY => 'Community contributors',
-        LLAMA_BADGE_SCOPE_MEMBER => 'Paid Member contributors',
-        LLAMA_BADGE_SCOPE_SCOUT => 'Scouts and Master Scouts',
+        LLAMA_BADGE_SCOPE_MEMBER => 'Scout membership contributors',
+        LLAMA_BADGE_SCOPE_SCOUT => 'Field-qualified Scouts and Master Scouts',
         LLAMA_BADGE_SCOPE_MASTER_SCOUT => 'Master Scouts',
         LLAMA_BADGE_SCOPE_ADMIN => 'Admin / Owner',
         LLAMA_BADGE_SCOPE_CREDENTIAL => 'Credential based',
@@ -36,9 +36,9 @@ function llama_badge_scope_descriptions(): array
         LLAMA_BADGE_SCOPE_COMMUNITY =>
             'Counts activity performed while the contributor was a Free Community member.',
         LLAMA_BADGE_SCOPE_MEMBER =>
-            'Counts activity performed while the contributor was a paid Member contributor.',
+            'Counts activity performed with an active Scout membership.',
         LLAMA_BADGE_SCOPE_SCOUT =>
-            'Counts trained Scout service only. Community and paid Member activity from before Scout training does not count.',
+            'Counts field-qualified service only. Activity before field qualification does not count.',
         LLAMA_BADGE_SCOPE_MASTER_SCOUT =>
             'Reserved for Master Scout activity or current Master Scout recognition.',
         LLAMA_BADGE_SCOPE_ADMIN =>
@@ -384,7 +384,7 @@ function llama_badge_definition_how_to_earn(array $badge): string
     }
 
     if ($scope === LLAMA_BADGE_SCOPE_SCOUT) {
-        return 'Earned through trained Llama Scout field service.';
+        return 'Earned through field-qualified Llama Scout service.';
     }
 
     if ($scope === LLAMA_BADGE_SCOPE_MASTER_SCOUT) {

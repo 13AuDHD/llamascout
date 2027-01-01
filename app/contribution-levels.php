@@ -36,17 +36,17 @@ function llama_contribution_level_definitions(): array
         ],
         LLAMA_CONTRIBUTION_LEVEL_MEMBER => [
             'rank' => 20,
-            'label' => 'Member Contributed',
-            'short_label' => 'Member',
-            'icon' => 'user',
-            'description' => 'Documented by a paid Llama Scout member with Complete Access.',
+            'label' => 'Scout Contributed',
+            'short_label' => 'Scout',
+            'icon' => 'binoculars',
+            'description' => 'Documented by a Scout with Complete Access.',
         ],
         LLAMA_CONTRIBUTION_LEVEL_SCOUT => [
             'rank' => 30,
             'label' => 'Scout Contributed',
             'short_label' => 'Scout',
             'icon' => 'binoculars',
-            'description' => 'Documented in the field by a trained Llama Scout.',
+            'description' => 'Documented in the field by a field-qualified Scout.',
         ],
         LLAMA_CONTRIBUTION_LEVEL_MASTER => [
             'rank' => 40,
