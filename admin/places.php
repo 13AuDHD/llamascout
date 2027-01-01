@@ -93,7 +93,7 @@ $inventoryRows = array_map(static fn (array $place): array => [
             'text' => number_format((int) $place['open_report_count']),
             'alert' => (int) $place['open_report_count'] > 0,
         ],
-        ['text' => 'Last checked: ' . (!empty($place['last_verified_at'])
+        ['text' => 'Last verified: ' . (!empty($place['last_verified_at'])
             ? llama_format_viewer_datetime((string) $place['last_verified_at'])
             : 'Never')],
     ],
