@@ -410,7 +410,8 @@
         const min = Math.min(...amounts), max = Math.max(...amounts);
         return {label:money(min) + (max !== min ? '–' + money(max) : '') + '/' + site.rate_unit,min};
     };
-    const pickerStatus = site => bulkLabels[(state.bulk?.picker_statuses || state.bulk?.statuses || {})[String(site.id)]]
+    const pickerBookingLabels = {...bulkLabels, reservation_required:'Reservable', reservation_optional:'Reservable', available:'Non-reservable'};
+    const pickerStatus = site => pickerBookingLabels[(state.bulk?.picker_statuses || state.bulk?.statuses || {})[String(site.id)]]
         || (state.seasons.length && !state.bulk ? 'Not loaded' : 'Not reported');
     const pickerValue = (site,key) => ({
         listed:Number(site.listed),site:sitePickerLabel(site),loop:loopValue(site),type:siteTypeLabel(site.type),
