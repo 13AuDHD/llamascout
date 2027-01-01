@@ -1,6 +1,6 @@
 <section class="admin-panel admin-user-filter-panel">
 
-<form class="admin-place-filters<?= !empty($inventorySwitch) ? ' has-inventory-switch' : '' ?>" method="get">
+<form class="admin-place-filters" method="get">
     <?php foreach (($inventoryHiddenFields ?? []) as $field => $value): ?>
         <input type="hidden" name="<?= moderation_e($field) ?>" value="<?= moderation_e($value) ?>">
     <?php endforeach; ?>
@@ -50,9 +50,6 @@
     <div class="admin-user-filter-actions">
         <button class="admin-button" type="submit">Filter</button>
         <a class="admin-button is-muted" href="<?= moderation_e($inventoryUrl) ?>">Clear</a>
-        <?php if (!empty($inventorySwitch)): ?>
-            <a class="admin-button is-muted" href="<?= moderation_e($inventorySwitch['url']) ?>"><?= moderation_e($inventorySwitch['label']) ?></a>
-        <?php endif; ?>
     </div>
 </form>
 
@@ -73,7 +70,11 @@
         </h2>
     </div>
 
-    <a class="admin-button" href="<?= moderation_e($submissionsUrl) ?>">Review new submissions</a>
+    <?php if (!empty($inventorySwitch)): ?>
+        <a class="admin-button" href="<?= moderation_e($inventorySwitch['url']) ?>"><?= moderation_e($inventorySwitch['label']) ?></a>
+    <?php else: ?>
+        <a class="admin-button" href="<?= moderation_e($submissionsUrl) ?>">Review new submissions</a>
+    <?php endif; ?>
 </header>
 
 <?php if (!$inventoryRows): ?>
