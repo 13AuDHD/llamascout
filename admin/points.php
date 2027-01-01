@@ -104,90 +104,32 @@ if (
 }
 
 $policyRows = [];
-$placeReportPolicyRows = [];
-$otherPolicyRows = [];
-
 try {
-    $policyRows =
-        admin_points_policy_rows(
-            $db
-        );
-
-    foreach ($policyRows as $row) {
-        $group =
-            (string) (
-                $row['group']
-                ?? ''
-            );
-
-        if ($group === 'Place Report Points') {
-            $placeReportPolicyRows[] =
-                $row;
-        } elseif ($group === 'Other Contributions') {
-            $otherPolicyRows[] =
-                $row;
-        }
-    }
+    $policyRows = admin_points_policy_rows($db);
 } catch (Throwable $exception) {
-    $policyRows = [];
-    $placeReportPolicyRows = [];
-    $otherPolicyRows = [];
-
-    if ($error === '') {
-        $error =
-            $exception->getMessage();
-    }
+    if ($error === '') $error = $exception->getMessage();
 }
-
-$manualAdjustmentUsers = [];
+$requestedMemberId = filter_var($_POST['user_id'] ?? $_GET['member'] ?? 0, FILTER_VALIDATE_INT);
+$selectedMember = $requestedMemberId && $requestedMemberId > 0
+    ? admin_points_member_summary($db, $requestedMemberId) : null;
+$ledgerMemberId = $selectedMember ? (int) $selectedMember['id'] : null;
+$manualAdjustmentUsers = $actorIsOwner ? admin_points_manual_adjustment_users($db) : [];
 $manualAdjustmentSelected = null;
-$manualAdjustmentSelectedId =
-    (int) (
-        $_POST['user_id']
-        ?? 0
-    );
-
-if ($actorIsOwner) {
-    try {
-        $manualAdjustmentUsers =
-            admin_points_manual_adjustment_users(
-                $db
-            );
-
-        if ($manualAdjustmentSelectedId > 0) {
-            foreach (
-                $manualAdjustmentUsers
-                as $member
-            ) {
-                if (
-                    (int) (
-                        $member['id']
-                        ?? 0
-                    ) === $manualAdjustmentSelectedId
-                ) {
-                    $manualAdjustmentSelected =
-                        $member;
-                    break;
-                }
-            }
-        }
-    } catch (Throwable $exception) {
-        $manualAdjustmentUsers = [];
-        $manualAdjustmentSelected = null;
-
-        if ($error === '') {
-            $error =
-                $exception->getMessage();
-        }
-    }
+foreach ($manualAdjustmentUsers as $member) {
+    if ((int) $member['id'] === $ledgerMemberId) { $manualAdjustmentSelected = $member; break; }
 }
-
-
-$ledger =
-    admin_points_recent(
-        $db,
-        150
-    );
+$topMembers = admin_points_top_members($db, 10);
+$pageSize = 150;
+$entryCount = admin_points_entry_count($db, $ledgerMemberId);
+$pageCount = max(1, (int) ceil($entryCount / $pageSize));
+$page = max(1, min($pageCount, (int) (filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT) ?: 1)));
+$ledger = admin_points_recent($db, $pageSize, $ledgerMemberId, ($page - 1) * $pageSize);
+function admin_points_member_name(array $member): string {
+    return trim((string) ($member['display_name'] ?? '')) ?: (trim((string) ($member['username'] ?? '')) ?: 'Member #' . (int) $member['id']);
+}
+function admin_points_ledger_url(?int $memberId, int $page = 1): string {
+    return '/points.php?' . http_build_query(array_filter(['member' => $memberId, 'page' => $page > 1 ? $page : null], static fn ($v) => $v !== null)) . '#points-ledger';
+}
 
 $stats =
     admin_dashboard_stats(
@@ -234,539 +176,142 @@ require
 <?php endif; ?>
 
 
-<section class="admin-panel admin-policy-panel">
-
+<section class="admin-panel">
     <header class="admin-panel-header">
-        <div>
-            <p>Sitewide Source of Truth</p>
-            <h2>Points Policy</h2>
-        </div>
-
-        <span>
-            Future awards only
-        </span>
+        <div><p>Internal ranking</p><h2>Top Members</h2></div>
+        <span>Top 10 active accounts</span>
     </header>
-
-
-<div class="admin-panel-body"><p>Approved contributions earn one internal point per applicable, directly answered question. Blank, duplicate, and automatic values do not earn points. Existing awards are retained.</p></div>
-<?php if ($policyRows): ?>
-
-    <form method="post">
-
-        <input
-            type="hidden"
-            name="csrf_token"
-            value="<?= moderation_e(
-                moderation_csrf_token()
-            ) ?>"
-        >
-
-        <input
-            type="hidden"
-            name="points_admin_action"
-            value="save-policy"
-        >
-
-        <?php if ($placeReportPolicyRows): ?>
-
-            <section class="admin-points-policy-group">
-
-                <header>
-                    <h3>Place Report Points</h3>
-                </header>
-
-                <div class="admin-policy-grid">
-
-                    <?php foreach (
-                        $placeReportPolicyRows
-                        as $row
-                    ): ?>
-
-                        <label class="admin-policy-row">
-                            <span>
-                                <strong>
-                                    <?= moderation_e(
-                                        (string) $row['label']
-                                    ) ?>
-                                </strong>
-
-                                <small>
-                                    <?= moderation_e(
-                                        (string) $row['description']
-                                    ) ?>
-                                </small>
-                            </span>
-
-                            <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                name="policy[<?= moderation_e(
-                                    (string) $row['policy_key']
-                                ) ?>]"
-                                value="<?= (int) $row['points_value'] ?>"
-                                <?= !$actorIsOwner
-                                    ? 'disabled'
-                                    : ''
-                                ?>
-                            >
-                        </label>
-
-                    <?php endforeach; ?>
-
-                </div>
-
-            </section>
-
-        <?php endif; ?>
-
-        <?php if ($otherPolicyRows): ?>
-
-            <section class="admin-points-policy-group">
-
-                <header>
-                    <h3>Other Contributions</h3>
-                </header>
-
-                <div class="admin-policy-grid">
-
-                    <?php foreach (
-                        $otherPolicyRows
-                        as $row
-                    ): ?>
-
-                        <label class="admin-policy-row">
-                            <span>
-                                <strong>
-                                    <?= moderation_e(
-                                        (string) $row['label']
-                                    ) ?>
-                                </strong>
-
-                                <small>
-                                    <?= moderation_e(
-                                        (string) $row['description']
-                                    ) ?>
-                                </small>
-                            </span>
-
-                            <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                name="policy[<?= moderation_e(
-                                    (string) $row['policy_key']
-                                ) ?>]"
-                                value="<?= (int) $row['points_value'] ?>"
-                                <?= !$actorIsOwner
-                                    ? 'disabled'
-                                    : ''
-                                ?>
-                            >
-                        </label>
-
-                    <?php endforeach; ?>
-
-                </div>
-
-            </section>
-
-        <?php endif; ?>
-
-        <?php if ($actorIsOwner): ?>
-            <div class="admin-points-save">
-                <button
-                    class="admin-button"
-                    type="submit"
-                >
-                    Save points policy
-                </button>
-            </div>
-        <?php endif; ?>
-
-    </form>
-
-<?php endif; ?>
-
+    <?php if (!$topMembers): ?>
+        <div class="admin-panel-body"><p>No active accounts have earned points yet.</p></div>
+    <?php else: ?>
+        <div class="admin-points-leaderboard">
+            <?php foreach ($topMembers as $index => $member): ?>
+                <a class="admin-points-leaderboard-row" href="<?= moderation_e(admin_points_ledger_url((int) $member['id'])) ?>">
+                    <span class="admin-points-rank"><?= $index + 1 ?></span>
+                    <span><strong><?= moderation_e(admin_points_member_name($member)) ?></strong>
+                        <small><?= $member['username'] ? '@' . moderation_e($member['username']) . ' &middot; ' : '' ?>#<?= (int) $member['id'] ?></small></span>
+                    <strong><?= number_format((int) $member['points_total']) ?></strong>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
 </section>
-
 
 <?php if ($actorIsOwner): ?>
-
-<?php
-$selectedMemberName = '';
-$selectedMemberMeta = '';
-
-if (is_array($manualAdjustmentSelected)) {
-    $selectedDisplayName =
-        trim(
-            (string) (
-                $manualAdjustmentSelected['display_name']
-                ?? ''
-            )
-        );
-
-    $selectedUsername =
-        trim(
-            (string) (
-                $manualAdjustmentSelected['username']
-                ?? ''
-            )
-        );
-
-    $selectedEmail =
-        trim(
-            (string) (
-                $manualAdjustmentSelected['email']
-                ?? ''
-            )
-        );
-
-    $selectedMemberName =
-        $selectedDisplayName !== ''
-            ? $selectedDisplayName
-            : (
-                $selectedUsername !== ''
-                    ? '@' . $selectedUsername
-                    : $selectedEmail
-            );
-
-    $selectedMemberMeta =
-        trim(
-            implode(
-                ' · ',
-                array_filter(
-                    [
-                        $selectedUsername !== ''
-                            ? '@' . $selectedUsername
-                            : null,
-                        $selectedEmail !== ''
-                            ? $selectedEmail
-                            : null,
-                        '#' . $manualAdjustmentSelectedId,
-                    ]
-                )
-            )
-        );
-}
-?>
-
 <section class="admin-panel admin-points-adjustment-panel">
-
-    <header class="admin-panel-header">
-        <div>
-            <p>Manual Ledger Entry</p>
-            <h2>Adjust Member Points</h2>
-        </div>
-    </header>
-
-    <form
-        class="admin-points-adjustment"
-        method="post"
-        data-points-adjustment-form
-    >
-        <input
-            type="hidden"
-            name="csrf_token"
-            value="<?= moderation_e(
-                moderation_csrf_token()
-            ) ?>"
-        >
-
-        <input
-            type="hidden"
-            name="points_admin_action"
-            value="manual-adjustment"
-        >
-
-        <label class="admin-points-member-field">
-            <span>Member</span>
-
-            <div
-                class="admin-points-member-picker"
-                data-member-picker
-            >
-                <input
-                    type="search"
-                    class="admin-points-member-search"
-                    placeholder="Search name, username, or email"
-                    value="<?= moderation_e($selectedMemberName) ?>"
-                    autocomplete="off"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-expanded="false"
-                    aria-controls="admin-points-member-results"
-                    data-member-search
-                >
-
-                <input
-                    type="hidden"
-                    name="user_id"
-                    value="<?= $manualAdjustmentSelectedId > 0
-                        ? $manualAdjustmentSelectedId
-                        : ''
-                    ?>"
-                    data-member-id
-                >
-
-                <div
-                    id="admin-points-member-results"
-                    class="admin-points-member-results"
-                    role="listbox"
-                    hidden
-                    data-member-results
-                >
-                    <?php foreach (
-                        $manualAdjustmentUsers
-                        as $member
-                    ): ?>
-                        <?php
-                        $memberName =
-                            trim(
-                                (string) (
-                                    $member['display_name']
-                                    ?? ''
-                                )
-                            );
-
-                        $memberUsername =
-                            trim(
-                                (string) (
-                                    $member['username']
-                                    ?? ''
-                                )
-                            );
-
-                        $memberEmail =
-                            trim(
-                                (string) (
-                                    $member['email']
-                                    ?? ''
-                                )
-                            );
-
-                        $memberId =
-                            (int) (
-                                $member['id']
-                                ?? 0
-                            );
-
-                        $memberStatus =
-                            trim(
-                                (string) (
-                                    $member['status']
-                                    ?? ''
-                                )
-                            );
-
-                        $memberPrimary =
-                            $memberName !== ''
-                                ? $memberName
-                                : (
-                                    $memberUsername !== ''
-                                        ? '@' . $memberUsername
-                                        : $memberEmail
-                                );
-
-                        $memberSearchText =
-                            strtolower(
-                                implode(
-                                    ' ',
-                                    [
-                                        $memberPrimary,
-                                        $memberUsername,
-                                        $memberEmail,
-                                        (string) $memberId,
-                                    ]
-                                )
-                            );
-                        ?>
-
-                        <button
-                            type="button"
-                            class="admin-points-member-option"
-                            role="option"
-                            data-member-option
-                            data-member-id="<?= $memberId ?>"
-                            data-member-label="<?= moderation_e($memberPrimary) ?>"
-                            data-member-meta="<?= moderation_e(
-                                trim(
-                                    implode(
-                                        ' · ',
-                                        array_filter(
-                                            [
-                                                $memberUsername !== ''
-                                                    ? '@' . $memberUsername
-                                                    : null,
-                                                $memberEmail !== ''
-                                                    ? $memberEmail
-                                                    : null,
-                                                '#' . $memberId,
-                                                $memberStatus !== ''
-                                                    ? ucfirst($memberStatus)
-                                                    : null,
-                                            ]
-                                        )
-                                    )
-                                )
-                            ) ?>"
-                            data-member-search-text="<?= moderation_e($memberSearchText) ?>"
-                            hidden
-                        >
-                            <strong>
-                                <?= moderation_e($memberPrimary) ?>
-                            </strong>
-
-                            <small>
-                                <?php if ($memberUsername !== ''): ?>
-                                    @<?= moderation_e($memberUsername) ?>
-                                    ·
-                                <?php endif; ?>
-
-                                <?= moderation_e($memberEmail) ?>
-
-                                · #<?= $memberId ?>
-                            </small>
+    <header class="admin-panel-header"><div><p>Manual Ledger Entry</p><h2>Adjust Member Points</h2></div></header>
+    <form class="admin-points-adjustment" method="post" data-points-adjustment-form>
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <input type="hidden" name="points_admin_action" value="manual-adjustment">
+        <div class="admin-points-member-field">
+            <label for="admin-points-member-search">Member</label>
+            <div class="admin-points-member-picker" data-member-picker>
+                <input id="admin-points-member-search" type="search" class="admin-points-member-search"
+                    placeholder="Search name, username, or member ID"
+                    value="<?= $manualAdjustmentSelected ? moderation_e(admin_points_member_name($manualAdjustmentSelected)) : '' ?>"
+                    autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                    aria-controls="admin-points-member-results" data-member-search>
+                <input type="hidden" name="user_id" value="<?= $manualAdjustmentSelected ? (int) $manualAdjustmentSelected['id'] : '' ?>" data-member-id>
+                <div id="admin-points-member-results" class="admin-points-member-results" role="listbox" hidden data-member-results>
+                    <?php foreach ($manualAdjustmentUsers as $member):
+                        $name = admin_points_member_name($member);
+                        $meta = implode(' · ', array_filter([$member['username'] ? '@' . $member['username'] : null, '#' . $member['id'], ucfirst((string) $member['status'])]));
+                        $search = strtolower($name . ' ' . ($member['username'] ?? '') . ' ' . $member['id']);
+                    ?>
+                        <button type="button" class="admin-points-member-option" role="option" data-member-option
+                            data-member-id="<?= (int) $member['id'] ?>"
+                            data-member-label="<?= moderation_e($name) ?>"
+                            data-member-meta="<?= moderation_e($meta) ?>"
+                            data-member-total="<?= (int) $member['points_total'] ?>"
+                            data-member-ledger-url="<?= moderation_e(admin_points_ledger_url((int) $member['id'])) ?>"
+                            data-member-search-text="<?= moderation_e($search) ?>" hidden>
+                            <span class="admin-points-option-name"><strong><?= moderation_e($name) ?></strong>
+                                <strong><?= number_format((int) $member['points_total']) ?> pts</strong></span>
+                            <small><?= moderation_e($meta) ?></small>
                         </button>
-
                     <?php endforeach; ?>
                 </div>
+                <div class="admin-points-member-balance" data-member-selected <?= $manualAdjustmentSelected ? '' : 'hidden' ?>>
+                    <span data-member-selected-meta><?= $manualAdjustmentSelected ? moderation_e(implode(' · ', array_filter([$manualAdjustmentSelected['username'] ? '@' . $manualAdjustmentSelected['username'] : null, '#' . $manualAdjustmentSelected['id'], ucfirst((string) $manualAdjustmentSelected['status'])]))) : '' ?></span>
+                    <strong data-member-current-total><?= $manualAdjustmentSelected ? number_format((int) $manualAdjustmentSelected['points_total']) . ' points' : '' ?></strong>
+                    <a data-member-ledger-link href="<?= $manualAdjustmentSelected ? moderation_e(admin_points_ledger_url((int) $manualAdjustmentSelected['id'])) : '#points-ledger' ?>">View history</a>
+                </div>
             </div>
-        </label>
-
-        <label>
-            <span>Points</span>
-
-            <input
-                type="number"
-                name="points"
-                step="1"
-                placeholder="+25 or -10"
-                required
-            >
-        </label>
-
-        <label class="is-wide">
-            <span>Reason</span>
-
-            <input
-                type="text"
-                name="reason"
-                maxlength="500"
-                placeholder="Why this manual adjustment is being made"
-                required
-            >
-        </label>
-
-        <div>
-            <button
-                class="admin-button"
-                type="submit"
-            >
-                Record adjustment
-            </button>
         </div>
+        <label><span>Points</span><input type="number" name="points" step="1" placeholder="+25 or -10" required></label>
+        <label class="is-wide"><span>Reason</span><input type="text" name="reason" maxlength="500" placeholder="Why this manual adjustment is being made" required></label>
+        <div><button class="admin-button" type="submit" <?= $manualAdjustmentSelected ? '' : 'disabled' ?>>Record adjustment</button></div>
     </form>
-
 </section>
-
 <?php endif; ?>
 
-
-<section class="admin-panel">
-
+<section class="admin-panel" id="points-ledger">
     <header class="admin-panel-header">
-        <div>
-            <p>Permanent History</p>
-            <h2>Points Ledger</h2>
-        </div>
-
-        <span>Latest 150 entries</span>
+        <div><p>Permanent History</p><h2>Points Ledger</h2></div>
+        <span><?= number_format($entryCount) ?> <?= $entryCount === 1 ? 'entry' : 'entries' ?></span>
     </header>
-
-    <?php if (!$ledger): ?>
-
-        <div class="admin-empty-state">
-            <p>
-                No points have been recorded yet.
-            </p>
+    <?php if ($selectedMember): ?>
+        <div class="admin-points-ledger-filter">
+            <div><strong><?= moderation_e(admin_points_member_name($selectedMember)) ?></strong>
+                <small><?= $selectedMember['username'] ? '@' . moderation_e($selectedMember['username']) . ' &middot; ' : '' ?>#<?= (int) $selectedMember['id'] ?> &middot; <?= moderation_e(ucfirst((string) $selectedMember['status'])) ?></small></div>
+            <div class="admin-points-filter-balance"><strong><?= number_format((int) $selectedMember['points_total']) ?></strong><small>Current total</small></div>
+            <a class="admin-button is-muted" href="/points.php#points-ledger">Show everyone</a>
         </div>
-
-    <?php else: ?>
-
-        <div class="admin-points-ledger">
-
-            <?php foreach (
-                $ledger
-                as $entry
-            ): ?>
-
-                <article class="admin-points-ledger-row">
-
-                    <span class="admin-user-table-avatar">
-                        <img
-                            src="<?= moderation_e(
-                                admin_user_avatar_src(
-                                    (string) (
-                                        $entry['profile_image_src']
-                                        ?? ''
-                                    ),
-                                    $siteUrl
-                                )
-                            ) ?>"
-                            alt=""
-                            loading="lazy"
-                        >
-                    </span>
-
-                    <div>
-                        <strong>
-                            <?= moderation_e(
-                                (string) $entry['member_name']
-                            ) ?>
-                        </strong>
-
-                        <span>
-                            <?= moderation_e(
-                                (string) $entry['reason']
-                            ) ?>
-                        </span>
-
-                        <small>
-                            <?= moderation_e(llama_format_viewer_datetime((string) $entry['created_at'])) ?>
-                            <?php if (!empty($entry['awarded_by']) && (int) $entry['awarded_by'] !== (int) $entry['user_id']): ?>
-                                &middot; Reviewed by <?= moderation_e((string) $entry['awarded_by_name']) ?>
-                            <?php endif; ?>
-                        </small>
-                    </div>
-
-                    <strong class="<?= (int) $entry['points'] < 0
-                        ? 'is-negative'
-                        : 'is-positive'
-                    ?>">
-                        <?= (int) $entry['points'] > 0
-                            ? '+'
-                            : ''
-                        ?>
-                        <?= number_format(
-                            (int) $entry['points']
-                        ) ?>
-                    </strong>
-
-                </article>
-
-            <?php endforeach; ?>
-
-        </div>
-
     <?php endif; ?>
-
+    <?php if (!$ledger): ?>
+        <div class="admin-empty-state"><p>No points have been recorded<?= $selectedMember ? ' for this member' : '' ?> yet.</p></div>
+    <?php else: ?>
+        <div class="admin-points-ledger">
+        <?php foreach ($ledger as $entry): ?>
+            <article class="admin-points-ledger-row">
+                <span class="admin-user-table-avatar"><img src="<?= moderation_e(admin_user_avatar_src((string) ($entry['profile_image_src'] ?? ''), $siteUrl)) ?>" alt="" loading="lazy"></span>
+                <div>
+                    <strong><a class="admin-points-member-link" href="<?= moderation_e(admin_points_ledger_url((int) $entry['user_id'])) ?>"><?= moderation_e((string) $entry['member_name']) ?></a></strong>
+                    <small><?= !empty($entry['username']) ? '@' . moderation_e((string) $entry['username']) . ' &middot; ' : '' ?>#<?= (int) $entry['user_id'] ?></small>
+                    <span><?= moderation_e((string) $entry['reason']) ?></span>
+                    <small><?= moderation_e(llama_format_viewer_datetime((string) $entry['created_at'])) ?>
+                        <?php if (!empty($entry['awarded_by']) && (int) $entry['awarded_by'] !== (int) $entry['user_id']): ?>
+                            &middot; Reviewed by <?= moderation_e((string) $entry['awarded_by_name']) ?>
+                        <?php endif; ?>
+                    </small>
+                </div>
+                <div class="admin-points-ledger-values">
+                    <strong class="<?= (int) $entry['points'] < 0 ? 'is-negative' : 'is-positive' ?>"><?= (int) $entry['points'] > 0 ? '+' : '' ?><?= number_format((int) $entry['points']) ?></strong>
+                    <?php if (!$selectedMember): ?><small><?= number_format((int) $entry['member_points_total']) ?> total</small><?php endif; ?>
+                </div>
+            </article>
+        <?php endforeach; ?>
+        </div>
+        <?php if ($pageCount > 1): ?>
+            <nav class="admin-points-ledger-pagination" aria-label="Ledger pages">
+                <?php if ($page > 1): ?><a class="admin-button is-muted" href="<?= moderation_e(admin_points_ledger_url($ledgerMemberId,$page-1)) ?>">Newer</a><?php endif; ?>
+                <span>Page <?= $page ?> of <?= $pageCount ?></span>
+                <?php if ($page < $pageCount): ?><a class="admin-button is-muted" href="<?= moderation_e(admin_points_ledger_url($ledgerMemberId,$page+1)) ?>">Older</a><?php endif; ?>
+            </nav>
+        <?php endif; ?>
+    <?php endif; ?>
 </section>
 
-<script src="https://llamascout.com/js/admin/points.js"></script>
+<section class="admin-panel admin-policy-panel">
+    <header class="admin-panel-header"><div><p>Future awards only</p><h2>Points Policy</h2></div></header>
+    <div class="admin-panel-body"><p>Approved contributions earn one internal point per applicable, directly answered question. Blank, duplicate, and automatic values do not earn points. Existing awards are retained.</p></div>
+    <?php if ($policyRows): ?>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <input type="hidden" name="points_admin_action" value="save-policy">
+        <div class="admin-policy-grid">
+            <?php foreach ($policyRows as $row): ?>
+                <label class="admin-policy-row">
+                    <span><strong><?= moderation_e((string) $row['label']) ?></strong><small><?= moderation_e((string) $row['description']) ?></small></span>
+                    <input type="number" min="0" step="1" inputmode="numeric" name="policy[<?= moderation_e((string) $row['policy_key']) ?>]"
+                        value="<?= (int) $row['points_value'] ?>" <?= !$actorIsOwner ? 'disabled' : '' ?>>
+                </label>
+            <?php endforeach; ?>
+        </div>
+        <?php if ($actorIsOwner): ?><div class="admin-points-save"><button class="admin-button" type="submit">Save points policy</button></div><?php endif; ?>
+    </form>
+    <?php endif; ?>
+</section>
 
-<?php
-require
-    __DIR__
-    . '/_footer.php';
-?>
+<script src="https://llamascout.com/js/admin/points.js?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/points.js') ?>"></script>
+<?php require __DIR__ . '/_footer.php'; ?>

@@ -45,6 +45,12 @@
         )
     );
 
+    const selectedDetail = form.querySelector('[data-member-selected]');
+    const selectedMeta = form.querySelector('[data-member-selected-meta]');
+    const selectedTotal = form.querySelector('[data-member-current-total]');
+    const historyLink = form.querySelector('[data-member-ledger-link]');
+    const numberFormat = new Intl.NumberFormat();
+
     let visibleOptions = [];
     let activeIndex = -1;
 
@@ -87,6 +93,7 @@
     const clearSelection = () => {
         selectedInput.value = '';
         submitButton.disabled = true;
+        if (selectedDetail) selectedDetail.hidden = true;
     };
 
     const chooseOption = (option) => {
@@ -114,10 +121,11 @@
 
         selectedInput.value = id;
 
-        searchInput.value =
-            meta !== ''
-                ? `${label} · ${meta}`
-                : label;
+        searchInput.value = label;
+        if (selectedMeta) selectedMeta.textContent = meta;
+        if (selectedTotal) selectedTotal.textContent = `${numberFormat.format(Number(option.dataset.memberTotal || 0))} points`;
+        if (historyLink) historyLink.href = option.dataset.memberLedgerUrl || '#points-ledger';
+        if (selectedDetail) selectedDetail.hidden = false;
 
         searchInput.setCustomValidity('');
 
@@ -173,10 +181,7 @@
     };
 
     const matchingOptions = () => {
-        const query =
-            normalize(
-                searchInput.value
-            );
+        const query = normalize(searchInput.value).replace(/^[@#]/, '');
 
         if (query === '') {
             return options.slice(0, 10);
@@ -350,12 +355,9 @@
         );
     });
 
-    searchInput.addEventListener(
-        'focus',
-        () => {
-            renderResults();
-        }
-    );
+    searchInput.addEventListener('focus', () => {
+        if (selectedId() === '') renderResults();
+    });
 
     searchInput.addEventListener(
         'input',
