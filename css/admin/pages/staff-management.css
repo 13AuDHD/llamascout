@@ -1,0 +1,88 @@
+/* Owner-only Staff Management. Reuse the Admin theme tokens. */
+.staff-panel-body {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+}
+.staff-panel-body p { margin: 0; color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.staff-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 12px;
+}
+.staff-invite-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.staff-form label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+.staff-form label > span,
+.staff-panel-body > label {
+    color: var(--text-muted);
+    font-size: .75rem;
+    font-weight: 800;
+}
+.staff-form input:not([type=hidden]),
+.staff-link-input {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--admin-control-radius);
+    background: var(--background);
+    color: var(--text);
+    font: inherit;
+}
+.staff-form input:focus-visible,
+.staff-link-input:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+}
+.staff-form > button { justify-self: start; }
+.staff-record-card {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--admin-control-radius);
+    background: var(--surface);
+    min-width: 0;
+}
+.staff-record-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.staff-record-card > a { justify-self: start; }
+.staff-actions, .staff-send-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+.staff-confirm { display: flex; gap: 8px; align-items: flex-start; }
+.staff-confirm input { flex: 0 0 auto; margin-top: 3px; }
+.staff-email-preview {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--admin-control-radius);
+    color: var(--text);
+    background: var(--background);
+}
+@media (max-width: 1100px) {
+    .staff-invite-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+    .staff-form { grid-template-columns: minmax(0, 1fr); }
+    .staff-panel-body, .staff-record-card { padding: 12px; }
+}
