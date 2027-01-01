@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/automatic-badges.php';
 require_once __DIR__ . '/scout-policy.php';
 require_once __DIR__ . '/contribution-levels.php';
 
@@ -952,6 +953,7 @@ function llama_place_checkin_submit(
         ]);
 
         $db->commit();
+        llama_badges_sync_after_activity($db, $userId);
 
         llama_place_checkin_consume_location_proof(
             $proofToken

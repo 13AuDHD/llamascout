@@ -788,6 +788,9 @@ function llama_site_submission_moderate(
             $submissionId
         ]);
         $db->commit();
+        if ($siteId !== null && function_exists('llama_badges_sync_after_activity')) {
+            llama_badges_sync_after_activity($db, (int) $item['submitted_by']);
+        }
         return $siteId;
     } catch (Throwable $e) {
         if ($db->inTransaction()) {

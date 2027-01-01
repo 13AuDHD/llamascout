@@ -692,6 +692,7 @@ $findSubmittedReport = static function (int $id) use ($db): ?array {
     return is_array($result) ? $result : null;
 };
 
+$beforeResourceBadgeCount = llama_badge_user_metric_value($db, 7, 'new_resources');
 $offId = $newSubmission('Legacy Approval With Feature Off');
 $legacyId = llama_resource_review(
     $db, 8, $offId, $moderatedForm('Legacy Approval With Feature Off')
@@ -702,6 +703,7 @@ $check((string) $db->query(
     'SELECT status FROM resource_submissions WHERE id=' . $offId
 )->fetchColumn() === 'approved',
     'Default-off path must preserve existing approval status.');
+$check(llama_badge_user_metric_value($db, 7, 'new_resources') === $beforeResourceBadgeCount + 1, 'An approved new Resource increments the open-to-all badge metric exactly once.');
 $creditRow = $db->query("SELECT COUNT(*) AS entries, COALESCE(SUM(points),0) AS points FROM points_ledger WHERE source_type='resource_submission' AND source_id=" . (int) $offId . " AND user_id=7")->fetch();
 $check((int) $creditRow['entries'] === 1 && (int) $creditRow['points'] > 0, 'Approved Resource answers receive internal points even with history disabled.');
 
@@ -1683,3 +1685,25 @@ $check($poolAfter['experience']['pool']['general']['facility_pool_lifeguard']===
     && (int)$poolAfter['parent_place_id']===42,
     'Pool approval preserves other Service observations and linked ownership.');
 echo "PASS: Pool mixed-Service observation and approval.\n";
+
+/* Verify the new automatic metrics against committed activity, not point sums. */
+$db->exec("ALTER TABLE place_site_submissions ADD COLUMN submitted_by BIGINT NULL, ADD COLUMN published_site_id BIGINT NULL, ADD COLUMN role_at_submission VARCHAR(48) NULL");
+$db->exec("UPDATE place_site_submissions SET submitted_by=7, role_at_submission='user' WHERE id IN (1,2,3)");
+$db->exec("UPDATE place_site_submissions SET published_site_id=987 WHERE id=3");
+$check(llama_badge_user_metric_value($db,7,'new_sites')===1
+    && llama_badge_user_metric_value($db,7,'new_sites',LLAMA_BADGE_SCOPE_SCOUT)===0,
+    'One approved Community Site contributes to the open milestone; pending Sites do not count.');
+$db->exec('CREATE TABLE IF NOT EXISTS place_contributions (id INT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT,status VARCHAR(30),contribution_type VARCHAR(50),place_id BIGINT,role_at_time VARCHAR(50))');
+$placeCount = (int)$db->query("SELECT COUNT(*) FROM place_contributions WHERE user_id=7 AND status='approved'")->fetchColumn();
+$resourceCount = (int)$db->query("SELECT COUNT(*) FROM resource_submissions WHERE submitted_by=7 AND status='approved' AND resource_id IS NOT NULL")->fetchColumn();
+$check(llama_badge_user_metric_value($db,7,'approved_contributions')===$placeCount+$resourceCount+1,
+    'First Contribution and open contribution milestones count independent Site and Resource approvals.');
+$db->exec('CREATE TABLE IF NOT EXISTS place_checkins (id INT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT,contribution_level VARCHAR(30),pin_confirmed TINYINT,place_exists_confirmed TINYINT,no_major_issue TINYINT)');
+$db->exec("INSERT INTO place_checkins (user_id,contribution_level,pin_confirmed,place_exists_confirmed,no_major_issue) VALUES (7,'community',1,1,1),(7,'community',1,1,0),(99,'community',1,1,1)");
+$check(llama_badge_user_metric_value($db,7,'place_checkins')===1, 'Only successful verified check-ins count.');
+$db->exec('CREATE TABLE IF NOT EXISTS admin_audit_log (id INT AUTO_INCREMENT PRIMARY KEY,actor_user_id BIGINT,target_user_id BIGINT,action VARCHAR(100),summary VARCHAR(500),metadata LONGTEXT,created_at DATETIME)');
+$db->exec("INSERT INTO admin_audit_log (actor_user_id,target_user_id,action,summary,metadata,created_at) VALUES (7,99,'master_scout.place_submission_approved','Accepted','{}',UTC_TIMESTAMP()),(7,99,'master_scout.place_update_approved','Accepted','{}',UTC_TIMESTAMP()),(7,99,'master_scout.place_update_rejected','Rejected','{}',UTC_TIMESTAMP()),(7,7,'master_scout.place_submission_approved','Self','{}',UTC_TIMESTAMP())");
+$check(llama_badge_user_metric_value($db,7,'master_reviews',LLAMA_BADGE_SCOPE_MASTER_SCOUT)===2
+    && llama_badge_user_metric_value($db,7,'master_reviews')===0,
+    'Master Review milestones count verified approvals of another contributor, excluding rejected and self reviews.');
+echo "PASS: Contribution badge metrics count verified activity without relying on scores.\n";

@@ -9,6 +9,7 @@ require_once __DIR__ . '/resource-submission-photos.php';
 require_once __DIR__ . '/resource-report-history-writer.php';
 require_once __DIR__ . '/resource-observations.php';
 require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/automatic-badges.php';
 require_once __DIR__ . '/resource-contribution-points.php';
 
 function llama_resource_submissions_ready(PDO $db): bool
@@ -583,6 +584,7 @@ function llama_resource_review(
         $values[] = $submissionId;
         $review->execute($values);
         $db->commit();
+        if ($resourceId !== null) llama_badges_sync_after_activity($db, (int) $submission['submitted_by']);
         if (!$requestChanges) {
             // Keep photo evidence through corrections, but remove private
             // submission copies after an approved or rejected final review.
