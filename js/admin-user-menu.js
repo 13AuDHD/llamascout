@@ -44,7 +44,28 @@
                 }
             };
 
+            const themeOptions = [...dropdown.querySelectorAll('[data-admin-theme]')];
+            const themePreference = window.LlamaThemePreference;
+            let selectedTheme = themePreference?.read() || 'system';
+
+            const refreshThemeOptions = () => {
+                themeOptions.forEach(option => {
+                    option.setAttribute('aria-checked', String(option.dataset.adminTheme === selectedTheme));
+                });
+            };
+
+            themeOptions.forEach(option => {
+                option.addEventListener('click', () => {
+                    if (!themePreference) return;
+                    selectedTheme = option.dataset.adminTheme;
+                    themePreference.set(selectedTheme);
+                    refreshThemeOptions();
+                    closeMenu(true);
+                });
+            });
+
             const openMenu = () => {
+                refreshThemeOptions();
                 menu.classList.add(
                     'is-open'
                 );
@@ -113,7 +134,7 @@
 
                     const items = [
                         ...dropdown.querySelectorAll(
-                            'a[href]'
+                            '[role="menuitem"], [role="menuitemradio"]'
                         )
                     ];
 
