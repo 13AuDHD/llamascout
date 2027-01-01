@@ -13,6 +13,17 @@ start_llama_session();
 $user =
     current_user();
 
+// Staff invitation acceptance remains an explicit action after verified login.
+if ($user && !empty($user['email_verified_at']) && !empty($_SESSION['staff_invite_hash'])) {
+    require_once dirname(__DIR__) . '/app/staff-invitations.php';
+    $staffInvite = staff_invite_lookup(db(), (string)$_SESSION['staff_invite_hash']);
+    if ($staffInvite && staff_invite_matches($staffInvite,$user)) {
+        header('Location: /staff-invite.php', true, 303);
+        exit;
+    }
+}
+
+
 $success = '';
 $error = '';
 

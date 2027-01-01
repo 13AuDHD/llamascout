@@ -13,6 +13,21 @@ require_once dirname(__DIR__) . '/app/membership-invitations.php';
 
 start_llama_session();
 
+$staffRegistration = (string)($_GET['staff'] ?? $_POST['staff'] ?? '') === '1';
+$staffInvite = null;
+if ($staffRegistration) {
+    require_once dirname(__DIR__) . '/app/staff-invitations.php';
+    header('Cache-Control: private, no-store, max-age=0');
+    header('Referrer-Policy: no-referrer');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    $staffInvite = staff_invite_lookup(db(), (string)($_SESSION['staff_invite_hash'] ?? ''));
+    if (!$staffInvite || staff_invite_status($staffInvite) !== 'pending') {
+        header('Location: /staff-invite.php', true, 303);
+        exit;
+    }
+    unset($_SESSION['pending_membership_plan'], $_SESSION['complimentary_invite_token']);
+}
+
 $requestedPlan = strtolower(
     trim(
         (string) (
@@ -24,7 +39,7 @@ $requestedPlan = strtolower(
     )
 );
 
-if (!in_array($requestedPlan, ['monthly', 'annual'], true)) {
+if ($staffRegistration || !in_array($requestedPlan, ['monthly', 'annual'], true)) {
     $requestedPlan = '';
 }
 
@@ -36,6 +51,7 @@ $inviteToken = trim(
     )
 );
 
+if ($staffRegistration) $inviteToken = '';
 $invite = null;
 $inviteStatus = null;
 
@@ -62,6 +78,7 @@ if ($inviteToken !== '') {
 }
 
 if (is_logged_in()) {
+    if ($staffRegistration) {header('Location: /staff-invite.php', true, 303);exit;}
     if ($inviteToken !== '') {
         header(
             'Location: https://account.llamascout.com/complimentary-invite.php?token=' .
@@ -88,10 +105,10 @@ $errors = [];
 
 $values = [
     'username' => '',
-    'display_name' => '',
-    'email' => $invite
+    'display_name' => $staffInvite ? (string)$staffInvite['staff_name'] : '',
+    'email' => $staffInvite ? (string)$staffInvite['company_email'] : ($invite
         ? strtolower(trim((string) $invite['email']))
-        : '',
+        : ''),
     'registration_source' => '',
 ];
 
@@ -141,6 +158,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $values['display_name'] = $displayName;
     $values['email'] = $email;
     $values['registration_source'] = $registrationSource;
+
+    if ($staffInvite && !hash_equals((string)$staffInvite['company_email'], $email)) {
+        $errors[] = 'Use the company email assigned to your staff invitation.';
+        $values['email'] = (string)$staffInvite['company_email'];
+    }
 
     if ($inviteToken !== '') {
         $submittedInvite = llama_find_complimentary_invitation(
@@ -329,7 +351,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'Account time zone configuration is unavailable.';
     }
 
-    if (($passwordError = llama_password_policy_error($password,false)) !== null) {
+    if (($passwordError = llama_password_policy_error($password,$staffRegistration)) !== null) {
         $errors[] = $passwordError;
     }
 
@@ -667,7 +689,9 @@ function e(
     </h1>
 
 
-    <?php if ($invite): ?>
+    <?php if ($staffInvite): ?>
+      <p class="account-auth-intro">Create your staff account with your company email and a password of at least 16 characters. Verify that email, then accept the invitation.</p>
+    <?php elseif ($invite): ?>
 
       <p class="account-auth-intro">
 
@@ -726,6 +750,7 @@ function e(
       novalidate
     >
 
+      <?php if ($staffRegistration): ?><input type="hidden" name="staff" value="1"><?php endif; ?>
       <?php if ($requestedPlan !== ''): ?>
         <input
           type="hidden"
@@ -806,7 +831,7 @@ function e(
           maxlength="255"
           autocomplete="email"
           value="<?= e($values['email']) ?>"
-          <?= $invite ? 'readonly' : '' ?>
+          <?= ($invite || $staffInvite) ? 'readonly' : '' ?>
           required
         >
 
@@ -876,7 +901,7 @@ function e(
           id="password"
           name="password"
           type="password"
-          minlength="10"
+          minlength="<?= $staffRegistration ? 16 : 10 ?>"
           autocomplete="new-password"
           required
         >
@@ -894,7 +919,7 @@ function e(
           id="password_confirm"
           name="password_confirm"
           type="password"
-          minlength="10"
+          minlength="<?= $staffRegistration ? 16 : 10 ?>"
           autocomplete="new-password"
           required
         >
