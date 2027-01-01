@@ -114,11 +114,12 @@ $resourceId =
 // TEMPORARY inventory-cleanup shortcut (issue #485).
 // Standalone Resource only; platform Owner inherits Admin in user_has_role.
 // Remove this block and the matching hero form when cleanup is complete.
-$quickArchiveViewer = !$archivedPreview && !$isFacility && !$inline ? current_user() : null;
+$quickArchiveViewer = !$isFacility && !$inline && !$archivedPreview ? current_user() : null;
 $quickArchiveActorId = (int) ($quickArchiveViewer['id'] ?? 0);
-$canQuickArchive = !$archivedPreview && !$isFacility && !$inline
+$canQuickArchive = !$isFacility && !$inline
     && (int) ($resource['parent_place_id'] ?? 0) === 0
-    && $quickArchiveActorId > 0 && user_has_role('admin', $quickArchiveActorId);
+    && $quickArchiveActorId > 0 && user_has_role('admin', $quickArchiveActorId)
+    && !$archivedPreview;
 $quickArchiveError = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     && ($_POST['resource_action'] ?? '') === 'quick_archive') {
