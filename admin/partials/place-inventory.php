@@ -157,6 +157,17 @@
             <?php if (!empty($row['rates_closures_url'])): ?>
                 <a class="admin-button is-muted" href="<?= moderation_e($row['rates_closures_url']) ?>">Rates &amp; Closures</a>
             <?php endif; ?>
+            <?php if (!empty($row['restore_url'])): ?>
+                <form method="post" action="<?= moderation_e($row['restore_url']) ?>"
+                    onsubmit="return confirm('Unarchive this Resource and return it to active inventory?');">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="resource_action" value="restore">
+                    <input type="hidden" name="resource_id" value="<?= (int) $row['id'] ?>">
+                    <input type="hidden" name="inventory_restore" value="1">
+                    <button class="admin-button is-muted" type="submit"
+                        aria-label="Unarchive <?= moderation_e($row['name']) ?>">Unarchive</button>
+                </form>
+            <?php endif; ?>
             <?php if (!empty($row['archive_url'])): ?>
                 <form method="post" action="<?= moderation_e($row['archive_url']) ?>"
                     onsubmit="return confirm('Archive this Resource? You can restore it from Archived Resources.');">

@@ -15,17 +15,37 @@ $slug =
         )
     );
 
-$resource =
-    $slug !== ''
-        ? llama_resource_by_slug(
-            db(),
-            $slug
-        )
-        : [];
+// An archived preview is an admin-only, read-only view. The normal slug
+// route and every public discovery reader continue to require active records.
+$archivedPreview = ($_GET['archived_preview'] ?? '') === '1';
+if ($archivedPreview) {
+    header('Cache-Control: private, no-store, max-age=0');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    header('Referrer-Policy: no-referrer');
+    moderation_require_admin();
+    if (!in_array(($_SERVER['REQUEST_METHOD'] ?? 'GET'), ['GET', 'HEAD'], true)) {
+        http_response_code(405);
+        exit;
+    }
+    $previewId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+    $resource = $previewId ? (llama_resources(db(), $previewId, false)[0] ?? []) : [];
+    if (!$resource || (int) $resource['is_active'] !== 0) {
+        http_response_code(404);
+        exit('Archived Resource not found.');
+    }
+} else {
+    $resource = $slug !== '' ? llama_resource_by_slug(db(), $slug) : [];
+}
 
 // Facilities are visible only when their Parent Place is viewable.
 $facilityParent = null;
-if ($resource && (int) ($resource['parent_place_id'] ?? 0) > 0) {
+if ($resource && (int) ($resource['parent_place_id'] ?? 0) > 0 && $archivedPreview) {
+    // An administrator may preview an archived child even if its Parent Place
+    // is also archived; the regular public Parent Place guard below is unchanged.
+    $parentLookup = db()->prepare('SELECT id, name, slug FROM places WHERE id = ? LIMIT 1');
+    $parentLookup->execute([(int) $resource['parent_place_id']]);
+    $facilityParent = $parentLookup->fetch(PDO::FETCH_ASSOC) ?: null;
+} elseif ($resource && (int) ($resource['parent_place_id'] ?? 0) > 0) {
     $parentLookup = db()->prepare('SELECT slug FROM places WHERE id = ?
         AND status IN ("active", "featured") LIMIT 1');
     $parentLookup->execute([(int) $resource['parent_place_id']]);
@@ -36,7 +56,12 @@ if ($resource && (int) ($resource['parent_place_id'] ?? 0) > 0) {
     }
 }
 $isFacility = $facilityParent !== null;
-$inline = ($_GET['inline'] ?? '') === '1';
+$inline = !$archivedPreview && ($_GET['inline'] ?? '') === '1';
+$parentResourceUrl = $isFacility
+    ? ($archivedPreview
+        ? 'https://admin.llamascout.com/place.php?id=' . (int) $facilityParent['id']
+        : '/place.php?slug=' . rawurlencode((string) $facilityParent['slug']))
+    : '';
 if ($inline) {
     header('Cache-Control: private, no-store');
     header('Content-Type: text/html; charset=UTF-8');
@@ -46,7 +71,7 @@ if ($inline) {
         http_response_code(404);
         exit;
     }
-} elseif ($resource && $isFacility) {
+} elseif ($resource && $isFacility && !$archivedPreview) {
     header('Location: /place.php?slug=' . rawurlencode((string) $facilityParent['slug'])
         . '&resource=' . rawurlencode((string) $resource['slug']), true, 302);
     exit;
@@ -89,11 +114,12 @@ $resourceId =
 // TEMPORARY inventory-cleanup shortcut (issue #485).
 // Standalone Resource only; platform Owner inherits Admin in user_has_role.
 // Remove this block and the matching hero form when cleanup is complete.
-$quickArchiveViewer = !$isFacility && !$inline ? current_user() : null;
+$quickArchiveViewer = !$isFacility && !$inline && !$archivedPreview ? current_user() : null;
 $quickArchiveActorId = (int) ($quickArchiveViewer['id'] ?? 0);
 $canQuickArchive = !$isFacility && !$inline
     && (int) ($resource['parent_place_id'] ?? 0) === 0
-    && $quickArchiveActorId > 0 && user_has_role('admin', $quickArchiveActorId);
+    && $quickArchiveActorId > 0 && user_has_role('admin', $quickArchiveActorId)
+    && !$archivedPreview;
 $quickArchiveError = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     && ($_POST['resource_action'] ?? '') === 'quick_archive') {
@@ -345,7 +371,26 @@ if ($sourceDateRaw !== '') {
     }
 }
 
-if (!$inline) {
+if ($archivedPreview) {
+    // Render the public Resource detail using its normal styles, without the
+    // public navigation, promotions, analytics or place-map requests.
+    require_once __DIR__ . '/app/page-styles.php';
+    $previewStyles = array_merge(['site.css'], llama_page_styles('/resource.php'));
+    ?>
+    <!doctype html>
+    <html lang="en" data-site-shell="public"><head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="robots" content="noindex, nofollow, noarchive">
+        <title><?= htmlspecialchars($pageTitle . ' | Archived preview', ENT_QUOTES, 'UTF-8') ?></title>
+        <script src="/js/theme-preference.js"></script>
+        <?php foreach ($previewStyles as $style): ?>
+            <link rel="stylesheet" href="/css/<?= htmlspecialchars($style, ENT_QUOTES, 'UTF-8') ?>">
+        <?php endforeach; ?>
+    </head><body>
+    <main id="main-content">
+    <?php
+} elseif (!$inline) {
     require __DIR__ . '/partials/header.php';
 }
 $inlineViewer = $inline ? current_user() : null;
@@ -395,16 +440,19 @@ $inlinePhotoPermissions = $inline
 
     <div class="place-detail-hero-inner">
 
-        <a class="place-detail-back" href="<?= $isFacility
-            ? '/place.php?slug=' . rawurlencode((string) $facilityParent['slug'])
-            : '/map.php' ?>">
+        <a class="place-detail-back" href="<?= $archivedPreview
+            ? 'https://admin.llamascout.com/resources.php?archived=1'
+            : ($isFacility ? htmlspecialchars($parentResourceUrl, ENT_QUOTES, 'UTF-8') : '/map.php') ?>">
             <i aria-hidden="true"><?= llama_icon('arrow-left') ?></i>
-            <?= $isFacility ? 'Back to Parent Place' : 'Explore Map' ?>
+            <?= $archivedPreview ? 'Back to Archived Resources' : ($isFacility ? 'Back to Parent Place' : 'Explore Map') ?>
         </a>
 
         <div class="place-detail-hero-content">
 
             <div class="place-detail-title-block">
+                <?php if ($archivedPreview): ?>
+                    <p class="place-detail-eyebrow">Archived Resource · Admin preview only</p>
+                <?php endif; ?>
 
                 <p class="place-detail-eyebrow">
                     Resource · <?= htmlspecialchars(
@@ -422,7 +470,7 @@ $inlinePhotoPermissions = $inline
 
                 <?php if ($isFacility): ?>
                     <p class="place-detail-location">
-                        Inside <a href="/place.php?slug=<?= rawurlencode((string) $facilityParent['slug']) ?>"><?= htmlspecialchars(
+                        Inside <a href="<?= htmlspecialchars($parentResourceUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(
                             (string) $facilityParent['name'], ENT_QUOTES, 'UTF-8'
                         ) ?></a>
                     </p>
@@ -474,9 +522,9 @@ $inlinePhotoPermissions = $inline
             </div>
 
             <div class="place-detail-actions">
-                <a class="place-detail-action-button" href="/resource-contribution.php?resource_id=<?= $resourceId ?>">
+                <a class="place-detail-action-button" href="<?= $archivedPreview ? 'https://admin.llamascout.com/resources.php?id=' . $resourceId : '/resource-contribution.php?resource_id=' . $resourceId ?>">
                     <i aria-hidden="true"><?= llama_icon('edit') ?></i>
-                    Update Resource
+                    <?= $archivedPreview ? 'Manage Resource' : 'Update Resource' ?>
                 </a>
 
                 <?php if ($canQuickArchive): ?>
@@ -495,7 +543,7 @@ $inlinePhotoPermissions = $inline
                     <?php endif; ?>
                 <?php endif; ?>
 
-                <?php if ($coordinates !== ''): ?>
+                <?php if (!$archivedPreview && $coordinates !== ''): ?>
                     <button class="place-detail-action-button" type="button"
                             data-map-directions-open
                             aria-haspopup="dialog" aria-controls="map-directions-dialog">
@@ -534,8 +582,11 @@ $inlinePhotoPermissions = $inline
 <?php endif; ?>
 
 <div class="place-detail-container resource-detail-body">
-<?php if (!$isFacility): ?>
+<?php if (!$isFacility && !$archivedPreview): ?>
     <?php require __DIR__ . '/partials/resources/location-map.php'; ?>
+<?php endif; ?>
+<?php if ($archivedPreview): ?>
+    <p class="resource-photo-credit">This resource is archived and not visible on the public map or active inventory. This preview does not restore it.</p>
 <?php endif; ?>
 
 <?php if (!$inline && ($heroImage['source_provider'] ?? '') === 'KartaView'): ?>
@@ -677,7 +728,7 @@ $inlinePhotoPermissions = $inline
             <?php if ($isFacility): ?>
             <div>
                 <dt>Parent Place</dt>
-                <dd><a href="/place.php?slug=<?= rawurlencode((string) $facilityParent['slug']) ?>"><?= htmlspecialchars(
+                <dd><a href="<?= htmlspecialchars($parentResourceUrl, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(
                     (string) $facilityParent['name'], ENT_QUOTES, 'UTF-8'
                 ) ?></a></dd>
             </div>
@@ -1005,7 +1056,7 @@ foreach ($resourceReport['groups'] as $group) {
 </article>
 
 <?php if ($inline) exit; ?>
-<?php if ($coordinates !== ''): ?>
+<?php if (!$archivedPreview && $coordinates !== ''): ?>
 <?php
 $directionsContext = 'resource';
 $directionsCoordinates = $coordinates;
@@ -1018,4 +1069,8 @@ require __DIR__ . '/partials/map-directions-dialog.php';
 
 <script src="/js/place-gallery.js"></script>
 
-<?php require __DIR__ . '/partials/footer.php'; ?>
+<?php if ($archivedPreview): ?>
+    </main></body></html>
+<?php else: ?>
+    <?php require __DIR__ . '/partials/footer.php'; ?>
+<?php endif; ?>
