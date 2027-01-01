@@ -143,7 +143,10 @@ $selectedProductType =
     <div class="admin-user-form-actions">
         <a class="admin-button <?= $provider==='printful'?'':'is-secondary' ?>" href="/product-new.php?provider=printful">Printful</a>
         <a class="admin-button <?= $provider==='printify'?'':'is-secondary' ?>" href="/product-new.php?provider=printify">Printify</a>
-        <?php if ($provider!==''): ?><a class="admin-button is-muted" href="/product-new.php">Manual product</a><?php endif; ?>
+        <?php if ($provider!==''): ?>
+            <a class="admin-button is-muted" href="/product-new.php">Manual product</a>
+            <a class="admin-button is-muted" href="/products.php">Cancel</a>
+        <?php endif; ?>
     </div>
     <?php if ($providerExisting): ?>
         <p>Already imported: <a href="/product.php?id=<?= (int)$providerExisting['id'] ?>"><?= moderation_e($providerExisting['name']) ?></a>.</p>
