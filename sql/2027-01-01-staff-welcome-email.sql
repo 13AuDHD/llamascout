@@ -1,0 +1,3 @@
+ALTER TABLE staff_records
+ ADD COLUMN IF NOT EXISTS welcome_attempted_at DATETIME NULL,
+ ADD COLUMN IF NOT EXISTS welcome_sent_at DATETIME NULL;

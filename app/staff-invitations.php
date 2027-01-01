@@ -50,3 +50,26 @@ function staff_invite_accept(PDO $db,string $hash,int $userId): int {
         return (int)$record['id'];
     } catch(Throwable $e) {if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+function staff_welcome_ready(PDO $db): bool {
+    return (int)$db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='staff_records' AND COLUMN_NAME IN ('welcome_attempted_at','welcome_sent_at')")->fetchColumn()===2;
+}
+function staff_welcome_message(array $record,string $token): array {
+    if (!staff_invite_hash($token)) throw new InvalidArgumentException('Create a fresh invitation link before sending.');
+    $recipient=trim((string)($record['recovery_email']??''));
+    if (!filter_var($recipient,FILTER_VALIDATE_EMAIL) || strlen($recipient)>255) throw new InvalidArgumentException('Add a valid personal recovery email before sending.');
+    $company=staff_invite_company_email((string)$record['company_email']);
+    $name=trim((string)$record['staff_name']);
+    $url='https://account.llamascout.com/staff-invite.php?token='.$token;
+    $subject='Welcome to Llama Scout! Set up your staff account';
+    $body="Hi ".$name.",\n\nWelcome to the Llama Scout team! Your company email address is:\n".$company."\n\n"
+        ."1. Set up your company email password. Open https://purelymail.com/user/lostPassword and enter ".$company.". Choose the recovery option for your personal email and follow the reset instructions. Choose a unique password and enable two-factor authentication for your mailbox.\n\n"
+        ."2. Once you can use your company mailbox, open your private Llama Scout invitation:\n".$url."\n"
+        ."Create your account using your company email and a separate password of at least 16 characters. Verify the company email and accept your invitation. This link expires 48 hours after it was created.\n\n"
+        ."3. The Owner will review your account and assign your staff access. Llama Scout will then require MFA before you can enter the admin area.\n\n"
+        ."If anything is unclear, reach out to the person who invited you. We look forward to working with you!\n\nLlama Scout";
+    return ['to'=>$recipient,'subject'=>$subject,'body'=>$body];
+}
+function staff_welcome_digest(array $message): string {
+    return hash('sha256',json_encode($message,JSON_THROW_ON_ERROR));
+}
