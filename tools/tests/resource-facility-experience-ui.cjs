@@ -77,6 +77,10 @@ assert.match(source['partials/resources/experience.php'], /llama_resource_experi
 assert.match(source['partials/resources/contributor-photos.php'], /facilityLabel.*Photos/);
 assert.match(source['partials/resources/photo-uploader.php'], /facilityLabel.*Photos/);
 assert.match(source['css/site/features/resource-form.css'], /\.resource-facility-theme\s*\{/);
+const adminEditor = fs.readFileSync(path.join(root, 'admin/resources.php'), 'utf8');
+assert.ok(adminEditor.includes("$adminFacilityForm = (int) ($resource['parent_place_id'] ?? 0) > 0;"));
+assert.ok(adminEditor.includes("$adminFacilityForm ? ' resource-facility-theme' : ''"), 'Linked Resource editor inherits the same purple Facility accent.');
+
 assert.match(source['css/resource-detail.css'], /\.resource-page\.is-facility/);
 assert.match(source['tools/migrations/20261115_resource_facility_experience.sql'], /experience_json JSON/);
 
