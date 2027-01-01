@@ -136,7 +136,7 @@ $adminNavCounts = [
     'scout_reviews' => $stats['scout_reviews'],
 ];
 
-$adminPageTitle = 'Scouts';
+$adminPageTitle = 'Master Scouts';
 $adminPageEyebrow = 'People';
 $adminActiveNav = 'scouts';
 
@@ -161,7 +161,7 @@ require __DIR__ . '/_header.php';
 <header class="admin-panel-header">
     <div>
         <p>Recruitment</p>
-        <h2>Invite a Llama Scout</h2>
+        <h2>Invite a Master Scout Candidate</h2>
     </div>
 
     <span>
@@ -172,11 +172,13 @@ require __DIR__ . '/_header.php';
     </span>
 </header>
 
+<p class="admin-muted">Invitations start the existing qualification process; they do not grant Master Scout rank.</p>
+
 <?php if (!$eligibleCandidates): ?>
     <div class="admin-empty-state">
         <p>
             There are no verified member accounts currently eligible
-            for a new Scout invitation.
+            to enter the Master Scout program.
         </p>
     </div>
 <?php else: ?>
@@ -287,7 +289,7 @@ require __DIR__ . '/_header.php';
         <i aria-hidden="true">
             <?= llama_icon('send') ?>
         </i>
-        Send Scout invitation
+        Send program invitation
     </button>
 </form>
 
@@ -298,7 +300,7 @@ require __DIR__ . '/_header.php';
 
 <section class="admin-scout-stat-grid">
     <div><span>Total profiles</span><strong><?= number_format($scoutStats['total']) ?></strong></div>
-    <div><span>Active Scouts</span><strong><?= number_format($scoutStats['active']) ?></strong></div>
+    <div><span>Active program profiles</span><strong><?= number_format($scoutStats['active']) ?></strong></div>
     <div><span>Master Scouts</span><strong><?= number_format($scoutStats['master']) ?></strong></div>
     <div><span>Onboarding</span><strong><?= number_format($scoutStats['onboarding']) ?></strong></div>
     <div class="<?= $scoutStats['attention'] > 0 ? 'has-attention' : '' ?>"><span>Needs attention</span><strong><?= number_format($scoutStats['attention']) ?></strong></div>
@@ -307,10 +309,10 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header">
         <div>
-            <p>Scout Program</p>
+            <p>Master Scout Program</p>
             <h2><?= number_format(count($scouts)) ?> shown</h2>
         </div>
-        <a class="admin-button" href="/policies.php">Scout policies</a>
+        <a class="admin-button" href="/policies.php">Program policies</a>
     </header>
 
     <form class="admin-scout-filter-form" method="get">
@@ -322,7 +324,7 @@ require __DIR__ . '/_header.php';
             <span>View</span>
             <select name="filter">
                 <?php foreach ([
-                    'all' => 'All Scouts',
+                    'all' => 'All program profiles',
                     'attention' => 'Needs attention',
                     'onboarding' => 'Onboarding',
                     'active' => 'Active',
@@ -344,7 +346,7 @@ require __DIR__ . '/_header.php';
             <i aria-hidden="true">
                 <?= llama_icon('binoculars') ?>
             </i>
-            <h3>No Scout profiles match this view.</h3>
+            <h3>No Master Scout program profiles match this view.</h3>
         </div>
     <?php else: ?>
         <div class="admin-scout-list">
