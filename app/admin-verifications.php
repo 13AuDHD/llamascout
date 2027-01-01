@@ -531,6 +531,25 @@ function admin_place_freshness_stats(
     return $stats;
 }
 
+function admin_place_freshness_filtered_rows(
+    PDO $db,
+    string $search = '',
+    string $state = ''
+): array {
+    $rows = admin_place_freshness_base_rows($db, $search);
+    if ($state === 'revisit') {
+        return array_values(array_filter($rows, static fn (array $row): bool =>
+            in_array($row['freshness_state'] ?? 'never', ['never', 'attention', 'aging'], true)
+        ));
+    }
+    if (in_array($state, ['fresh', 'aging', 'attention', 'never'], true)) {
+        return array_values(array_filter($rows, static fn (array $row): bool =>
+            ($row['freshness_state'] ?? 'never') === $state
+        ));
+    }
+    return $rows;
+}
+
 function admin_place_freshness_rows(
     PDO $db,
     string $search = '',
@@ -556,39 +575,7 @@ function admin_place_freshness_rows(
             )
         );
 
-    $rows =
-        admin_place_freshness_base_rows(
-            $db,
-            $search
-        );
-
-    if (
-        in_array(
-            $state,
-            [
-                'fresh',
-                'aging',
-                'attention',
-                'never',
-            ],
-            true
-        )
-    ) {
-        $rows =
-            array_values(
-                array_filter(
-                    $rows,
-                    static fn (
-                        array $row
-                    ): bool =>
-                        (string) (
-                            $row['freshness_state']
-                            ?? 'never'
-                        )
-                        === $state
-                )
-            );
-    }
+    $rows = admin_place_freshness_filtered_rows($db, $search, $state);
 
     return
         array_slice(

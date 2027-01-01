@@ -13,14 +13,20 @@ $db = db();
 $search = trim((string) ($_GET['q'] ?? ''));
 $state = trim((string) ($_GET['state'] ?? ''));
 
-$items = admin_place_freshness_rows(
-    $db,
-    $search,
-    $state
-);
-
+$validStates = ['', 'revisit', 'fresh', 'aging', 'attention', 'never'];
+if (!in_array($state, $validStates, true)) {
+    $state = '';
+}
+$matching = admin_place_freshness_filtered_rows($db, $search, $state);
+$total = count($matching);
+$perPage = 20;
+$totalPages = max(1, (int) ceil($total / $perPage));
+$page = max(1, min($totalPages, (int) ($_GET['page'] ?? 1)));
+$items = array_slice($matching, ($page - 1) * $perPage, $perPage);
+$pageUrl = static fn (int $number): string => '/verifications.php?' . http_build_query([
+    'q' => $search, 'state' => $state, 'page' => $number,
+]);
 $freshnessStats = admin_place_freshness_stats($db);
-$attentionQueue = admin_place_freshness_attention_queue($db, 100);
 $recentChecks = admin_place_recent_field_checks($db, 100);
 
 $stats = admin_dashboard_stats($db);
@@ -79,100 +85,6 @@ require __DIR__ . '/_header.php';
     </div>
 </section>
 
-<section class="admin-panel admin-verification-operations-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Operational queue</p>
-            <h2>Places to revisit</h2>
-        </div>
-
-        <span>
-            Aging Places are approaching one year. Red states need a new field check when practical.
-        </span>
-    </header>
-
-    <?php if (!$attentionQueue): ?>
-        <div class="admin-empty-state admin-verification-all-current">
-            <i aria-hidden="true"><?= llama_icon('circle-check') ?></i>
-            <h3>Every published Place is fresh.</h3>
-            <p>No active or featured Place is currently aging, overdue, or missing a field check.</p>
-        </div>
-    <?php else: ?>
-        <div class="admin-verification-attention-list">
-            <?php foreach ($attentionQueue as $place): ?>
-                <?php
-                $freshness = (string) ($place['freshness_state'] ?? 'never');
-                ?>
-
-                <article class="admin-verification-attention-row is-<?= moderation_e($freshness) ?>">
-                    <span class="admin-verification-light" aria-hidden="true"></span>
-
-                    <div class="admin-verification-attention-main">
-                        <div>
-                            <strong><?= moderation_e((string) $place['name']) ?></strong>
-                            <span>
-                                <?= moderation_e(
-                                    implode(
-                                        ' · ',
-                                        array_filter([
-                                            $place['city'] ?? null,
-                                            $place['county'] ?? null,
-                                            $place['state'] ?? null,
-                                        ])
-                                    ) ?: 'Location not recorded'
-                                ) ?>
-                            </span>
-                        </div>
-
-                        <div class="admin-verification-attention-meta">
-                            <span class="admin-status-pill">
-                                <?= moderation_e((string) ($place['freshness_label'] ?? 'Never checked')) ?>
-                            </span>
-
-                            <span>
-                                Overall: <?= moderation_e(llama_place_freshness_relative_label($place['overall_last_checked_at'] ?? null)) ?>
-                            </span>
-
-                            <span>
-                                Community: <?= moderation_e(llama_place_freshness_relative_label($place['community_last_checked_at'] ?? null)) ?>
-                            </span>
-
-                            <span>
-                                Scout: <?= moderation_e(llama_place_freshness_relative_label($place['scout_last_checked_at'] ?? null)) ?>
-                            </span>
-
-                            <?php if ((int) ($place['open_report_count'] ?? 0) > 0): ?>
-                                <span class="is-report">
-                                    <i aria-hidden="true"><?= llama_icon('alert-triangle') ?></i>
-                                    <?= number_format((int) $place['open_report_count']) ?> open report<?= (int) $place['open_report_count'] === 1 ? '' : 's' ?>
-                                </span>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <div class="admin-verification-attention-actions">
-                        <a
-                            class="admin-button"
-                            href="/place.php?id=<?= (int) $place['id'] ?>"
-                        >
-                            Manage Place
-                        </a>
-
-                        <a
-                            class="admin-button is-muted"
-                            href="https://llamascout.com/place.php?slug=<?= rawurlencode((string) $place['slug']) ?>"
-                            target="_blank"
-                            rel="noopener"
-                        >
-                            View
-                        </a>
-                    </div>
-                </article>
-            <?php endforeach; ?>
-        </div>
-    <?php endif; ?>
-</section>
-
 <section class="admin-panel admin-user-filter-panel">
     <form class="admin-verification-filters" method="get">
         <label class="admin-user-search">
@@ -192,6 +104,7 @@ require __DIR__ . '/_header.php';
             <span>Freshness</span>
             <select name="state">
                 <option value="">All published Places</option>
+                <option value="revisit" <?= $state === 'revisit' ? 'selected' : '' ?>>Places to revisit</option>
                 <option value="fresh" <?= $state === 'fresh' ? 'selected' : '' ?>>Fresh</option>
                 <option value="aging" <?= $state === 'aging' ? 'selected' : '' ?>>Aging</option>
                 <option value="attention" <?= $state === 'attention' ? 'selected' : '' ?>>Needs attention</option>
@@ -211,11 +124,14 @@ require __DIR__ . '/_header.php';
         <div>
             <p>Published Places</p>
             <h2>
-                <?= number_format(count($items)) ?> Place<?= count($items) === 1 ? '' : 's' ?> shown
+                <?= number_format($total) ?> Place<?= $total === 1 ? '' : 's' ?> shown
             </h2>
         </div>
 
-        <a class="admin-button" href="/places.php">Browse Places</a>
+        <div>
+            <span><?= $total ? number_format(($page - 1) * $perPage + 1) . '–' . number_format(min($total, $page * $perPage)) . ' of ' . number_format($total) : '0 matches' ?></span>
+            <a class="admin-button" href="/places.php">Browse Places</a>
+        </div>
     </header>
 
     <?php if (!$items): ?>
@@ -249,6 +165,12 @@ require __DIR__ . '/_header.php';
                             </span>
                         </div>
 
+                        <?php if ((int) ($item['open_report_count'] ?? 0) > 0): ?>
+                            <span class="is-report">
+                                <i aria-hidden="true"><?= llama_icon('alert-triangle') ?></i>
+                                <?= number_format((int) $item['open_report_count']) ?> open report<?= (int) $item['open_report_count'] === 1 ? '' : 's' ?>
+                            </span>
+                        <?php endif; ?>
                         <div class="admin-freshness-place-dates">
                             <span>
                                 <small>Overall</small>
@@ -283,6 +205,29 @@ require __DIR__ . '/_header.php';
                 </article>
             <?php endforeach; ?>
         </div>
+    <?php endif; ?>
+    <?php if ($totalPages > 1): ?>
+        <nav class="admin-user-filter-actions" aria-label="Published Places pages" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem">
+            <?php if ($page > 1): ?>
+                <a class="admin-button is-muted" href="<?= moderation_e($pageUrl($page - 1)) ?>">Previous</a>
+            <?php endif; ?>
+            <?php
+            $pageNumbers = array_values(array_unique(array_merge([1], range(max(1, $page - 2), min($totalPages, $page + 2)), [$totalPages])));
+            $previousNumber = 0;
+            foreach ($pageNumbers as $number):
+            ?>
+                <?php if ($previousNumber && $number > $previousNumber + 1): ?><span aria-hidden="true">…</span><?php endif; ?>
+                <?php if ($number === $page): ?>
+                    <span class="admin-button" aria-current="page"><?= $number ?></span>
+                <?php else: ?>
+                    <a class="admin-button is-muted" href="<?= moderation_e($pageUrl($number)) ?>"><?= $number ?></a>
+                <?php endif; ?>
+                <?php $previousNumber = $number; ?>
+            <?php endforeach; ?>
+            <?php if ($page < $totalPages): ?>
+                <a class="admin-button is-muted" href="<?= moderation_e($pageUrl($page + 1)) ?>">Next</a>
+            <?php endif; ?>
+        </nav>
     <?php endif; ?>
 </section>
 
