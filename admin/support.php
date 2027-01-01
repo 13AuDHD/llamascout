@@ -252,7 +252,7 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel admin-support-inbox-panel">
     <header class="admin-panel-header">
         <div>
-            <p>Purelymail</p>
+            <p>support@llamascout.com</p>
             <h2>Incoming support email</h2>
         </div>
         <?php if ($inboxReady && $inboxEnabled && llama_support_imap_available()): ?>
@@ -295,7 +295,7 @@ require __DIR__ . '/_header.php';
     <?php if ($inboxReviews): ?>
         <div class="admin-support-review-list">
             <h3>Needs manual review</h3>
-            <p class="admin-support-hint">Messages remain in Purelymail. Only matching customer addresses can be linked to an existing ticket.</p>
+            <p class="admin-support-hint">Messages remain in the support mailbox. Only matching customer addresses can be linked to an existing ticket.</p>
             <?php foreach ($inboxReviews as $email): ?>
                 <article class="admin-support-review-item">
                     <div>
