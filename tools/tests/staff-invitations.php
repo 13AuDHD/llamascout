@@ -15,3 +15,12 @@ check_staff(!staff_invite_matches($record,array_replace($user,['email_verified_a
 check_staff(!staff_invite_matches($record,array_replace($user,['status'=>'suspended'])),'Suspended denied');
 foreach([['is_expired'=>1],['revoked_at'=>'2027-01-01'],['accepted_at'=>'2027-01-01']] as $change)check_staff(!staff_invite_matches(array_replace($record,$change),$user),'Inactive invite denied');
 echo "Staff invitation checks passed\n";
+
+$record=['company_email'=>'bridget@llamascout.com','staff_name'=>'Training Fixture','recovery_email'=>'fixture@example.org'];
+$welcome=staff_welcome_message($record,$token);
+check_staff($welcome['to']==='fixture@example.org','Deliver only to personal recovery address');
+check_staff(str_contains($welcome['body'],'https://purelymail.com/user/lostPassword'),'Mailbox reset link included');
+check_staff(str_contains($welcome['body'],'https://account.llamascout.com/staff-invite.php?token='.$token),'Exact onboarding link included');
+check_staff(staff_welcome_digest($welcome)!==staff_welcome_digest(array_replace($welcome,['to'=>'other@example.org'])),'Changed recipient invalidates review');
+try{staff_welcome_message(array_replace($record,['recovery_email'=>'']),$token);throw new RuntimeException('Missing recovery accepted');}catch(InvalidArgumentException){}
+echo "Welcome email template checks passed\n";
