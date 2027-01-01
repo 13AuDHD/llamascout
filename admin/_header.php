@@ -745,7 +745,7 @@ function admin_shell_nav_class(string $key, string $active): string
             href="<?= moderation_e($adminUrl . '/scouts.php') ?>"
         >
             <i  aria-hidden="true"><?= llama_icon('binoculars') ?></i>
-            <span>Scouts</span>
+            <span>Master Scouts</span>
             <?php if (!empty($adminNavCounts['scout_reviews'])): ?>
                 <b><?= (int) $adminNavCounts['scout_reviews'] ?></b>
             <?php endif; ?>
