@@ -225,12 +225,6 @@ $placeMapEditorUrl =
         </div>
 
         <div class="place-map-heading-actions">
-            <span class="place-map-precision">
-                Stored Place location<?= ($place['coordinate_status'] ?? '') === 'unverified'
-                    ? ' · Verification pending'
-                    : '' ?>
-            </span>
-
             <?php if ($placeMapCanEditAreas): ?>
                 <a
                     class="place-map-edit-areas"
