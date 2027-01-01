@@ -414,22 +414,12 @@ function llama_support_inbox_sync(
         }
         $summary['ran'] = true;
         $imap = llama_support_imap_connect($config);
-        $folder = llama_support_imap_mailbox();
-        $status = @imap_status($imap, $folder, SA_UIDVALIDITY);
-        if (!$status || empty($status->uidvalidity)) {
-            throw new RuntimeException('Unable to verify IMAP mailbox UID validity.');
-        }
-        $currentValidity = (int) $status->uidvalidity;
+        $currentValidity = llama_support_imap_uid_validity($imap);
         if ($currentValidity !== $validity) {
             $validity = $currentValidity;
             $lastUid = 0;
         }
-        $uids = @imap_search($imap, 'ALL', SE_UID);
-        if ($uids === false) {
-            $uids = [];
-        }
-        $uids = array_values(array_unique(array_map('intval', $uids)));
-        sort($uids, SORT_NUMERIC);
+        $uids = llama_support_imap_search($imap, $lastUid, $limit);
 
         foreach ($uids as $uid) {
             if ($uid <= $lastUid) {
@@ -456,10 +446,7 @@ function llama_support_inbox_sync(
             // Never replace the original importer error with an error-handler failure.
         }
     } finally {
-        if ($imap !== null) {
-            @imap_close($imap);
-            imap_errors();
-        }
+        llama_support_imap_close($imap);
         try {
             $db->query("SELECT RELEASE_LOCK('llamascout_support_inbox')");
         } catch (Throwable) {
@@ -497,8 +484,7 @@ function llama_support_inbox_match_review(
     $config = llama_mail_config();
     $imap = llama_support_imap_connect($config);
     try {
-        $status = @imap_status($imap, llama_support_imap_mailbox(), SA_UIDVALIDITY);
-        if (!$status || (int) $status->uidvalidity !== (int) $entry['uid_validity']) {
+        if (llama_support_imap_uid_validity($imap) !== (int) $entry['uid_validity']) {
             throw new RuntimeException('Mailbox changed. This message must be reviewed in Purelymail.');
         }
         $mail = llama_support_imap_read($imap, (int) $entry['mailbox_uid']);
@@ -513,8 +499,7 @@ function llama_support_inbox_match_review(
             throw new RuntimeException('The reviewed email could not be imported.');
         }
     } finally {
-        @imap_close($imap);
-        imap_errors();
+        llama_support_imap_close($imap);
     }
 }
 
