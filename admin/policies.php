@@ -61,9 +61,6 @@ $sections = [
         'place_checkin_radius_meters',
         'place_checkin_max_accuracy_meters',
     ],
-    'System' => [
-        'maintenance_interval_seconds',
-    ],
 ];
 
 $policyLabels = [
