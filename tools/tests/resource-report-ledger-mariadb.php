@@ -48,6 +48,13 @@ $apply = static function (string $path) use ($db): void {
 };
 
 $root = dirname(__DIR__, 2);
+$db->exec('CREATE TABLE points_ledger (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL,
+    points INT NOT NULL, source_type VARCHAR(50) NOT NULL, source_id BIGINT UNSIGNED NULL,
+    contribution_id BIGINT UNSIGNED NULL, reason VARCHAR(500) NOT NULL, awarded_by BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL
+) ENGINE=InnoDB');
+
 $apply($root . '/tools/migrations/20261101_v3_003_resources.sql');
 $apply($root . '/tools/migrations/20261108_resource_submissions.sql');
 $apply($root . '/tools/migrations/20261115_facility_parent_place.sql');
@@ -695,6 +702,8 @@ $check((string) $db->query(
     'SELECT status FROM resource_submissions WHERE id=' . $offId
 )->fetchColumn() === 'approved',
     'Default-off path must preserve existing approval status.');
+$creditRow = $db->query("SELECT COUNT(*) AS entries, COALESCE(SUM(points),0) AS points FROM points_ledger WHERE source_type='resource_submission' AND source_id=" . (int) $offId . " AND user_id=7")->fetch();
+$check((int) $creditRow['entries'] === 1 && (int) $creditRow['points'] > 0, 'Approved Resource answers receive internal points even with history disabled.');
 
 putenv('LLAMA_RESOURCE_HISTORY_WRITES_ENABLED=1');
 $onId = $newSubmission('Moderated Resource With History');

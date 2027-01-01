@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/points.php';
 require_once __DIR__ . '/resource-observations.php';
+require_once __DIR__ . '/resource-report-field-reconciliation.php';
 
 /** Compare the explicitly submitted answers with the prior and approved records. */
 function llama_resource_contribution_points(array $submission, array $before, array $published): int
