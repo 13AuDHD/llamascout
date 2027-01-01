@@ -102,6 +102,8 @@ function audit_console_icon(
             'award',
         'policy' =>
             'file-text-shield',
+        'communications' =>
+            'mail',
         default =>
             'clipboard-list',
     };
@@ -120,6 +122,7 @@ function audit_console_label(
         'system' => 'System',
         'badges' => 'Badges',
         'policy' => 'Policy',
+        'communications' => 'Communications',
         default => 'Other',
     };
 }
@@ -190,6 +193,7 @@ require __DIR__ .
                         'system' => 'System',
                         'badges' => 'Badges',
                         'policy' => 'Policy',
+                        'communications' => 'Communications',
                         'other' => 'Other',
                     ]
                     as

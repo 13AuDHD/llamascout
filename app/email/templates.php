@@ -352,45 +352,88 @@ function llama_email_save_template(
 
     $default = $defaults[$templateKey];
 
-    $stmt = $db->prepare(
-        'INSERT INTO email_templates (
-            template_key,
-            category,
-            name,
-            description,
-            subject,
-            preheader,
-            text_body,
-            html_body,
-            is_enabled,
-            updated_by,
-            created_at,
-            updated_at
-         ) VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
-         )
-         ON DUPLICATE KEY UPDATE
-            subject = VALUES(subject),
-            preheader = VALUES(preheader),
-            text_body = VALUES(text_body),
-            html_body = VALUES(html_body),
-            is_enabled = VALUES(is_enabled),
-            updated_by = VALUES(updated_by),
-            updated_at = UTC_TIMESTAMP()'
-    );
+    if ($actorUserId <= 0) {
+        throw new InvalidArgumentException('An administrator is required to save an email template.');
+    }
 
-    $stmt->execute([
-        $templateKey,
-        $default['category'],
-        $default['name'],
-        $default['description'],
-        $subject,
-        $preheader,
-        $textBody,
-        $htmlBody,
-        $enabled,
-        $actorUserId > 0 ? $actorUserId : null,
-    ]);
+    require_once dirname(__DIR__) . '/admin-users.php';
+
+    // Persist the template and its delivery-state audit together. Lock the
+    // previous row so simultaneous saves record the actual state transition.
+    $db->beginTransaction();
+    try {
+        $previous = $db->prepare(
+            'SELECT is_enabled FROM email_templates WHERE template_key = ? FOR UPDATE'
+        );
+        $previous->execute([$templateKey]);
+        $previousValue = $previous->fetchColumn();
+        $wasEnabled = $previousValue === false
+            ? (int) $default['enabled']
+            : (int) $previousValue;
+
+        $stmt = $db->prepare(
+            'INSERT INTO email_templates (
+                template_key,
+                category,
+                name,
+                description,
+                subject,
+                preheader,
+                text_body,
+                html_body,
+                is_enabled,
+                updated_by,
+                created_at,
+                updated_at
+             ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
+             )
+             ON DUPLICATE KEY UPDATE
+                subject = VALUES(subject),
+                preheader = VALUES(preheader),
+                text_body = VALUES(text_body),
+                html_body = VALUES(html_body),
+                is_enabled = VALUES(is_enabled),
+                updated_by = VALUES(updated_by),
+                updated_at = UTC_TIMESTAMP()'
+        );
+    
+        $stmt->execute([
+            $templateKey,
+            $default['category'],
+            $default['name'],
+            $default['description'],
+            $subject,
+            $preheader,
+            $textBody,
+            $htmlBody,
+            $enabled,
+            $actorUserId > 0 ? $actorUserId : null,
+        ]);
+
+        if ($wasEnabled !== $enabled) {
+            admin_users_audit(
+                $db,
+                $actorUserId,
+                null,
+                $enabled ? 'email.template_enabled' : 'email.template_disabled',
+                ($enabled ? 'Enabled' : 'Disabled') . ' email template: ' . $default['name'],
+                [
+                    'template_key' => $templateKey,
+                    'template_name' => $default['name'],
+                    'previous_enabled' => (bool) $wasEnabled,
+                    'new_enabled' => (bool) $enabled,
+                ]
+            );
+        }
+
+        $db->commit();
+    } catch (Throwable $exception) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $exception;
+    }
 }
 
 

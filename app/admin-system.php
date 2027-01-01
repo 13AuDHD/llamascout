@@ -323,6 +323,8 @@ function admin_system_audit_category_sql(): string
                 THEN "system"
             WHEN aal.action LIKE "badge.%"
                 THEN "badges"
+            WHEN aal.action LIKE "email.%"
+                THEN "communications"
             WHEN aal.action LIKE "policy.%"
                 THEN "policy"
             ELSE "other"
@@ -354,6 +356,7 @@ function admin_system_audit_filters(
         'system',
         'badges',
         'policy',
+        'communications',
         'other',
     ];
 
