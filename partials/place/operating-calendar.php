@@ -115,10 +115,10 @@ foreach ($calendarViews as $view):
             <span><i class="oc-<?= place_h($state) ?>" aria-hidden="true"></i><?= place_h($calendarLabels[$state]) ?></span>
         <?php endforeach; ?>
     </div>
-    <?php if ($calendarId==='operating-calendar'): ?>
+    <?php if ($roadAccessCalendar || $calendarId==='operating-calendar'): ?>
         <div class="oc-selection">
-            <small>Tap a period to view its Scout Report.</small>
-            <a href="<?= place_h($calendarReportHref(0)) ?>" data-calendar-season-link <?= $calendarNormal?'aria-current="true"':'' ?>>Normal report</a>
+            <small><?= $roadAccessCalendar?'Tap a period to preview road access.':'Tap a period to view its Scout Report.' ?></small>
+            <a href="<?= place_h($calendarReportHref(0)) ?>" data-calendar-season-link <?= $calendarNormal?'aria-current="true"':'' ?>><?= $roadAccessCalendar?'Current schedule':'Normal report' ?></a>
         </div>
     <?php endif; ?>
     <div class="oc-periods">
