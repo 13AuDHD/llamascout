@@ -322,6 +322,22 @@ has(browser,"newSeasonDefaults(state.allSeasons,state.calendarReady)",'New seaso
 has(browser,"$('season-start').addEventListener('change'",'Changing start anchors end picker');
 console.log('PASS: next season date defaults and end date picker anchor');
 
+const repeatFields = {
+    'season-repeat': {checked:true,addEventListener(type,callback){this.toggle=callback;}},
+    'season-start': {type:'date', value:'2027-05-28'},
+    'season-end': {type:'date',value:'2027-09-05',removeAttribute(key){this[key]='';}},
+    'season-start-label': {}, 'season-end-label': {}
+};
+const repeatEnd=browser.indexOf("    $('season-start').addEventListener('input'",defaultsEnd);
+vm.runInNewContext(browser.slice(defaultsStart,repeatEnd),{$:id=>repeatFields[id]});
+repeatFields['season-repeat'].toggle();
+assert.equal(repeatFields['season-start'].type,'text');
+assert.equal(repeatFields['season-start'].value,'05-28');
+assert.equal(repeatFields['season-end'].value,'09-05');
+assert.match(browser,/\$\('season-default'\)\.checked = data\s*\? Boolean\(data\.default\) : false;/);
+console.log('PASS: annual toggle preserves selected month and day; new fallback is opt-in');
+
+
 // Keep the Select All, manual picker and server validation aligned at 500 Sites.
 has(browser, 'eligibleCount > 500', 'Select All must accept a 500-Site campground');
 has(browser, 'state.bulkIds.size < 500', 'Manual selection permits 500 Sites');

@@ -1457,7 +1457,18 @@
         }
         syncSeasonEndDate($('season-start'),$('season-end'));
     };
-    $('season-repeat').addEventListener('change', () => setSeasonDateMode(true));
+    $('season-repeat').addEventListener('change', () => {
+        const repeating = $('season-repeat').checked;
+        const dates = ['season-start', 'season-end'].map(id => $(id).value);
+        setSeasonDateMode(true);
+        if (repeating) {
+            ['season-start', 'season-end'].forEach((id, index) => {
+                const value = dates[index];
+                $(id).value = nextSeasonDay(value) ? value.slice(5) : '';
+            });
+            syncSeasonEndDate($('season-start'), $('season-end'));
+        }
+    });
     $('season-start').addEventListener('input', () => syncSeasonEndDate($('season-start'),$('season-end'),true));
     $('season-start').addEventListener('change', () => syncSeasonEndDate($('season-start'),$('season-end'),true));
     const fillSeasonForm = id => {
@@ -1476,7 +1487,7 @@
         syncSeasonEndDate($('season-start'),$('season-end'),!data);
         $('season-active').checked = data ? Boolean(data.active) : true;
         $('season-default').checked = data
-            ? Boolean(data.default) : state.seasons.length === 0;
+            ? Boolean(data.default) : false;
         seasonNotice(data && !matchedType
             ? 'Choose a season type for this existing record. Its dates, rates and Site assignments are retained until you change them.'
             : (state.calendarReady
