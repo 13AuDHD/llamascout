@@ -33,4 +33,12 @@ calendar_assert($days[0] === ['14'], 'DST day must have correct bounds');
 $open = [['pin'=>'open','start'=>'','end'=>'2027-12-02T07:00']];
 $days = calendar_days(llama_header_pin_calendar_weeks($month, $open));
 calendar_assert($days[0] === ['1'], 'Unbounded start clipped to current month');
+calendar_assert(llama_header_pin_calendar_date_utc('2027-03-14') === '2027-03-14T07:00', 'Start at local midnight');
+calendar_assert(llama_header_pin_calendar_date_utc('2027-03-14', true) === '2027-03-15T06:00', 'Last day included across daylight saving');
+calendar_assert(llama_header_pin_calendar_date_value('2027-03-15T06:00', true) === '2027-03-14', 'Midnight end shown as previous day');
+calendar_assert(llama_header_pin_calendar_date_utc('2027-12-21', false, '2027-12-21T22:57') === '2027-12-21T22:57', 'Preserve unchanged legacy boundary');
+try {
+    llama_header_pin_calendar_date_utc('2027-02-30');
+    throw new RuntimeException('Invalid dates must be rejected');
+} catch (InvalidArgumentException $expected) {}
 echo "Header pin calendar tests passed\n";
