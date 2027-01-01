@@ -118,6 +118,10 @@ $footerUser = current_user();
                     About Llama Scout
                 </a>
 
+                <a href="<?= htmlspecialchars($footerSiteBase . '/media-kit.php', ENT_QUOTES, 'UTF-8') ?>">
+                    Media Kit
+                </a>
+
                 <a href="<?= htmlspecialchars($footerSiteBase . '/contact.php', ENT_QUOTES, 'UTF-8') ?>">
                     Contact &amp; Support
                 </a>
