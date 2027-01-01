@@ -372,9 +372,9 @@ function admin_place_freshness_base_rows(
             array $b
         ): int {
             $priority = [
-                'never' => 1,
-                'attention' => 2,
-                'aging' => 3,
+                'attention' => 1,
+                'aging' => 2,
+                'never' => 3,
                 'fresh' => 4,
             ];
 
