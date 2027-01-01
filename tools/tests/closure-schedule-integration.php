@@ -33,6 +33,26 @@ function plusDays(int $days, string $timezone = 'America/New_York'): string
         ->modify(sprintf('%+d days', $days))->format('Y-m-d');
 }
 
+// Seasonal card dates come from inclusive operating-season ends, not verified closure rows.
+$annualOpen=[['id'=>10,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'05-28','end_mmdd'=>'09-05']];
+checkClosure(llama_closure_map_scheduled_closure_began($annualOpen,[],'2027-01-01')==='2026-09-06',
+    'Winter closure begins the day after last autumn open date');
+checkClosure(llama_closure_map_scheduled_closure_began($annualOpen,[],'2027-06-01')===null,
+    'An open calendar has no current closure start');
+$datedOpen=[['id'=>11,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2026-06-01','ends_on'=>'2026-09-30']];
+checkClosure(llama_closure_map_scheduled_closure_began($datedOpen,[],'2027-01-01')==='2026-10-01',
+    'Exact-year schedule preserves the previous year closure start');
+$closedPeriod=$annualOpen;
+$closedPeriod[]=['id'=>12,'name'=>'Closed','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'10-01','end_mmdd'=>'04-30'];
+checkClosure(llama_closure_map_scheduled_closure_began($closedPeriod,[],'2027-01-01')==='2026-09-06',
+    'Consecutive seasonal gaps and Closed periods preserve continuous closure start');
+$futureOnly=[['id'=>13,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>0,'starts_on'=>'2027-05-28','ends_on'=>'2027-09-05']];
+checkClosure(llama_closure_map_scheduled_closure_began($futureOnly,[],'2027-01-01')===null,
+    'Do not invent a start when no preceding open day is published');
+$leapEnd=[['id'=>14,'name'=>'Peak Season','is_active'=>1,'is_recurring'=>1,'start_mmdd'=>'01-01','end_mmdd'=>'02-29']];
+checkClosure(llama_closure_map_scheduled_closure_began($leapEnd,[],'2027-03-01')==='2027-03-01',
+    'Annual leap-day end closes on Mar 1 in a non-leap year');
+
 // A fixed historical test ensures the requested Nov 16 closure is NOT active Nov 14.
 $nov14 = new DateTimeImmutable('2026-11-14T20:48:00Z');
 $nov16 = new DateTimeImmutable('2026-11-16T05:01:00Z');

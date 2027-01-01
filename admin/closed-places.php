@@ -149,7 +149,6 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
     <div class="closure-page-header">
         <p>Verify closures, schedule follow-up reviews, and manage reopening without removing Places from Llama Scout.</p>
-        <a class="admin-button is-muted" href="/places.php">All Places</a>
     </div>
 
     <?php if ($error !== ''): ?>
@@ -413,6 +412,9 @@ require __DIR__ . '/_header.php';
                                     </div>
                                 </div>
                                 <div class="closure-review-facts">
+                                    <div><span>Closure began</span>
+                                        <strong><?= moderation_e($row['closure_began']??'Not published') ?></strong>
+                                    </div>
                                     <div><span>Next scheduled opening</span>
                                         <strong><?= moderation_e($row['next_open']??'Not published') ?></strong>
                                     </div>

@@ -45,6 +45,49 @@ function llama_closure_map_next_scheduled_open(array $seasons, array $facts, str
     return null;
 }
 
+/** First day of the current continuous seasonal closure, as established by
+ * the saved operating calendar. Never infer a verified closure or a start
+ * before the calendar's last published open day.
+ */
+function llama_closure_map_scheduled_closure_began(array $seasons, array $facts, string $today): ?string
+{
+    if (llama_closure_map_schedule_status($seasons,$facts,$today)!=='seasonal') return null;
+    $year=(int)substr($today,0,4);
+    $candidates=[];
+    foreach ($seasons as $season) {
+        if ((int)($season['is_active']??1)!==1) continue;
+        $ends=[];
+        if (!llama_season_calendar_repeats($season)) {
+            $end=llama_season_absolute_date($season['ends_on']??null);
+            if ($end!==null) $ends[]=$end;
+        } else {
+            $end=(string)($season['end_mmdd']??'');
+            if (!preg_match('/^(\d{2})-(\d{2})$/D',$end,$parts)) continue;
+            for ($y=$year-4;$y<=$year;++$y) {
+                // Feb 29 as an annual end includes Feb 28 in non-leap years.
+                if ($end==='02-29' && !checkdate(2,29,$y)) {
+                    $ends[]=sprintf('%04d-02-28',$y);
+                } elseif (checkdate((int)$parts[1],(int)$parts[2],$y)) {
+                    $ends[]=sprintf('%04d-%s',$y,$end);
+                }
+            }
+        }
+        foreach ($ends as $end) {
+            if ($end >= $today) continue;
+            $day=(new DateTimeImmutable($end, new DateTimeZone('UTC')))->modify('+1 day')->format('Y-m-d');
+            if ($day <= $today) $candidates[$day]=$end;
+        }
+    }
+    krsort($candidates);
+    // Choose the most recent actual open-to-closed transition. This keeps
+    // consecutive closed seasons/gaps together and works across New Year's.
+    foreach ($candidates as $date=>$previousDay) {
+        if (llama_closure_map_schedule_status($seasons,$facts,$previousDay)==='open'
+            && llama_closure_map_schedule_status($seasons,$facts,$date)==='seasonal') return $date;
+    }
+    return null;
+}
+
 /** Read only managed calendar data in one bounded query per source family. */
 function llama_closure_map_schedules(PDO $db, array $batch): array
 {
@@ -115,6 +158,7 @@ function llama_closure_admin_calendar_list(PDO $db, array $places, array $verifi
                 'place_id'=>$id,
                 'place_name'=>(string)$byId[$id]['name'],
                 'state'=>(string)$group['state'],
+                'closure_began'=>llama_closure_map_scheduled_closure_began($group['seasons'],$facts,$today),
                 'next_open'=>llama_closure_map_next_scheduled_open($group['seasons'],$facts,$today),
                 'verified_override'=>isset($verifiedPlaceIds[$id]),
             ];
