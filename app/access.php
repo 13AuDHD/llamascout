@@ -27,7 +27,7 @@ function llama_access_utc_timestamp(
    PAID MEMBERSHIP CHECK
 
    This deliberately answers a narrower question than
-   user_has_member_access(). Scouts, Admins, Owners, and
+   user_has_member_access(). Master Scouts, Admins, Owners, and
    complimentary grants may have Complete Access without being
    paid Members. Contribution labels must not confuse those.
    ========================================================= */
@@ -242,12 +242,12 @@ function user_has_member_access(?int $userId = null): bool
     }
 
     /*
-     * Active Scout access.
+     * Active Master Scout access.
      *
-     * Scout status itself is an entitlement to full Llama Scout
-     * access. Billing state remains separate so a paid subscription
-     * can finish its already-paid period without causing a gap when
-     * Stripe later marks that subscription canceled.
+     * Only active Master Scout recognition carries role-based Complete
+     * Access. Ordinary Scout membership requires a valid subscription
+     * or an explicit complimentary grant; field qualification alone
+     * never grants access or changes Stripe billing.
      */
     $stmt = db()->prepare(
         "
@@ -268,7 +268,6 @@ function user_has_member_access(?int $userId = null): bool
                 OR sp.active_through >= UTC_TIMESTAMP()
           )
           AND r.slug IN (
-                'scout',
                 'master-scout',
                 'master_scout'
           )

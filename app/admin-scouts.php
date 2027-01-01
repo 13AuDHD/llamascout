@@ -1709,45 +1709,8 @@ function admin_scout_grant_reactivation(
             $userId
         );
 
-        $membershipStatus =
-            strtolower(
-                trim(
-                    (string) (
-                        $userRow['membership_status']
-                        ?? ''
-                    )
-                )
-            );
-
-        $hasPaidMembership =
-            in_array(
-                $membershipStatus,
-                [
-                    'active',
-                    'trialing',
-                    'past_due',
-                ],
-                true
-            )
-            && !empty(
-                $userRow['stripe_subscription_id']
-            );
-
-        if (!$hasPaidMembership) {
-            $db->prepare(
-                'UPDATE users
-                 SET
-                    membership_status = "complimentary",
-                    membership_interval = NULL,
-                    membership_started_at = ?,
-                    membership_ends_at = ?
-                 WHERE id = ?'
-            )->execute([
-                $startedAt,
-                $endsAt,
-                $userId,
-            ]);
-        }
+        // Reactivation restores field qualification only. Membership and
+        // any existing complimentary grants remain independent.
 
         admin_users_audit(
             $db,

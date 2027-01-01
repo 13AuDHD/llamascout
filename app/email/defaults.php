@@ -1534,7 +1534,7 @@ Hi {{display_name}},
 
 You have been invited to join the Llama Scout team as a Scout.
 
-Active Scouts receive Scout tools and complimentary Complete Access while their Scout status remains active.
+Field qualification provides Scout reporting tools. Complete Access requires a membership or a separately approved complimentary grant; Master Scout recognition is earned separately.
 
 Review your invitation and Scout expectations:
 {{scout_invite_url}}
@@ -1562,7 +1562,7 @@ TEXT,
 </p>
 
 <p style="margin:0 0 22px;line-height:1.65;">
-  Active Scouts receive Scout tools and complimentary Complete Access while their Scout status remains active.
+  Field qualification provides Scout reporting tools. Complete Access requires a membership or a separately approved complimentary grant; Master Scout recognition is earned separately.
 </p>
 
 <p style="margin:0 0 22px;">
