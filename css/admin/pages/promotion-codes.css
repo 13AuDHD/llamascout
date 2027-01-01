@@ -8,6 +8,7 @@
 
 .promo-code-form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
 
     padding: var(--admin-panel-padding);
@@ -20,16 +21,20 @@
     gap: 16px;
 }
 
-.promo-code-form label {
+.promo-code-grid label {
+    min-width: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
 
     font-weight: 750;
 }
 
-.promo-code-form input,
-.promo-code-form select {
+.promo-code-grid input,
+.promo-code-grid select {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: 42px;
 
     box-sizing: border-box;
@@ -47,6 +52,9 @@
 
 .promo-code-form
 > .admin-toggle {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
     justify-self: start;
 }
 
@@ -66,7 +74,9 @@
 }
 
 .promo-code-card {
+    min-width: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 
     padding: 16px;
@@ -79,6 +89,7 @@
 
 .promo-code-card-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 14px;
@@ -91,6 +102,7 @@
 .promo-code-card h3,
 .promo-code-card p {
     margin: 0;
+    overflow-wrap: anywhere;
 }
 
 .promo-code-card h3 {
@@ -120,7 +132,9 @@
 /* Share link */
 
 .promo-code-share {
+    min-width: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 7px;
 }
 
@@ -255,6 +269,11 @@
 
 .promo-code-meta span {
     display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
     align-items: center;
 
     padding: 6px 9px;
@@ -281,6 +300,11 @@
     margin-bottom: 1px;
 }
 
+
+/* Prevent promotion actions and card text from overflowing narrow workspaces. */
+.admin-panel-header { flex-wrap: wrap; }
+.promo-code-card .admin-campaign-card-actions,
+.promo-code-form .admin-campaign-card-actions { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; gap: 8px; }
 
 /* Responsive */
 

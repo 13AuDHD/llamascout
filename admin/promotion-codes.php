@@ -1697,7 +1697,7 @@ $revenueCents =
         )
     ) ?>
 
-    â
+    →
 
     <?= moderation_e(
         llama_format_viewer_datetime(
