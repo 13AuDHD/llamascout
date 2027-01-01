@@ -63,6 +63,7 @@ $staticPages = [
     ['https://llamascout.com/membership', null, 'weekly', '0.8'],
     ['https://llamascout.com/shop.php', null, 'weekly', '0.8'],
     ['https://llamascout.com/about.php', null, 'monthly', '0.6'],
+    ['https://llamascout.com/media-kit.php', null, 'monthly', '0.5'],
     ['https://llamascout.com/contact.php', null, 'monthly', '0.4'],
     ['https://llamascout.com/privacy.php', null, 'yearly', '0.3'],
     ['https://llamascout.com/privacy-choices.php', null, 'yearly', '0.3'],
