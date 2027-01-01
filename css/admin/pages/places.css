@@ -364,3 +364,9 @@
 .admin-place-list-image.is-partner .admin-place-image-badge {
     background: rgba(0, 0, 0, .8);
 }
+
+/* Resource inventory view switch lives beside Filter and Clear. */
+.admin-place-filters.has-inventory-switch .admin-user-filter-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+}

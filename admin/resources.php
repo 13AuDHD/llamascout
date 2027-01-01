@@ -961,11 +961,8 @@ $e =
 <?php // Resource photos are managed only in the shared Resource editor above. ?>
 
 <?php if ($showInventory): ?>
-    <div class="admin-user-form-actions">
-        <a class="admin-button" href="/resource-reconciliation.php">Resource cleanup</a>
-        <a class="admin-button" href="/resource-address-enrichment.php">Missing Resource addresses</a>
-        <a class="admin-button is-muted" href="<?= $archivedInventory ? '/resources.php' : '/resources.php?archived=1' ?>"><?= $archivedInventory ? 'Active Resources' : 'Archived Resources' ?></a>
-    </div>
+    <?php $inventorySwitch = ['url' => $archivedInventory ? '/resources.php' : '/resources.php?archived=1',
+        'label' => $archivedInventory ? 'Active Resources' : 'Archived Resources']; ?>
     <?php if ($archivedInventory): ?><p>Archived Resources are hidden from the public map and active inventory. Open Manage to restore one.</p><?php endif; ?>
     <?php require __DIR__ . '/partials/place-inventory.php'; ?>
 <?php endif; ?>
