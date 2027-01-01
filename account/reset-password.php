@@ -516,7 +516,7 @@ $tokenValid =
 
 <head>
 
-<link rel="icon" type="image/svg+xml" href="https://llamascout.com/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="https://llamascout.com/images/brand/keyline-primary-pin.svg">
 <link rel="icon" type="image/x-icon" href="https://llamascout.com/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="https://llamascout.com/favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="https://llamascout.com/favicon-16x16.png">

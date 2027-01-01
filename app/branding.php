@@ -11,19 +11,29 @@ declare(strict_types=1);
 function llama_brand_logo_url(): string
 {
     // Single-image fallback for emails and existing templates.
-    return 'https://llamascout.com/images/logo-lt.png';
+    return 'https://llamascout.com/images/brand/keyline-full-logo-white.png';
 }
 
 function llama_brand_logo_dark_url(): string
 {
     // Dark lettering, intended for light backgrounds.
-    return 'https://llamascout.com/images/logo-dk.png';
+    return 'https://llamascout.com/images/brand/keyline-full-logo-green.png';
 }
 
 function llama_brand_logo_light_url(): string
 {
     // White lettering, intended for dark backgrounds.
-    return 'https://llamascout.com/images/logo-lt.png';
+    return 'https://llamascout.com/images/brand/keyline-full-logo-white.png';
+}
+
+/** Preserve scheduled seasonal artwork; use the canonical outlined mark by default. */
+function llama_header_pin_asset_url(string $siteUrl, string $pin): string
+{
+    $siteUrl = rtrim($siteUrl, '/');
+    if ($pin === 'original' || !array_key_exists($pin, llama_header_pin_options())) {
+        return $siteUrl . '/images/brand/keyline-primary-pin.svg';
+    }
+    return $siteUrl . '/images/header-pins/' . $pin . '.webp';
 }
 
 const LLAMA_HEADER_PIN_SETTING = 'public_header_pin_schedule';

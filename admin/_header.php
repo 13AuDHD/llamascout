@@ -38,7 +38,7 @@ try {
 } catch (Throwable) {
     // Match the public header's fallback when branding settings are unavailable.
 }
-$adminActiveHeaderPinUrl = $siteUrl . '/images/header-pins/' . $adminActiveHeaderPin . '.webp';
+$adminActiveHeaderPinUrl = llama_header_pin_asset_url($siteUrl, $adminActiveHeaderPin);
 $adminActiveHeaderPinLabel = llama_header_pin_options()[$adminActiveHeaderPin];
 $adminNavCounts['new_places'] ??= array_sum(moderation_new_submission_counts(db()));
 $adminNavCounts['updates'] ??= array_sum(moderation_update_counts(db()));
@@ -145,7 +145,7 @@ function admin_shell_nav_class(string $key, string $active): string
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="icon" type="image/svg+xml" href="https://llamascout.com/images/brand/keyline-primary-pin.svg">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -494,8 +494,8 @@ function admin_shell_nav_class(string $key, string $active): string
         >
             <span class="site-header-pin" title="<?= moderation_e($adminActiveHeaderPinLabel) ?>" aria-hidden="true">
                 <img class="site-header-pin-icon" alt="" src="<?= moderation_e($adminActiveHeaderPinUrl) ?>">
-                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="<?= moderation_e($siteUrl . '/images/header-pins/wordmark-green.svg') ?>">
-                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="<?= moderation_e($siteUrl . '/images/header-pins/wordmark-white.svg') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--light" alt="" src="<?= moderation_e($siteUrl . '/images/brand/keyline-wordmark-green.svg') ?>">
+                <img class="site-header-pin-wordmark llama-brand-logo--dark" alt="" src="<?= moderation_e($siteUrl . '/images/brand/keyline-wordmark-white.svg') ?>">
             </span>
         </a>
 
