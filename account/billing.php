@@ -508,6 +508,12 @@ $notices = [
     'cancellation-updated' =>
         'Cancellation preference updated. Your access will follow the billing period shown below.',
 
+    'cancellation-already-scheduled' =>
+        'Cancellation is already scheduled. Your access will follow the billing period shown below.',
+
+    'no-active-subscription' =>
+        'There is no active Stripe subscription to cancel.',
+
     'reactivated' =>
         'Automatic renewal has been restored for this membership.',
 ];
