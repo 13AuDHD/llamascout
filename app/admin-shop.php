@@ -99,6 +99,52 @@ function admin_shop_catalog_order_token(array $ids): string
     return hash('sha256', implode(',', $ids));
 }
 
+/** Adjacent cards in the same visible status and featured group. */
+function admin_shop_catalog_move_neighbors(array $products): array
+{
+    $neighbors = [];
+    $previous = [];
+    foreach ($products as $product) {
+        $status = (string) $product['status'];
+        if ($status === 'archived') continue;
+        $id = (int) $product['id'];
+        $group = $status . ':' . (int) $product['is_featured'];
+        $neighbors[$id] = ['up' => $previous[$group] ?? null, 'down' => null];
+        if (isset($previous[$group])) {
+            $neighbors[$previous[$group]]['down'] = $id;
+        }
+        $previous[$group] = $id;
+    }
+    return $neighbors;
+}
+
+/** Move one card while retaining the positions of other groups. */
+function admin_shop_catalog_moved_ids(array $products, int $productId, string $direction): array
+{
+    if (!in_array($direction, ['up', 'down'], true)) {
+        throw new InvalidArgumentException('Choose a valid direction.');
+    }
+    $products = array_values(array_filter($products, static fn(array $product): bool => $product['status'] !== 'archived'));
+    $neighbors = admin_shop_catalog_move_neighbors($products);
+    $neighbor = $neighbors[$productId][$direction] ?? null;
+    if ($neighbor === null) {
+        throw new InvalidArgumentException('This product cannot move farther in that direction.');
+    }
+    $ids = array_map(static fn(array $product): int => (int) $product['id'], $products);
+    $from = array_search($productId, $ids, true);
+    $to = array_search($neighbor, $ids, true);
+    [$ids[$from], $ids[$to]] = [$ids[$to], $ids[$from]];
+    return $ids;
+}
+
+function admin_shop_move_product(PDO $db, int $actorUserId, int $productId, string $direction, string $token): void
+{
+    $products = $db->query("SELECT id, status, is_featured FROM shop_products WHERE status <> 'archived'
+        ORDER BY is_featured DESC, sort_order ASC, name ASC, id ASC")->fetchAll(PDO::FETCH_ASSOC);
+    $ids = admin_shop_catalog_moved_ids($products, $productId, $direction);
+    admin_shop_reorder_products($db, $actorUserId, $ids, $token);
+}
+
 function admin_shop_reorder_products(PDO $db, int $actorUserId, array $submitted, string $token): void
 {
     if ($actorUserId < 1 || $db->inTransaction()) {

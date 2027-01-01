@@ -57,7 +57,7 @@
 .admin-commerce-product {
     display: grid;
     grid-template-columns:
-        150px minmax(0, 1fr);
+        190px minmax(0, 1fr);
     gap: 16px;
 
     padding: 14px;
@@ -207,7 +207,7 @@
 
     .admin-commerce-product {
         grid-template-columns:
-            110px minmax(0, 1fr);
+            150px minmax(0, 1fr);
     }
 
     .admin-commerce-product-content > dl {
@@ -233,3 +233,9 @@
         white-space: normal;
     }
 }
+
+/* Keep order controls beside the existing card actions. */
+.admin-product-order-controls { display: inline-flex; gap: 6px; }
+.admin-product-order-controls .admin-button { min-width: 42px; min-height: 42px; justify-content: center; font-size: 1.15rem; }
+.admin-product-order-controls .admin-button:disabled { opacity: .4; cursor: default; }
+.admin-commerce-product[id] { scroll-margin-top: 90px; }
