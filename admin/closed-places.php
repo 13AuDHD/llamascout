@@ -149,7 +149,6 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
     <div class="closure-page-header">
         <p>Verify closures, schedule follow-up reviews, and manage reopening without removing Places from Llama Scout.</p>
-        <a class="admin-button is-muted" href="/places.php">All Places</a>
     </div>
 
     <?php if ($error !== ''): ?>
