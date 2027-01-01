@@ -751,3 +751,19 @@
         gap: 14px;
     }
 }
+
+/* Compact numeric tiers: people bounds together, three rate fields together. */
+.cpr-detail-modal .cpr-occupancy-people-row,
+.cpr-detail-modal .cpr-occupancy-rate-row {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    align-items: end;
+}
+.cpr-detail-modal .cpr-occupancy-people-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cpr-detail-modal .cpr-occupancy-rate-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 600px) {
+    .cpr-detail-modal .cpr-occupancy-people-row,
+    .cpr-detail-modal .cpr-occupancy-rate-row { gap: 8px; }
+    .cpr-detail-modal .cpr-occupancy-rate-row input { padding-inline: 6px; }
+}

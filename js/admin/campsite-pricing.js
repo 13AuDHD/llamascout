@@ -2513,7 +2513,7 @@
         wrap.append(node); return {wrap,node};
     };
     const makeOccupancySchedule = (parent,values={}) => {
-        const grid=document.createElement('div'); grid.className='cpr-report-grid';
+        const grid=document.createElement('div'); grid.className='cpr-occupancy-rate-row';
         const fields={};
         occupancyScheduleKeys.forEach((key,index)=>{
             const {wrap,node}=occupancyField(occupancyScheduleLabels[index],'number',values[key],0,999999.99,.01);
@@ -2529,7 +2529,12 @@
         const min=occupancyField('From people','number',value.min_people??1,1,100000,1);
         const max=occupancyField('Through people (blank = Site capacity)','number',value.max_people,1,100000,1);
         min.node.required=true;
-        if (extendedFlat) card.append(occupancyLabel('legend','Published rate')); else card.append(legend,min.wrap,max.wrap);
+        if (extendedFlat) card.append(occupancyLabel('legend','Published rate'));
+        else {
+            const bounds=document.createElement('div'); bounds.className='cpr-occupancy-people-row';
+            bounds.append(min.wrap,max.wrap);
+            card.append(legend,bounds);
+        }
         const readBase=makeOccupancySchedule(card,value);
         const extras=document.createElement('details');
         extras.append(occupancyLabel('summary','Season and holiday rates'));
