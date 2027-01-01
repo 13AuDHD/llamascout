@@ -1043,7 +1043,7 @@ $status =
 <small>
     <?= moderation_e(
         implode(
-            ' Â· ',
+            ', ',
             array_filter(
                 [
                     trim(
