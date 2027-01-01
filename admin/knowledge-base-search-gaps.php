@@ -250,6 +250,7 @@ require __DIR__ . '/_header.php';
             unique gap<?= $totalUnique === 1 ? '' : 's' ?>
         </span>
     </header>
+    <div class="admin-panel-body">
 
     <p class="kb-gap-intro">
         These are Knowledge Base searches that returned zero results.
@@ -439,6 +440,7 @@ require __DIR__ . '/_header.php';
             </nav>
         <?php endif; ?>
     <?php endif; ?>
+    </div>
 </section>
 
 <?php require __DIR__ . '/_footer.php'; ?>

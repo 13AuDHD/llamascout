@@ -119,6 +119,7 @@ require __DIR__ . '/_header.php';
             <h2><?= number_format(count($revisionRows)) ?> saved revisions</h2>
         </div>
     </header>
+    <div class="admin-panel-body">
 
     <div class="kb-revision-note">
         Restoring a revision always returns the article to
@@ -210,6 +211,7 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
+    </div>
 </section>
 
 <?php require __DIR__ . '/_footer.php'; ?>

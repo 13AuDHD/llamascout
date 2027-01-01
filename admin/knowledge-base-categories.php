@@ -97,6 +97,7 @@ require __DIR__ . '/_header.php';
             <h2>Add another shelf to the encyclopedia</h2>
         </div>
     </header>
+    <div class="admin-panel-body">
 
     <form method="post" class="kb-topic-form">
         <input
@@ -174,6 +175,7 @@ require __DIR__ . '/_header.php';
             </button>
         </div>
     </form>
+    </div>
 </section>
 
 <section class="admin-panel">
@@ -183,6 +185,7 @@ require __DIR__ . '/_header.php';
             <h2><?= number_format(count($categoryRows)) ?> Knowledge Base topics</h2>
         </div>
     </header>
+    <div class="admin-panel-body">
 
     <div class="kb-topic-list">
         <?php foreach ($categoryRows as $category): ?>
@@ -303,6 +306,7 @@ require __DIR__ . '/_header.php';
                 </div>
             </form>
         <?php endforeach; ?>
+    </div>
     </div>
 </section>
 

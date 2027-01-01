@@ -345,6 +345,7 @@ foreach ($articleImages as $image) {
                     <h2>What the llama knows</h2>
                 </div>
             </header>
+            <div class="admin-panel-body">
 
             <div class="kb-form-grid">
                 <label class="kb-field is-wide">
@@ -487,6 +488,7 @@ foreach ($articleImages as $image) {
                     ><?= moderation_e((string) ($article['seo_description'] ?? '')) ?></textarea>
                 </label>
             </div>
+            </div>
         </section>
     </div>
 
@@ -498,6 +500,7 @@ foreach ($articleImages as $image) {
                     <h2>Status</h2>
                 </div>
             </header>
+            <div class="admin-panel-body">
 
             <div class="kb-side-fields">
                 <label class="kb-field">
@@ -559,6 +562,7 @@ foreach ($articleImages as $image) {
                     Save article
                 </button>
             </div>
+            </div>
         </section>
 
         <?php if ($articleId > 0): ?>
@@ -569,6 +573,7 @@ foreach ($articleImages as $image) {
                         <h2>Article details</h2>
                     </div>
                 </header>
+                <div class="admin-panel-body">
 
                 <dl>
                     <div>
@@ -592,6 +597,7 @@ foreach ($articleImages as $image) {
                         <dd><?= count($articleImages) ?></dd>
                     </div>
                 </dl>
+                </div>
             </section>
         <?php endif; ?>
     </aside>
@@ -604,6 +610,7 @@ foreach ($articleImages as $image) {
             <h2>Screenshots</h2>
         </div>
     </header>
+    <div class="admin-panel-body">
 
     <?php if ($articleId <= 0): ?>
         <div class="kb-empty">
@@ -791,6 +798,7 @@ foreach ($articleImages as $image) {
             <?php endif; ?>
         </div>
     <?php endif; ?>
+    </div>
 </section>
 
 <script
