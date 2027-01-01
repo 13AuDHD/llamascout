@@ -376,6 +376,41 @@ function kb_admin_save_category(
     return (int) $db->lastInsertId();
 }
 
+// Shared by the summary count, article row and Needs review filter.
+function kb_admin_needs_review_sql(): string
+{
+    return '(a.status = "published" AND (
+        a.last_reviewed_at IS NULL
+        OR a.last_reviewed_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 DAY)
+        OR EXISTS (
+            SELECT 1 FROM kb_article_feedback f
+            WHERE f.article_id = a.id AND f.helpful = 0 AND f.reviewed_at IS NULL
+        )
+    ))';
+}
+
+function kb_admin_article_feedback(PDO $db, int $articleId): array
+{
+    $statement = $db->prepare(
+        'SELECT id, helpful, reason, created_at, reviewed_at
+         FROM kb_article_feedback WHERE article_id = ?
+         ORDER BY (helpful = 0 AND reviewed_at IS NULL) DESC, id DESC'
+    );
+    $statement->execute([$articleId]);
+    return $statement->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function kb_admin_review_feedback(PDO $db, int $articleId, int $feedbackId, string $reasonHash): bool
+{
+    $statement = $db->prepare(
+        'UPDATE kb_article_feedback SET reviewed_at = UTC_TIMESTAMP()
+         WHERE article_id = ? AND id = ? AND helpful = 0
+           AND reviewed_at IS NULL AND SHA2(reason, 256) = ?'
+    );
+    $statement->execute([$articleId, $feedbackId, $reasonHash]);
+    return $statement->rowCount() === 1;
+}
+
 function kb_admin_stats(PDO $db): array
 {
     $stats = [
@@ -398,15 +433,8 @@ function kb_admin_stats(PDO $db): array
             SUM(status = "draft") AS drafts,
             SUM(status = "archived") AS archived,
             SUM(is_featured = 1) AS featured,
-            SUM(
-                status = "published"
-                AND (
-                    last_reviewed_at IS NULL
-                    OR last_reviewed_at
-                        < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 DAY)
-                )
-            ) AS needs_review
-         FROM kb_articles'
+            SUM(' . kb_admin_needs_review_sql() . ') AS needs_review
+         FROM kb_articles a'
     )->fetch(PDO::FETCH_ASSOC);
 
     if (is_array($articleRow)) {
@@ -466,7 +494,9 @@ function kb_admin_articles(
     $where = [];
     $params = [];
 
-    if ($status !== '') {
+    if ($status === 'needs_review') {
+        $where[] = kb_admin_needs_review_sql();
+    } elseif ($status !== '') {
         $where[] = 'a.status = ?';
         $params[] = $status;
     }
@@ -517,7 +547,16 @@ function kb_admin_articles(
                 FROM kb_article_feedback f
                 WHERE f.article_id = a.id
                   AND f.helpful = 0
-            ) AS negative_feedback_count
+            ) AS negative_feedback_count,
+            (
+                SELECT COUNT(*) FROM kb_article_feedback f
+                WHERE f.article_id = a.id AND f.helpful = 1
+            ) AS helpful_feedback_count,
+            (
+                SELECT COUNT(*) FROM kb_article_feedback f
+                WHERE f.article_id = a.id AND f.helpful = 0 AND f.reviewed_at IS NULL
+            ) AS pending_feedback_count,
+            ' . kb_admin_needs_review_sql() . ' AS needs_review
          FROM kb_articles a
          LEFT JOIN kb_categories c
             ON c.id = a.category_id';

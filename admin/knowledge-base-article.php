@@ -84,6 +84,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = trim((string) ($_POST['action'] ?? 'save-article'));
 
         try {
+            if ($action === 'review-feedback') {
+                if (!kb_admin_review_feedback(
+                    $db,
+                    $articleId,
+                    (int) ($_POST['feedback_id'] ?? 0),
+                    (string) ($_POST['reason_hash'] ?? '')
+                )) {
+                    throw new RuntimeException('Feedback has changed or was already reviewed. Check it again.');
+                }
+
+                header('Location: ' . $adminBaseUrl . '/knowledge-base-article.php?id='
+                    . $articleId . '&feedback_reviewed=1#kb-feedback');
+                exit;
+            }
+
             if ($action === 'upload-image') {
                 if ($articleId <= 0) {
                     throw new RuntimeException(
@@ -281,6 +296,10 @@ foreach ($articleImages as $image) {
     rel="stylesheet"
     href="<?= moderation_e($siteUrl . '/css/admin/pages/knowledge-base.css') ?>"
 >
+
+<?php if (isset($_GET['feedback_reviewed'])): ?>
+    <div class="admin-user-notice is-success">Feedback marked reviewed. The original vote is retained.</div>
+<?php endif; ?>
 
 <?php if (isset($_GET['saved'])): ?>
     <div class="admin-user-notice is-success">
@@ -551,7 +570,7 @@ foreach ($articleImages as $image) {
                         value="<?= moderation_e($reviewDate) ?>"
                     >
                     <small>
-                        Published articles become review-due after 180 days.
+                        Published articles become review-due after 180 days or when new negative feedback awaits review.
                     </small>
                 </label>
 
@@ -602,6 +621,60 @@ foreach ($articleImages as $image) {
         <?php endif; ?>
     </aside>
 </form>
+
+<?php if ($articleId > 0 && (int) ($article['id'] ?? 0) === $articleId): ?>
+    <?php
+    $feedback = kb_admin_article_feedback($db, $articleId);
+    $helpfulCount = count(array_filter($feedback, static fn(array $row): bool => (bool) $row['helpful']));
+    $negativeFeedback = array_filter($feedback, static fn(array $row): bool => !(bool) $row['helpful']);
+    ?>
+    <section class="admin-panel" id="kb-feedback">
+        <header class="admin-panel-header">
+            <div><p>Customer feedback</p><h2>Article ratings</h2></div>
+        </header>
+        <div class="admin-panel-body">
+            <p><?= number_format($helpfulCount) ?> helpful · <?= number_format(count($negativeFeedback)) ?> not helpful</p>
+            <p>Investigate negative feedback and make any needed article changes before marking it reviewed. This preserves the vote and does not change the scheduled review date.</p>
+            <?php if (!$negativeFeedback): ?>
+                <div class="kb-empty"><strong>No negative feedback yet.</strong></div>
+            <?php else: ?>
+                <div class="kb-article-list">
+                    <?php foreach ($negativeFeedback as $row): ?>
+                        <article class="kb-article-row">
+                            <div class="kb-article-main">
+                                <div class="kb-article-heading">
+                                    <strong>Not helpful</strong>
+                                    <?php if ($row['reviewed_at'] === null): ?>
+                                        <span class="kb-pill is-review">Needs review</span>
+                                    <?php else: ?>
+                                        <span class="kb-pill">Reviewed</span>
+                                    <?php endif; ?>
+                                </div>
+                                <p><?= moderation_e($row['reason'] !== '' ? (string) $row['reason'] : 'No reason provided.') ?></p>
+                                <div class="kb-article-meta">
+                                    <span>Received <?= moderation_e((string) $row['created_at']) ?> UTC</span>
+                                    <?php if ($row['reviewed_at'] !== null): ?>
+                                        <span>Reviewed <?= moderation_e((string) $row['reviewed_at']) ?> UTC</span>
+                                    <?php endif; ?>
+                                </div>
+                            </div>
+                            <?php if ($row['reviewed_at'] === null): ?>
+                                <form method="post" class="kb-row-actions">
+                                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="review-feedback">
+                                    <input type="hidden" name="id" value="<?= $articleId ?>">
+                                    <input type="hidden" name="feedback_id" value="<?= (int) $row['id'] ?>">
+                                    <input type="hidden" name="reason_hash" value="<?= moderation_e(hash('sha256', (string) $row['reason'])) ?>">
+                                    <button class="admin-button" type="submit">Mark reviewed</button>
+                                </form>
+                            <?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </section>
+<?php endif; ?>
 
 <section class="admin-panel kb-screenshot-panel" id="kb-screenshots">
     <header class="admin-panel-header">

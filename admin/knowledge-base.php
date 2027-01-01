@@ -250,6 +250,7 @@ require __DIR__ . '/_header.php';
             <span>Status</span>
             <select name="status">
                 <option value="">All statuses</option>
+                <option value="needs_review" <?= $status === 'needs_review' ? 'selected' : '' ?>>Needs review</option>
                 <?php foreach (['draft', 'published', 'archived'] as $option): ?>
                     <option
                         value="<?= moderation_e($option) ?>"
@@ -308,15 +309,8 @@ require __DIR__ . '/_header.php';
                 <?php
                 $articleId = (int) ($article['id'] ?? 0);
                 $articleStatus = (string) ($article['status'] ?? 'draft');
-                $lastReviewed = trim(
-                    (string) ($article['last_reviewed_at'] ?? '')
-                );
-                $needsReview =
-                    $articleStatus === 'published'
-                    && (
-                        $lastReviewed === ''
-                        || strtotime($lastReviewed) < strtotime('-180 days')
-                    );
+                $needsReview = !empty($article['needs_review']);
+                $pendingFeedback = (int) ($article['pending_feedback_count'] ?? 0);
                 ?>
 
                 <article class="kb-article-row">
@@ -343,6 +337,9 @@ require __DIR__ . '/_header.php';
                             <?php if ($needsReview): ?>
                                 <span class="kb-pill is-review">Review due</span>
                             <?php endif; ?>
+                            <?php if ($pendingFeedback > 0): ?>
+                                <span class="kb-pill is-review"><?= $pendingFeedback ?> feedback to review</span>
+                            <?php endif; ?>
                         </div>
 
                         <p>
@@ -364,6 +361,10 @@ require __DIR__ . '/_header.php';
                                 ) ?>
                             </span>
                             <span>/<?= moderation_e((string) $article['slug']) ?></span>
+                            <a href="<?= moderation_e($adminBaseUrl . '/knowledge-base-article.php?id=' . $articleId . '#kb-feedback') ?>">
+                                <?= (int) ($article['helpful_feedback_count'] ?? 0) ?> helpful ·
+                                <?= (int) ($article['negative_feedback_count'] ?? 0) ?> not helpful
+                            </a>
                             <span>
                                 <?= (int) ($article['revision_count'] ?? 0) ?>
                                 revision<?= (int) ($article['revision_count'] ?? 0) === 1 ? '' : 's' ?>
