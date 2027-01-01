@@ -225,10 +225,6 @@ $placeMapEditorUrl =
         </div>
 
         <div class="place-map-heading-actions">
-            <?php if (user_is_admin((int) ($userId ?? 0)) && ($place['coordinate_status'] ?? '') === 'unverified'): ?>
-                <span class="place-map-precision">Coordinates unverified</span>
-            <?php endif; ?>
-
             <?php if ($placeMapCanEditAreas): ?>
                 <a
                     class="place-map-edit-areas"
