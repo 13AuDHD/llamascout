@@ -36,7 +36,7 @@ try {
     rel="stylesheet"
     href="<?= moderation_e(
         $siteUrl
-        . '/css/admin/features/topbar-user-menu.css'
+        . '/css/admin/features/topbar-user-menu.css?v=' . (int) filemtime(dirname(__DIR__) . '/css/admin/features/topbar-user-menu.css')
     ) ?>"
 >
 
@@ -107,6 +107,19 @@ try {
             <span>My Account</span>
         </a>
 
+        <div class="admin-topbar-theme-label" aria-hidden="true">Appearance</div>
+        <?php foreach (['system' => 'System', 'light' => 'Light mode', 'dark' => 'Dark mode'] as $theme => $label): ?>
+            <button
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+                data-admin-theme="<?= moderation_e($theme) ?>"
+            >
+                <span class="admin-topbar-theme-check" aria-hidden="true">&#10003;</span>
+                <span><?= moderation_e($label) ?></span>
+            </button>
+        <?php endforeach; ?>
+
         <a
             href="<?= moderation_e(
                 $accountUrl . '/logout.php'
@@ -127,7 +140,14 @@ try {
 <script
     src="<?= moderation_e(
         $siteUrl
-        . '/js/admin-user-menu.js'
+        . '/js/theme-preference.js?v=' . (int) filemtime(dirname(__DIR__) . '/js/theme-preference.js')
+    ) ?>"
+    defer
+></script>
+<script
+    src="<?= moderation_e(
+        $siteUrl
+        . '/js/admin-user-menu.js?v=' . (int) filemtime(dirname(__DIR__) . '/js/admin-user-menu.js')
     ) ?>"
     defer
 ></script>

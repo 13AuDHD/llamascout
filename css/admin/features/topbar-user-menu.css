@@ -140,7 +140,7 @@
     display: none;
 }
 
-.admin-topbar-user-dropdown a {
+.admin-topbar-user-dropdown :is(a, button) {
     min-height: 38px;
 
     display: grid;
@@ -159,14 +159,20 @@
     font-size: .72rem;
     font-weight: 750;
     text-decoration: none;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
 }
 
-.admin-topbar-user-dropdown a:hover,
-.admin-topbar-user-dropdown a:focus-visible {
+.admin-topbar-user-dropdown :is(a, button):hover,
+.admin-topbar-user-dropdown :is(a, button):focus-visible {
     background: var(--background);
 }
 
-.admin-topbar-user-dropdown a > i {
+.admin-topbar-user-dropdown :is(a, button) > i {
     width: 22px;
 
     color: var(--text-muted);
@@ -174,13 +180,30 @@
     text-align: center;
 }
 
-.admin-topbar-user-signout {
+.admin-topbar-user-dropdown .admin-topbar-user-signout {
     margin-top: 3px;
 
     border-top: 1px solid var(--border);
     border-radius: 0 0 7px 7px !important;
 }
 
+
+.admin-topbar-theme-label {
+    padding: 8px 8px 3px;
+    margin-top: 3px;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: .67rem;
+}
+
+.admin-topbar-theme-check {
+    text-align: center;
+    visibility: hidden;
+}
+
+.admin-topbar-user-dropdown [aria-checked="true"] .admin-topbar-theme-check {
+    visibility: visible;
+}
 
 /* =========================================================
    MOBILE
