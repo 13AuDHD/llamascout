@@ -1,3 +1,4 @@
+<p class="admin-table-muted"><?= moderation_e($periodLabel) ?> · Delivery attempts</p>
 <section class="email-activity-stat-grid">
 
     <div class="email-activity-stat">
@@ -17,7 +18,7 @@
             <i aria-hidden="true">
                     <?= llama_icon('send') ?>
                 </i>
-            Live
+            Live attempts
         </span>
         <strong>
             <?= number_format($emailActivityTotals['live']) ?>
@@ -41,7 +42,7 @@
             <i aria-hidden="true">
                     <?= llama_icon('alert-triangle') ?>
                 </i>
-            Failed
+            Failed attempts
         </span>
         <strong>
             <?= number_format($emailActivityTotals['failed']) ?>
@@ -83,6 +84,15 @@
         method="get"
         action="/email-activity.php"
     >
+
+        <label>
+            <span>Period</span>
+            <select name="period">
+                <option value="launch"<?= $periodFilter === 'launch' ? ' selected' : '' ?>>Since launch</option>
+                <option value="prelaunch"<?= $periodFilter === 'prelaunch' ? ' selected' : '' ?>>Pre-launch history</option>
+                <option value="all"<?= $periodFilter === 'all' ? ' selected' : '' ?>>All time</option>
+            </select>
+        </label>
 
         <label>
             <span>Status</span>
@@ -213,7 +223,7 @@
             <h3>No email activity found.</h3>
 
             <p>
-                New Email Center sends will appear here automatically.
+                <?= $periodFilter === 'launch' ? 'New sends since launch will appear here automatically. Earlier records are available in Pre-launch history.' : 'No deliveries match the selected filters.' ?>
             </p>
         </div>
 

@@ -43,13 +43,7 @@
 
 .email-activity-filters {
     display: grid;
-    grid-template-columns:
-        minmax(120px, .65fr)
-        minmax(120px, .65fr)
-        minmax(160px, 1fr)
-        minmax(190px, 1.2fr)
-        minmax(90px, .45fr)
-        auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
     gap: 10px;
     align-items: end;
     padding: 16px;
