@@ -107,12 +107,6 @@ $progressPercent =
         )
     );
 
-$lifetimePoints =
-    (int) (
-        $summary['lifetime_points']
-        ?? 0
-    );
-
 $lifetimeNewPlaces =
     (int) (
         $summary['lifetime_new_places']
@@ -340,7 +334,6 @@ $stmt =
             pc.id,
             pc.place_id,
             pc.contribution_type,
-            pc.points_awarded,
             pc.submitted_at,
             pc.approved_at,
             p.name AS place_name,
@@ -547,15 +540,6 @@ require dirname(__DIR__) . '/partials/header.php';
     </div>
 
     <div>
-        <span>Scout Service Points</span>
-        <strong>
-            <?= number_format(
-                $lifetimePoints
-            ) ?>
-        </strong>
-    </div>
-
-    <div>
         <span>Scout New Places</span>
         <strong>
             <?= number_format(
@@ -752,15 +736,6 @@ require dirname(__DIR__) . '/partials/header.php';
             </small>
         </div>
 
-        <div class="scout-basecamp-list-points">
-            +<?= number_format(
-                (int) (
-                    $contribution['points_awarded']
-                    ?? 0
-                )
-            ) ?>
-        </div>
-
         <?php if (!empty($contribution['place_slug'])): ?>
             <a
                 href="https://llamascout.com/place.php?slug=<?= rawurlencode(
@@ -945,6 +920,7 @@ require dirname(__DIR__) . '/partials/header.php';
 <div class="scout-basecamp-requirements">
 
 <?php foreach ($masterRequirements as $requirement): ?>
+<?php if (($requirement['key'] ?? '') === 'lifetime_points') continue; ?>
 
     <div class="<?= !empty($requirement['met'])
         ? 'is-met'
@@ -1044,11 +1020,6 @@ require dirname(__DIR__) . '/partials/header.php';
     <a href="/contributions.php">
         <i aria-hidden="true"><?= llama_icon('list-check') ?></i>
         My Contributions
-    </a>
-
-    <a href="/#account-overview-heading">
-        <i aria-hidden="true"><?= llama_icon('star') ?></i>
-        Contribution points
     </a>
 
     <a href="/#badges-heading">

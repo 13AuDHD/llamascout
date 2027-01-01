@@ -546,7 +546,7 @@ function mockGuidedViewport(w, initialWidth) {
 async function testGuidedPlaceCards() {
     const dom = new JSDOM(`<form id="add-place-main-form" class="add-place-form">
         <div data-scout-card-navigation hidden>
-          <button type="button" data-scout-card-toggle></button><div data-scout-card-progress-wrap><progress data-scout-card-meter max="100"></progress><span data-scout-card-progress></span></div>
+          <button type="button" data-scout-card-toggle></button>
           <h2 data-scout-card-heading tabindex="-1"></h2>
         </div>
         <details data-report-main-section="place"><summary><span><svg><title>Icon</title></svg>Place</span><span data-section-completion-percent>80%</span></summary><details data-report-subsection="basic"><summary><span>Basic</span><span data-section-completion-percent>20%</span></summary>
@@ -584,7 +584,7 @@ async function testGuidedPlaceCards() {
         const q = s => d.querySelector(s), form = q('form');
         const toggle = q('[data-scout-card-toggle]'), next = q('[data-scout-card-next]');
         const child = q('[data-report-field="child"]'), parent = q('[data-report-field="parent"]');
-        const heading = q('[data-scout-card-heading]'), progress = q('[data-scout-card-progress]');
+        const heading = q('[data-scout-card-heading]');
         assert.equal(q('[data-scout-card-navigation]').hidden,false);
         assert.equal(form.classList.contains('is-scout-card-view'),true,'Guided view opens by default');
         assert.equal(toggle.textContent,'Full questionnaire');
@@ -593,7 +593,7 @@ async function testGuidedPlaceCards() {
         assert.equal(context.textContent,'Place / Basic','Context uses actual section labels without progress or icon text');
         assert.equal(context.hidden,false);
         assert.equal(heading.getAttribute('aria-describedby'),context.id);
-        assert.equal(progress.textContent,'0%');
+        assert.equal(q('[data-scout-card-progress]'),null,'No public progress score');
         assert.ok(q('[data-scout-card-controls]').compareDocumentPosition(parent) & w.Node.DOCUMENT_POSITION_PRECEDING,'Navigation follows questions');
         const controls = q('[data-scout-card-controls]');
         const gesture = q('[data-scout-card-gesture-help]');
@@ -665,8 +665,7 @@ async function testGuidedPlaceCards() {
         freshYes.click();
         child.hidden = false;
         await Promise.resolve();
-        assert.equal(progress.textContent,'20%');
-        assert.equal(q('[data-scout-card-meter]').value,20);
+        assert.equal(q('[data-scout-card-meter]'),null,'No public progress meter');
         next.click();
         assert.equal(child.classList.contains('is-scout-card-offstage'),false);
         assert.equal(context.textContent,'Place / Road Conditions','Context changes with the question group');
@@ -710,7 +709,7 @@ async function testGuidedLocateMe() {
     const dom = new JSDOM(`<form id="add-place-main-form">
         <div data-scout-card-navigation hidden>
             <button type="button" data-scout-card-toggle></button>
-            <div data-scout-card-progress-wrap><progress data-scout-card-meter max="100"></progress><span data-scout-card-progress></span></div>
+            
             <h2 data-scout-card-heading tabindex="-1"></h2>
         </div>
         <details data-report-main-section="place" open><summary>Place</summary>
@@ -865,7 +864,7 @@ async function testGuidedSiteCards() {
     const dom = new JSDOM(`<form id="add-site-main-form" class="place-report-form">
         <div data-scout-card-navigation hidden>
             <button type="button" data-scout-card-toggle></button>
-            <div data-scout-card-progress-wrap><progress data-scout-card-meter max="100"></progress><span data-scout-card-progress></span></div>
+            
             <h2 data-scout-card-heading tabindex="-1"></h2>
         </div>
         <details data-report-main-section="site" open><summary>Site</summary><div>
@@ -1030,7 +1029,7 @@ async function testResponsiveGuidedDefaults() {
             const dom = new JSDOM(`<form id="${id}">
                 <div data-scout-card-navigation hidden>
                     <button type="button" data-scout-card-toggle></button>
-                    <div data-scout-card-progress-wrap><progress data-scout-card-meter max="100"></progress><span data-scout-card-progress></span></div>
+                    
                     <h2 data-scout-card-heading tabindex="-1"></h2>
                 </div>
                 <details data-report-main-section="place" open><summary>Report</summary>

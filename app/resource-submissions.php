@@ -8,6 +8,8 @@ require_once __DIR__ . '/resource-report-field-reconciliation.php';
 require_once __DIR__ . '/resource-submission-photos.php';
 require_once __DIR__ . '/resource-report-history-writer.php';
 require_once __DIR__ . '/resource-observations.php';
+require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/resource-contribution-points.php';
 
 function llama_resource_submissions_ready(PDO $db): bool
 {
@@ -540,6 +542,11 @@ function llama_resource_review(
                 $selectedPhotos,
                 $copiedPhotoPaths
             );
+
+            $published = llama_resource_active_record($db, $resourceId);
+            $points = llama_resource_contribution_points($reviewData, $current, $published);
+            llama_points_record($db, (int) $submission['submitted_by'], $points,
+                'resource_submission', $submissionId, 'Approved Resource answers.', $actorId);
 
             // Staged Resource/linked-Facility history is OPT-IN only.
             // Approval stays unchanged when the flag is unset. When enabled,

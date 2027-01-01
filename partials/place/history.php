@@ -129,28 +129,14 @@
                             <?php endif; ?>
 
                             <?php
-                            $points = max(
-                                0,
-                                (int) (
-                                    $event['points_awarded']
-                                    ?? 0
-                                )
-                            );
-
                             $reportUrl = trim((string) (
                                 $event['report_url']
                                 ?? ''
                             ));
                             ?>
 
-                            <?php if ($points > 0 || $reportUrl !== ''): ?>
+                            <?php if ($reportUrl !== ''): ?>
                                 <div class="place-history-event-actions">
-                                    <?php if ($points > 0): ?>
-                                        <span class="place-history-points">
-                                            +<?= $points ?> points
-                                        </span>
-                                    <?php endif; ?>
-
                                     <?php if ($reportUrl !== ''): ?>
                                         <a class="place-history-report-link" href="<?= place_h($reportUrl) ?>">
                                             <i aria-hidden="true"><?= llama_icon('history') ?></i>

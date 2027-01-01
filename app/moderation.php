@@ -1322,33 +1322,6 @@ $points =
         ?? 0
     );
 
-$minimumApprovalPercent =
-    llama_points_policy_required(
-        $db,
-        'new_place_minimum_approval_percent'
-    );
-
-$completionPercent =
-    (int) (
-        $newPlacePointEstimate[
-            'completion_percent'
-        ]
-        ?? 0
-    );
-
-if (
-    $completionPercent
-    < $minimumApprovalPercent
-) {
-    throw new RuntimeException(
-        'This Place is only '
-        . $completionPercent
-        . '% complete. It must be at least '
-        . $minimumApprovalPercent
-        . '% complete before approval.'
-    );
-}
-
 $name = trim(
     (string) (
         $data['name']

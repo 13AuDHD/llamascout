@@ -7640,6 +7640,33 @@ $check('Standalone Place form, draft and moderation share the eligible scoring i
         'Saved draft must estimate standalone Place readiness');
 });
 
+$check('Internal points reward approved answers rather than percentages', static function () use ($assert): void {
+    require_once dirname(__DIR__) . '/app/points.php';
+    require_once dirname(__DIR__) . '/app/resource-contribution-points.php';
+    $db = new class extends PDO { public function __construct() {} };
+    $input = ['type'=>'developed-campground','description'=>'A campsite','sensory_summary'=>'Quiet',
+        'connectivity_starlink_note'=>'Two bars','experience_summary'=>'Good shade',
+        'connectivity_overall'=>'3','campsite_count'=>20,'contributor_notes'=>'Private note'];
+    $keys = [];
+    foreach (llama_points_scoring_items($input) as $item) {
+        if ($item['answered']) $keys = array_merge($keys, $item['fields']);
+    }
+    foreach (['description','sensory_summary','connectivity_starlink_note','experience_summary'] as $key)
+        $assert(in_array($key, $keys, true), 'Summary must earn credit: ' . $key);
+    foreach (['connectivity_overall','campsite_count','contributor_notes'] as $key)
+        $assert(!in_array($key, $keys, true), 'Automatic or reviewer-only field must not earn credit: ' . $key);
+    $assert(llama_points_value_present(0) && llama_points_value_present(false)
+        && !llama_points_value_present('') && !llama_points_value_present(['unknown']), 'Explicit zero and No are answers; blanks are not');
+    $site = llama_points_estimate_scoped_update($db, $input, 'site', ['connectivity_starlink_note','experience_summary','experience_summary','connectivity_overall']);
+    $assert($site['estimated_points'] === 2, 'Each direct answer counts once, excluding generated connectivity overall');
+    $update = llama_points_estimate_place_update($db, $input, ['description'=>'A campsite','sensory_summary'=>'Quiet','connectivity.overall'=>'3'], 4);
+    $assert($update['estimated_points'] === 2, 'Points count changed direct questions, not photos or generated values');
+    $before = ['name'=>'Water','notes'=>'old','latitude'=>1,'longitude'=>2,'services'=>[],'experience'=>[]];
+    $after = array_replace($before, ['notes'=>'New notes']);
+    $assert(llama_resource_contribution_points(['name'=>'Water','notes'=>'New notes','coordinates'=>'1, 2'], $before, $after) === 1,
+        'Unchanged Resource identity and automatic coordinates receive no credit');
+});
+
 $check('Add Place presentation uses final Visit Details and Site-only name suggestions', static function () use ($assert): void {
     $root = dirname(__DIR__);
     $place = file_get_contents($root . '/add-place.php');
@@ -7653,8 +7680,8 @@ $check('Add Place presentation uses final Visit Details and Site-only name sugge
     $assert(!str_contains($place, 'name="visited_at"') && str_contains($form, "foreach (['visited_at','visit_length_of_stay'] as")
         && !str_contains($form, "$" . "fieldKey === 'description'"),
         'Standalone visit details belong together after the ordinary questionnaire');
-    $assert(str_contains($place, 'data-scout-card-meter') && strpos($place, 'data-scout-card-controls') > strpos($place, '/partials/place-report/form.php'),
-        'Guided progress and below-question navigation required');
+    $assert(!str_contains($place, 'data-scout-card-meter') && !str_contains($site, 'data-scout-card-meter') && strpos($place, 'data-scout-card-controls') > strpos($place, '/partials/place-report/form.php'),
+        'Guided navigation required without a visible score');
 });
 
 $check('Guided Place inline answer help and outer-only accent', static function () use ($assert): void {

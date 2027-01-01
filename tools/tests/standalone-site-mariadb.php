@@ -49,6 +49,13 @@ $failure = static function (callable $run, string $message) use ($check): void {
     $check($failed, $message);
 };
 
+$db->exec('CREATE TABLE points_ledger (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL,
+    points INT NOT NULL, source_type VARCHAR(50) NOT NULL, source_id BIGINT UNSIGNED NULL,
+    contribution_id BIGINT UNSIGNED NULL, reason VARCHAR(500) NOT NULL, awarded_by BIGINT UNSIGNED NULL,
+    created_at DATETIME NOT NULL
+) ENGINE=InnoDB');
+
 // Apply the real site migration to test the actual schema.
 $sql = (string) file_get_contents(dirname(__DIR__, 2)
     . '/tools/migrations/20261118_standalone_site_submissions.sql');
@@ -266,6 +273,9 @@ $check(count(llama_site_submission_queue($db)) === 1,
 
 $siteId = llama_site_submission_moderate($db, $siteSubmission, 9, 'approved', 'Verified.');
 $check($siteId > 55, 'Approved Site must have its own new identity.');
+$sitePoints = $db->query("SELECT COUNT(*) AS entries, COALESCE(SUM(points),0) AS points FROM points_ledger WHERE source_type='site_submission' AND source_id=" . (int) $siteSubmission . " AND user_id=7")->fetch();
+$check((int) $sitePoints['entries'] === 1 && (int) $sitePoints['points'] > 0,
+    'Approved direct Site answers must award points exactly once.');
 $check((int) $db->query('SELECT COUNT(*) FROM place_campsites')->fetchColumn() === 2,
     'Exactly one additional Site should exist after approval.');
 

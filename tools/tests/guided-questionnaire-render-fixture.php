@@ -32,7 +32,6 @@ if ($scope === 'place') {
     data-report-context='<?= $scope === 'site' ? '{"type":"developed-campground","amenity_wifi":"1"}' : '{}' ?>'>
     <div data-scout-card-navigation hidden>
         <button type="button" data-scout-card-toggle></button>
-        <div data-scout-card-progress-wrap><progress data-scout-card-meter max="100"></progress><span data-scout-card-progress></span></div>
         <h2 data-scout-card-heading tabindex="-1"></h2>
     </div>
     <?php require dirname(__DIR__, 2) . '/partials/place-report/form.php'; ?>

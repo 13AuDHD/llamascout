@@ -1382,7 +1382,9 @@ foreach ($reportMainLabels as $reportMainKey => [$reportMainLabel, $reportMainIc
     data-report-main-section="<?= $e($reportMainKey) ?>">
     <summary>
         <span><?= llama_icon($reportMainIcon) ?> <?= $e($reportMainLabel) ?></span>
-        <span class="place-report-section-progress" data-section-completion-percent aria-label="Section completion"></span>
+        <?php if ($placeReportMode === 'moderator'): ?>
+            <span class="place-report-section-progress" data-section-completion-percent aria-label="Section completion"></span>
+        <?php endif; ?>
     </summary>
     <div class="contribution-section-body">
         <?php if ($showSitePicker): ?>
@@ -1454,8 +1456,9 @@ foreach ($reportMainLabels as $reportMainKey => [$reportMainLabel, $reportMainIc
                 <?= $approvedKey === 'basic' ? 'open' : '' ?>>
                 <summary>
                     <span><?= $e($approvedSection['label']) ?></span>
-                    <span class="place-report-section-progress" data-section-completion-percent
-                        aria-label="Subsection completion"></span>
+                    <?php if ($placeReportMode === 'moderator'): ?>
+                        <span class="place-report-section-progress" data-section-completion-percent aria-label="Subsection completion"></span>
+                    <?php endif; ?>
                 </summary>
                 <div class="contribution-section-body">
                     <div class="contribution-grid">

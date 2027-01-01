@@ -1235,10 +1235,6 @@ $e =
 
         <div class="scout-card-navigation" data-scout-card-navigation hidden>
             <div class="scout-card-toolbar">
-                <div class="scout-card-progress" data-scout-card-progress-wrap>
-                    <progress data-scout-card-meter max="100" value="0" aria-label="Questionnaire progress"></progress>
-                    <span data-scout-card-progress role="status" aria-live="polite">0%</span>
-                </div>
                 <button class="scout-card-view-link" type="button" data-scout-card-toggle aria-pressed="false">Full questionnaire</button>
             </div>
             <h2 data-scout-card-heading tabindex="-1" class="scout-card-heading"></h2>

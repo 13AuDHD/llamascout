@@ -214,7 +214,7 @@ async function boot(scope, mobile = true) {
             assert.ok(ordered.indexOf('visited_at')>ordered.indexOf('description'),'Visit details stay after ordinary facts');
             assert.equal(ordered.indexOf('visit_length_of_stay'),ordered.indexOf('visited_at')+1);
         }
-        assert.equal(q('[data-scout-card-progress]').textContent,'100%');
+        assert.equal(form.querySelector('[data-scout-card-progress]'),null,'Guided forms must not show a completion score');
         toggle.click();
         await settle();
         assert.deepEqual(visibleKeys(false).sort(),expected,'Full view restored without changing applicability');

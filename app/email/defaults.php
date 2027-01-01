@@ -1885,7 +1885,6 @@ Hi {{display_name}},
 Your {{contribution_type}} for {{place_name}} was approved.
 
 Contribution: #{{contribution_id}}
-Points awarded: {{points_awarded}}
 
 Review notes:
 {{review_notes}}
@@ -1906,7 +1905,7 @@ TEXT,
 <h1 style="margin:0 0 18px;font-size:30px;line-height:1.1;color:#172822;">Approved.</h1>
 <p style="margin:0 0 16px;line-height:1.65;">Hi {{display_name}},</p>
 <p style="margin:0 0 20px;line-height:1.65;">Your {{contribution_type}} for <strong>{{place_name}}</strong> was approved.</p>
-<div style="margin:0 0 20px;padding:16px;border-radius:12px;background:#f7f8f4;line-height:1.7;"><strong>Contribution:</strong> #{{contribution_id}}<br><strong>Points awarded:</strong> {{points_awarded}}</div>
+<div style="margin:0 0 20px;padding:16px;border-radius:12px;background:#f7f8f4;line-height:1.7;"><strong>Contribution:</strong> #{{contribution_id}}</div>
 <pre style="margin:0 0 22px;padding:14px;border:1px solid #dcded8;border-radius:10px;color:#33443d;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;white-space:pre-wrap;">{{review_notes}}</pre>
 <p style="margin:10px 0;"><a href="{{contribution_url}}" style="display:block;padding:14px 18px;border-radius:9px;background:#172822;color:#ffffff;text-align:center;text-decoration:none;font-weight:700;">View Your Contribution</a></p>
 <p style="margin:10px 0 0;"><a href="{{place_url}}" style="display:block;padding:13px 18px;border:1px solid #172822;border-radius:9px;color:#172822;text-align:center;text-decoration:none;font-weight:700;">View the Place</a></p>
