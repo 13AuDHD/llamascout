@@ -1375,58 +1375,14 @@ function llama_scout_admin_review(
             $userId
         );
 
-    $accountStmt =
-        $db->prepare(
-            'SELECT
-                membership_status,
-                membership_started_at,
-                membership_ends_at,
-                stripe_subscription_id
-             FROM users
-             WHERE id = ?
-             LIMIT 1'
-        );
+    $accountStmt = $db->prepare(
+        'SELECT id FROM users WHERE id = ? LIMIT 1'
+    );
+    $accountStmt->execute([$userId]);
 
-    $accountStmt->execute([
-        $userId,
-    ]);
-
-    $account =
-        $accountStmt->fetch(PDO::FETCH_ASSOC);
-
-    if (!$account) {
-        throw new RuntimeException(
-            'Scout account not found.'
-        );
+    if (!$accountStmt->fetchColumn()) {
+        throw new RuntimeException('Scout account not found.');
     }
-
-    $hasPaidSubscription =
-        trim(
-            (string) (
-                $account['stripe_subscription_id']
-                ?? ''
-            )
-        ) !== ''
-        &&
-        in_array(
-            strtolower(
-                trim(
-                    (string) (
-                        $account['membership_status']
-                        ?? ''
-                    )
-                )
-            ),
-            [
-                'active',
-                'trialing',
-                'past_due',
-            ],
-            true
-        );
-
-    $billingTransitionNeeded =
-        false;
 
     $db->beginTransaction();
 
@@ -1533,27 +1489,8 @@ function llama_scout_admin_review(
                     : 'Initial Llama Scout approval.'
             );
 
-            if (!$hasPaidSubscription) {
-                $db->prepare(
-                    'UPDATE users
-                     SET
-                        membership_status = "complimentary",
-                        membership_interval = NULL,
-                        membership_started_at =
-                            COALESCE(
-                                membership_started_at,
-                                UTC_TIMESTAMP()
-                            ),
-                        membership_ends_at = ?
-                     WHERE id = ?'
-                )->execute([
-                    $activeThrough,
-                    $userId,
-                ]);
-            } else {
-                $billingTransitionNeeded =
-                    true;
-            }
+            // Field qualification is independent of paid membership.
+            // Approval does not create complimentary access or modify billing.
 
             if ($application) {
                 $db->prepare(
@@ -1576,7 +1513,7 @@ function llama_scout_admin_review(
                 'scout.onboarding_approved';
 
             $summary =
-                'Approved Scout onboarding and activated Scout access.';
+                'Approved Scout field qualification.';
 
             $historyEvent =
                 'onboarding_approved';
@@ -1759,60 +1696,6 @@ function llama_scout_admin_review(
         );
 
         $db->commit();
-
-        if (
-            $action === 'approve'
-            && $billingTransitionNeeded
-        ) {
-            try {
-                $billingResult =
-                    llama_schedule_subscription_end_for_scout(
-                        $db,
-                        $userId
-                    );
-
-                admin_users_audit(
-                    $db,
-                    $actorUserId,
-                    $userId,
-                    'scout.billing_transition',
-                    'Processed paid membership transition after Scout approval.',
-                    [
-                        'scout_profile_id' =>
-                            $profileId,
-
-                        'result' =>
-                            $billingResult,
-                    ]
-                );
-
-            } catch (Throwable $billingException) {
-                error_log(
-                    'Llama Scout Scout billing transition error: '
-                    .
-                    $billingException->getMessage()
-                );
-
-                admin_users_audit(
-                    $db,
-                    $actorUserId,
-                    $userId,
-                    'scout.billing_transition_failed',
-                    'Scout approval completed, but paid subscription renewal could not be stopped automatically.',
-                    [
-                        'scout_profile_id' =>
-                            $profileId,
-
-                        'error' =>
-                            $billingException->getMessage(),
-                    ]
-                );
-
-                throw new RuntimeException(
-                    'Scout approval completed, but Stripe renewal could not be stopped automatically. Review this member\'s billing.'
-                );
-            }
-        }
 
     } catch (Throwable $exception) {
         if ($db->inTransaction()) {
