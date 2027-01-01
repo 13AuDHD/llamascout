@@ -15,6 +15,10 @@ function llama_badge_threshold_metric_labels(): array
             'New Places',
         'place_updates' =>
             'Place updates / corrections',
+        'new_sites' => 'New Sites',
+        'new_resources' => 'New Resources',
+        'place_checkins' => 'Verified Place check-ins',
+        'master_reviews' => 'Approved Master Scout reviews',
         'llamaversaries' =>
             'Llamaversaries',
         'total_points' =>
@@ -27,11 +31,15 @@ function llama_badge_threshold_metric_descriptions(): array
 {
     return [
         'approved_contributions' =>
-            'Counts every approved Place contribution, including new Places, updates, and corrections.',
+            'Counts approved Place, Site, and Resource contributions, including updates and corrections.',
         'new_places' =>
             'Counts unique approved new Places submitted by the member.',
         'place_updates' =>
-            'Counts approved Place updates and factual corrections.',
+            'Counts approved Place, Site, and Resource updates and factual corrections.',
+        'new_sites' => 'Counts distinct independently submitted and approved new Sites.',
+        'new_resources' => 'Counts distinct approved new Resources.',
+        'place_checkins' => 'Counts successful on-site Place check-ins.',
+        'master_reviews' => 'Counts approved contributions reviewed in the Master Scout program.',
         'llamaversaries' =>
             'Counts completed years since the member joined Llama Scout.',
         'total_points' =>
@@ -292,6 +300,53 @@ function llama_badge_automatic_definitions(
 }
 
 
+/** A staged schema may not yet have independent contribution tables. */
+function llama_badge_activity_table_ready(PDO $db, string $table): bool
+{
+    $stmt = $db->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
+    $stmt->execute([$table]);
+    return (bool) $stmt->fetchColumn();
+}
+
+function llama_badge_independent_activity_count(PDO $db, int $userId, string $metric, string $scope): int
+{
+    $count = 0;
+    if (in_array($metric, ['approved_contributions','new_sites'], true)
+        && llama_badge_activity_table_ready($db,'place_site_submissions')) {
+        $filter = llama_badge_scope_activity_sql($scope, 'role_at_submission');
+        $sql = $metric === 'new_sites' ? 'COUNT(DISTINCT published_site_id)' : 'COUNT(*)';
+        $stmt = $db->prepare('SELECT ' . $sql . ' FROM place_site_submissions WHERE submitted_by = ? AND status = "approved" AND published_site_id IS NOT NULL' . $filter['sql']);
+        $stmt->execute(array_merge([$userId], $filter['params']));
+        $count += (int) $stmt->fetchColumn();
+    }
+    // Independent Resource submissions do not retain a historical role.
+    // They can satisfy open-to-everyone achievements only.
+    if ($scope === LLAMA_BADGE_SCOPE_ALL_MEMBERS
+        && in_array($metric,['approved_contributions','new_resources','place_updates'],true)
+        && llama_badge_activity_table_ready($db,'resource_submissions')) {
+        $sql = $metric === 'new_resources' ? 'COUNT(DISTINCT resource_id)' : 'COUNT(*)';
+        $filter = match($metric) {
+            'new_resources' => ' AND COALESCE(target_resource_id,0)=0',
+            'place_updates' => ' AND COALESCE(target_resource_id,0)>0',
+            default => '',
+        };
+        $stmt=$db->prepare('SELECT ' . $sql . ' FROM resource_submissions WHERE submitted_by=? AND status="approved" AND resource_id IS NOT NULL' . $filter);
+        $stmt->execute([$userId]);
+        $count += (int) $stmt->fetchColumn();
+    }
+    return $count;
+}
+
+/** Sync after committed events; the maintenance job can retry an unavailable badge sync. */
+function llama_badges_sync_after_activity(PDO $db, int $userId): void
+{
+    try {
+        if (llama_badge_threshold_column_ready($db)) llama_badges_sync_user($db, $userId);
+    } catch (Throwable $e) {
+        error_log('Badge sync after contribution failed: ' . $e->getMessage());
+    }
+}
+
 function llama_badge_user_metric_value(
     PDO $db,
     int $userId,
@@ -325,6 +380,22 @@ function llama_badge_user_metric_value(
         );
     }
 
+    if (in_array($metric, ['new_sites','new_resources'], true)) {
+        return llama_badge_independent_activity_count($db, $userId, $metric, $eligibilityScope);
+    }
+    if ($metric === 'place_checkins') {
+        if (!llama_badge_activity_table_ready($db,'place_checkins')) return 0;
+        $filter = llama_badge_scope_level_sql($eligibilityScope,'contribution_level');
+        $stmt=$db->prepare('SELECT COUNT(*) FROM place_checkins WHERE user_id=? AND pin_confirmed=1 AND place_exists_confirmed=1 AND no_major_issue=1' . $filter['sql']);
+        $stmt->execute(array_merge([$userId],$filter['params']));
+        return (int) $stmt->fetchColumn();
+    }
+    if ($metric === 'master_reviews') {
+        if ($eligibilityScope !== LLAMA_BADGE_SCOPE_MASTER_SCOUT || !llama_badge_activity_table_ready($db,'admin_audit_log')) return 0;
+        $stmt=$db->prepare('SELECT COUNT(*) FROM admin_audit_log WHERE actor_user_id=? AND target_user_id<>actor_user_id AND action IN ("master_scout.place_submission_approved","master_scout.place_update_approved")');
+        $stmt->execute([$userId]);
+        return (int) $stmt->fetchColumn();
+    }
     if ($metric === 'llamaversaries') {
         if (
             $eligibilityScope !== LLAMA_BADGE_SCOPE_ALL_MEMBERS
@@ -467,13 +538,7 @@ function llama_badge_user_metric_value(
         )
     );
 
-    return max(
-        0,
-        (int) (
-            $stmt->fetchColumn()
-            ?: 0
-        )
-    );
+    return max(0, (int) $stmt->fetchColumn()) + llama_badge_independent_activity_count($db, $userId, $metric, $eligibilityScope);
 }
 
 function llama_badge_award_automatic(

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/place-report.php';
 require_once __DIR__ . '/points.php';
+require_once __DIR__ . '/automatic-badges.php';
 require_once __DIR__ . '/place-report/scoped-answers.php';
 require_once __DIR__ . '/location-photo-policy.php';
 require_once __DIR__ . '/photo-staging.php';
@@ -788,6 +789,7 @@ function llama_site_submission_moderate(
             $submissionId
         ]);
         $db->commit();
+        if ($siteId !== null) llama_badges_sync_after_activity($db, (int) $item['submitted_by']);
         return $siteId;
     } catch (Throwable $e) {
         if ($db->inTransaction()) {

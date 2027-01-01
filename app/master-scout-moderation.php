@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/automatic-badges.php';
+
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/moderation.php';
@@ -350,6 +352,7 @@ function llama_master_moderate_new_place(
         }
 
         $db->commit();
+        if ($action === 'approve') llama_badges_sync_after_activity($db, $moderatorUserId);
     } catch (Throwable $exception) {
         if ($db->inTransaction()) {
             $db->rollBack();
@@ -565,6 +568,7 @@ function llama_master_moderate_place_update(
         }
 
         $db->commit();
+        if ($action === 'approve') llama_badges_sync_after_activity($db, $moderatorUserId);
     } catch (Throwable $exception) {
         if ($db->inTransaction()) {
             $db->rollBack();
