@@ -239,3 +239,20 @@ foreach ([
 }
 
 echo "PASS: Shared Facility and Resource Experience catalog, service isolation, input validation and moderation target kind.\n";
+
+$previewSource = file_get_contents(dirname(__DIR__, 2) . '/resource.php');
+$resourceController = file_get_contents(dirname(__DIR__, 2) . '/admin/resources.php');
+$inventoryTemplate = file_get_contents(dirname(__DIR__, 2) . '/admin/partials/place-inventory.php');
+$guard = strpos($previewSource, 'moderation_require_admin();');
+$privateRead = strpos($previewSource, 'llama_resources(db(), $previewId, false)');
+if ($guard === false || $privateRead === false || $guard >= $privateRead
+    || !str_contains($previewSource, 'Cache-Control: private, no-store, max-age=0')
+    || !str_contains($previewSource, 'X-Robots-Tag: noindex, nofollow, noarchive')
+    || !str_contains($previewSource, 'llama_resource_by_slug(db(), $slug)')
+    || !str_contains($previewSource, 'Archived Resource not found.')
+    || !str_contains($resourceController, 'admin_resource_restore($db, $actorUserId, $resourceId)')
+    || !str_contains($inventoryTemplate, 'name="inventory_restore" value="1"')
+    || !str_contains($inventoryTemplate, 'name="resource_action" value="restore"')) {
+    throw new RuntimeException('Archived Resource preview must stay authenticated and uncached; inventory restore uses the existing guarded action.');
+}
+echo "PASS: archived Resource preview guard and restore action.\n";

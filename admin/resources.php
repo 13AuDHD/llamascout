@@ -26,6 +26,9 @@ $error = '';
 $inventoryArchive = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     && ($_POST['resource_action'] ?? '') === 'deactivate'
     && ($_POST['inventory_archive'] ?? '') === '1';
+$inventoryRestore = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+    && ($_POST['resource_action'] ?? '') === 'restore'
+    && ($_POST['inventory_restore'] ?? '') === '1';
 $inventoryReturnFilters = [];
 foreach (['q', 'service', 'state', 'relationship', 'facilities', 'page'] as $filterKey) {
     if (isset($_GET[$filterKey]) && is_string($_GET[$filterKey]) && $_GET[$filterKey] !== '') {
@@ -244,7 +247,10 @@ if (
 
             if ($action === 'restore') {
                 admin_resource_restore($db, $actorUserId, $resourceId);
-                header('Location: /resources.php?restored=1', true, 303);
+                $restoreReturn = '/resources.php?' . http_build_query(
+                    ['restored' => '1'] + ($inventoryRestore ? ['archived' => '1'] + $inventoryReturnFilters : [])
+                );
+                header('Location: ' . $restoreReturn, true, 303);
                 exit;
             }
 
@@ -513,9 +519,12 @@ if ($showInventory) {
         'archive_url' => !empty($row['is_active'])
             ? '/resources.php' . ($inventoryReturnFilters ? '?' . http_build_query($inventoryReturnFilters) : '')
             : '',
-        'view_url' => !empty($row['is_active']) && !empty($row['slug'])
-            ? 'https://llamascout.com/resource.php?slug=' . rawurlencode($row['slug'])
+        'restore_url' => empty($row['is_active'])
+            ? '/resources.php?' . http_build_query(['archived' => '1'] + $inventoryReturnFilters)
             : '',
+        'view_url' => empty($row['is_active'])
+            ? 'https://llamascout.com/resource.php?archived_preview=1&id=' . (int) $row['id']
+            : (!empty($row['slug']) ? 'https://llamascout.com/resource.php?slug=' . rawurlencode($row['slug']) : ''),
     ], $resources);
     // Return near the row just archived instead of starting at the top.
     foreach ($inventoryRows as $index => &$inventoryRow) {
@@ -963,7 +972,7 @@ $e =
 <?php if ($showInventory): ?>
     <?php $inventorySwitch = ['url' => $archivedInventory ? '/resources.php' : '/resources.php?archived=1',
         'label' => $archivedInventory ? 'Active Resources' : 'Archived Resources']; ?>
-    <?php if ($archivedInventory): ?><p>Archived Resources are hidden from the public map and active inventory. Open Manage to restore one.</p><?php endif; ?>
+    <?php if ($archivedInventory): ?><p>Archived Resources are hidden from the public map and active inventory. View opens a private preview; Unarchive returns the Resource to active inventory.</p><?php endif; ?>
     <?php require __DIR__ . '/partials/place-inventory.php'; ?>
 <?php endif; ?>
 
