@@ -248,7 +248,7 @@ $badgeThresholdMetricLabels =
 $badgeThresholdMetricDescriptions =
     llama_badge_threshold_metric_descriptions();
 
-$badgeScopeLabels = llama_badge_scope_labels();
+$badgeScopeLabels = llama_badge_creation_scope_labels();
 $badgeScopeDescriptions = llama_badge_scope_descriptions();
 $badgeRecognitionLabels = llama_badge_recognition_labels();
 $badgeRecognitionDescriptions = llama_badge_recognition_descriptions();
@@ -1207,9 +1207,6 @@ require __DIR__ .
 
         <label>
             <span>Sort order</span>
-            <small>
-                Filename from /assets/icons, without .svg.
-            </small>
             <input
                 type="number"
                 name="sort_order"
@@ -1220,6 +1217,9 @@ require __DIR__ .
 
         <label>
             <span>Local SVG icon</span>
+            <small>
+                Filename from /assets/icons, without .svg.
+            </small>
             <input
                 type="text"
                 name="icon"

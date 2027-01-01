@@ -21,8 +21,6 @@ function llama_badge_threshold_metric_labels(): array
         'master_reviews' => 'Approved Master Scout reviews',
         'llamaversaries' =>
             'Llamaversaries',
-        'total_points' =>
-            'Total points',
     ];
 }
 
@@ -42,8 +40,6 @@ function llama_badge_threshold_metric_descriptions(): array
         'master_reviews' => 'Counts approved contributions reviewed in the Master Scout program.',
         'llamaversaries' =>
             'Counts completed years since the member joined Llama Scout.',
-        'total_points' =>
-            "Uses the member's total contribution points.",
     ];
 }
 
@@ -367,19 +363,6 @@ function llama_badge_user_metric_value(
             $eligibilityScope
         );
 
-    if (
-        $metric === 'total_points'
-        && $eligibilityScope === LLAMA_BADGE_SCOPE_ALL_MEMBERS
-    ) {
-        return max(
-            0,
-            llama_points_total(
-                $db,
-                $userId
-            )
-        );
-    }
-
     if (in_array($metric, ['new_sites','new_resources'], true)) {
         return llama_badge_independent_activity_count($db, $userId, $metric, $eligibilityScope);
     }
@@ -434,56 +417,6 @@ function llama_badge_user_metric_value(
                 ?: 0
             )
         );
-    }
-
-    if ($metric === 'total_points') {
-        $contributionFilter =
-            llama_badge_scope_activity_sql(
-                $eligibilityScope,
-                'role_at_time'
-            );
-
-        $stmt = $db->prepare(
-            'SELECT COALESCE(SUM(points_awarded), 0)
-             FROM place_contributions
-             WHERE user_id = ?
-               AND status = "approved"'
-            . $contributionFilter['sql']
-        );
-        $stmt->execute(
-            array_merge(
-                [$userId],
-                $contributionFilter['params']
-            )
-        );
-
-        $points = max(0, (int) ($stmt->fetchColumn() ?: 0));
-
-        try {
-            $checkinFilter =
-                llama_badge_scope_level_sql(
-                    $eligibilityScope,
-                    'contribution_level'
-                );
-
-            $checkinStmt = $db->prepare(
-                'SELECT COALESCE(SUM(points_awarded), 0)
-                 FROM place_checkins
-                 WHERE user_id = ?'
-                . $checkinFilter['sql']
-            );
-            $checkinStmt->execute(
-                array_merge(
-                    [$userId],
-                    $checkinFilter['params']
-                )
-            );
-            $points += max(0, (int) ($checkinStmt->fetchColumn() ?: 0));
-        } catch (Throwable) {
-            // Check-in storage may not exist during a staged migration.
-        }
-
-        return $points;
     }
 
     $metricSql = match ($metric) {
