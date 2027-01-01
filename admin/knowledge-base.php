@@ -186,6 +186,7 @@ require __DIR__ . '/_header.php';
                 <h2>The Knowledge Base tables are not installed yet.</h2>
             </div>
         </header>
+        <div class="admin-panel-body">
 
         <p>
             Run <strong>INSTALL-KB01-02.sql</strong> once against the
@@ -193,6 +194,7 @@ require __DIR__ . '/_header.php';
             creates the seven Knowledge Base tables and the starting
             topic list.
         </p>
+        </div>
     </section>
 
     <?php require __DIR__ . '/_footer.php'; ?>
@@ -231,6 +233,7 @@ require __DIR__ . '/_header.php';
             result<?= count($articles) === 1 ? '' : 's' ?>
         </span>
     </header>
+    <div class="admin-panel-body">
 
     <form method="get" class="kb-filter-grid">
         <label>
@@ -456,6 +459,7 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
+    </div>
 </section>
 
 <?php require __DIR__ . '/_footer.php'; ?>
