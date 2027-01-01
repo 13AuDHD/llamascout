@@ -120,10 +120,10 @@ require __DIR__ . '/partials/header.php';
 
     <?php
     $mkColors = [
-        ['Forest', '#0A3D25', '10 / 61 / 37', 'Primary brand color', 'forest'],
-        ['Sand', '#EADFC7', '234 / 223 / 199', 'Warm neutral', 'sand'],
-        ['Slate', '#263344', '38 / 51 / 68', 'Deep neutral', 'slate'],
-        ['Amber', '#E59206', '229 / 146 / 6', 'Accent color', 'amber'],
+        ['Forest', '#0A3D25', '10 / 61 / 37', '84 / 0 / 39 / 76', 'Primary brand color', 'forest'],
+        ['Sand', '#EADFC7', '234 / 223 / 199', '0 / 5 / 15 / 8', 'Warm neutral', 'sand'],
+        ['Slate', '#263344', '38 / 51 / 68', '44 / 25 / 0 / 73', 'Deep neutral', 'slate'],
+        ['Amber', '#E59206', '229 / 146 / 6', '0 / 36 / 97 / 10', 'Accent color', 'amber'],
     ];
     ?>
     <section id="colors" class="mk-section mk-wrap">
@@ -135,13 +135,14 @@ require __DIR__ . '/partials/header.php';
             <p>Four official colors inspired by forest, trail and sky. Lead with Forest, use Sand and Slate for balance, and reserve Amber for emphasis. Copy the exact HEX values for your designs.</p>
         </div>
         <div class="mk-colors">
-            <?php foreach ($mkColors as [$name, $hex, $rgb, $role, $class]): ?>
+            <?php foreach ($mkColors as [$name, $hex, $rgb, $cmyk, $role, $class]): ?>
                 <article class="mk-color">
                     <div class="mk-swatch mk-<?= $class ?>"><span><?= $name ?></span><span><?= $hex ?></span></div>
-                    <div class="mk-color-info"><p><?= $role ?></p><p class="mk-rgb">RGB <?= $rgb ?></p><button class="mk-small-button" type="button" data-mk-copy="<?= $hex ?>" aria-label="Copy <?= $name ?> hex color">Copy HEX</button></div>
+                    <div class="mk-color-info"><p><?= $role ?></p><p class="mk-rgb">RGB <?= $rgb ?></p><p class="mk-rgb">CMYK <?= $cmyk ?></p><button class="mk-small-button" type="button" data-mk-copy="<?= $hex ?>" aria-label="Copy <?= $name ?> hex color">Copy HEX</button></div>
                 </article>
             <?php endforeach; ?>
         </div>
+        <p class="mk-note">CMYK values are approximate percentages. Confirm color with your printer’s profile and proof.</p>
         <p class="mk-note">Choose accessible foreground and background combinations. Amber is best used with deep Slate or Forest text, not small white text.</p>
     </section>
 
