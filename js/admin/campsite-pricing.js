@@ -285,6 +285,7 @@
     const isMatching = () => $('site').value === 'matching';
     const isMultiple = () => $('site').value === 'multiple';
     const bulkLabels = {reservation_required:'Reservation required',reservation_optional:'Reservation optional',reservable:'Reservable',fcfs:'First-come, first-served',available:'Available (not reservable)',unavailable:'Seasonally unavailable',unknown:'Not reported'};
+    const pickerBookingLabels = {...bulkLabels, reservation_required:'Reservable', reservation_optional:'Reservable', available:'Non-reservable'};
     const bulkRateKeys = ['weekday','weekend','holiday','vehicle'];
     const bulkRatePatch = () => Object.fromEntries(bulkRateKeys
         .map(key => [key,$('bulk-rate-' + key).value])
@@ -410,7 +411,6 @@
         const min = Math.min(...amounts), max = Math.max(...amounts);
         return {label:money(min) + (max !== min ? '–' + money(max) : '') + '/' + site.rate_unit,min};
     };
-    const pickerBookingLabels = {...bulkLabels, reservation_required:'Reservable', reservation_optional:'Reservable', available:'Non-reservable'};
     const pickerStatus = site => pickerBookingLabels[(state.bulk?.picker_statuses || state.bulk?.statuses || {})[String(site.id)]]
         || (state.seasons.length && !state.bulk ? 'Not loaded' : 'Not reported');
     const pickerValue = (site,key) => ({
