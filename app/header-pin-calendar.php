@@ -59,3 +59,37 @@ function llama_header_pin_calendar_weeks(DateTimeImmutable $month, array $window
     }
     return $weeks;
 }
+
+/** The end date shown to the owner is the final displayed calendar day. */
+function llama_header_pin_calendar_date_value(string $utc, bool $lastDay = false): string
+{
+    $local = llama_header_pin_as_local($utc);
+    if ($local === '') {
+        return '';
+    }
+    $date = new DateTimeImmutable($local, new DateTimeZone(LLAMA_HEADER_PIN_TIMEZONE));
+    if ($lastDay && $date->format('H:i') === '00:00') {
+        $date = $date->modify('-1 day');
+    }
+    return $date->format('Y-m-d');
+}
+
+function llama_header_pin_calendar_date_utc(string $input, bool $lastDay = false, string $unchangedUtc = ''): string
+{
+    $input = trim($input);
+    if ($input === '') {
+        return '';
+    }
+    $zone = new DateTimeZone(LLAMA_HEADER_PIN_TIMEZONE);
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input, $zone);
+    if (!$date || $date->format('Y-m-d') !== $input) {
+        throw new InvalidArgumentException('Choose a valid calendar date.');
+    }
+    if ($unchangedUtc !== '' && $input === llama_header_pin_calendar_date_value($unchangedUtc, $lastDay)) {
+        return $unchangedUtc;
+    }
+    if ($lastDay) {
+        $date = $date->modify('+1 day');
+    }
+    return llama_header_pin_local_as_utc($date->format('Y-m-d') . 'T00:00');
+}

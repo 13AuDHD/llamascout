@@ -163,8 +163,8 @@ if (
                     }
                     $window = llama_header_pin_selection(
                         $pin,
-                        llama_header_pin_local_as_utc($start, $windows[$index]['start'] ?? ''),
-                        llama_header_pin_local_as_utc($end, $windows[$index]['end'] ?? '')
+                        llama_header_pin_calendar_date_utc($start, false, $windows[$index]['start'] ?? ''),
+                        llama_header_pin_calendar_date_utc($end, true, $windows[$index]['end'] ?? '')
                     );
                     if ($index === -1) {
                         $windows[] = $window;
@@ -779,11 +779,11 @@ require __DIR__ . '/_header.php';
                                     <?php endforeach; ?>
                                 </select>
                             </label>
-                            <label>Start (Mountain)
-                                <input type="datetime-local" name="header_pin_start" value="<?= moderation_e(llama_header_pin_as_local($headerPinEditor['start'])) ?>">
+                            <label>First day
+                                <input type="date" name="header_pin_start" value="<?= moderation_e(llama_header_pin_calendar_date_value($headerPinEditor['start'])) ?>">
                             </label>
-                            <label>End (Mountain)
-                                <input type="datetime-local" name="header_pin_end" value="<?= moderation_e(llama_header_pin_as_local($headerPinEditor['end'])) ?>">
+                            <label>Last day
+                                <input type="date" name="header_pin_end" value="<?= moderation_e(llama_header_pin_calendar_date_value($headerPinEditor['end'], true)) ?>">
                             </label>
                             <div>
                                 <button class="admin-button" type="submit" name="action" value="save_header_pin"><?= $headerPinSelectedIndex === -1 ? 'Add window' : 'Save window' ?></button>
@@ -796,7 +796,7 @@ require __DIR__ . '/_header.php';
                 <?php else: ?>
                     <p>Select a scheduled pin to edit it. All <?= LLAMA_HEADER_PIN_MAX_WINDOWS ?> windows are in use.</p>
                 <?php endif; ?>
-                <p>A blank start applies immediately. A blank end stays active until you add an end or remove the window.</p>
+                <p>Pins switch at midnight Mountain time. The last day is included. Leave the first day blank for immediate activation or the last day blank for no end date.</p>
             </div>
         <?php else: ?>
             <p>Only the Owner can change the public header pin.</p>
