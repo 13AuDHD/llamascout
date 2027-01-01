@@ -348,36 +348,28 @@ require __DIR__ . '/partials/header.php';
                 <div>
                     <strong>Community</strong>
                     <span>
-                        A signed-in member of Llama Scout who can contribute Places,
-                        submit updates, add photos, earn points, collect eligible
-                        badges, and help improve the map.
-                    </span>
-                </div>
-
-                <div>
-                    <strong>Member</strong>
-                    <span>
-                        A member with Complete Access to Llama Scout's full Place
-                        information, detailed reports, restricted locations, comparison
-                        tools, and Member-level contributions.
+                        A free Llama Scout membership for exploring Places, contributing
+                        field information, submitting updates, adding photos, earning
+                        points, and collecting eligible badges.
                     </span>
                 </div>
 
                 <div>
                     <strong>Scout</strong>
                     <span>
-                        A trained field contributor who completes Scout training,
-                        learns the Llama Scout reporting standards, and receives
-                        access to Scout reporting and field tools.
+                        A member with Complete Access to Llama Scout's full Place
+                        information, detailed reports, restricted locations, and
+                        comparison tools, plus all the ways to contribute as part
+                        of the Community. No training is required to join as a Scout.
                     </span>
                 </div>
 
                 <div>
                     <strong>Master Scout</strong>
                     <span>
-                        An experienced Scout who has met the additional requirements
-                        for Master Scout, demonstrated consistently strong field work,
-                        and receives additional review and moderation tools.
+                        An earned distinction for experienced contributors who demonstrate
+                        consistently strong field work and complete additional training.
+                        Master Scouts take on greater review and moderation responsibilities.
                     </span>
                 </div>
 

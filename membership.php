@@ -37,10 +37,10 @@ require __DIR__ . '/partials/header.php';
             <h1>Choose how much of the place you want to know.</h1>
 
             <p>
-                A free Llama Scout membership lets you help build the database as a
-                Community contributor. Paid membership adds Complete Access to the
-                database and identifies your approved field work at the Member level.
-                Scout and Master Scout are separate trained roles.
+                Join the Community for free and help build Llama Scout, or become a
+                Scout for Complete Access to the database. Both memberships let you
+                contribute your firsthand knowledge. Master Scout is an earned
+                distinction, not a membership you purchase.
             </p>
         </div>
     </header>
@@ -53,11 +53,11 @@ require __DIR__ . '/partials/header.php';
 
                 <article class="membership-public-plan">
                     <span class="membership-public-kicker">Free membership</span>
-                    <h2>Free Member</h2>
+                    <h2>Community</h2>
                     <p class="membership-public-price"><strong>$0</strong></p>
                     <p>
-                        Useful planning information plus Community-level contribution
-                        tools. Places you originally contribute unlock completely for you.
+                        Useful planning information plus contribution tools.
+                        Places you originally contribute unlock completely for you.
                     </p>
 
                     <ul>
@@ -87,7 +87,7 @@ require __DIR__ . '/partials/header.php';
 
                 <article class="membership-public-plan is-paid">
                     <span class="membership-public-kicker">Complete access</span>
-                    <h2>Paid Member</h2>
+                    <h2>Scout</h2>
 
                     <div class="membership-public-paid-prices">
 
@@ -167,12 +167,12 @@ require __DIR__ . '/partials/header.php';
                     <?php endif; ?>
 
                     <p>
-                        Complete Access plus Member-level contribution tools.
-                        Still no actual llama included.
+                        Complete Access to the full Llama Scout database and all
+                        Community contribution tools. Still no actual llama included.
                     </p>
 
                     <ul>
-                        <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Everything in Free Member</li>
+                        <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Everything in Community</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Exact coordinates</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Exact road and location details</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Restricted Place photo galleries</li>
@@ -184,7 +184,7 @@ require __DIR__ . '/partials/header.php';
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Connectivity</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Rules, experience, and Scout Notes</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Exact-location weather plus 5-day forecast</li>
-                        <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Member Contributed label on approved field work</li>
+                        <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Scout Contributed label on approved field work</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Geofenced Place check-ins</li>
                         <li><i aria-hidden="true"><?= llama_icon('check') ?></i> Compare Places and historical Place reports</li>
                     </ul>
@@ -239,8 +239,8 @@ require __DIR__ . '/partials/header.php';
                     <thead>
                         <tr>
                             <th scope="col">Feature</th>
-                            <th scope="col">Free Member</th>
-                            <th scope="col">Paid Member</th>
+                            <th scope="col">Community</th>
+                            <th scope="col">Scout</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -253,7 +253,7 @@ require __DIR__ . '/partials/header.php';
                         <tr><td>City weather today</td><td>Yes</td><td>Yes</td></tr>
                         <tr><td>Save Places</td><td>Yes</td><td>Yes</td></tr>
                         <tr><td>Contribute Places and updates</td><td>Yes</td><td>Yes</td></tr>
-                        <tr><td>Contribution label</td><td>Community Contributed</td><td>Member Contributed</td></tr>
+                        <tr><td>Contribution label</td><td>Community Contributed</td><td>Scout Contributed</td></tr>
                         <tr><td>Geofenced Place check-ins</td><td>Yes</td><td>Yes</td></tr>
                         <tr><td>Historical report comparison</td><td>Own contributed Places</td><td>Complete Access Places</td></tr>
                         <tr><td>Compare Places</td><td>No</td><td>Yes</td></tr>
@@ -281,21 +281,17 @@ require __DIR__ . '/partials/header.php';
         <div class="public-home-container membership-public-explainer-grid">
             <div>
                 <p class="public-home-eyebrow">Contribution labels</p>
-                <h2>Membership controls access. Contribution level shows who documented the Place.</h2>
+                <h2>Membership controls access. Contribution labels show who documented the Place.</h2>
             </div>
 
             <div>
                 <p>
-                    <strong>Community Contributed:</strong> a signed-in Free Member
-                    personally added field information.
+                    <strong>Community Contributed:</strong> a signed-in Community
+                    contributor personally added field information.
                 </p>
                 <p>
-                    <strong>Member Contributed:</strong> a paid Member with Complete
-                    Access personally added field information.
-                </p>
-                <p>
-                    <strong>Scout Contributed:</strong> a trained Llama Scout personally
-                    documented the Place in the field.
+                    <strong>Scout Contributed:</strong> a Scout with Complete Access
+                    or a field-qualified contributor personally documented the Place.
                 </p>
                 <p>
                     <strong>Master Scout Contributed:</strong> a trained Master Scout
@@ -339,10 +335,9 @@ require __DIR__ . '/partials/header.php';
                 <details>
                     <summary>Does paid membership change how my contributions are identified?</summary>
                     <p>
-                        Yes. Free accounts contribute at the Community level. An active
-                        paid membership contributes at the Member level and includes Complete
-                        Access. Scout and Master Scout are separate trained roles and cannot
-                        be purchased through membership.
+                        Yes. Community contributors are identified as Community Contributed,
+                        and paid Scout members as Scout Contributed. Both contribute
+                        firsthand knowledge. A membership does not purchase Master Scout status.
                     </p>
                 </details>
 
@@ -357,11 +352,12 @@ require __DIR__ . '/partials/header.php';
                 </details>
 
                 <details>
-                    <summary>Can I become a Scout or Master Scout by buying a membership?</summary>
+                    <summary>Do I need training to become a Scout?</summary>
                     <p>
-                        No. Paid membership provides Complete Access and Member-level
-                        contribution status. Scout is a trained field role. Master Scout is
-                        a senior trained role with moderation responsibility.
+                        No. Scout membership provides Complete Access without requiring
+                        training. Some advanced field tools and achievement tracks require
+                        separate qualification. Master Scout is an earned distinction with
+                        additional training and responsibilities, not a paid upgrade.
                     </p>
                 </details>
 

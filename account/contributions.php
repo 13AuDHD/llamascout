@@ -46,7 +46,7 @@ $contributorHeading = match ($currentContributionLevel) {
     LLAMA_CONTRIBUTION_LEVEL_ADMIN => 'Admin Contributor',
     LLAMA_CONTRIBUTION_LEVEL_MASTER => 'Master Scout',
     LLAMA_CONTRIBUTION_LEVEL_SCOUT => 'Llama Scout',
-    LLAMA_CONTRIBUTION_LEVEL_MEMBER => 'Member Contributor',
+    LLAMA_CONTRIBUTION_LEVEL_MEMBER => 'Llama Scout',
     default => 'Community Contributor',
 };
 
@@ -58,7 +58,7 @@ $contributorDescription = match ($currentContributionLevel) {
     LLAMA_CONTRIBUTION_LEVEL_SCOUT =>
         'Your approved field work is identified as Scout Contributed.',
     LLAMA_CONTRIBUTION_LEVEL_MEMBER =>
-        'Your approved field work is identified as Member Contributed.',
+        'Your approved field work is identified as Scout Contributed.',
     default =>
         'Your approved field work is identified as Community Contributed. Places you originally contribute unlock completely for your account.',
 };
@@ -331,7 +331,7 @@ require dirname(__DIR__) . '/partials/header.php';
                 <?php endif; ?>
 
                 <?php if ($isPaidMember): ?>
-                    <span>Paid Member</span>
+                    <span>Scout Membership</span>
                 <?php endif; ?>
             </div>
         </div>
