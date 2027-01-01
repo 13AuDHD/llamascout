@@ -255,7 +255,7 @@ require __DIR__ . '/_header.php';
             <p>Purelymail</p>
             <h2>Incoming support email</h2>
         </div>
-        <?php if ($inboxReady && $inboxEnabled && function_exists('imap_open')): ?>
+        <?php if ($inboxReady && $inboxEnabled && llama_support_imap_available()): ?>
         <span class="admin-status-pill">Configured</span>
         <?php else: ?>
         <span class="admin-status-pill">Setup needed</span>
@@ -266,8 +266,8 @@ require __DIR__ . '/_header.php';
             <p>Apply <code>sql/2026-11-13-support-inbox.sql</code> to enable automatic reply collection.</p>
         <?php elseif (!$inboxEnabled): ?>
             <p>Create an IMAP-only app password for support@llamascout.com. Add it to the private mail configuration with <code>support_imap_enabled</code>, <code>support_imap_username</code>, and <code>support_imap_password</code>.</p>
-        <?php elseif (!function_exists('imap_open')): ?>
-            <p>The server's PHP IMAP extension is unavailable. Check <strong>cPanel → Select PHP Version → Extensions</strong> for <code>imap</code>.</p>
+        <?php elseif (!llama_support_imap_available()): ?>
+            <p>The isolated support inbox reader is unavailable. Ask the owner to check the server’s Python runtime and worker.</p>
         <?php endif; ?>
         <?php if ($inboxState): ?>
             <p>
@@ -282,7 +282,7 @@ require __DIR__ . '/_header.php';
                 <p class="admin-support-send-error"><?= moderation_e((string) $inboxState['last_error']) ?></p>
             <?php endif; ?>
         <?php endif; ?>
-        <?php if ($inboxReady && $inboxEnabled && function_exists('imap_open')): ?>
+        <?php if ($inboxReady && $inboxEnabled && llama_support_imap_available()): ?>
             <form method="post">
                 <input type="hidden" name="action" value="sync_inbox">
                 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">

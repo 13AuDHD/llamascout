@@ -1,0 +1,20 @@
+name: Support Inbox Reader
+on:
+  pull_request:
+    paths:
+      - 'app/support-imap-reader.php'
+      - 'app/support-imap-worker.py'
+      - 'app/support-inbox.php'
+      - 'admin/support.php'
+      - 'tools/tests/support-imap-worker.py'
+      - '.github/workflows/support-inbox-reader.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  support-inbox-reader:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate read-only IMAP reader and MIME fixtures
+        run: python3 tools/tests/support-imap-worker.py
