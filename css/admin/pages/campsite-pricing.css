@@ -646,3 +646,108 @@
 
 .cpr-bulk-rates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:12px; padding-top:12px; border-top:1px solid var(--cpr-border); }
 .cpr-bulk-rates h3,.cpr-bulk-rates p { grid-column:1/-1; }
+
+/* Shared form layout for reservation requirements, fees, and occupancy/stay rates.
+   Keep existing field IDs and conditional visibility intact. */
+.cpr-detail-modal {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 18px;
+    align-items: start;
+}
+.cpr-detail-modal > :not(label),
+.cpr-detail-modal > label:has(textarea, select[multiple], input[type="url"], input[type="checkbox"]) {
+    grid-column: 1 / -1;
+}
+.cpr-detail-modal > button { justify-self: start; max-width: 100%; }
+.cpr-detail-modal label {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    font-size: .85rem;
+    font-weight: 700;
+    color: var(--cpr-ink);
+}
+.cpr-detail-modal input:not([type="checkbox"]):not([type="radio"]),
+.cpr-detail-modal select,
+.cpr-detail-modal textarea {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--cpr-border);
+    border-radius: 9px;
+    background: var(--cpr-input);
+    color: var(--cpr-ink);
+    font: inherit;
+}
+.cpr-detail-modal textarea { resize: vertical; }
+.cpr-detail-modal select[multiple] { min-height: 112px; }
+.cpr-detail-modal select option { background: var(--cpr-panel); color: var(--cpr-ink); }
+.cpr-detail-modal small { font-size: .79rem; line-height: 1.5; color: var(--cpr-muted); }
+.cpr-detail-modal label:has(> input[type="checkbox"]),
+.cpr-detail-modal label:has(> input[type="radio"]) {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 36px;
+}
+.cpr-detail-modal input[type="checkbox"],
+.cpr-detail-modal input[type="radio"] {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--cpr-green);
+}
+.cpr-detail-modal fieldset {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    margin: 0;
+    padding: 14px;
+    border: 1px solid var(--cpr-border);
+    border-radius: 10px;
+    background: var(--cpr-panel-dark);
+}
+.cpr-detail-modal legend {
+    padding: 0 6px;
+    font-size: .85rem;
+    font-weight: 750;
+    color: var(--cpr-ink);
+}
+.cpr-detail-modal #cpr-rule-weekdays {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+}
+.cpr-detail-modal #cpr-rule-dates,
+.cpr-detail-modal #cpr-fee-discount-wrap,
+.cpr-detail-modal #cpr-occupancy-tiers,
+.cpr-detail-modal details[open] {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+.cpr-detail-modal #cpr-rule-dates,
+.cpr-detail-modal #cpr-fee-discount-wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cpr-detail-modal #cpr-rule-dates > label:has(input[type="checkbox"]),
+.cpr-detail-modal #cpr-fee-discount-wrap > small { grid-column: 1 / -1; }
+.cpr-detail-modal details {
+    border-top: 1px solid var(--cpr-border);
+    padding-top: 12px;
+}
+.cpr-detail-modal summary { cursor: pointer; font-weight: 700; font-size: .85rem; }
+.cpr-detail-modal details > div { display: grid; gap: 12px; }
+.cpr-detail-modal fieldset > button,
+.cpr-detail-modal details > button { justify-self: start; max-width: 100%; }
+.cpr-detail-modal .cpr-holiday-actions {
+    border-top: 1px solid var(--cpr-border);
+    padding-top: 16px;
+}
+@media (max-width: 600px) {
+    .cpr-detail-modal,
+    .cpr-detail-modal #cpr-rule-dates,
+    .cpr-detail-modal #cpr-fee-discount-wrap {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+    }
+}

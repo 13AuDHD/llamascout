@@ -616,7 +616,7 @@ require __DIR__ . '/_header.php';
     </section>
 
 <dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-occupancy-dialog" aria-labelledby="cpr-occupancy-title">
-    <form class="cpr-holiday-modal" id="cpr-occupancy-form" method="dialog">
+    <form class="cpr-holiday-modal cpr-detail-modal" id="cpr-occupancy-form" method="dialog">
         <header><h2 id="cpr-occupancy-title">Group-size pricing</h2></header>
         <p id="cpr-occupancy-sites"></p>
         <button type="button" class="cpr-ghost" id="cpr-occupancy-use-selection">Use current Site selection</button>
@@ -658,7 +658,7 @@ require __DIR__ . '/_header.php';
     </section>
 
 <dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-fee-dialog" aria-labelledby="cpr-fee-title">
-    <form class="cpr-holiday-modal" id="cpr-fee-form" method="dialog">
+    <form class="cpr-holiday-modal cpr-detail-modal" id="cpr-fee-form" method="dialog">
         <header><h2 id="cpr-fee-title">Additional fee</h2></header>
         <label>Category<select id="cpr-fee-kind"></select></label>
         <label>Fee name<input id="cpr-fee-name" maxlength="120" required></label>
@@ -701,7 +701,7 @@ require __DIR__ . '/_header.php';
     </section>
 
 <dialog class="cpr-holiday-dialog cpr-season-dialog" id="cpr-rule-dialog" aria-labelledby="cpr-rule-title">
-    <form class="cpr-holiday-modal" id="cpr-rule-form" method="dialog">
+    <form class="cpr-holiday-modal cpr-detail-modal" id="cpr-rule-form" method="dialog">
         <header><h2 id="cpr-rule-title">Reservation requirement</h2></header>
         <label>Rule name<input id="cpr-rule-name" maxlength="120" required placeholder="Weekend minimum"></label>
         <label>Applies to<select id="cpr-rule-scope"><option value="place">Entire Place</option><option value="selected">Selected Sites</option></select></label>
