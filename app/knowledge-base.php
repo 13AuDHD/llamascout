@@ -1061,6 +1061,9 @@ function llama_kb_public_submit_feedback(
         $statement = $db->prepare(
             'UPDATE kb_article_feedback
              SET
+                reviewed_at = CASE
+                    WHEN helpful <> ? OR BINARY reason <> BINARY ? THEN NULL
+                    ELSE reviewed_at END,
                 helpful = ?,
                 reason = ?
              WHERE id = ?
@@ -1068,6 +1071,8 @@ function llama_kb_public_submit_feedback(
         );
 
         $statement->execute([
+            $helpful ? 1 : 0,
+            $reason,
             $helpful ? 1 : 0,
             $reason,
             $existingId,
