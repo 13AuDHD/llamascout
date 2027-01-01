@@ -429,7 +429,7 @@ require __DIR__ . '/_header.php';
                 <h3 id="cpr-bulk-rate-title">Rates for selected Sites</h3>
                 <p id="cpr-bulk-rate-description">Blank fields keep each Site's existing price. Enter 0 for free camping (or no extra vehicle fee).</p>
                 <?php foreach (['weekday'=>'Weekday Rate','weekend'=>'Weekend Rate','holiday'=>'Holiday Rate','vehicle'=>'Extra Vehicle Fee'] as $key => $label): ?>
-                    <label><?= $label ?> ($ / <span id="cpr-bulk-rate-<?= $key ?>-unit">night</span>)
+                    <label><span><?= $label ?> ($/<span id="cpr-bulk-rate-<?= $key ?>-unit">night</span>)</span>
                         <input id="cpr-bulk-rate-<?= $key ?>" type="number" min="0" max="999999.99" step="0.01"
                             inputmode="decimal" placeholder="Leave unchanged">
                     </label>
