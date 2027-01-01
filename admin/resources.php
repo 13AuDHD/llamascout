@@ -691,7 +691,7 @@ $e =
         </div>
     <?php else: ?>
     <form
-        class="admin-user-action-box resource-editor"
+        class="admin-user-action-box resource-editor<?= $adminFacilityForm ? ' resource-facility-theme' : '' ?>"
         method="post" data-resource-editor
     >
         <input
