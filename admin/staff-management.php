@@ -121,31 +121,31 @@ require __DIR__.'/_header.php';
 <?php if ($error!==''): ?><div class="admin-user-notice is-error"><?= moderation_e($error) ?></div><?php endif; ?>
 <?php if ($notice!==''): ?><div class="admin-user-notice is-success"><?= moderation_e($notice) ?></div><?php endif; ?>
 <?php if (!$ready): ?>
-<section class="admin-panel"><div class="admin-panel-body"><p>Staff management is not set up yet.</p></div></section>
+<section class="admin-panel"><div class="admin-panel-body staff-panel-body"><p>Staff management is not set up yet.</p></div></section>
 <?php else: ?>
 <?php if ($link!==''): ?>
-<section class="admin-panel"><header class="admin-panel-header"><h2>Private invitation link</h2></header><div class="admin-panel-body">
+<section class="admin-panel"><header class="admin-panel-header"><h2>Private invitation link</h2></header><div class="admin-panel-body staff-panel-body">
 <p>Share directly with the intended staff member. Valid for 48 hours; accepting requires the verified company account. Reissuing invalidates this link.</p>
-<label for="invite-link">Invitation link</label><input id="invite-link" type="url" readonly value="<?= moderation_e($link) ?>" style="width:100%;padding:.75rem;margin:.5rem 0">
+<label for="invite-link">Invitation link</label><input id="invite-link" type="url" readonly value="<?= moderation_e($link) ?>" class="staff-link-input">
 </div></section>
 <?php endif; ?>
 <?php if (!$welcomeReady): ?><div class="admin-user-notice">Welcome email setup is unavailable until its migration is installed.</div><?php endif; ?>
 <?php if ($welcomePreviewError!==''): ?><div class="admin-user-notice"><?= moderation_e($welcomePreviewError) ?> You can edit the staff record below.</div><?php endif; ?>
 <?php if ($welcomeDraft): ?>
 <section class="admin-panel"><header class="admin-panel-header"><div><p>Review before sending</p><h2>Staff Welcome Email</h2></div></header>
-<div class="admin-panel-body">
+<div class="admin-panel-body staff-panel-body">
 <p><strong>To:</strong> <?= moderation_e($welcomeDraft['to']) ?><br><strong>Subject:</strong> <?= moderation_e($welcomeDraft['subject']) ?></p>
-<div style="white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border:1px solid currentColor;border-radius:.5rem"><?= moderation_e($welcomeDraft['body']) ?></div>
-<form method="post" style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.75rem;align-items:center">
+<div class="staff-email-preview"><?= moderation_e($welcomeDraft['body']) ?></div>
+<form method="post" class="staff-send-form">
 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>"><input type="hidden" name="action" value="send-welcome"><input type="hidden" name="id" value="<?= $welcomeRecordId ?>"><input type="hidden" name="draft_digest" value="<?= moderation_e(staff_welcome_digest($welcomeDraft)) ?>">
-<label><input type="checkbox" name="mailbox_ready" value="1" required> I created the company mailbox and configured this personal recovery email.</label>
+<label class="staff-confirm"><input type="checkbox" name="mailbox_ready" value="1" required> I created the company mailbox and configured this personal recovery email.</label>
 <button type="submit" class="admin-button is-primary">Send Welcome Email</button>
 </form>
 </div></section>
 <?php endif; ?>
 <section class="admin-panel"><header class="admin-panel-header"><div><p>Owner only</p><h2>Invite Staff</h2></div></header>
-<div class="admin-panel-body"><p>First create the company mailbox with your mail provider and have the staff member set their own mailbox password and MFA. Then create a private Llama Scout invitation. No passwords are stored here.</p>
-<form method="post" class="admin-user-filters" style="display:flex;flex-wrap:wrap;align-items:end;gap:1rem">
+<div class="admin-panel-body staff-panel-body"><p>First create the company mailbox with your mail provider and have the staff member set their own mailbox password and MFA. Then create a private Llama Scout invitation. No passwords are stored here.</p>
+<form method="post" class="staff-form staff-invite-form">
 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>"><input type="hidden" name="action" value="create">
 <label><span>Staff name</span><input type="text" name="staff_name" maxlength="100" required></label>
 <label><span>Company email</span><input type="email" name="company_email" placeholder="name@llamascout.com" maxlength="255" required></label>
@@ -153,13 +153,13 @@ require __DIR__.'/_header.php';
 <button type="submit" class="admin-button is-primary">Create invitation &amp; review email</button>
 </form></div></section>
 <section class="admin-panel"><header class="admin-panel-header"><div><p>Private staff records</p><h2>Staff Invitations &amp; Records</h2></div></header>
-<div class="admin-panel-body"><p>Accepted invitations do not grant access automatically. Review the linked account and assign Admin in Users when ready. The existing password and MFA safeguards remain mandatory. For offboarding, remove access and revoke sessions in the user editor, and disable or transfer the mailbox with your mail provider.</p>
+<div class="admin-panel-body staff-panel-body"><p>Accepted invitations do not grant access automatically. Review the linked account and assign Admin in Users when ready. The existing password and MFA safeguards remain mandatory. For offboarding, remove access and revoke sessions in the user editor, and disable or transfer the mailbox with your mail provider.</p>
 <?php if (!$records): ?><p>No staff invitations yet.</p><?php endif; ?>
 <?php foreach ($records as $record): $status=staff_invite_status($record);$id=(int)$record['id'];$linked=(int)($record['accepted_user_id']??0); ?>
-<article style="border-top:1px solid currentColor;padding:1rem 0">
-<h3><?= moderation_e((string)$record['staff_name']) ?> <span class="admin-status-pill"><?= moderation_e(ucfirst($status)) ?></span></h3>
+<article class="staff-record-card">
+<h3 class="staff-record-heading"><?= moderation_e((string)$record['staff_name']) ?> <span class="admin-status-pill"><?= moderation_e(ucfirst($status)) ?></span></h3>
 <p><?= moderation_e((string)$record['company_email']) ?> · Intended role: Admin<?php if($status!=='accepted'): ?> · Expires <?= moderation_e((string)$record['expires_at']) ?> UTC<?php endif; ?></p>
-<form method="post" class="admin-user-filters" style="display:flex;flex-wrap:wrap;align-items:end;gap:.75rem">
+<form method="post" class="staff-form staff-record-form">
 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>"><input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="action" value="edit">
 <label><span>Staff name</span><input name="staff_name" maxlength="100" required value="<?= moderation_e((string)$record['staff_name']) ?>"></label>
 <label><span>Personal recovery email</span><input type="email" name="recovery_email" maxlength="255" value="<?= moderation_e((string)($record['recovery_email']??'')) ?>"></label>
@@ -172,7 +172,7 @@ require __DIR__.'/_header.php';
 <a class="admin-button" href="/user.php?id=<?= $linked ?>">Manage account</a>
 <?php if (!hash_equals((string)$record['company_email'],strtolower((string)$record['current_email']))): ?><p>Warning: account email no longer matches the company mailbox. Review access.</p><?php endif; ?>
 <?php elseif ($status!=='accepted'): ?>
-<form method="post" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem">
+<form method="post" class="staff-actions">
 <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>"><input type="hidden" name="id" value="<?= $id ?>">
 <button class="admin-button" name="action" value="reissue" type="submit">Reissue link &amp; review email</button>
 <?php if($status==='pending'): ?><button class="admin-button is-muted" name="action" value="revoke" type="submit">Revoke invitation</button><?php endif; ?>
