@@ -1476,7 +1476,7 @@
         syncSeasonEndDate($('season-start'),$('season-end'),!data);
         $('season-active').checked = data ? Boolean(data.active) : true;
         $('season-default').checked = data
-            ? Boolean(data.default) : state.seasons.length === 0;
+            ? Boolean(data.default) : false;
         seasonNotice(data && !matchedType
             ? 'Choose a season type for this existing record. Its dates, rates and Site assignments are retained until you change them.'
             : (state.calendarReady
