@@ -2298,13 +2298,10 @@ window.LlamaPlaceReportForm
         const toggle = nav.querySelector('[data-scout-card-toggle]');
         const controls = form.querySelector('[data-scout-card-controls]');
         const heading = nav.querySelector('[data-scout-card-heading]');
-        const progress = nav.querySelector('[data-scout-card-progress]');
-        const meter = nav.querySelector('[data-scout-card-meter]');
-        const progressWrap = nav.querySelector('[data-scout-card-progress-wrap]');
         const back = controls?.querySelector('[data-scout-card-back]');
         const next = controls?.querySelector('[data-scout-card-next]');
         const gestureHelp = controls?.querySelector('[data-scout-card-gesture-help]');
-        if (![toggle, controls, heading, progress, meter, progressWrap, back, next, gestureHelp].every(Boolean)) return;
+        if (![toggle, controls, heading, back, next, gestureHelp].every(Boolean)) return;
         const isUpdate = form.id === 'update-place-main-form';
         let startKeys = new Set();
         try { startKeys = new Set(JSON.parse(form.dataset.scoutStartFields || '[]')); } catch (_) {}
@@ -2616,9 +2613,6 @@ window.LlamaPlaceReportForm
             if (sectionContext.hidden !== !context) sectionContext.hidden = !context;
             if (context) heading.setAttribute('aria-describedby', sectionContext.id);
             else heading.removeAttribute('aria-describedby');
-            const percent = cards.length > 1 ? Math.round(100 * index / (cards.length - 1)) : 100;
-            meter.value = percent;
-            progress.textContent = percent + '%';
             syncChoices(onstage);
             back.disabled = index === 0;
             const resumeIndex = resumeNode ? cards.findIndex(card => card.nodes.includes(resumeNode)) : -1;
@@ -2647,7 +2641,6 @@ window.LlamaPlaceReportForm
             toggle.setAttribute('aria-pressed', String(active));
             toggle.textContent = active ? 'Full questionnaire' : 'Card view';
             controls.hidden = !active;
-            progressWrap.hidden = !active;
             heading.hidden = !active;
             form.classList.toggle('is-scout-card-view', active);
             if (active) {
@@ -2662,7 +2655,6 @@ window.LlamaPlaceReportForm
                 clearPresentation();
                 removeChoices();
                 for (const [section, open] of openStates) section.open = open;
-                progress.textContent = '';
                 sectionContext.hidden = true;
                 typeHint.hidden = true;
                 revisitHint.hidden = true;

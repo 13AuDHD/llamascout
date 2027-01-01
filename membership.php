@@ -326,7 +326,7 @@ require __DIR__ . '/partials/header.php';
                     <summary>Do I have to pay to use Llama Scout?</summary>
                     <p>
                         No. A free membership includes useful Place information,
-                        saved Places, Community-level contributions, profiles, points,
+                        saved Places, Community-level contributions, profiles,
                         eligible badges, and related account tools. Paid membership
                         unlocks Complete Access to the database.
                     </p>

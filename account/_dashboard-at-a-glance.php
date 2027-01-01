@@ -67,19 +67,6 @@ $dashboardProfileStats =
         aria-label="Account activity"
     >
 
-        <div class="account-dashboard-stat-card">
-            <span class="account-glance-icon">
-                <?= llama_icon('star') ?>
-            </span>
-
-            <div>
-                <strong>
-                    <?= number_format($pointsBalance) ?>
-                </strong>
-
-                <span>Contribution points</span>
-            </div>
-        </div>
 
 
         <div class="account-dashboard-stat-card">

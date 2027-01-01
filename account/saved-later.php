@@ -166,41 +166,6 @@ require dirname(__DIR__) . '/partials/header.php';
                     $draftName = 'Untitled Place';
                 }
 
-                $completionPercent =
-                    max(
-                        0,
-                        min(
-                            100,
-                            (int) (
-                                $progress['completion_percent']
-                                ?? 0
-                            )
-                        )
-                    );
-
-                $completionAnswered =
-                    (int) (
-                        $progress['completion_answered']
-                        ?? 0
-                    );
-
-                $completionTotal =
-                    (int) (
-                        $progress['completion_total']
-                        ?? 0
-                    );
-
-                $estimatedPoints =
-                    (int) (
-                        $progress['estimated_points']
-                        ?? 0
-                    );
-
-                $maxPoints =
-                    (int) (
-                        $progress['max_points']
-                        ?? 0
-                    );
                 ?>
 
                 <article
@@ -225,37 +190,10 @@ require dirname(__DIR__) . '/partials/header.php';
                                 <?php endif; ?>
                             </div>
 
-                            <?php if (!$isSiteDraft): ?><span class="saved-later-percent">
-                                <?= $completionPercent ?>%
-                            </span><?php endif; ?>
                         </div>
 
                         <?php if (!$isSiteDraft): ?>
-                        <progress
-                            class="saved-later-progress"
-                            max="100"
-                            value="<?= $completionPercent ?>"
-                            aria-label="<?= $completionPercent ?> percent of the Place report completed"
-                        >
-                            <?= $completionPercent ?>%
-                        </progress>
-
                         <div class="saved-later-stats">
-                            <div>
-                                <span>Report completed</span>
-                                <strong><?= $completionPercent ?>%</strong>
-                            </div>
-
-                            <div>
-                                <span>Estimated points</span>
-                                <strong><?= $estimatedPoints ?>/<?= $maxPoints ?></strong>
-                            </div>
-
-                            <div>
-                                <span>Questions addressed</span>
-                                <strong><?= $completionAnswered ?>/<?= $completionTotal ?></strong>
-                            </div>
-
                             <div>
                                 <span>Photos</span>
                                 <strong><?= count($draftPhotos) ?></strong>
@@ -345,10 +283,6 @@ require dirname(__DIR__) . '/partials/header.php';
             <?php endforeach; ?>
         </div>
 
-        <p class="saved-later-estimate-note">
-            Estimated points follow Place Report completion. Each applicable
-            completed question contributes equally to the report percentage.
-        </p>
     <?php endif; ?>
 </section>
 

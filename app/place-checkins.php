@@ -803,7 +803,7 @@ function llama_place_checkin_submit(
 
             if ($now < $next) {
                 throw new RuntimeException(
-                    'You already checked in to this Place recently. Your next rewarded check-in is available after ' .
+                    'You already checked in to this Place recently. Your next check-in is available after ' .
                     $next->format('M j, Y') .
                     '.'
                 );

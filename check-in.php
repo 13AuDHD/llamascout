@@ -235,6 +235,7 @@ if (
                 (float) $accuracy
             );
 
+        unset($result['points']);
         echo json_encode([
             'ok' => true,
             'result' => $result,
@@ -457,12 +458,6 @@ require __DIR__ . '/partials/header.php';
                     <strong><?= checkin_h(
                         (string) ($success['contribution_label'] ?? $contributionLabel)
                     ) ?></strong>.
-                    <?php if ((int) ($success['points_awarded'] ?? 0) > 0): ?>
-                        You earned
-                        <strong>
-                            +<?= number_format((int) $success['points_awarded']) ?> points
-                        </strong>.
-                    <?php endif; ?>
                 </p>
             </div>
 
@@ -482,14 +477,13 @@ require __DIR__ . '/partials/header.php';
                 <p class="place-checkin-eyebrow">Already checked in</p>
                 <h2>You recently checked in here.</h2>
                 <p>
-                    To prevent repeated point farming from the same stay, each
-                    member can earn one check-in for this Place every
+                    Each member can record one check-in for this Place every
                     <?= number_format((int) $policy['cooldown_days']) ?> days.
                 </p>
 
                 <?php if (!empty($cooldown['next_eligible_at'])): ?>
                     <p>
-                        Your next rewarded check-in is available
+                        Your next check-in is available
                         <strong>
                             <?= checkin_h(
                                 checkin_viewer_date(
@@ -656,9 +650,6 @@ require __DIR__ . '/partials/header.php';
                 <button class="place-checkin-button" type="submit">
                     <i aria-hidden="true"><?= llama_icon('check') ?></i>
                     Confirm Check In
-                    <?php if ((int) $policy['points'] > 0): ?>
-                        <span>+<?= number_format((int) $policy['points']) ?> points</span>
-                    <?php endif; ?>
                 </button>
             </form>
 

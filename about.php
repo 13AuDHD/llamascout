@@ -304,7 +304,7 @@ require __DIR__ . '/partials/header.php';
                 </p>
 
                 <p>
-                    Approved contributions build Place History, earn points, unlock
+                    Approved contributions build Place History and unlock
                     eligible badges, and help the next person know a little more
                     before they turn onto that suspiciously narrow dirt road.
                 </p>
@@ -349,8 +349,8 @@ require __DIR__ . '/partials/header.php';
                     <strong>Community</strong>
                     <span>
                         A free Llama Scout membership for exploring Places, contributing
-                        field information, submitting updates, adding photos, earning
-                        points, and collecting eligible badges.
+                        field information, submitting updates, adding photos, and
+                        collecting eligible badges.
                     </span>
                 </div>
 

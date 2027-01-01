@@ -331,11 +331,6 @@ require __DIR__ . '/partials/header.php';
 
         <div class="public-community-profile-facts profile-stat-grid">
             <div class="public-community-profile-fact">
-                <i aria-hidden="true"><?= llama_icon('star') ?></i>
-                <span>Points earned</span>
-                <strong><?= number_format((int) ($stats['points'] ?? 0)) ?></strong>
-            </div>
-            <div class="public-community-profile-fact">
                 <i aria-hidden="true"><?= llama_icon('map-pin') ?></i>
                 <span>New Places</span>
                 <strong><?= number_format((int) ($stats['places_submitted'] ?? 0)) ?></strong>

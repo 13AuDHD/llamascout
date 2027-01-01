@@ -87,20 +87,6 @@ $scoutOnboardingHref =
         $scoutOnboardingStatus
     );
 
-/*
- * Contribution points are a permanent ledger balance.
- */
-$pointsStmt = $db->prepare(
-    'SELECT COALESCE(SUM(points), 0)
-     FROM points_ledger
-     WHERE user_id = ?'
-);
-
-$pointsStmt->execute([$userId]);
-
-$pointsBalance =
-    (int) $pointsStmt->fetchColumn();
-
 
 /*
  * Earned badges only. Pending or declined credential reviews
