@@ -14,7 +14,7 @@ $db = db();
 
 $actorUserId = (int) ($adminUser['id'] ?? 0);
 
-$notice = '';
+$notice = isset($_GET['reordered']) ? 'Product order saved.' : '';
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -34,14 +34,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $productId =
                 (int) ($_POST['product_id'] ?? 0);
 
-            if ($action === 'reorder-products') {
-                admin_shop_reorder_products(
+            if ($action === 'move-product') {
+                admin_shop_move_product(
                     $db,
                     $actorUserId,
-                    is_array($_POST['product_ids'] ?? null) ? $_POST['product_ids'] : [],
+                    $productId,
+                    (string) ($_POST['direction'] ?? ''),
                     (string) ($_POST['order_token'] ?? '')
                 );
-                $notice = 'Product order saved.';
+                header('Location: /products.php?reordered=1#product-' . $productId, true, 303);
+                exit;
             } elseif ($action === 'archive-product') {
                 admin_shop_set_product_lifecycle_status(
                     $db,
@@ -110,6 +112,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $products = admin_shop_products($db);
 $catalogOrder = array_values(array_filter($products, static fn(array $product): bool => $product['status'] !== 'archived'));
 $catalogOrderIds = array_map(static fn(array $product): int => (int) $product['id'], $catalogOrder);
+$catalogOrderToken = admin_shop_catalog_order_token($catalogOrderIds);
+$catalogNeighbors = admin_shop_catalog_move_neighbors($catalogOrder);
 
 $grouped = [
     'active' => [],
@@ -191,97 +195,6 @@ require __DIR__ . '/_header.php';
 </section>
 
 
-<?php if ($catalogOrder): ?>
-<details class="admin-panel admin-commerce-collapsible" id="product-order" <?= isset($_GET['reorder']) || ($action ?? '') === 'reorder-products' ? 'open' : '' ?>>
-    <summary class="admin-commerce-collapse-summary">
-        <span><small>Catalog</small><strong>Reorder products</strong></span>
-        <span class="admin-commerce-collapse-meta"><?= count($catalogOrder) ?> products</span>
-    </summary>
-    <div class="admin-commerce-collapse-body">
-        <form method="post" id="catalog-order-form">
-            <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="shop_admin_action" value="reorder-products">
-            <input type="hidden" name="order_token" value="<?= moderation_e(admin_shop_catalog_order_token($catalogOrderIds)) ?>">
-            <ol id="catalog-order-list" style="list-style:none;padding:0;margin:0;display:grid;gap:8px">
-                <?php foreach ($catalogOrder as $product): ?>
-                <li draggable="true" data-product-row data-featured="<?= (int) $product['is_featured'] ?>" style="display:flex;align-items:center;gap:12px;padding:8px;border:1px solid currentColor;border-radius:8px">
-                    <input type="hidden" name="product_ids[]" value="<?= (int) $product['id'] ?>">
-                    <span aria-hidden="true" style="cursor:grab;font-size:1.2rem">☰</span>
-                    <span data-position style="min-width:2ch"></span>
-                    <?php if (!empty($product['primary_image_url'])): ?>
-                    <img src="<?= moderation_e(admin_shop_image_url((string) $product['primary_image_url'], $siteUrl)) ?>" alt="" width="48" height="48" loading="lazy" style="object-fit:cover;border-radius:6px">
-                    <?php endif; ?>
-                    <span style="flex:1;min-width:0;overflow-wrap:anywhere">
-                        <strong><?= moderation_e((string) $product['name']) ?></strong>
-                        <small style="display:block"><?= moderation_e(ucfirst((string) $product['status'])) ?><?= (int) $product['is_featured'] === 1 ? ' · Featured' : '' ?></small>
-                    </span>
-                    <button type="button" data-move="-1" class="admin-button is-secondary" aria-label="Move <?= moderation_e((string) $product['name']) ?> up">↑</button>
-                    <button type="button" data-move="1" class="admin-button is-secondary" aria-label="Move <?= moderation_e((string) $product['name']) ?> down">↓</button>
-                </li>
-                <?php endforeach; ?>
-            </ol>
-            <div class="admin-user-form-actions">
-                <button type="submit" class="admin-button">Save product order</button>
-            </div>
-        </form>
-    </div>
-</details>
-<script>
-(() => {
-    const list = document.getElementById('catalog-order-list');
-    if (!list) return;
-    let dragged = null;
-    const redraw = () => {
-        const rows = Array.from(list.children);
-        rows.forEach((row, i) => {
-            row.querySelector('[data-position]').textContent = String(i + 1);
-            row.querySelector('[data-move="-1"]').disabled = i === 0 || rows[i - 1].dataset.featured !== row.dataset.featured;
-            row.querySelector('[data-move="1"]').disabled = i === rows.length - 1 || rows[i + 1].dataset.featured !== row.dataset.featured;
-        });
-    };
-    list.addEventListener('click', event => {
-        const button = event.target.closest('[data-move]');
-        if (!button) return;
-        const row = button.closest('[data-product-row]');
-        if (button.dataset.move === '-1' && row.previousElementSibling) {
-            list.insertBefore(row, row.previousElementSibling);
-        } else if (button.dataset.move === '1' && row.nextElementSibling) {
-            list.insertBefore(row.nextElementSibling, row);
-        }
-        redraw();
-    });
-    list.addEventListener('dragstart', event => {
-        dragged = event.target.closest('[data-product-row]');
-        if (!dragged) return;
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', dragged.querySelector('input').value);
-        dragged.style.opacity = '0.6';
-    });
-    list.addEventListener('dragover', event => {
-        if (!dragged) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-    });
-    list.addEventListener('drop', event => {
-        if (!dragged) return;
-        event.preventDefault();
-        const target = event.target.closest('[data-product-row]');
-        if (target && target !== dragged && target.dataset.featured === dragged.dataset.featured) {
-            const rect = target.getBoundingClientRect();
-            list.insertBefore(dragged, event.clientY < rect.top + rect.height / 2 ? target : target.nextElementSibling);
-        }
-        redraw();
-    });
-    list.addEventListener('dragend', () => {
-        if (dragged) dragged.style.opacity = '';
-        dragged = null;
-        redraw();
-    });
-    redraw();
-})();
-</script>
-<?php endif; ?>
-
 <?php
 $statusSections = [
     'active' => [
@@ -342,7 +255,7 @@ $orderHistoryCount =
     (int) $lifecycle['order_history_count'];
 ?>
 
-<article class="admin-commerce-product">
+<article class="admin-commerce-product" id="product-<?= (int) $product['id'] ?>">
 
 <div class="admin-commerce-product-image">
     <?php if (!empty($product['primary_image_url'])): ?>
@@ -454,6 +367,19 @@ $orderHistoryCount =
 </dl>
 
 <div class="admin-user-form-actions">
+
+<?php if ($statusKey !== 'archived'):
+    $neighbors = $catalogNeighbors[(int) $product['id']] ?? [];
+?>
+<form method="post" class="admin-product-order-controls" aria-label="Product order">
+    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+    <input type="hidden" name="shop_admin_action" value="move-product">
+    <input type="hidden" name="product_id" value="<?= (int) $product['id'] ?>">
+    <input type="hidden" name="order_token" value="<?= moderation_e($catalogOrderToken) ?>">
+    <button class="admin-button is-secondary" type="submit" name="direction" value="up" aria-label="Move <?= moderation_e((string) $product['name']) ?> up" title="Move up"<?= empty($neighbors['up']) ? ' disabled' : '' ?>>↑</button>
+    <button class="admin-button is-secondary" type="submit" name="direction" value="down" aria-label="Move <?= moderation_e((string) $product['name']) ?> down" title="Move down"<?= empty($neighbors['down']) ? ' disabled' : '' ?>>↓</button>
+</form>
+<?php endif; ?>
 
 <a
     class="admin-button"
