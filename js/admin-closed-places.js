@@ -15,6 +15,125 @@
             'closure-editor-title'
         );
 
+    const placeInput = document.getElementById('closure-place-search');
+    const placeId = document.getElementById('closure-place-id');
+    const placeResults = document.getElementById('closure-place-results');
+    let selectedId = placeId?.value || '';
+    let lookupTimer = null;
+    let lookupRevision = 0;
+    let lookupController = null;
+    const hidePlaces = () => {
+        if (!placeResults) return;
+        placeResults.hidden = true;
+        placeResults.replaceChildren();
+        placeInput?.setAttribute('aria-expanded', 'false');
+    };
+    const showPlaceMessage = message => {
+        const p = document.createElement('p');
+        p.textContent = message;
+        placeResults.replaceChildren(p);
+        placeResults.hidden = false;
+        placeInput.setAttribute('aria-expanded', 'true');
+    };
+    const stopLookup = () => {
+        ++lookupRevision;
+        window.clearTimeout(lookupTimer);
+        lookupController?.abort();
+        hidePlaces();
+    };
+    const selectPlace = (id, label, resetSite = true) => {
+        stopLookup();
+        if (resetSite && selectedId !== String(id)) {
+            const site = form.elements.namedItem('campsite_id');
+            if (site) site.value = '';
+        }
+        selectedId = String(id);
+        if (placeId) placeId.value = selectedId;
+        if (placeInput) {
+            placeInput.value = label;
+            placeInput.setCustomValidity('');
+        }
+    };
+    if (placeInput && placeId && placeResults) {
+        placeInput.addEventListener('input', () => {
+            stopLookup();
+            placeId.value = '';
+            placeInput.setCustomValidity('Select a Place from the search results.');
+            const query = placeInput.value.trim();
+            if (!query) return;
+            const revision = lookupRevision;
+            lookupTimer = window.setTimeout(async () => {
+                lookupController = new AbortController();
+                try {
+                    const response = await fetch('/partner-place-search.php?q=' + encodeURIComponent(query), {
+                        credentials: 'same-origin', headers: { Accept: 'application/json' },
+                        signal: lookupController.signal
+                    });
+                    if (!response.ok) throw new Error('Search failed');
+                    const payload = await response.json();
+                    if (revision !== lookupRevision) return;
+                    if (!Array.isArray(payload.results) || !payload.results.length) {
+                        showPlaceMessage('No matching Places.');
+                        return;
+                    }
+                    placeResults.replaceChildren();
+                    for (const row of payload.results) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        const title = document.createElement('strong');
+                        title.textContent = row.name || 'Place';
+                        const meta = document.createElement('small');
+                        meta.textContent = row.meta || '';
+                        button.append(title, meta);
+                        button.addEventListener('click', () => selectPlace(row.id, row.name + ' · ' + row.meta));
+                        placeResults.appendChild(button);
+                    }
+                    placeResults.hidden = false;
+                    placeInput.setAttribute('aria-expanded', 'true');
+                } catch (error) {
+                    if (revision === lookupRevision && error.name !== 'AbortError') {
+                        showPlaceMessage('Place search is temporarily unavailable.');
+                    }
+                }
+            }, 180);
+        });
+        placeInput.addEventListener('keydown', event => {
+            if (event.key === 'Escape') stopLookup();
+            if (event.key === 'Enter' && !placeId.value) event.preventDefault();
+        });
+        document.addEventListener('click', event => {
+            if (event.target !== placeInput && !placeResults.contains(event.target)) stopLookup();
+        });
+        form.addEventListener('submit', event => {
+            if (!placeId.value) {
+                event.preventDefault();
+                placeInput.setCustomValidity('Select a Place from the search results.');
+                placeInput.reportValidity();
+            }
+        });
+    }
+
+    const seasonalSearch = document.getElementById('seasonally-closed-search');
+    const seasonalList = document.getElementById('seasonally-closed-list');
+    const seasonalCount = document.getElementById('seasonally-closed-count');
+    const seasonalEmpty = document.getElementById('seasonally-closed-empty');
+    if (seasonalSearch && seasonalList && seasonalCount && seasonalEmpty) {
+        const cards = Array.from(seasonalList.querySelectorAll('[data-seasonal-place]'));
+        const filterSeasonal = () => {
+            const query = seasonalSearch.value.trim().toLocaleLowerCase();
+            let matches = 0;
+            for (const card of cards) {
+                const visible = String(card.dataset.seasonalPlace || '').toLocaleLowerCase().includes(query);
+                card.hidden = !visible;
+                if (visible) matches++;
+            }
+            seasonalCount.textContent = query ? matches + ' of ' + cards.length + ' Places' : cards.length + ' Places';
+            seasonalEmpty.hidden = matches !== 0;
+        };
+        seasonalSearch.addEventListener('input', filterSeasonal);
+        filterSeasonal();
+    }
+
     const escapeHtml = value =>
         String(value ?? '')
             .replaceAll('&', '&amp;')
@@ -81,6 +200,10 @@
                 && value === '0'
                     ? ''
                     : value;
+        }
+
+        if (button.dataset.placeId && placeInput) {
+            selectPlace(button.dataset.placeId, button.dataset.placeName || ('Place #' + button.dataset.placeId), false);
         }
 
         editor?.scrollIntoView({
@@ -209,8 +332,8 @@
                                         ${escapeHtml(item.state || '')}
                                         ${
                                             reported === 'open'
-                                                ? ' Â· Reported reopened'
-                                                : ` Â· ${escapeHtml(label(item.reported_reason || 'unknown'))}`
+                                                ? ' · Reported reopened'
+                                                : ` · ${escapeHtml(label(item.reported_reason || 'unknown'))}`
                                         }
                                     </p>
                                 </div>
@@ -221,6 +344,7 @@
                                         class="admin-button"
                                         data-closure-edit
                                         data-place-id="${escapeHtml(item.place_id || '')}"
+                                        data-place-name="${escapeHtml(item.place_name || 'Place')}"
                                         data-campsite-id="0"
                                         data-status="${escapeHtml(reported)}"
                                         data-reason="${escapeHtml(reported === 'open' ? 'unknown' : (item.reported_reason || 'unknown'))}"

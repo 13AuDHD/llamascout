@@ -11,12 +11,7 @@
     gap: 18px;
 }
 
-.closure-page-header h2 {
-    margin: 4px 0 8px;
-    font-size: clamp(1.65rem, 2.4vw, 2.1rem);
-}
-
-.closure-page-header p:last-child {
+.closure-page-header p {
     max-width: 72ch;
     margin: 0;
     color: var(--text-muted);
@@ -142,7 +137,8 @@
     align-content: start;
 }
 
-.closure-field > span {
+.closure-field > span,
+.closure-field > label > span {
     min-width: 0;
     color: var(--text);
     font-size: .78rem;
@@ -475,3 +471,16 @@
         grid-template-columns: 1fr;
     }
 }
+
+.closure-place-results { display: grid; max-height: 18rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.closure-place-results[hidden] { display: none; }
+.closure-place-results > button { display: grid; gap: 3px; width: 100%; min-width: 0; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.closure-place-results > button:hover, .closure-place-results > button:focus-visible { background: var(--background); }
+.closure-place-results > button small, .closure-place-results > p { color: var(--text-muted); font-size: .78rem; }
+.closure-place-results > p { margin: 0; padding: 12px; }
+
+/* Verified records always pair the start/end dates and review/verification dates. */
+.closure-review-facts.is-verified-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.closure-seasonal-filter { margin-bottom: 12px; }
+.closure-review-card[hidden], #seasonally-closed-empty[hidden] { display: none; }
