@@ -98,6 +98,11 @@ try {
         exit;
     }
 
+    if ($action === 'cancel_subscription' && ($subscriptionId === '' || $customerId === '')) {
+        header('Location: /billing.php?billing=no-active-subscription', true, 303);
+        exit;
+    }
+
     if ($customerId === '') {
         throw new RuntimeException('No Stripe customer is attached to this account.');
     }
@@ -105,8 +110,17 @@ try {
     $flowData = null;
 
     if ($action === 'cancel_subscription') {
-        if ($subscriptionId === '') {
-            throw new RuntimeException('No Stripe subscription is available to cancel.');
+        $stripe = llama_stripe_client();
+        $subscription = $stripe->subscriptions->retrieve($subscriptionId, []);
+        if (llama_subscription_cancel_at_period_end($subscription)) {
+            llama_sync_stripe_subscription($db, $subscription, $userId);
+            header('Location: /billing.php?billing=cancellation-already-scheduled', true, 303);
+            exit;
+        }
+        if ((string) ($subscription->status ?? '') === 'canceled') {
+            llama_sync_stripe_subscription($db, $subscription, $userId);
+            header('Location: /billing.php?billing=no-active-subscription', true, 303);
+            exit;
         }
 
         $flowData = [
@@ -172,11 +186,24 @@ try {
         ];
     }
 
-    $portalUrl = llama_stripe_portal_flow_url(
-        $customerId,
-        $returnUrl,
-        $flowData
-    );
+    try {
+        $portalUrl = llama_stripe_portal_flow_url($customerId, $returnUrl, $flowData);
+    } catch (\Stripe\Exception\InvalidRequestException $exception) {
+        // A second request or an already-open Stripe portal may schedule
+        // cancellation after the preflight. Confirm Stripe's current state
+        // before treating that specific duplicate request as success.
+        if ($action !== 'cancel_subscription'
+            || !str_contains(strtolower($exception->getMessage()), 'already set to be canceled at period end')) {
+            throw $exception;
+        }
+        $subscription = llama_stripe_client()->subscriptions->retrieve($subscriptionId, []);
+        if (!llama_subscription_cancel_at_period_end($subscription)) {
+            throw $exception;
+        }
+        llama_sync_stripe_subscription($db, $subscription, $userId);
+        header('Location: /billing.php?billing=cancellation-already-scheduled', true, 303);
+        exit;
+    }
 
     header('Location: ' . $portalUrl, true, 303);
     exit;
