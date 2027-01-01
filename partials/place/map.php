@@ -88,7 +88,7 @@ $placeMapMaxZoom = 20;
 $dispersedRoadSections=[];
 $dispersedRoadToday=llama_closure_local_today((string)($place['state']??''));
 $dispersedRoadView=['season_id'=>0,'place_closed'=>!empty($placeMarker['is_closed']),'place_open'=>false,'preview_name'=>null,'preview_id'=>0];
-$dispersedRoadSeasons=[];$dispersedRoadPlaceFacts=[];
+$dispersedRoadPlaceFacts=[];
 if ($placeMapHasLayerAccess && ($place['type']??'')==='dispersed-camping') {
     require_once dirname(__DIR__,2).'/app/place-dispersed-roads.php';
     try {
@@ -100,7 +100,6 @@ if ($placeMapHasLayerAccess && ($place['type']??'')==='dispersed-camping') {
             // Initialize today's context first, so a preview lookup failure
             // never suppresses a current closure or linked section season.
             $dispersedRoadView['season_id']=(int)(llama_season_for_date($roadSeasons,$dispersedRoadToday)['id']??0);
-            $dispersedRoadSeasons=array_values(array_filter($roadSeasons,static fn($s)=>llama_operating_calendar_has_dated_seasons([$s])));
             $dispersedRoadView=llama_road_map_season_preview($roadSeasons,llama_operating_calendar_facts(db(),$roadPlaceId),$_GET['season']??null,$dispersedRoadToday,!empty($placeMarker['is_closed']),llama_public_place_verified_closed(db(),$roadPlaceId));
             $dispersedRoadPlaceFacts=llama_road_place_popup_facts(db(),$roadPlaceId,(int)$dispersedRoadView['season_id']);
         }
@@ -254,28 +253,8 @@ $placeMapEditorUrl =
     <?php if ($dispersedRoadSections): ?>
         <p class="place-map-precision">Road colors: green scheduled open, red closed, gray unknown. Check current road conditions and camping rules separately.</p>
     <?php endif; ?>
-    <?php if ($dispersedRoadSections && $dispersedRoadSeasons): ?>
-        <form class="scout-report-season-picker" method="get" action="/place.php#place-map-heading">
-            <input type="hidden" name="slug" value="<?= place_h($place['slug']) ?>">
-            <?php foreach (['site','calendar_year'] as $roadParam): ?>
-                <?php if (isset($_GET[$roadParam]) && is_string($_GET[$roadParam]) && preg_match('/^\d{1,10}$/D',$_GET[$roadParam])): ?>
-                    <input type="hidden" name="<?= place_h($roadParam) ?>" value="<?= place_h($_GET[$roadParam]) ?>">
-                <?php endif; ?>
-            <?php endforeach; ?>
-            <label for="road-map-season"><strong>Road map season</strong></label>
-            <div class="scout-report-season-inputs">
-                <select id="road-map-season" name="season">
-                    <option value="0" <?= $dispersedRoadView['preview_id']===0?'selected':'' ?>>Current schedule</option>
-                    <?php foreach($dispersedRoadSeasons as $roadSeason): ?>
-                        <option value="<?= (int)$roadSeason['id'] ?>" <?= $dispersedRoadView['preview_id']===(int)$roadSeason['id']?'selected':'' ?>><?= place_h($roadSeason['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-                <button type="submit">View season</button>
-            </div>
-            <?php if ($dispersedRoadView['preview_name']!==null): ?>
-                <small>Previewing <?= place_h($dispersedRoadView['preview_name']) ?>. Active verified closures and additional section closures still apply. The Place pin shows current status.</small>
-            <?php endif; ?>
-        </form>
+    <?php if ($dispersedRoadSections && $dispersedRoadView['preview_name']!==null): ?>
+        <p class="place-map-precision">Previewing <?= place_h($dispersedRoadView['preview_name']) ?>. Active verified closures and additional section closures still apply. The Place pin shows current status.</p>
     <?php endif; ?>
 
     <div
