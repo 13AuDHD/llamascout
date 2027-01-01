@@ -349,7 +349,7 @@ require __DIR__ . '/_header.php';
                                     </div>
                                 </div>
 
-                                <div class="closure-review-facts">
+                                <div class="closure-review-facts is-verified-grid">
                                     <div>
                                         <span>Closure begins</span>
                                         <strong><?= moderation_e((string) ($row['closure_began'] ?: 'Immediately')) ?></strong>

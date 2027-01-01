@@ -478,3 +478,6 @@
 .closure-place-results > button:hover, .closure-place-results > button:focus-visible { background: var(--background); }
 .closure-place-results > button small, .closure-place-results > p { color: var(--text-muted); font-size: .78rem; }
 .closure-place-results > p { margin: 0; padding: 12px; }
+
+/* Verified records always pair the start/end dates and review/verification dates. */
+.closure-review-facts.is-verified-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
