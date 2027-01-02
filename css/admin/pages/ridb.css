@@ -110,3 +110,6 @@
     .ridb-facility-table td[data-label="Llama Scout"] { grid-column: 3; grid-row: 2; }
     .ridb-facility-table td[data-label="Action"] { grid-column: 2 / -1; grid-row: 3; }
 }
+
+/* The selected pagination box is the position indicator. */
+.ridb-pagination .admin-button[aria-current="page"] {background:#237447;color:#fff;border-color:#237447;font-weight:800;cursor:default;}
