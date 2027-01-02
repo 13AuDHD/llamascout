@@ -654,12 +654,12 @@ require __DIR__ . '/_header.php';
         </div>
     </header>
 
-    <div class="admin-integration-summary">
+    <div class="admin-integration-summary ridb-source-summary">
         <div>
             <strong>
                 <?= moderation_e($facilityId) ?>
             </strong>
-            <span>RIDB facility ID</span>
+            <span>Facility ID</span>
         </div>
 
         <div>
@@ -679,7 +679,7 @@ require __DIR__ . '/_header.php';
                     count($campsites)
                 ) ?>
             </strong>
-            <span>Cached campsites</span>
+            <span>Campsites</span>
         </div>
 
         <div>
@@ -688,7 +688,7 @@ require __DIR__ . '/_header.php';
                     count($media)
                 ) ?>
             </strong>
-            <span>Facility media</span>
+            <span>Media</span>
         </div>
 
         <div>
@@ -706,7 +706,7 @@ require __DIR__ . '/_header.php';
                     count($links)
                 ) ?>
             </strong>
-            <span>Official links</span>
+            <span>Links</span>
         </div>
     </div>
 

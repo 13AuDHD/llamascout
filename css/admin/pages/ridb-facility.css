@@ -175,3 +175,9 @@
 .ridb-facility-inspection .ridb-facility-map-panel {padding-top:var(--admin-panel-padding);}
 .ridb-facility-inspection .ridb-facility-map-status {color:var(--text-muted);}
 .ridb-facility-inspection .admin-user-form-actions {display:flex;flex-wrap:wrap;gap:8px;}
+
+/* Six source facts: one value and one concise label, with consistent spacing. */
+.ridb-facility-inspection .ridb-source-summary {margin-top:var(--admin-panel-padding);margin-bottom:var(--admin-panel-padding);}
+.ridb-facility-inspection .ridb-source-summary > div {padding:12px 10px;align-content:start;min-height:64px;}
+.ridb-facility-inspection .ridb-source-summary > div > strong {display:block;font-size:1.1rem;line-height:1.25;overflow-wrap:anywhere;}
+.ridb-facility-inspection .ridb-source-summary > div > span {display:block;margin-top:4px;font-size:.72rem;line-height:1.25;color:var(--text-muted);}
