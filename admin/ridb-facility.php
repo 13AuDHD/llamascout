@@ -636,12 +636,7 @@ require __DIR__ . '/_header.php';
                 Schema Explorer
             </a>
 
-            <a
-                class="admin-button is-secondary"
-                href="/ridb-normalization.php"
-            >
-                Normalization
-            </a>
+
         </div>
     </div>
 </section>
