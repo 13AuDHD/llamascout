@@ -1,7 +1,5 @@
 <?php
 declare(strict_types=1);
-$pendingGroups=array_filter($duplicateGroups,static fn(array $g):bool=>
-    count($g)>1 && count(array_filter($g,static fn(array $r):bool=>!$r['retained']))>0);
 if (!$pendingGroups) return;
 $recommendations=[];
 foreach ($pendingGroups as $g) {
