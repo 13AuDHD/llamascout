@@ -53,6 +53,46 @@ function llama_state_park_search(string $state,string $name,?callable $fetch=nul
     return array_values($rows);
 }
 
+
+/** Browse every verified candidate from the connected source, without
+ * requiring a guessed park name. Fail visibly if the source caps or repeats
+ * a page rather than presenting a partial catalog as complete. */
+function llama_state_park_catalog(string $state,?callable $fetch=null): array {
+    $source=llama_state_park_sources()[$state]??null;
+    if (!$source) throw new InvalidArgumentException('Choose a state with a connected source.');
+    $rows=[];$offset=0;
+    for ($batch=0;$batch<25;$batch++) {
+        $data=llama_state_park_query($source,[
+            'where'=>$source['where'],'outFields'=>$source['id'].','.$source['name'],
+            'returnGeometry'=>'false','returnDistinctValues'=>'true',
+            'orderByFields'=>$source['name'].','.$source['id'],'resultRecordCount'=>200,'resultOffset'=>$offset,
+        ],$fetch);
+        $features=$data['features'];
+        $before=count($rows);
+        foreach ($features as $feature) {
+            $attributes=$feature['attributes']??[];
+            $id=(string)($attributes[$source['id']]??'');
+            $name=trim((string)($attributes[$source['name']]??''));
+            if (!preg_match('/^[A-Za-z0-9_-]{1,24}$/D',$id)||$name==='') continue;
+            if (isset($rows[$id])&&$rows[$id]['name']!==$name) throw new RuntimeException('The state data service returned conflicting park identities.');
+            $rows[$id]=['id'=>$id,'name'=>$name];
+        }
+        if (empty($data['exceededTransferLimit'])) {
+            uasort($rows,static fn($a,$b)=>strcasecmp($a['name'],$b['name'])?:strcmp($a['id'],$b['id']));
+            return array_values($rows);
+        }
+        if (!$features||count($rows)===$before) throw new RuntimeException('The state data service returned an incomplete park list. Try again.');
+        $offset+=count($features);
+    }
+    throw new RuntimeException('The state data service exceeded the safe catalog limit. Use the official catalog.');
+}
+function llama_state_park_catalog_filter(array $rows,string $query): array {
+    $query=trim($query);
+    if (mb_strlen($query)>100||preg_match('/[\x00-\x1f]/u',$query)) throw new InvalidArgumentException('Enter a park name or source ID up to 100 characters.');
+    if ($query==='') return $rows;
+    return array_values(array_filter($rows,static fn($row)=>mb_stripos($row['name'],$query)!==false||strcasecmp($row['id'],$query)===0));
+}
+
 function llama_state_park_point(array $feature): ?array {
     $g=$feature['geometry']??[];
     if (!isset($g['x'],$g['y']) || !is_numeric($g['x']) || !is_numeric($g['y'])) return null;

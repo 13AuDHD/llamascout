@@ -15,15 +15,18 @@ $sources=llama_state_park_sources();
 $state=(string)($_POST['state']??$_GET['state']??'colorado');
 if (!isset($states[$state])) $state='colorado';
 $source=$sources[$state]??null;
-$query=trim((string)($_POST['query']??''));
-$results=[];$inspection=null;$error='';
+$query=trim((string)($_POST['query']??$_GET['query']??''));
+$page=max(1,(int)($_POST['page']??$_GET['page']??1));
+$total=0;$catalogCount=0;$pages=1;$results=[];
+$catalogUrl=static fn(int $p)=>'/state-parks-import.php?'.http_build_query(['state'=>$state,'query'=>$query,'page'=>$p],'','&',PHP_QUERY_RFC3986);
+$inspection=null;$error='';
 $e=static fn($value)=>moderation_e((string)$value);
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (!moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload this page.');
         $action=(string)($_POST['action']??'');
         if ($action==='search') {
-            $results=llama_state_park_search($state,$query);
+            // Legacy search form submissions use the same catalog below.
         } elseif ($action==='inspect') {
             $park=(string)($_POST['park_id']??'');
             $inspection=llama_state_park_inspect($state,$park);
@@ -73,18 +76,30 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
         if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($t,'admin.state_park_import');
     }
 }
+if ($source && !$inspection && $error==='') {
+    try {
+        $catalog=llama_state_park_catalog($state);
+        $catalogCount=count($catalog);
+        $matching=llama_state_park_catalog_filter($catalog,$query);
+        $total=count($matching);$pages=max(1,(int)ceil($total/25));$page=min($page,$pages);
+        $results=array_slice($matching,($page-1)*25,25);
+    } catch (Throwable $t) {
+        $error=$t instanceof InvalidArgumentException || $t instanceof RuntimeException ? $t->getMessage() : 'State Park catalog unavailable. Please try again.';
+        if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($t,'admin.state_park_catalog');
+    }
+}
 require __DIR__.'/_header.php';
 ?>
-<section class="admin-panel">
+<section class="admin-panel state-park-panel">
     <header class="admin-panel-header"><div><p>Official state sources</p><h2>State Parks Importer</h2></div></header>
     <?php if ($error!==''): ?><p class="admin-user-notice is-error" role="alert"><?= $e($error) ?></p><?php endif; ?>
-    <form method="get" action="/state-parks-import.php" class="admin-form">
-        <label for="state-park-state">State</label>
+    <form method="get" action="/state-parks-import.php" class="admin-form state-park-filters">
+        <label for="state-park-state">State
         <select id="state-park-state" name="state" onchange="this.form.submit()">
             <?php foreach ($states as $slug=>$name): ?>
                 <option value="<?= $e($slug) ?>" <?= $state===$slug?'selected':'' ?>><?= $e($name.(isset($sources[$slug])?'':' — source not connected')) ?></option>
             <?php endforeach; ?>
-        </select>
+        </select></label>
         <noscript><button class="admin-button">Choose state</button></noscript>
     </form>
     <?php if (!$source): ?>
@@ -93,23 +108,43 @@ require __DIR__.'/_header.php';
         <a class="admin-button" href="/universal-import.php">Use an official website or map</a>
     <?php else: ?>
         <p><?= $e($source['agency']) ?> · <a href="<?= $e($source['catalog']) ?>" target="_blank" rel="noopener noreferrer">Official catalog</a></p>
-        <form method="post" action="/state-parks-import.php" class="admin-form">
-            <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-            <input type="hidden" name="state" value="<?= $e($state) ?>">
-            <label>Park name <input name="query" value="<?= $e($query) ?>" maxlength="100" required></label>
-            <button class="admin-button" name="action" value="search">Find parks</button>
-        </form>
-        <?php if ($results): ?>
-            <form method="post" action="/state-parks-import.php" class="admin-form">
-                <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+        <?php if (!$inspection): ?>
+        <div class="state-park-catalog">
+            <p>Connected camping-source records only; this is not a complete list of every state park. For parks not shown, check the official catalog or <a href="/universal-import.php">use an official website or map</a>.</p>
+            <form method="get" action="/state-parks-import.php" class="admin-form state-park-filters">
                 <input type="hidden" name="state" value="<?= $e($state) ?>">
-                <label>Matching park <select name="park_id" required>
-                    <?php foreach ($results as $item): ?><option value="<?= $e($item['id']) ?>"><?= $e($item['name']) ?></option><?php endforeach; ?>
-                </select></label>
-                <button class="admin-button" name="action" value="inspect">Inspect park inventory</button>
+                <label>Park name or source ID <input name="query" value="<?= $e($query) ?>" maxlength="100" placeholder="Optional search"></label>
+                <button class="admin-button" type="submit">Apply filters</button>
+                <?php if ($query!==''): ?><a class="admin-button is-secondary" href="/state-parks-import.php?state=<?= $e($state) ?>">Clear</a><?php endif; ?>
             </form>
-        <?php elseif (($_POST['action']??'')==='search' && $error===''): ?><p>No matching mapped camping records found.</p><?php endif; ?>
+            <?php if ($error===''): ?>
+            <p><?= number_format($total) ?> matching park candidates · <?= number_format($catalogCount) ?> in connected source · Page <?= $page ?> of <?= $pages ?> · 25 per page</p>
+            <?php if ($results): ?>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Park</th><th>Source ID</th><th>Action</th></tr></thead>
+                <tbody><?php foreach ($results as $item): ?><tr><td><?= $e($item['name']) ?></td><td><?= $e($item['id']) ?></td><td>
+                    <form method="post" action="/state-parks-import.php" class="state-park-action">
+                        <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
+                        <input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="query" value="<?= $e($query) ?>"><input type="hidden" name="page" value="<?= $page ?>">
+                        <input type="hidden" name="park_id" value="<?= $e($item['id']) ?>">
+                        <button class="admin-button" name="action" value="inspect">Inspect</button>
+                    </form></td></tr><?php endforeach; ?></tbody></table></div>
+            <?php else: ?><p>No matching mapped camping records found.</p><?php endif; ?>
+            <?php if ($pages>1): ?>
+            <nav class="admin-user-form-actions state-park-pages" aria-label="Park catalog pages">
+                <?php if($page>1): ?><a class="admin-button is-secondary" href="<?= $e($catalogUrl($page-1)) ?>">Previous</a><?php endif; ?>
+                <?php $numbers=array_values(array_unique(array_merge([1,$pages],range(max(1,$page-2),min($pages,$page+2)))));sort($numbers);$last=0;foreach($numbers as $number): ?>
+                    <?php if($last&&$number>$last+1): ?><span>…</span><?php endif; ?>
+                    <?php if($number===$page): ?><span class="admin-button" aria-current="page"><?= $number ?></span><?php else: ?><a class="admin-button is-secondary" href="<?= $e($catalogUrl($number)) ?>"><?= $number ?></a><?php endif; ?><?php $last=$number; ?>
+                <?php endforeach; ?>
+                <?php if($page<$pages): ?><a class="admin-button is-secondary" href="<?= $e($catalogUrl($page+1)) ?>">Next</a><?php endif; ?>
+            </nav>
+            <?php endif; ?>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
         <?php if ($inspection): ?>
+          <div class="state-park-review">
+            <p><a class="admin-button is-secondary" href="<?= $e($catalogUrl($page)) ?>">Back to parks</a></p>
             <h3><?= $e($inspection['name']) ?></h3>
             <?php $officialSites=$inspection['official']['site_rows']??[]; $mappedCodes=array_column($inspection['sites'],'Site number'); $allCodes=array_unique(array_merge($mappedCodes,array_map('strval',array_keys($officialSites)))); ?>
             <p>One campground Place · <?= number_format(count($inspection['places'])) ?> mapped campground/loop references · <?= number_format(count($allCodes)) ?> individually identified guest Sites · <?= number_format(count($inspection['held'])) ?> held</p>
@@ -132,7 +167,7 @@ require __DIR__.'/_header.php';
             <?php endif; ?>
             <form method="post" action="/state-parks-import.php" class="admin-form">
                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-                <input type="hidden" name="state" value="<?= $e($state) ?>">
+                <input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="query" value="<?= $e($query) ?>"><input type="hidden" name="page" value="<?= $page ?>">
                 <label>Choose one campground Place pin <select name="reference">
                     <option value="-1">Existing Place only (keep its pin)</option>
                     <?php if ($inspection['places']): ?>
@@ -147,6 +182,8 @@ require __DIR__.'/_header.php';
                 </select></label><?php endif; ?>
                 <button class="admin-button" name="action" value="review">Review Place and Sites</button>
             </form>
+            <p><a href="<?= $e($catalogUrl($page)) ?>">Back to parks</a></p>
+          </div>
         <?php endif; ?>
     <?php endif; ?>
 </section>
