@@ -491,7 +491,7 @@ $longitude =
 
 // Use the same coordinate validation as the import, including missing (0, 0).
 [$mapLatitude, $mapLongitude] = llama_ridb_import_coordinate_pair($latitude, $longitude);
-$ridbFacilityMapReady = $mapLatitude !== null && $mapLongitude !== null;
+$ridbFacilityMapReady = $selectedCampsiteId === '' && $mapLatitude !== null && $mapLongitude !== null;
 $boundaryEntry=$_SESSION['ridb_boundary_previews'][$facilityId]??null;
 $boundaryPreview=is_array($boundaryEntry) && ($boundaryEntry['checked_at']??0)>time()-1800
     ? (array)($boundaryEntry['preview']??[]) : ['state'=>'unchecked'];
@@ -1470,7 +1470,7 @@ require __DIR__ . '/_header.php';
     </details>
 </section>
 
-<?php if ($ridbFacilityMapReady && $selectedCampsiteId===''): ?>
+<?php if ($ridbFacilityMapReady): ?>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
 <script src="<?= moderation_e($siteUrl . '/js/place-map-editor/map-styles.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/place-map-editor/map-styles.js') ?>" defer></script>
 <script src="<?= moderation_e($siteUrl . '/js/admin/ridb-facility-map.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/ridb-facility-map.js') ?>" defer></script>
