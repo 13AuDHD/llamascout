@@ -1027,12 +1027,6 @@ require __DIR__ . '/_header.php';
         <button class="admin-button" type="submit">Apply filters</button>
         <a class="admin-button is-secondary" href="/nps-ridb-matches.php">Clear</a>
     </form>
-    <details class="nps-match-export"><summary>Export source comparison</summary>
-        <div class="nps-match-actions">
-            <a class="admin-button is-secondary" href="<?= moderation_e($matchUrl(['format'=>'csv'])) ?>">Export filtered CSV</a>
-            <?php if ($reviewReady): ?><a class="admin-button is-secondary" href="<?= moderation_e($matchUrl(['format'=>'ridb-source-json'])) ?>">Export confirmed RIDB sources (JSON)</a><?php endif; ?>
-        </div>
-    </details>
     <?php endif; ?>
 </section>
 
