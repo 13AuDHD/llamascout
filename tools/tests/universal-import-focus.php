@@ -41,5 +41,5 @@ $assert(str_contains($markup,'Electrical service') && str_contains($markup,'exis
 // Publishing the focused review is a terminal branch, not a second action
 // dispatcher that can report "Unknown importer action" after a committed save.
 $controller=file_get_contents(dirname(__DIR__,2).'/admin/universal-import.php');
-$assert(str_contains($controller,"} elseif (\$action==='focus_publish')") && str_contains($controller,"} elseif (in_array(\$action,['preview_pricing','publish_pricing'],true))") && !str_contains($controller,"// This reviewed source has its own bounded publication path."),'Single action dispatcher prevents post-save fallthrough.');
+$assert(str_contains($controller,"if (\$action==='focus_publish')") && !str_contains($controller,"road_discover") && !str_contains($controller,"road_publish") && str_contains($controller,"} elseif (in_array(\$action,['preview_pricing','publish_pricing'],true))") && !str_contains($controller,"// This reviewed source has its own bounded publication path."),'Single action dispatcher prevents post-save fallthrough.');
 echo "PASS: focused Place selection, source reconciliation, canonical questionnaire and individual Site plans.\n";
