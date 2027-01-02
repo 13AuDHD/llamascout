@@ -93,10 +93,11 @@ inspect_check(llama_ridb_catalog_filter(['state'=>'missing'])['state']==='missin
 echo "PASS: Seawall direct address, linked Place location backfill, conflicts and preservation.\n";
 
 
-// The two GET filters must not inherit each other's URL fragment.
+// The two GET filters must route to the right visible tab.
 $ridbPage=file_get_contents(__DIR__.'/../../admin/ridb.php');
-inspect_check(is_string($ridbPage) && preg_match('~<form\s+class="admin-user-action-box"\s+method="get"\s+action="/ridb\.php#ridb-catalog"\s*>\s*<input type="hidden" name="letter"~',$ridbPage)===1,
-    'Facility filters explicitly return to the catalog, even after visiting source refresh.');
-inspect_check(preg_match('~<form class="admin-user-action-box" method="get" action="/ridb\.php#ridb-facility-refresh">\s*<div class="admin-integration-summary">\s*<label><span>Source change~',$ridbPage)===1,
-    'Source-change filters retain their own distinct destination.');
-echo "PASS: RIDB catalog and source refresh forms have independent anchors.\n";
+inspect_check(is_string($ridbPage) && preg_match('~<form\s+class="admin-user-action-box ridb-catalog-filters"\s+method="get"\s+action="/ridb\.php"\s*>\s*<input type="hidden" name="letter"~',$ridbPage)===1
+    && str_contains($ridbPage, "? 'feed' : 'facilities'"),
+    'Facility filters explicitly return to the default catalog, even after visiting the source feed.');
+inspect_check(preg_match('~<form class="admin-user-action-box ridb-feed-filters" method="get" action="/ridb\.php">\s*<input type="hidden" name="tab" value="feed">\s*<div class="admin-integration-summary">\s*<label><span>Source change~',$ridbPage)===1,
+    'Source-change filters retain the feed tab.');
+echo "PASS: RIDB catalog and source refresh forms have independent tab destinations.\n";
