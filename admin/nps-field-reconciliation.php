@@ -299,8 +299,7 @@ try {
           WHERE n.resource_type = 'campgrounds'
             AND r.decision = 'confirmed_match'
             AND newer.id IS NULL
-          ORDER BY n.park_code, n.record_name
-          LIMIT 500"
+          ORDER BY n.park_code, n.record_name, n.record_id"
     );
     $loadRidb = $ridbDb->prepare(
         'SELECT ridb_facility_id, facility_name, source_json,
@@ -310,7 +309,7 @@ try {
     );
     $claimed = [];
     while (($item = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
-        $identity = (string) $item['park_code'] . ':' . (string) $item['record_id'];
+        $identity = (string) $item['record_name'] . ' (' . strtoupper((string) $item['park_code']) . ')';
         $ridbId = (string) ($item['ridb_facility_id'] ?? '');
         if ($ridbId === '' || isset($claimed[$ridbId])) {
             $stale[] = $identity . ' — invalid or duplicate RIDB identity';
@@ -503,249 +502,111 @@ foreach ($rows as $row) {
     }
 }
 
+$search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
+$selectedField = (string) ($_GET['field'] ?? '');
+if (!isset($labels[$selectedField])) $selectedField = '';
+$selectedPage = max(1,(int) ($_GET['page'] ?? 1));
+$visible = [];
+foreach ($rows as $row) {
+    if ($search !== '' && mb_stripos($row['name'],$search) === false && mb_stripos($row['ridb_name'],$search) === false
+        && strcasecmp($row['park'],$search) !== 0 && strcmp($row['ridb_id'],$search) !== 0) continue;
+    foreach ($row['assessment'] as $field => $result) {
+        if ($selectedField !== '' && $field !== $selectedField) continue;
+        if ($view === 'attention' && !llama_official_review_pending($result)) continue;
+        if ($view === 'reviewed' && (($result['human_review'] ?? null) === null || !empty($result['review_stale'])
+            || ($result['human_review']['decision'] ?? '') === 'unresolved')) continue;
+        $visible[] = ['row'=>$row,'field'=>$field,'result'=>$result];
+    }
+}
+$visibleCount = count($visible);
+$pages = max(1,(int) ceil($visibleCount/25));
+$page = min($pages,$selectedPage);
+$visible = array_slice($visible,($page-1)*25,25);
+$reviewUrl = static function(array $overrides = []) use ($view,$search,$selectedField,$page): string {
+    return '/nps-field-reconciliation.php?' . http_build_query(array_merge(
+        ['view'=>$view,'q'=>$search,'field'=>$selectedField,'page'=>$page],$overrides));
+};
+
 require __DIR__ . '/_header.php';
 ?>
-
+<div class="nps-source-layout nps-field-layout">
 <section class="admin-panel">
     <header class="admin-panel-header">
-        <div>
-            <p>Issue #6 · Official source reconciliation</p>
-            <h2>NPS and Recreation.gov field review</h2>
-        </div>
-        <span class="admin-status-pill">Read only</span>
+        <h2>Review NPS / RIDB facts</h2>
+        <a class="admin-button is-secondary" href="/nps-place-fill.php?view=coverage">Back to source coverage</a>
     </header>
-    <div class="admin-panel-body">
-        <p>
-            <strong>How to use this page:</strong> Review disputed facts, inspect
-            the source evidence, and record an evidence-based decision when you
-            can verify an answer. You can choose NPS, RIDB, enter a verified value,
-            or keep the question unresolved. Start with “Needs attention.”
-        </p>
-        <p>
-            <strong>When sources disagree, the proposed value remains blank.</strong>
-            Their original values stay in their own source databases.
-            A reviewed value is an <strong>audited candidate only</strong>:
-            nothing here changes a published Place or a Scout contribution.
-        </p>
-        <div class="admin-user-form-actions">
-            <?php if ($error === ''): ?>
-                <a class="admin-button" href="/nps-field-reconciliation.php?format=csv">
-                    Export the comparison CSV
-                </a>
-            <?php endif; ?>
-            <a class="admin-button is-secondary" href="/nps-ridb-matches.php">
-                View campground identity matches
-            </a>
-        </div>
-    </div>
+    <p>Compare official facts and record an evidence-based choice. Decisions are reviewed candidates only; no Place, Site, rate, or Scout answer is changed here.</p>
+    <?php if ($error === ''): ?>
+    <nav class="nps-catalog-pages" aria-label="Fact review views">
+        <?php foreach (['attention'=>['Needs attention',$attentionCount],'reviewed'=>['Reviewed',$reviewedCount],'all'=>['All facts',$totalComparisons]] as $key=>[$label,$count]): ?>
+            <a class="admin-button <?= $key === $view ? '' : 'is-secondary' ?>" href="<?= moderation_e($reviewUrl(['view'=>$key,'page'=>1])) ?>" <?= $key === $view ? 'aria-current="page"' : '' ?>><?= moderation_e($label) ?> (<?= (int)$count ?>)</a>
+        <?php endforeach; ?>
+    </nav>
+    <form class="nps-field-filters" method="get" action="/nps-field-reconciliation.php">
+        <input type="hidden" name="view" value="<?= moderation_e($view) ?>">
+        <label><span>Campground, park or RIDB ID</span><input name="q" value="<?= moderation_e($search) ?>"></label>
+        <label><span>Fact</span><select name="field"><option value="">All facts</option>
+            <?php foreach ($labels as $key=>[$label]): ?><option value="<?= moderation_e($key) ?>" <?= $key === $selectedField ? 'selected' : '' ?>><?= moderation_e($label) ?></option><?php endforeach; ?>
+        </select></label>
+        <button class="admin-button" type="submit">Apply filters</button>
+        <a class="admin-button is-secondary" href="<?= moderation_e($reviewUrl(['q'=>'','field'=>'','page'=>1])) ?>">Clear</a>
+    </form>
+    <?php endif; ?>
 </section>
 
-<?php if ($error !== ''): ?>
+<?php if ($error !== '' || $reviewInstallNeeded || $reviewMessage !== '' || $reviewError !== ''): ?>
 <section class="admin-panel">
-    <div class="admin-panel-body">
-        <div class="admin-user-notice is-error" role="alert">
-            <?= moderation_e($error) ?>
-        </div>
-    </div>
-</section>
-<?php endif; ?>
-
-<?php if ($reviewInstallNeeded || $reviewMessage !== '' || $reviewError !== ''): ?>
-<section class="admin-panel">
-    <div class="admin-panel-body">
-        <?php if ($reviewInstallNeeded): ?>
-            <p><strong>Field-review ledger is not installed.</strong>
-            The comparisons still work. Create <code>nps_field_review_events</code>
-            in your NPS database to enable manual decisions.</p>
-        <?php endif; ?>
-        <?php if ($reviewMessage !== ''): ?>
-            <p role="status"><?= moderation_e($reviewMessage) ?></p>
-        <?php endif; ?>
-        <?php if ($reviewError !== ''): ?>
-            <div class="admin-user-notice is-error" role="alert">
-                <?= moderation_e($reviewError) ?>
-            </div>
-        <?php endif; ?>
-    </div>
+    <?php if ($error !== ''): ?><div class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
+    <?php if ($reviewInstallNeeded): ?><p>Field-review ledger is not available. Comparisons can still be viewed.</p><?php endif; ?>
+    <?php if ($reviewMessage !== ''): ?><div class="admin-user-notice" role="status"><?= moderation_e($reviewMessage) ?></div><?php endif; ?>
+    <?php if ($reviewError !== ''): ?><div class="admin-user-notice is-error" role="alert"><?= moderation_e($reviewError) ?></div><?php endif; ?>
 </section>
 <?php endif; ?>
 
 <?php if ($error === ''): ?>
 <section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Review summary</p>
-            <h2><?= number_format($stats['current']) ?> confirmed campground pairs</h2>
-        </div>
-    </header>
-    <div class="admin-panel-body">
-        <p>
-            <strong><?= number_format($attentionCount) ?> facts still needing attention</strong>
-            across <?= number_format($attentionCampgrounds) ?> campgrounds;
-            <?= number_format($reviewedCount) ?> reviewed decisions are current.
-            The full comparison contains <?= number_format($totalComparisons) ?> field assessments.
-        </p>
-        <p>
-            <?= number_format($stats['conflicts']) ?> source disagreements ·
-            <?= number_format($stats['internal']) ?> internal count inconsistencies ·
-            <?= number_format($stats['location']) ?> coordinate discrepancies ·
-            <?= number_format($stats['stale']) ?> stale source identities skipped.
-        </p>
-        <p>
-            These are <strong>review flags, not live closures or verified public facts.</strong>
-            NPS safety alerts remain separately attributed and must not be hidden
-            because fee or site-count data conflicts.
-        </p>
-        <div class="admin-user-form-actions">
-            <a class="admin-button<?= $view === 'attention' ? '' : ' is-secondary' ?>"
-                href="/nps-field-reconciliation.php?view=attention"
-                <?= $view === 'attention' ? 'aria-current="page"' : '' ?>>
-                Needs attention (<?= number_format($attentionCount) ?>)
-            </a>
-            <a class="admin-button<?= $view === 'reviewed' ? '' : ' is-secondary' ?>"
-                href="/nps-field-reconciliation.php?view=reviewed"
-                <?= $view === 'reviewed' ? 'aria-current="page"' : '' ?>>
-                Reviewed (<?= number_format($reviewedCount) ?>)
-            </a>
-            <a class="admin-button<?= $view === 'all' ? '' : ' is-secondary' ?>"
-                href="/nps-field-reconciliation.php?view=all"
-                <?= $view === 'all' ? 'aria-current="page"' : '' ?>>
-                Show all (<?= number_format($totalComparisons) ?>)
-            </a>
-        </div>
-    </div>
-</section>
-
-<?php if ($stale): ?>
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div><h2>Source identities needing a new review</h2></div>
-    </header>
-    <div class="admin-panel-body">
-        <?php foreach ($stale as $message): ?>
-            <p><?= moderation_e($message) ?></p>
-        <?php endforeach; ?>
-    </div>
-</section>
-<?php endif; ?>
-
-<?php if (!$rows): ?>
-<section class="admin-panel">
-    <div class="admin-panel-body">
-        <p>No current confirmed source pairs are available.</p>
-    </div>
-</section>
-<?php else: ?>
-    <?php $displayedCampgrounds = 0; ?>
-    <?php foreach ($rows as $row): ?>
-        <?php
-        $fieldsToShow = [];
-        foreach ($row['assessment'] as $field => $result) {
-            if ($view === 'all'
-                || ($view === 'attention' && llama_official_review_pending($result))
-                || ($view === 'reviewed'
-                    && ($result['human_review'] ?? null) !== null
-                    && empty($result['review_stale'])
-                    && ($result['human_review']['decision'] ?? '') !== 'unresolved')) {
-                $fieldsToShow[$field] = $result;
-            }
-        }
-        if (!$fieldsToShow) {
-            continue;
-        }
-        $displayedCampgrounds++;
+    <header class="admin-panel-header"><h2><?= number_format($visibleCount) ?> matching facts</h2></header>
+    <p><?= number_format($stats['current']) ?> current confirmed pairs · <?= number_format($attentionCampgrounds) ?> campgrounds needing attention · Page <?= $page ?> of <?= $pages ?> · 25 per page</p>
+    <?php if ($stale): ?>
+        <details class="nps-field-stale"><summary><?= count($stale) ?> source identities need re-review</summary>
+            <ul><?php foreach ($stale as $message): ?><li><?= moderation_e($message) ?></li><?php endforeach; ?></ul>
+            <a href="/nps-ridb-matches.php">Review source matches</a>
+        </details>
+    <?php endif; ?>
+    <?php if (!$visible): ?><p>No matching facts in this view.</p><?php else: ?>
+    <div class="admin-table-wrap"><table class="admin-table">
+        <thead><tr><th>Campground</th><th>Fact</th><th>NPS</th><th>RIDB</th><th>Review</th></tr></thead>
+        <tbody>
+        <?php foreach ($visible as $entry):
+            $row = $entry['row']; $field = $entry['field']; $result = $entry['result'];
+            [$label,$scope,$unit] = $labels[$field];
+            $review = $result['human_review'] ?? null;
         ?>
-        <section class="admin-panel">
-            <header class="admin-panel-header">
-                <div>
-                    <p><?= moderation_e(strtoupper($row['park'])) ?> ·
-                        RIDB <?= moderation_e($row['ridb_id']) ?></p>
-                    <h2><?= moderation_e($row['name']) ?></h2>
-                </div>
-                <span class="admin-status-pill">
-                    <?= number_format(count($fieldsToShow)) ?> fact<?= count($fieldsToShow) === 1 ? '' : 's' ?>
-                </span>
-            </header>
-            <div class="admin-panel-body">
-                <details>
-                    <summary>Source record details</summary>
-                    <p><strong>NPS ID:</strong> <?= moderation_e($row['nps_id']) ?></p>
-                    <p><strong>RIDB ID:</strong> <?= moderation_e($row['ridb_id']) ?></p>
-                    <p><strong>RIDB name:</strong> <?= moderation_e($row['ridb_name']) ?></p>
-                    <p><strong>RIDB source updated:</strong>
-                        <?= moderation_e($row['ridb_source_updated'] !== ''
-                            ? $row['ridb_source_updated'] : 'Not supplied') ?></p>
-                </details>
-                <div class="admin-panel-stack">
-                    <?php foreach ($fieldsToShow as $field => $result): ?>
-                        <?php [$label, $scope, $unit] = $labels[$field]; ?>
-                        <section class="admin-panel">
-                            <header class="admin-panel-header">
-                                <div>
-                                    <p><?= moderation_e($scope) ?> · <?= moderation_e($unit) ?></p>
-                                    <h2><?= moderation_e($label) ?></h2>
-                                </div>
-                                <span class="admin-status-pill">
-                                    <?= moderation_e(llama_official_review_short_label($result['state'])) ?>
-                                </span>
-                            </header>
-                            <div class="admin-panel-body">
-                                <p><strong>NPS:</strong>
-                                    <?= moderation_e(llama_official_review_evidence_label($result, 'nps')) ?>
-                                </p>
-                                <p><strong>Recreation.gov / RIDB:</strong>
-                                    <?= moderation_e(llama_official_review_evidence_label($result, 'ridb')) ?>
-                                </p>
-                                <p><strong>Automatic candidate (before human review):</strong>
-                                    <?= moderation_e(llama_official_review_preview($result)) ?>
-                                </p>
-                                <?php if ($field === 'location' && $result['distance_miles'] !== null): ?>
-                                    <p>Source positions differ by
-                                        <?= number_format((float) $result['distance_miles'], 2) ?> miles.
-                                        Neither position automatically replaces a Place marker.</p>
-                                <?php endif; ?>
-                                <?php if ($field === 'place_rv_max_feet' && !empty($result['not_applicable'])): ?>
-                                    <p>RV camping is prohibited; zero does not mean a measured zero-foot limit.</p>
-                                <?php endif; ?>
-                                <?php if ($field === 'location'): ?>
-                                    <?php foreach (['nps' => 'Inspect NPS location on map', 'ridb' => 'Inspect RIDB location on map'] as $provider => $mapLabel): ?>
-                                        <?php $mapUrl = llama_official_review_map_url(
-                                            llama_official_review_raw_value($result, $provider)
-                                        ); ?>
-                                        <?php if ($mapUrl !== null): ?>
-                                            <p><a href="<?= moderation_e($mapUrl) ?>"
-                                                target="_blank" rel="noopener noreferrer">
-                                                <?= moderation_e($mapLabel) ?></a></p>
-                                        <?php endif; ?>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                                <?php $review = $result['human_review'] ?? null; ?>
-                                <?php if ($review !== null): ?>
-                                    <p><strong>Latest human review:</strong>
-                                        <?= !empty($result['review_stale'])
-                                            ? 'Source changed — decision requires a new review'
-                                            : moderation_e(match ($review['decision']) {
-                                                'use_nps' => 'NPS evidence selected',
-                                                'use_ridb' => 'RIDB evidence selected',
-                                                'verified_value' => 'Independently verified value',
-                                                default => 'Left unverified',
-                                            }) ?>.
-                                        <?php if (empty($result['review_stale']) && $review['selected_value'] !== null): ?>
-                                            Candidate: <strong><?= moderation_e($review['selected_value']) ?></strong>
-                                            (not published).
-                                        <?php endif; ?>
-                                    </p>
-                                    <p><strong>Reason:</strong> <?= moderation_e($review['review_note']) ?></p>
-                                    <?php if ((string) ($review['evidence_url'] ?? '') !== ''): ?>
-                                        <p><a href="<?= moderation_e($review['evidence_url']) ?>"
-                                            target="_blank" rel="noopener noreferrer">Supporting evidence</a></p>
-                                    <?php endif; ?>
-                                    <p>Reviewed: <?= moderation_e($review['reviewed_at']) ?> UTC</p>
-                                <?php endif; ?>
+        <tr>
+            <td><strong><?= moderation_e($row['name']) ?></strong><p><?= moderation_e(strtoupper($row['park'])) ?></p></td>
+            <td><?= moderation_e($label) ?><?php if ($field === 'location' && $result['distance_miles'] !== null): ?><p><?= number_format((float)$result['distance_miles'],2) ?> mi apart</p><?php endif; ?></td>
+            <td><?= moderation_e(llama_official_review_evidence_label($result,'nps')) ?></td>
+            <td><?= moderation_e(llama_official_review_evidence_label($result,'ridb')) ?></td>
+            <td>
+                <strong><?= moderation_e(llama_official_review_short_label($result['state'])) ?></strong>
+                <?php if ($review !== null && !empty($result['review_stale'])): ?><p>Source changed</p>
+                <?php elseif ($review !== null && $review['decision'] !== 'unresolved'): ?><p>Reviewed: <?= moderation_e((string)($review['selected_value'] ?? '')) ?></p>
+                <?php elseif ($review !== null): ?><p>Left unverified</p><?php endif; ?>
+                <details class="nps-field-details"><summary><?= $reviewReady && llama_official_review_attention_state((string)$result['state']) ? 'Review fact' : 'Details' ?></summary>
+                    <p><?= moderation_e(llama_official_review_label($result['state'])) ?></p>
+                    <p>Automatic candidate: <?= moderation_e(llama_official_review_preview($result)) ?> (not published).</p>
+                    <?php if ($field === 'place_rv_max_feet' && !empty($result['not_applicable'])): ?><p>RV camping is prohibited; zero is not a measured length.</p><?php endif; ?>
+                    <?php if ($field === 'location'): foreach (['nps'=>'NPS map','ridb'=>'RIDB map'] as $provider=>$mapLabel):
+                        $mapUrl=llama_official_review_map_url(llama_official_review_raw_value($result,$provider));
+                        if ($mapUrl !== null): ?><p><a href="<?= moderation_e($mapUrl) ?>" target="_blank" rel="noopener noreferrer"><?= moderation_e($mapLabel) ?></a></p><?php endif; endforeach; endif; ?>
+                    <?php if ($review !== null): ?>
+                        <p>Latest decision: <?= moderation_e(match ($review['decision']) {'use_nps'=>'NPS','use_ridb'=>'RIDB','verified_value'=>'Verified value',default=>'Unresolved'}) ?></p>
+                        <p><?= moderation_e($review['review_note']) ?></p>
+                        <?php if ((string)($review['evidence_url'] ?? '') !== ''): ?><a href="<?= moderation_e($review['evidence_url']) ?>" target="_blank" rel="noopener noreferrer">Supporting evidence</a><?php endif; ?>
+                        <p><?= moderation_e($review['reviewed_at']) ?> UTC</p>
+                    <?php endif; ?>
                                 <?php if ($reviewReady && llama_official_review_attention_state((string) $result['state'])): ?>
-                                    <details>
-                                        <summary><?= $review !== null ? 'Re-review this fact' : 'Review this fact' ?></summary>
-                                        <form class="admin-form" method="post" action="/nps-field-reconciliation.php?view=attention">
+                                        <form class="admin-form" method="post" action="<?= moderation_e($reviewUrl(['page'=>$page])) ?>">
                                             <input type="hidden" name="action" value="save_field_review">
                                             <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                                             <input type="hidden" name="nps_park_code" value="<?= moderation_e($row['park']) ?>">
@@ -787,48 +648,18 @@ require __DIR__ . '/_header.php';
                                             </label>
                                             <button class="admin-button" type="submit">Record review decision</button>
                                         </form>
-                                    </details>
                                 <?php endif; ?>
-                                <?php if (llama_official_review_attention_state((string) $result['state'])): ?>
-                                    <p><strong>Why the automatic value is blank:</strong>
-                                        <?= moderation_e(llama_official_review_label($result['state'])) ?>.
-                                        We need reliable evidence before filling the canonical field.</p>
-                                <?php elseif ($result['state'] === 'single_source'): ?>
-                                    <p>Only one provider offers a comparable value.
-                                        This is a candidate, not an approved publication.</p>
-                                <?php elseif ($result['state'] === 'compatible_candidates'): ?>
-                                    <p>The positions are close, but location still requires a deliberate choice.</p>
-                                <?php endif; ?>
-                            </div>
-                        </section>
-                    <?php endforeach; ?>
-                </div>
-            </div>
-        </section>
-    <?php endforeach; ?>
-    <?php if ($displayedCampgrounds === 0): ?>
-        <section class="admin-panel">
-            <div class="admin-panel-body">
-                <p>There are no outstanding field discrepancies in the currently reviewed source pairs.</p>
-                <p>Select “Show all” to inspect matching and one-source facts.</p>
-            </div>
-        </section>
-    <?php endif; ?>
-<?php endif; ?>
 
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div><h2>What comes next</h2></div>
-    </header>
-    <div class="admin-panel-body">
-        <p>
-            Each reviewed choice stays in the NPS review ledger. The CSV includes
-            decisions, explanations, timestamps, and stale-review warnings.
-            The source-to-Place integration will later use only current, approved
-            values and will protect Scout answers and original official records.
-        </p>
-    </div>
+                </details>
+            </td>
+        </tr>
+        <?php endforeach; ?>
+        </tbody></table></div>
+    <?php endif; ?>
+    <?php if ($pages>1): ?><nav class="nps-catalog-pages" aria-label="Fact pages">
+        <?php for($p=1;$p<=$pages;$p++): ?><a class="admin-button <?= $p === $page ? '' : 'is-secondary' ?>" href="<?= moderation_e($reviewUrl(['page'=>$p])) ?>" <?= $p === $page ? 'aria-current="page"' : '' ?>><?= $p ?></a><?php endfor; ?>
+    </nav><?php endif; ?>
 </section>
 <?php endif; ?>
-
+</div>
 <?php require __DIR__ . '/_footer.php'; ?>

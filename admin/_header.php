@@ -426,6 +426,7 @@ function admin_shell_nav_class(string $key, string $active): string
         'research-campground.php' => ['pages' => ['research-results.css'], 'features' => []],
         'nps.php' => ['pages' => ['nps-place-import.css','nps-source-explorer.css'], 'features' => []],
         'nps-ridb-matches.php' => ['pages' => ['nps-place-import.css','nps-source-explorer.css','nps-match-review.css'], 'features' => []],
+        'nps-field-reconciliation.php' => ['pages' => ['nps-place-import.css','nps-source-explorer.css','nps-field-review.css'], 'features' => []],
         'nps-place-fill.php' => ['pages' => ['nps-place-import.css','nps-source-explorer.css','nps-match-review.css','nps-place-fill.css'], 'features' => []],
         'nps-place-import.php' => ['pages' => ['nps-place-import.css'], 'features' => []],
         'resource-map-data.php' => ['pages' => ['resource-map-data.css'], 'features' => []],
