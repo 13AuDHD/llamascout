@@ -685,6 +685,46 @@ function llama_newsletter_body_text(
 }
 
 
+/**
+ * Render the same newsletter template and sanitized body used for delivery,
+ * without creating a token, saving an issue or sending any mail.
+ */
+function llama_newsletter_preview(PDO $db, array $issue): array
+{
+    $type = llama_newsletter_validate_type((string) ($issue['newsletter_type'] ?? ''));
+    $title = trim((string) ($issue['title'] ?? ''));
+    $subject = trim((string) ($issue['subject'] ?? ''));
+    $body = trim((string) ($issue['body_text'] ?? ''));
+
+    if ($title === '' || $subject === '' || $body === '') {
+        throw new InvalidArgumentException('Enter an issue title, subject and newsletter content before previewing.');
+    }
+    if (mb_strlen($title) > 180 || mb_strlen($subject) > 180 || mb_strlen($body) > 60000) {
+        throw new InvalidArgumentException('The newsletter exceeds the allowed title, subject or content length.');
+    }
+    $bodyHtml = llama_newsletter_body_html($body);
+    if ($bodyHtml === '') {
+        throw new InvalidArgumentException('The newsletter is empty after safety filtering.');
+    }
+    $template = llama_email_template($db, 'newsletter_issue');
+    if (!$template) {
+        throw new RuntimeException('Newsletter Delivery template not found.');
+    }
+    return llama_email_render_record(
+        $template,
+        llama_newsletter_email_context(
+            $subject,
+            $title,
+            llama_newsletter_type_label($type),
+            llama_newsletter_body_text($body),
+            $bodyHtml,
+            'https://account.llamascout.com/email-preferences.php?token=PREVIEW',
+            llama_newsletter_is_account_notice($type)
+        )
+    );
+}
+
+
 function llama_newsletter_save_issue(
     PDO $db,
     int $actorUserId,

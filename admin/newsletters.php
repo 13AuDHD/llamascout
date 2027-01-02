@@ -31,6 +31,8 @@ $viewerTimezoneLabel =
 
 $notice = '';
 $error = '';
+$previewInput = null;
+$previewRendered = null;
 
 $issueId =
     (int) (
@@ -83,7 +85,18 @@ if (
                     );
             }
 
-            if ($action === 'save') {
+            if ($action === 'preview') {
+                // Only read the current form values. In particular, never call
+                // the save, schedule, token creation or delivery functions.
+                $previewInput = [
+                    'newsletter_type' => (string) ($_POST['newsletter_type'] ?? ''),
+                    'title' => (string) ($_POST['title'] ?? ''),
+                    'subject' => (string) ($_POST['subject'] ?? ''),
+                    'body_text' => (string) ($_POST['body_text'] ?? ''),
+                ];
+                $previewRendered = llama_newsletter_preview($db, $previewInput);
+                $notice = 'Preview updated. No changes saved or messages sent.';
+            } elseif ($action === 'save') {
                 $notice =
                     'Newsletter draft saved.';
             } elseif ($action === 'schedule') {
@@ -206,6 +219,15 @@ $editIssue =
         )
         : null;
 
+$editorIssue = $previewInput ?? $editIssue ?? [];
+if ($previewInput === null && $editIssue) {
+    try {
+        $previewRendered = llama_newsletter_preview($db, $editIssue);
+    } catch (Throwable $exception) {
+        $error = $error !== '' ? $error : 'Newsletter preview could not be rendered. Check the draft content.';
+    }
+}
+
 $issues =
     llama_newsletter_issues(
         $db,
@@ -313,9 +335,12 @@ if (
     }
 }
 
+if ($previewInput !== null) {
+    $sendAtLocal = (string) ($_POST['send_at'] ?? '');
+}
 $selectedType =
     (string) (
-        $editIssue['newsletter_type']
+        $editorIssue['newsletter_type']
         ?? 'monthly'
     );
 ?>
@@ -467,7 +492,7 @@ $selectedType =
         maxlength="180"
         value="<?= moderation_e(
             (string) (
-                $editIssue['title']
+                $editorIssue['title']
                 ?? ''
             )
         ) ?>"
@@ -490,7 +515,7 @@ $selectedType =
         maxlength="180"
         value="<?= moderation_e(
             (string) (
-                $editIssue['subject']
+                $editorIssue['subject']
                 ?? ''
             )
         ) ?>"
@@ -538,7 +563,7 @@ $selectedType =
         required
     ><?= moderation_e(
         (string) (
-            $editIssue['body_text']
+            $editorIssue['body_text']
             ?? ''
         )
     ) ?></textarea>
@@ -600,6 +625,16 @@ $selectedType =
         class="admin-button"
         type="submit"
         name="newsletter_action"
+        value="preview"
+        formaction="#newsletter-preview"
+    >
+        Preview newsletter
+    </button>
+
+    <button
+        class="admin-button"
+        type="submit"
+        name="newsletter_action"
         value="save"
     >
         Save draft
@@ -652,6 +687,43 @@ $selectedType =
 
 </section>
 
+
+<section class="admin-panel admin-newsletter-preview" id="newsletter-preview">
+    <header class="admin-panel-header">
+        <div>
+            <p>Preview</p>
+            <h2>Rendered newsletter</h2>
+        </div>
+        <span>Sample preference link</span>
+    </header>
+    <div class="admin-panel-body">
+        <?php if ($previewRendered !== null): ?>
+            <div class="admin-newsletter-preview-subject">
+                <span>Subject</span>
+                <strong><?= moderation_e((string) $previewRendered['subject']) ?></strong>
+            </div>
+            <p class="admin-table-muted">
+                <?= $previewInput !== null
+                    ? 'Current editor values, not saved. Nothing sent.'
+                    : 'Saved issue content. Use Preview newsletter to render unsaved edits.' ?>
+                The preference link is a sample, not a real account token.
+            </p>
+            <iframe
+                class="admin-newsletter-preview-frame"
+                title="Rendered newsletter preview"
+                sandbox
+                referrerpolicy="no-referrer"
+                srcdoc="<?= moderation_e((string) $previewRendered['html']) ?>"
+            ></iframe>
+            <details class="admin-newsletter-preview-text">
+                <summary>Plain-text fallback</summary>
+                <pre><?= moderation_e((string) $previewRendered['text']) ?></pre>
+            </details>
+        <?php else: ?>
+            <p>Enter the newsletter title, subject and content, then select Preview newsletter. No saving or sending is required.</p>
+        <?php endif; ?>
+    </div>
+</section>
 
 <section class="admin-panel">
 
