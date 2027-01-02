@@ -3,7 +3,7 @@
     <header class="admin-panel-header">
         <div>
             <p>Membership Promotions</p>
-            <h2>Campaign Scheduling</h2>
+            <h2><?= $campaignView === 'history' ? 'Campaign History' : 'Campaign Scheduling' ?></h2>
         </div>
 
         <span>
@@ -11,19 +11,25 @@
         </span>
     </header>
 
+    <div class="admin-panel-body">
+        <a class="admin-button<?= $campaignView === 'current' ? ' is-primary' : '' ?>"
+           href="/email-campaigns.php?view=current">Current &amp; upcoming (<?= $currentCount ?>)</a>
+        <a class="admin-button<?= $campaignView === 'history' ? ' is-primary' : '' ?>"
+           href="/email-campaigns.php?view=history">History (<?= $historyCount ?>)</a>
+    </div>
+
     <?php if (!$campaigns): ?>
 
         <div class="admin-empty-state">
             <p>
-                No membership promotions exist yet.
+                <?= $campaignView === 'history'
+                    ? 'No expired membership promotions.'
+                    : 'No current or upcoming membership promotions.' ?>
             </p>
 
-            <a
-                class="admin-button"
-                href="/memberships.php"
-            >
-                Create a Promotion
-            </a>
+            <?php if ($campaignView === 'current'): ?>
+                <a class="admin-button" href="/memberships.php">Create a Promotion</a>
+            <?php endif; ?>
         </div>
 
     <?php else: ?>
@@ -69,7 +75,7 @@
 
                 <a
                     class="email-campaign-row<?= $isSelected ? ' is-active' : '' ?>"
-                    href="/email-campaigns.php?id=<?= $id ?>"
+                    href="/email-campaigns.php?view=<?= moderation_e($campaignView) ?>&amp;id=<?= $id ?>"
                 >
                     <span class="email-campaign-row-icon">
                         <i aria-hidden="true">

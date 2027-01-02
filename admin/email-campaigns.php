@@ -300,14 +300,41 @@ if (
 }
 
 $campaigns = [];
+$allCampaigns = [];
+$requestedView = (string) ($_GET['view'] ?? '');
+$campaignView = $requestedView === 'history' ? 'history' : 'current';
+$historyCount = 0;
+$currentCount = 0;
 
 if ($schemaReady) {
     try {
-        $campaigns = $db->query(
-            'SELECT *
+        $allCampaigns = $db->query(
+            'SELECT *, (ends_at < UTC_TIMESTAMP()) AS is_expired
              FROM membership_promotions
              ORDER BY starts_at DESC, id DESC'
         )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+        // Existing direct links to a historical promotion remain usable.
+        if ($requestedView === '' && $campaignId > 0) {
+            foreach ($allCampaigns as $campaign) {
+                if ((int) $campaign['id'] === $campaignId && !empty($campaign['is_expired'])) {
+                    $campaignView = 'history';
+                    break;
+                }
+            }
+        }
+
+        foreach ($allCampaigns as $campaign) {
+            $expired = !empty($campaign['is_expired']);
+            if ($expired) {
+                $historyCount++;
+            } else {
+                $currentCount++;
+            }
+            if ($expired === ($campaignView === 'history')) {
+                $campaigns[] = $campaign;
+            }
+        }
     } catch (Throwable $exception) {
         $reference = llama_log_caught_exception(
             $exception,
@@ -321,7 +348,10 @@ if ($schemaReady) {
     }
 }
 
-if ($campaignId < 1 && $campaigns) {
+if ($campaigns && !in_array($campaignId, array_map(
+    static fn(array $campaign): int => (int) $campaign['id'],
+    $campaigns
+), true)) {
     $campaignId = (int) $campaigns[0]['id'];
 }
 
