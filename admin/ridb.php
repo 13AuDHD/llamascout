@@ -951,10 +951,8 @@ require __DIR__ . '/_header.php';
 <tr>
     <th>Select</th>
     <th>Facility</th>
-    <th>Type</th>
-    <th>Location</th>
-    <th>Reservable</th>
-    <th>Cached sites</th>
+    <th>Type &amp; location</th>
+    <th>Availability</th>
     <th>Llama Scout</th>
     <th>Action</th>
 </tr>
@@ -977,6 +975,12 @@ $imported =
         $facilityId
     ]
     ?? null;
+$location = array_filter([
+    trim((string) ($row['city'] ?? '')),
+    trim((string) ($row['state_code'] ?? '')),
+]);
+$syncStatus = trim((string) ($row['sync_status'] ?? ''));
+$statusPlaceId = (int) ($row['place_id'] ?? ($imported['place_id'] ?? 0));
 ?>
 <tr>
 <td data-label="Select">
@@ -998,107 +1002,33 @@ $imported =
             )
         ) ?>
     </strong>
-    <small>
+    <small class="ridb-facility-ids">
         RIDB <?= moderation_e($facilityId) ?>
+        <?php if ($statusPlaceId > 0): ?>
+            · <?php if ($imported): ?>
+                <a href="https://llamascout.com/place.php?slug=<?= rawurlencode((string) ($imported['slug'] ?? '')) ?>" target="_blank" rel="noopener" title="Open Place" aria-label="Open Place #<?= number_format($statusPlaceId) ?>">Place #<?= number_format($statusPlaceId) ?></a>
+            <?php else: ?>
+                Place #<?= number_format($statusPlaceId) ?>
+            <?php endif; ?>
+        <?php elseif ($imported): ?>
+            · <a href="https://llamascout.com/place.php?slug=<?= rawurlencode((string) ($imported['slug'] ?? '')) ?>" target="_blank" rel="noopener">Open Place</a>
+        <?php endif; ?>
     </small>
 </td>
 
-<td data-label="Type">
-    <?= moderation_e(
-        (string) (
-            $row[
-                'facility_type_description'
-            ]
-            ?? ''
-        )
-    ) ?>
+<td data-label="Type &amp; location">
+    <strong><?= moderation_e((string) ($row['facility_type_description'] ?? '')) ?></strong>
+    <small><?= $location ? moderation_e(implode(', ', $location)) : '<span class="ridb-not-indexed">Not indexed</span>' ?></small>
 </td>
 
-<td data-label="Location">
-    <?php
-    $location =
-        array_filter(
-            [
-                trim(
-                    (string) (
-                        $row['city']
-                        ?? ''
-                    )
-                ),
-                trim(
-                    (string) (
-                        $row['state_code']
-                        ?? ''
-                    )
-                ),
-            ]
-        );
-    ?>
-    <?= $location
-        ? moderation_e(
-            implode(
-                ', ',
-                $location
-            )
-        )
-        : '<span class="ridb-not-indexed">Not indexed</span>' ?>
-</td>
-
-<td data-label="Reservable">
-    <?= (int) (
-        $row['reservable']
-        ?? 0
-    ) === 1
-        ? 'Yes'
-        : 'No / unknown' ?>
-</td>
-
-<td data-label="Cached sites">
-    <?= number_format(
-        (int) (
-            $row[
-                'cached_campsite_count'
-            ]
-            ?? 0
-        )
-    ) ?>
+<td data-label="Availability">
+    <strong><?= number_format((int) ($row['cached_campsite_count'] ?? 0)) ?> cached sites</strong>
+    <small><?= (int) ($row['reservable'] ?? 0) === 1 ? 'Reservable' : 'Reservable: no / unknown' ?></small>
 </td>
 
 <td data-label="Llama Scout">
-    <?php
-    $syncStatus =
-        trim(
-            (string) (
-                $row['sync_status']
-                ?? ''
-            )
-        );
-
-    $statusPlaceId =
-        (int) (
-            $row['place_id']
-            ?? (
-                $imported['place_id']
-                ?? 0
-            )
-        );
-    ?>
-
     <?php if ($statusPlaceId > 0): ?>
-        <strong>
-            <?= $syncStatus === 'source_updated'
-                ? 'Source updated'
-                : ($syncStatus === 'current' ? 'Imported · current' : 'Imported') ?>
-        </strong>
-
-        <small>
-            Place #
-            <?= number_format(
-                $statusPlaceId
-            ) ?>
-        </small>
-
-
+        <strong><?= $syncStatus === 'source_updated' ? 'Source updated' : ($syncStatus === 'current' ? 'Imported · current' : 'Imported') ?></strong>
     <?php else: ?>
         Not imported
     <?php endif; ?>
@@ -1115,21 +1045,6 @@ $imported =
         </a>
         <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
 
-        <?php if ($imported): ?>
-            <a
-                class="admin-button"
-                href="https://llamascout.com/place.php?slug=<?= rawurlencode(
-                    (string) (
-                        $imported['slug']
-                        ?? ''
-                    )
-                ) ?>"
-                target="_blank"
-                rel="noopener"
-            >
-                Open Place
-            </a>
-        <?php endif; ?>
     </div>
 </td>
 </tr>
