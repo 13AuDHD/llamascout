@@ -13,10 +13,10 @@ $adminPageTitle =
     'RIDB Schema Explorer';
 
 $adminPageEyebrow =
-    'Reference Data';
+    'Map Data';
 
 $adminActiveNav =
-    'reference-data';
+    'ridb';
 
 $error = '';
 

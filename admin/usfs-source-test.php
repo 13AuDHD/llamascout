@@ -8,8 +8,8 @@ require_once __DIR__ . '/_dashboard.php';
 moderation_require_admin();
 
 $adminPageTitle = 'USFS Source Test';
-$adminPageEyebrow = 'Reference Data';
-$adminActiveNav = 'reference-data';
+$adminPageEyebrow = 'Map Data';
+$adminActiveNav = 'public-lands-importer';
 $adminUsesSplitCss = true;
 $adminPageStyles = [];
 $adminFeatureStyles = [];

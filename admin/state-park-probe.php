@@ -5,8 +5,8 @@ require_once dirname(__DIR__).'/app/state-park-probe.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='State Park source test';
-$adminPageEyebrow='Reference Data';
-$adminActiveNav='state-park-probe';
+$adminPageEyebrow='Map Data';
+$adminActiveNav='state-parks-importer';
 header('Cache-Control: private, no-store');
 $today=(new DateTimeImmutable('today',new DateTimeZone('America/Phoenix')))->format('Y-m-d');
 $query='Dead Horse Ranch';
@@ -58,7 +58,7 @@ $actionLabels=['parks'=>'Find park','details'=>'Park details','park_search'=>'Pa
 require __DIR__.'/_header.php';
 ?>
 <section class="admin-panel">
-    <header class="admin-panel-header"><div><p>Reference Data / Arizona State Parks</p><h2>State Park source test</h2></div></header>
+    <header class="admin-panel-header"><div><p>Map Data / Arizona State Parks</p><h2>State Park source test</h2></div></header>
     <p>Read-only diagnostic. Each click makes one request. Nothing is imported or saved to the Place database.</p>
     <form method="post" class="admin-user-form">
         <input type="hidden" name="csrf_token" value="<?= $e($csrf) ?>">

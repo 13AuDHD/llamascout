@@ -17,7 +17,7 @@ $adminPageTitle =
     'Recreation.gov / RIDB';
 
 $adminPageEyebrow =
-    'Reference Data';
+    'Map Data';
 
 $adminActiveNav =
     'ridb';
