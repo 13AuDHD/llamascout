@@ -14,11 +14,22 @@ $adminPageTitle = 'NPS Place Enrichment';
 $adminPageEyebrow = 'Map Data';
 $adminActiveNav = 'nps-importer';
 
-$query = trim((string) ($_GET['q'] ?? $_POST['q'] ?? 'Tuolumne'));
-$query = mb_substr($query, 0, 100);
-if ($query === '') {
-    $query = 'Tuolumne';
+$query = mb_substr(trim((string) ($_GET['q'] ?? $_POST['q'] ?? '')), 0, 100);
+$view = (string) ($_GET['view'] ?? 'linked');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $view = ($_POST['action'] ?? '') === 'fill_batch' ? 'batch' : 'linked';
 }
+if (!in_array($view, ['linked','batch','coverage'], true)) $view = 'linked';
+$selectedPage = max(1, (int) ($_GET['page'] ?? $_POST['page'] ?? 1));
+$inspect = trim((string) ($_GET['inspect'] ?? $_POST['inspect'] ?? ''));
+$fillUrl = static function(array $overrides = []) use ($query,$selectedPage): string {
+    return '/nps-place-fill.php?' . http_build_query(array_merge(
+        ['view'=>'linked','q'=>$query,'page'=>$selectedPage], $overrides
+    ));
+};
+$totalLinked = 0;
+$totalPages = 1;
+$page = 1;
 $error = '';
 $notice = '';
 $matches = [];
@@ -32,6 +43,7 @@ $batchCursorId = trim((string) ($_POST['batch_after_id'] ?? $_GET['batch_after_i
 try {
     $mainDb = db();
     $npsDb = nps_db();
+    if ($view === 'batch') {
     $batchPage = llama_nps_fill_batch_page($npsDb, $batchCursorPark, $batchCursorId, 5);
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
         && ($_POST['action'] ?? '') === 'fill_batch') {
@@ -78,6 +90,8 @@ try {
             ];
         }
     }
+    }
+    if ($view === 'linked') {
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'fill_missing') {
         if (!moderation_verify_csrf((string) ($_POST['csrf_token'] ?? ''))) {
             throw new RuntimeException('Session expired. Reload the page before importing.');
@@ -94,7 +108,10 @@ try {
             . $result['photos_added'] . ' photos added, '
             . $result['fields_skipped'] . ' conflicting fields preserved for review.';
     }
-    $list = $npsDb->prepare(
+    // Only current confirmed identities linked to an existing RIDB Place
+    // enter the normal enrichment queue. Fetch light metadata first, then
+    // resolve and preview just the selected page (or inspector).
+    $list = $npsDb->query(
         "SELECT n.park_code, n.record_id, n.record_name, r.ridb_facility_id
            FROM nps_raw_records n
            JOIN nps_ridb_review_events r
@@ -105,11 +122,37 @@ try {
           WHERE n.resource_type = 'campgrounds'
             AND r.decision = 'confirmed_match' AND newer.id IS NULL
             AND n.source_hash = r.nps_source_hash
-            AND n.record_name LIKE ?
-          ORDER BY n.record_name LIMIT 25"
+          ORDER BY n.record_name, n.park_code, n.record_id"
     );
-    $list->execute(['%' . $query . '%']);
-    foreach ($list->fetchAll(PDO::FETCH_ASSOC) ?: [] as $candidate) {
+    $candidates = $list->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $linked = [];
+    $ridbIds = array_values(array_unique(array_filter(array_column($candidates,'ridb_facility_id'))));
+    foreach (array_chunk($ridbIds, 200) as $batch) {
+        $stmt = $mainDb->prepare("SELECT s.source_external_id, p.id, p.name FROM place_external_sources s JOIN places p ON p.id=s.place_id
+            WHERE s.source_provider='ridb' AND s.source_external_id IN (" . implode(',',array_fill(0,count($batch),'?')) . ")");
+        $stmt->execute($batch);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $record) {
+            $linked[(string) $record['source_external_id']][] = $record;
+        }
+    }
+    $eligible = [];
+    foreach ($candidates as $candidate) {
+        $places = $linked[(string) $candidate['ridb_facility_id']] ?? [];
+        if (count($places) !== 1) continue;
+        $candidate['place'] = $places[0];
+        if ($query !== '' && mb_stripos((string)$candidate['record_name'],$query) === false
+            && mb_stripos((string)$candidate['place']['name'],$query) === false
+            && strcasecmp((string)$candidate['park_code'],$query) !== 0
+            && strcasecmp((string)$candidate['record_id'],$query) !== 0
+            && strcmp((string)$candidate['ridb_facility_id'],$query) !== 0) continue;
+        $eligible[] = $candidate;
+    }
+    $totalLinked = count($eligible);
+    $totalPages = max(1, (int) ceil($totalLinked / 25));
+    $page = min($totalPages,$selectedPage);
+    $selected = $inspect === '' ? array_slice($eligible,($page-1)*25,25)
+        : array_values(array_filter($eligible, static fn(array $row): bool => (string)$row['record_id'] === $inspect));
+    foreach ($selected as $candidate) {
         try {
             $pair = llama_nps_fill_pair($npsDb, $mainDb,
                 (string) $candidate['park_code'], (string) $candidate['record_id'],
@@ -121,6 +164,7 @@ try {
             $matches[] = ['candidate' => $candidate, 'error' => $exception->getMessage()];
         }
     }
+    }
 } catch (Throwable $exception) {
     $error = $exception->getMessage();
 }
@@ -129,7 +173,7 @@ try {
 // single-Place / batch enrichment workflows above.
 $publicationCoverage = null;
 $publicationCoverageError = '';
-try {
+if ($view === 'coverage') try {
     $publicationCoverage = llama_nps_publication_readiness(nps_db(), ridb_db(), db());
 } catch (Throwable $coverageException) {
     $publicationCoverageError = 'The publication readiness audit could not be loaded. '
@@ -141,37 +185,28 @@ try {
 
 require __DIR__ . '/_header.php';
 ?>
+<div class="nps-source-layout nps-fill-layout">
 <section class="admin-panel">
     <header class="admin-panel-header">
-        <div>
-            <p>NPS / RIDB</p>
-            <h2>Fill missing Place information</h2>
-        </div>
+        <h2>Enrich linked Places</h2>
+        <a class="admin-button is-secondary" href="/nps-place-import.php">Back to campgrounds</a>
     </header>
-    <div class="admin-panel-body">
-        <p>This reads the existing NPS source cache. It only fills empty Place facts and adds
-            photos with new URLs. Existing answers are protected and disagreements stay visible below.
-            Numbered campsite records are not changed.</p>
-        <form class="admin-form" method="get" action="/nps-place-fill.php">
-            <label>
-                <span>Campground name</span>
-                <input type="search" name="q" value="<?= moderation_e($query) ?>" maxlength="100" required>
-            </label>
-            <button class="admin-button" type="submit">Find confirmed campgrounds</button>
-        </form>
-        <div class="admin-user-form-actions">
-            <a class="admin-button" href="/nps-place-import.php">Import NPS campgrounds</a>
-            <a class="admin-button is-secondary" href="/nps-ridb-matches.php">Review campground matches</a>
-            <a class="admin-button is-secondary" href="/nps-field-reconciliation.php">Review NPS / RIDB facts</a>
-        </div>
-    </div>
+    <p>Fill missing Place facts, add eligible NPS photos, and attach the confirmed NPS source. Existing values and Site records are protected.</p>
+    <nav class="nps-catalog-pages" aria-label="Enrichment views">
+        <?php foreach (['linked'=>'Linked Places','batch'=>'Batch enrichment','coverage'=>'Source coverage'] as $key => $label): ?>
+            <a class="admin-button <?= $view === $key ? '' : 'is-secondary' ?>" href="/nps-place-fill.php?view=<?= moderation_e($key) ?>" <?= $view === $key ? 'aria-current="page"' : '' ?>><?= moderation_e($label) ?></a>
+        <?php endforeach; ?>
+    </nav>
 </section>
+<?php if ($error !== ''): ?><section class="admin-panel"><div class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></div></section><?php endif; ?>
+<?php if ($notice !== ''): ?><section class="admin-panel"><div class="admin-user-notice" role="status"><?= moderation_e($notice) ?></div></section><?php endif; ?>
 
+<?php if ($view === 'coverage'): ?>
 <section class="admin-panel" id="nps-publication-readiness">
     <header class="admin-panel-header">
         <div>
             <p>Source coverage · Read only</p>
-            <h2>What can actually be published?</h2>
+            <h2>Source coverage</h2>
         </div>
     </header>
     <div class="admin-panel-body">
@@ -184,7 +219,13 @@ require __DIR__ . '/_header.php';
                 <?= moderation_e($publicationCoverageError) ?>
             </p>
         <?php elseif ($publicationCoverage !== null): ?>
-            <?php $coverageTotals = $publicationCoverage['totals']; ?>
+            <?php
+                $coverageTotals = $publicationCoverage['totals'];
+                $coveragePages = max(1, (int) ceil(count($publicationCoverage['pairs']) / 25));
+                $coveragePage = min($coveragePages,max(1,(int) ($_GET['coverage_page'] ?? 1)));
+                $fieldPages = max(1,(int) ceil(count($publicationCoverage['field_reviews']) / 25));
+                $fieldPage = min($fieldPages,max(1,(int) ($_GET['field_page'] ?? 1)));
+            ?>
             <p>
                 <strong><?= (int) $coverageTotals['cached_campgrounds'] ?></strong>
                 cached NPS campground records ·
@@ -221,7 +262,7 @@ require __DIR__ . '/_header.php';
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($publicationCoverage['pairs'] as $pair): ?>
+                            <?php foreach (array_slice($publicationCoverage['pairs'],($coveragePage-1)*25,25) as $pair): ?>
                                 <?php
                                 $status = (string) $pair['status'];
                                 $statusMessage = match ($status) {
@@ -262,8 +303,12 @@ require __DIR__ . '/_header.php';
                     </table>
                 </div>
             <?php endif; ?>
+            <?php if ($coveragePages > 1): ?><nav class="nps-catalog-pages" aria-label="Coverage pages">
+                <?php for ($p=1;$p<=$coveragePages;$p++): ?><a class="admin-button <?= $p === $coveragePage ? '' : 'is-secondary' ?>" href="/nps-place-fill.php?view=coverage&amp;coverage_page=<?= $p ?>&amp;field_page=<?= $fieldPage ?>" <?= $p === $coveragePage ? 'aria-current="page"' : '' ?>><?= $p ?></a><?php endfor; ?>
+            </nav><?php endif; ?>
 
             <h3>Recorded field decisions, still awaiting publication</h3>
+            <p><a href="/nps-field-reconciliation.php">Review NPS / RIDB facts</a></p>
             <?php if ($publicationCoverage['review_error'] !== ''): ?>
                 <p><?= moderation_e((string) $publicationCoverage['review_error']) ?></p>
             <?php elseif (!$publicationCoverage['field_reviews']): ?>
@@ -293,7 +338,7 @@ require __DIR__ . '/_header.php';
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($publicationCoverage['field_reviews'] as $review): ?>
+                            <?php foreach (array_slice($publicationCoverage['field_reviews'],($fieldPage-1)*25,25) as $review): ?>
                                 <?php
                                 $plan = llama_nps_review_publication_preflight($review);
                                 $reviewState = match ((string) $review['status']) {
@@ -331,6 +376,9 @@ require __DIR__ . '/_header.php';
                         </tbody>
                     </table>
                 </div>
+                <?php if ($fieldPages > 1): ?><nav class="nps-catalog-pages" aria-label="Recorded field decision pages">
+                    <?php for ($p=1;$p<=$fieldPages;$p++): ?><a class="admin-button <?= $p === $fieldPage ? '' : 'is-secondary' ?>" href="/nps-place-fill.php?view=coverage&amp;coverage_page=<?= $coveragePage ?>&amp;field_page=<?= $p ?>" <?= $p === $fieldPage ? 'aria-current="page"' : '' ?>><?= $p ?></a><?php endfor; ?>
+                </nav><?php endif; ?>
                 <p>These are reviewed interpretations, not proof that the
                     corresponding Scout Report answer, rate card or map
                     coordinate has been published. Reconciliation decisions
@@ -340,6 +388,8 @@ require __DIR__ . '/_header.php';
     </div>
 </section>
 
+<?php endif; ?>
+<?php if ($view === 'batch'): ?>
 <section class="admin-panel" id="nps-batch-fill">
     <header class="admin-panel-header">
         <div>
@@ -392,7 +442,7 @@ require __DIR__ . '/_header.php';
                     </tbody>
                 </table>
             </div>
-            <form class="admin-form" method="post" action="/nps-place-fill.php#nps-batch-fill">
+            <form class="admin-form" method="post" action="/nps-place-fill.php?view=batch#nps-batch-fill">
                 <input type="hidden" name="action" value="fill_batch">
                 <input type="hidden" name="csrf_token"
                        value="<?= moderation_e(moderation_csrf_token()) ?>">
@@ -414,6 +464,7 @@ require __DIR__ . '/_header.php';
                 <?php if ($batchPage['has_more']): ?>
                     <a class="admin-button is-secondary"
                        href="/nps-place-fill.php?<?= moderation_e(http_build_query([
+                           'view' => 'batch',
                            'batch_after_park' => $batchPage['after_park'],
                            'batch_after_id' => $batchPage['after_id'],
                        ])) ?>#nps-batch-fill">
@@ -422,7 +473,7 @@ require __DIR__ . '/_header.php';
                 <?php endif; ?>
                 <?php if ($batchCursorPark !== ''): ?>
                     <a class="admin-button is-secondary"
-                       href="/nps-place-fill.php#nps-batch-fill">Start from first batch</a>
+                       href="/nps-place-fill.php?view=batch#nps-batch-fill">Start from first batch</a>
                 <?php endif; ?>
             </div>
         <?php endif; ?>
@@ -443,25 +494,43 @@ require __DIR__ . '/_header.php';
     </div>
 </section>
 
-<?php if ($error !== ''): ?>
-<section class="admin-panel"><div class="admin-panel-body">
-    <div class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></div>
-</div></section>
 <?php endif; ?>
-<?php if ($notice !== ''): ?>
-<section class="admin-panel"><div class="admin-panel-body">
-    <div class="admin-user-notice" role="status"><?= moderation_e($notice) ?></div>
-</div></section>
-<?php endif; ?>
-
-<?php if ($error === '' && !$matches): ?>
-<section class="admin-panel"><div class="admin-panel-body">
-    <p>No current confirmed, already-imported RIDB Place matches for “<?= moderation_e($query) ?>”.
-        Confirm the NPS/RIDB source identity first on the campground matching page.
-        A new NPS import is not necessary.</p>
-</div></section>
-<?php endif; ?>
-
+<?php if ($view === 'linked' && $error === ''): ?>
+<section class="admin-panel">
+    <header class="admin-panel-header"><h2><?= $totalLinked ?> matching linked Places</h2>
+        <?php if ($inspect !== ''): ?><a class="admin-button is-secondary" href="<?= moderation_e($fillUrl()) ?>">Back to linked Places</a><?php endif; ?>
+    </header>
+    <?php if ($inspect === ''): ?>
+    <form class="nps-match-filters" method="get" action="/nps-place-fill.php">
+        <input type="hidden" name="view" value="linked">
+        <label><span>Campground, Place name, park code or RIDB ID</span><input type="search" name="q" value="<?= moderation_e($query) ?>" maxlength="100"></label>
+        <button class="admin-button" type="submit">Apply filter</button>
+        <a class="admin-button is-secondary" href="/nps-place-fill.php">Clear</a>
+    </form>
+    <p>Page <?= $page ?> of <?= $totalPages ?> · 25 per page</p>
+    <?php if (!$matches): ?>
+        <p>No current confirmed, RIDB-linked Places match<?= $query !== '' ? ' this search' : '' ?>. Check <a href="/nps-place-fill.php?view=coverage">Source coverage</a> for confirmed campgrounds awaiting import, or <a href="/nps-ridb-matches.php">Review source matches</a> to confirm identities.</p>
+    <?php else: ?>
+    <div class="admin-table-wrap">
+        <table class="admin-table"><thead><tr><th>Campground / Place</th><th>Missing facts</th><th>New photos</th><th>Protected conflicts</th><th>Action</th></tr></thead><tbody>
+        <?php foreach ($matches as $item):
+            $row = $item['candidate'];
+            $preview = $previews[(string)$row['record_id']] ?? null; ?>
+            <tr><td><strong><?= moderation_e($row['record_name']) ?></strong><p><?= moderation_e(strtoupper($row['park_code'])) ?> · <a href="/place.php?id=<?= (int)$row['place']['id'] ?>"><?= moderation_e($row['place']['name']) ?></a></p></td>
+            <td><?= $preview === null ? 'Unavailable' : count($preview['fill']) ?></td>
+            <td><?= $preview === null ? 'Unavailable' : count($preview['images_new']) ?></td>
+            <td><?= $preview === null ? 'Unavailable' : count($preview['conflict']) ?></td>
+            <td><a class="admin-button is-secondary" href="<?= moderation_e($fillUrl(['page'=>$page,'inspect'=>$row['record_id']])) ?>"><?= $preview === null ? 'Review issue' : 'Preview' ?></a></td></tr>
+        <?php endforeach; ?>
+        </tbody></table>
+    </div>
+    <?php if ($totalPages > 1): ?><nav class="nps-catalog-pages" aria-label="Linked Place pages">
+        <?php for ($p=1;$p<=$totalPages;$p++): ?><a class="admin-button <?= $p === $page ? '' : 'is-secondary' ?>" href="<?= moderation_e($fillUrl(['page'=>$p])) ?>" <?= $p === $page ? 'aria-current="page"' : '' ?>><?= $p ?></a><?php endfor; ?>
+    </nav><?php endif; ?>
+    <?php endif; ?>
+    <?php elseif (!$matches): ?><p>This campground no longer has a current linked source match. Return to the list.</p><?php endif; ?>
+</section>
+<?php if ($inspect !== ''): ?>
 <?php foreach ($matches as $item): ?>
     <?php $row = $item['candidate']; $preview = $previews[(string) $row['record_id']] ?? null; ?>
     <section class="admin-panel">
@@ -490,7 +559,7 @@ require __DIR__ . '/_header.php';
                         </ul>
                     </details>
                 <?php endif; ?>
-                <details <?= $preview['conflict'] ? 'open' : '' ?>>
+                <details>
                     <summary>Preserved for review (<?= count($preview['conflict']) ?>)</summary>
                     <?php if (!$preview['conflict']): ?>
                         <p>No conflicting mapped Place fields.</p>
@@ -514,15 +583,20 @@ require __DIR__ . '/_header.php';
                 <form class="admin-form" method="post" action="/nps-place-fill.php">
                     <input type="hidden" name="action" value="fill_missing">
                     <input type="hidden" name="q" value="<?= moderation_e($query) ?>">
+                    <input type="hidden" name="page" value="<?= $page ?>">
+                    <input type="hidden" name="inspect" value="<?= moderation_e($inspect) ?>">
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="park" value="<?= moderation_e((string) $row['park_code']) ?>">
                     <input type="hidden" name="nps_id" value="<?= moderation_e((string) $row['record_id']) ?>">
                     <input type="hidden" name="ridb_id" value="<?= moderation_e((string) $row['ridb_facility_id']) ?>">
-                    <button class="admin-button" type="submit">Fill missing fields and add photos</button>
+                    <button class="admin-button" type="submit" >Apply enrichment and link NPS source</button>
                 </form>
             <?php endif; ?>
         </div>
     </section>
 <?php endforeach; ?>
 
+<?php endif; ?>
+<?php endif; ?>
+</div>
 <?php require __DIR__ . '/_footer.php'; ?>
