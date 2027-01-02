@@ -30,6 +30,24 @@ $mirrorAutoFeed = '';
 
 $extractAutoRunning = false;
 
+$ridbTabs = [
+    'facilities' => 'Facilities',
+    'sync' => 'Campground Sync',
+    'feed' => 'Facility Feed',
+    'maintenance' => 'Maintenance',
+];
+$ridbTab = $_GET['tab'] ?? (isset($_GET['source_change']) || isset($_GET['source_q']) ? 'feed' : 'facilities');
+$ridbTab = is_string($ridbTab) && isset($ridbTabs[$ridbTab]) ? $ridbTab : 'facilities';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $requestedAction = (string) ($_POST['action'] ?? '');
+    if (in_array($requestedAction, ['facility_refresh_start','facility_refresh_once','facility_refresh_tick','facility_refresh_stop','catalog_sync','catalog_restart'], true)) {
+        $ridbTab = 'feed';
+    } elseif (str_starts_with($requestedAction, 'mirror_') || str_starts_with($requestedAction, 'extract_')
+        || in_array($requestedAction, ['repair_state_index','reconcile_status','test_api'], true)) {
+        $ridbTab = 'maintenance';
+    }
+}
+
 try {
     $ridbDb =
         ridb_db();
@@ -448,10 +466,13 @@ $states = llama_ridb_catalog_state_options();
 $indexedStates = [];
 $importedLookup = [];
 
-$refreshActive = null;
 $refreshLatest = null;
 $refreshStatus = llama_ridb_refresh_describe(null,[],null,false,time());
 $refreshChanges = [];
+$refreshChangeTotal = 0;
+$refreshChangePage = 1;
+$refreshChangePages = 1;
+$refreshChangePageSize = 50;
 $refreshChangeType = trim((string) ($_GET['source_change'] ?? ''));
 $refreshChangeQuery = trim((string) ($_GET['source_q'] ?? ''));
 
@@ -471,109 +492,116 @@ if ($ridbDb instanceof PDO) {
          * normal RIDB page loads must not rescan the large raw mirror tables.
          * Use the already-maintained sync-state counters for dashboard status.
          */
-        foreach (
-            $mirrorFeeds
-            as $feed => $definition
-        ) {
-            $mirrorStates[$feed] =
-                llama_ridb_mirror_sync_state(
+        if ($ridbTab === 'maintenance') {
+            foreach (
+                $mirrorFeeds
+                as $feed => $definition
+            ) {
+                $mirrorStates[$feed] =
+                    llama_ridb_mirror_sync_state(
+                        $ridbDb,
+                        $feed,
+                        $definition['endpoint']
+                    );
+
+                $mirrorCounts[$feed] =
+                    (int) (
+                        $mirrorStates[$feed]['total_stored']
+                        ?? 0
+                    );
+            }
+
+            $firstIncompleteMirror =
+                llama_ridb_mirror_first_incomplete_feed(
+                    $ridbDb
+                );
+
+            $extractState =
+                llama_ridb_campsite_extract_state(
+                    $ridbDb
+                );
+
+            /*
+             * The extractor state already tracks processed/stored totals. Exact
+             * per-kind counts are diagnostics, not something worth scanning the
+             * raw mirror for on every navigation request.
+             */
+            $extractCounts = [
+                'total_campsites' =>
+                    (int) (
+                        $mirrorStates['campsites']['total_seen']
+                        ?? $mirrorStates['campsites']['total_stored']
+                        ?? 0
+                    ),
+                'attributes' =>
+                    (int) (
+                        $extractState['total_stored']
+                        ?? 0
+                    ),
+                'equipment' => 0,
+                'media' => 0,
+            ];
+
+        }
+
+        if ($ridbTab === 'feed') {
+            $refreshLatest = llama_ridb_refresh_latest($ridbDb);
+            $refreshStatus = llama_ridb_refresh_status($ridbDb);
+
+            if ($refreshLatest && ($refreshLatest['status'] ?? '') === 'complete') {
+                $changePage = llama_ridb_refresh_change_page($ridbDb, (int) $refreshLatest['id'],
+                    $refreshChangeType, $refreshChangeQuery, max(1, (int) ($_GET['source_page'] ?? 1)), $refreshChangePageSize);
+                $refreshChanges = $changePage['rows'];
+                $refreshChangeTotal = $changePage['total'];
+                $refreshChangePage = $changePage['page'];
+                $refreshChangePages = $changePage['pages'];
+            }
+        }
+
+        if ($ridbTab === 'maintenance') {
+            $statusCounts =
+                llama_ridb_status_counts(
+                    $ridbDb
+                );
+
+            $catalogCounts = [
+                'facilities' =>
+                    (int) (
+                        $statusCounts['facilities']
+                        ?? 0
+                    ),
+                'campsites' => 0,
+                'attributes' => 0,
+            ];
+
+        }
+        if ($ridbTab === 'facilities') {
+            $catalog =
+                llama_ridb_status_catalog_facilities(
                     $ridbDb,
-                    $feed,
-                    $definition['endpoint']
+                    $filters,
+                    $filters['per_page']
                 );
 
-            $mirrorCounts[$feed] =
-                (int) (
-                    $mirrorStates[$feed]['total_stored']
-                    ?? 0
+            $types =
+                llama_ridb_catalog_distinct_types(
+                    $ridbDb
+                );
+
+            $indexedStates =
+                llama_ridb_catalog_distinct_states(
+                    $ridbDb
+                );
+
+            $importedLookup =
+                llama_ridb_catalog_imported_lookup(
+                    db(),
+                    array_column(
+                        $catalog['rows'],
+                        'ridb_facility_id'
+                    )
                 );
         }
-
-        $firstIncompleteMirror =
-            llama_ridb_mirror_first_incomplete_feed(
-                $ridbDb
-            );
-
-        $extractState =
-            llama_ridb_campsite_extract_state(
-                $ridbDb
-            );
-
-        /*
-         * The extractor state already tracks processed/stored totals. Exact
-         * per-kind counts are diagnostics, not something worth scanning the
-         * raw mirror for on every navigation request.
-         */
-        $extractCounts = [
-            'total_campsites' =>
-                (int) (
-                    $mirrorStates['campsites']['total_seen']
-                    ?? $mirrorStates['campsites']['total_stored']
-                    ?? 0
-                ),
-            'attributes' =>
-                (int) (
-                    $extractState['total_stored']
-                    ?? 0
-                ),
-            'equipment' => 0,
-            'media' => 0,
-        ];
-
-        $refreshActive = llama_ridb_refresh_active($ridbDb);
-        $refreshLatest = llama_ridb_refresh_latest($ridbDb);
-        $refreshStatus = llama_ridb_refresh_status($ridbDb);
-
-        if ($refreshLatest && (int) ($refreshLatest['id'] ?? 0) > 0) {
-            $refreshChanges = llama_ridb_refresh_changes(
-                $ridbDb,
-                (int) $refreshLatest['id'],
-                $refreshChangeType,
-                $refreshChangeQuery,
-                100
-            );
-        }
-
-        $statusCounts =
-            llama_ridb_status_counts(
-                $ridbDb
-            );
-
-        $catalogCounts = [
-            'facilities' =>
-                (int) (
-                    $statusCounts['facilities']
-                    ?? 0
-                ),
-            'campsites' => 0,
-            'attributes' => 0,
-        ];
-
-        $catalog =
-            llama_ridb_status_catalog_facilities(
-                $ridbDb,
-                $filters,
-                $filters['per_page']
-            );
-
-        $types =
-            llama_ridb_catalog_distinct_types(
-                $ridbDb
-            );
-
-        $indexedStates =
-            llama_ridb_catalog_distinct_states(
-                $ridbDb
-            );
-
-        $importedLookup =
-            llama_ridb_catalog_imported_lookup(
-                db(),
-                array_column(
-                    $catalog['rows'],
-                    'ridb_facility_id'
-                )
-            );
 
     } catch (Throwable $exception) {
         if ($error === '') {
@@ -583,9 +611,10 @@ if ($ridbDb instanceof PDO) {
     }
 }
 
-$filters['page'] = (int)$catalog['page'];
-$maintenanceOpen = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' || isset($_GET['source_change']) || isset($_GET['source_q'])
-    || $mirrorAutoRunning || $extractAutoRunning;
+if ($ridbTab === 'facilities') $filters['page'] = (int)$catalog['page'];
+$feedPageUrl = static fn(int $page): string => '/ridb.php?' . http_build_query(array_filter([
+    'tab' => 'feed', 'source_change' => $refreshChangeType, 'source_q' => $refreshChangeQuery, 'source_page' => $page,
+], static fn($value) => $value !== ''));
 $mirrorCompleteCount = 0;
 
 foreach ($mirrorStates as $state) {
@@ -655,6 +684,14 @@ require __DIR__ . '/_header.php';
 </section>
 <?php endif; ?>
 
+<nav class="ridb-workflow-tabs" aria-label="RIDB workflows">
+    <?php foreach ($ridbTabs as $key => $label): ?>
+        <a class="admin-button <?= $ridbTab === $key ? '' : 'is-secondary' ?>" <?= $ridbTab === $key ? 'aria-current="page"' : '' ?>
+            href="<?= moderation_e($key === 'facilities' ? llama_ridb_status_catalog_url($filters) : llama_ridb_status_catalog_url($filters) . '&tab=' . $key) ?>"><?= moderation_e($label) ?></a>
+    <?php endforeach; ?>
+</nav>
+
+<?php if ($ridbTab === 'facilities'): ?>
 <section class="admin-panel" id="ridb-catalog">
 <header class="admin-panel-header">
     <div>
@@ -671,11 +708,11 @@ require __DIR__ . '/_header.php';
     </div>
 </header>
 
-<p>Browse and import facilities directly. <a href="<?= moderation_e(llama_ridb_status_catalog_url($filters)) ?>">Refresh this page</a> · <a href="#ridb-facility-refresh">Refresh facility source</a> · <a href="#ridb-maintenance" onclick="document.getElementById('ridb-maintenance').open=true">Maintenance and source statistics</a></p>
+
 <form
-    class="admin-user-action-box"
+    class="admin-user-action-box ridb-catalog-filters"
     method="get"
-    action="/ridb.php#ridb-catalog"
+    action="/ridb.php"
 >
 <input type="hidden" name="letter" value="<?= moderation_e($filters['letter']) ?>">
 <div class="admin-integration-summary">
@@ -855,11 +892,8 @@ require __DIR__ . '/_header.php';
     </a>
 </div>
 </form>
-<?php if (!$indexedStates): ?><p role="status">No states are indexed yet. Build the state index from the existing cached facility addresses before filtering.</p><?php endif; ?>
-<form method="post" action="<?= moderation_e(llama_ridb_status_catalog_url($filters)) ?>" class="admin-user-form-actions">
-    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-    <button class="admin-button is-secondary" type="submit" name="action" value="repair_state_index">Repair missing states from cached addresses and linked Places</button>
-</form>
+<?php if (!$indexedStates): ?><p role="status">No states are indexed yet. <a href="/ridb.php?tab=maintenance">Repair the state index in Maintenance.</a></p><?php endif; ?>
+
 <nav aria-label="Browse facilities alphabetically" class="admin-user-form-actions" style="flex-wrap:wrap;gap:4px">
     <?php foreach (['',...range('A','Z'),'#'] as $letter): ?>
         <a class="admin-button <?= $filters['letter']===$letter?'':'is-secondary' ?>"
@@ -870,7 +904,7 @@ require __DIR__ . '/_header.php';
 <?php require __DIR__ . '/partials/ridb-catalog-pagination.php'; ?>
 </section>
 
-<section class="admin-panel">
+<section class="admin-panel ridb-results">
 <?php if (
     empty(
         $catalog['rows']
@@ -912,7 +946,7 @@ require __DIR__ . '/_header.php';
 </div>
 
 <div class="admin-integration-table-wrap">
-<table class="admin-integration-table">
+<table class="admin-integration-table ridb-facility-table">
 <thead>
 <tr>
     <th>Select</th>
@@ -1007,7 +1041,7 @@ $imported =
                 $location
             )
         )
-        : 'Not indexed yet' ?>
+        : '<span class="ridb-not-indexed">Not indexed</span>' ?>
 </td>
 
 <td data-label="Reservable">
@@ -1054,7 +1088,7 @@ $imported =
         <strong>
             <?= $syncStatus === 'source_updated'
                 ? 'Source updated'
-                : 'Imported' ?>
+                : ($syncStatus === 'current' ? 'Imported · current' : 'Imported') ?>
         </strong>
 
         <small>
@@ -1064,27 +1098,14 @@ $imported =
             ) ?>
         </small>
 
-        <?php if (
-            $syncStatus
-            === 'source_updated'
-        ): ?>
-            <small>
-                RIDB has newer source data
-            </small>
-        <?php elseif (
-            $syncStatus === 'current'
-        ): ?>
-            <small>
-                Source current
-            </small>
-        <?php endif; ?>
+
     <?php else: ?>
         Not imported
     <?php endif; ?>
 </td>
 
 <td data-label="Action">
-    <div class="admin-user-form-actions">
+    <div class="ridb-row-actions">
         <a
             class="admin-button is-secondary"
             href="/ridb-facility.php?id=<?= rawurlencode($facilityId) ?>&amp;return_url=<?= rawurlencode(llama_ridb_status_catalog_url($filters)) ?>"
@@ -1133,8 +1154,9 @@ $imported =
 <?php endif; ?>
 </section>
 
+<?php elseif ($ridbTab === 'sync'): ?>
 <section class="admin-panel">
-    <h2>Recreation.gov</h2>
+    <header class="admin-panel-header"><div><p>Recreation.gov</p><h2>Linked Campground Sync</h2></div></header>
     <form method="post" action="/recreation-sync.php" data-recreation-sync="batch">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
         <input type="hidden" name="batch" value="queue">
@@ -1145,6 +1167,7 @@ $imported =
 </section>
 <script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
 
+<?php elseif ($ridbTab === 'feed'): ?>
 <section class="admin-panel" id="ridb-facility-refresh" data-ridb-refresh-monitor data-refresh-active="<?= $refreshStatus['active']?'1':'0' ?>">
 <header class="admin-panel-header">
     <div><p>Recreation.gov facility feed</p><h2>Facility Source Refresh</h2></div>
@@ -1176,13 +1199,14 @@ $imported =
             <button class="admin-button is-secondary" type="submit">Pause after current page</button>
         </form>
         <a class="admin-button is-secondary" href="/ridb.php?status=not_imported">Browse unimported facilities</a>
-        <a class="admin-button is-secondary" href="/ridb.php?source_change=new#ridb-facility-refresh" data-ridb-refresh-results <?= $refreshStatus['state']!=='complete'?'hidden':'' ?>>View new facilities</a>
+        <a class="admin-button is-secondary" href="/ridb.php?tab=feed&source_change=new" data-ridb-refresh-results <?= $refreshStatus['state']!=='complete'?'hidden':'' ?>>View new facilities</a>
     </div>
 </div>
 <script defer src="<?= moderation_e($siteUrl . '/js/admin/ridb-refresh-monitor.js') ?>?v=<?= (int)filemtime(dirname(__DIR__).'/js/admin/ridb-refresh-monitor.js') ?>"></script>
 
 <?php if ($refreshLatest && ($refreshLatest['status'] ?? '') === 'complete'): ?>
-<form class="admin-user-action-box" method="get" action="/ridb.php#ridb-facility-refresh">
+<form class="admin-user-action-box ridb-feed-filters" method="get" action="/ridb.php">
+    <input type="hidden" name="tab" value="feed">
     <div class="admin-integration-summary">
         <label><span>Source change</span><select name="source_change">
             <option value="">All changes</option>
@@ -1192,9 +1216,10 @@ $imported =
         </select></label>
         <label><span>Search changes</span><input type="search" name="source_q" value="<?= moderation_e($refreshChangeQuery) ?>" placeholder="Facility name or RIDB ID"></label>
     </div>
-    <div class="admin-user-form-actions"><button class="admin-button" type="submit">Filter source changes</button><a class="admin-button is-secondary" href="/ridb.php">Clear</a></div>
+    <div class="admin-user-form-actions"><button class="admin-button" type="submit">Filter source changes</button><a class="admin-button is-secondary" href="/ridb.php?tab=feed">Clear</a></div>
 </form>
 
+<p role="status"><?= number_format($refreshChangeTotal) ?> matching source changes · Page <?= $refreshChangePage ?> of <?= $refreshChangePages ?></p>
 <?php if ($refreshChanges): ?>
 <div class="admin-integration-table-wrap"><table class="admin-integration-table"><thead><tr><th>Change</th><th>Facility</th><th>Type</th><th>Location</th><th>RIDB updated</th><th></th></tr></thead><tbody>
 <?php foreach ($refreshChanges as $change): ?>
@@ -1204,21 +1229,31 @@ $imported =
 <td data-label="Type"><?= moderation_e((string) ($change['facility_type_description'] ?? '')) ?></td>
 <td data-label="Location"><?= moderation_e(trim(implode(', ', array_filter([(string) ($change['city'] ?? ''), (string) ($change['state_code'] ?? '')])))) ?></td>
 <td data-label="RIDB updated"><?= moderation_e((string) ($change['source_last_updated'] ?? '')) ?></td>
-<td data-label="Action"><a class="admin-button is-secondary" href="/ridb-facility.php?id=<?= rawurlencode((string) ($change['ridb_facility_id'] ?? '')) ?>&amp;return_url=<?= rawurlencode(llama_ridb_status_catalog_url($filters)) ?>" target="_blank" rel="noopener">Inspect</a></td>
+<td data-label="Action"><a class="admin-button is-secondary" href="/ridb-facility.php?id=<?= rawurlencode((string) ($change['ridb_facility_id'] ?? '')) ?>&amp;return_url=<?= rawurlencode($feedPageUrl($refreshChangePage)) ?>" target="_blank" rel="noopener">Inspect</a></td>
 </tr>
 <?php endforeach; ?>
 </tbody></table></div>
+<nav class="admin-user-form-actions ridb-pagination" aria-label="Facility feed pages">
+    <?php if ($refreshChangePage > 1): ?><a class="admin-button is-secondary" href="<?= moderation_e($feedPageUrl($refreshChangePage - 1)) ?>">Previous</a><?php endif; ?>
+    <?php $last = 0; foreach (llama_ridb_browse_page_numbers($refreshChangePage, $refreshChangePages) as $number): ?>
+        <?php if ($last && $number > $last + 1): ?><span aria-hidden="true">…</span><?php endif; ?>
+        <?php if ($number === $refreshChangePage): ?><span class="admin-button" aria-current="page"><?= $number ?></span>
+        <?php else: ?><a class="admin-button is-secondary" href="<?= moderation_e($feedPageUrl($number)) ?>" aria-label="Page <?= $number ?>"><?= $number ?></a><?php endif; ?>
+    <?php $last = $number; endforeach; ?>
+    <?php if ($refreshChangePage < $refreshChangePages): ?><a class="admin-button is-secondary" href="<?= moderation_e($feedPageUrl($refreshChangePage + 1)) ?>">Next</a><?php endif; ?>
+</nav>
+<?php else: ?>
+<div class="admin-empty-state"><p>No source changes match these filters.</p></div>
 <?php endif; ?>
 <?php endif; ?>
 </section>
 
-<details class="admin-panel" id="ridb-maintenance" <?= $maintenanceOpen ? 'open' : '' ?>>
-    <summary style="cursor:pointer"><strong>RIDB maintenance and source statistics</strong> · Source mirror, extraction, refresh and normalization</summary>
-    <section class="admin-panel">
+<?php elseif ($ridbTab === 'maintenance'): ?>
+<section class="admin-panel" id="ridb-maintenance">
 <header class="admin-panel-header">
     <div>
         <p>RIDB control center</p>
-        <h2>Recreation.gov / RIDB</h2>
+        <h2>RIDB Maintenance</h2>
     </div>
 
     <span class="admin-status-pill">
@@ -1301,6 +1336,10 @@ $imported =
             Normalization
         </a>
     </div>
+    <form method="post" class="admin-user-form-actions">
+        <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+        <button class="admin-button is-secondary" type="submit" name="action" value="repair_state_index">Repair missing state index</button>
+    </form>
 </div>
 </section>
 
@@ -1809,7 +1848,7 @@ $complete =
 
 
 
-</details>
+<?php endif; ?>
 
 <?php if (
     $mirrorAutoRunning

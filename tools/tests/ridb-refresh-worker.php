@@ -24,4 +24,12 @@ expect(!str_contains($admin,'value="facility_refresh_tick"'),'No browser refresh
 expect(!str_contains($admin,'llama_ridb_refresh_batch('),'Admin must not run the catalog batch.');
 expect(strpos($admin,'id="ridb-facility-refresh"')<strpos($admin,'id="ridb-maintenance"'),'Refresh is no longer buried.');
 expect(str_contains($poll,"fetch('/api/ridb-refresh-status.php'"),'Status polls use read-only endpoint.');
+[$where,$params]=llama_ridb_refresh_change_filters(5,'changed','Campground');
+expect($params===[5,'changed','%Campground%','%Campground%'] && count($where)===3,'Feed count and page share matching filters.');
+[$where,$params]=llama_ridb_refresh_change_filters(5,'unknown','');
+expect($params===[5] && count($where)===1,'Unknown feed filter does not narrow results.');
+foreach (['facilities','sync','feed','maintenance'] as $tab) {
+    expect(str_contains($admin,"\$ridbTab === '".$tab."'"),'Dedicated view for '.$tab.'.');
+}
+expect(str_contains($admin,'llama_ridb_refresh_change_page(')&&str_contains($admin,'source_page'),'Feed changes have numbered paging.');
 echo "PASS: queued, active, paused, blocked, stale and completed refresh states; passive monitor.\n";

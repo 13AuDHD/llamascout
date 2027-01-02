@@ -218,14 +218,8 @@ function llama_ridb_refresh_batch(PDO $ridbDb, int $batchSize = 500): array
     return $result;
 }
 
-function llama_ridb_refresh_changes(
-    PDO $ridbDb,
-    int $runId,
-    string $type = '',
-    string $query = '',
-    int $limit = 100
-): array {
-    $limit = max(10, min(250, $limit));
+function llama_ridb_refresh_change_filters(int $runId, string $type, string $query): array
+{
     $where = ['c.run_id = ?'];
     $params = [$runId];
 
@@ -242,6 +236,21 @@ function llama_ridb_refresh_changes(
         $params[] = $like;
     }
 
+    return [$where, $params];
+}
+
+function llama_ridb_refresh_changes(
+    PDO $ridbDb,
+    int $runId,
+    string $type = '',
+    string $query = '',
+    int $limit = 100,
+    int $offset = 0
+): array {
+    $limit = max(10, min(250, $limit));
+    $offset = max(0, $offset);
+    [$where, $params] = llama_ridb_refresh_change_filters($runId, $type, $query);
+
     $stmt = $ridbDb->prepare(
         'SELECT c.ridb_facility_id, c.change_type, c.facility_name,
                 c.source_last_updated, c.detected_at,
@@ -251,9 +260,26 @@ function llama_ridb_refresh_changes(
          WHERE ' . implode(' AND ', $where) . '
          ORDER BY FIELD(c.change_type, "new", "changed", "missing"),
                   c.facility_name ASC, c.ridb_facility_id ASC
-         LIMIT ' . $limit
+         LIMIT ' . $limit . ' OFFSET ' . $offset
     );
     $stmt->execute($params);
 
     return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+function llama_ridb_refresh_change_page(PDO $ridbDb, int $runId, string $type, string $query, int $page, int $perPage = 50): array
+{
+    $perPage = max(10, min(250, $perPage));
+    [$where, $params] = llama_ridb_refresh_change_filters($runId, $type, $query);
+    $stmt = $ridbDb->prepare('SELECT COUNT(*) FROM ridb_refresh_changes c WHERE ' . implode(' AND ', $where));
+    $stmt->execute($params);
+    $total = (int) $stmt->fetchColumn();
+    $pages = max(1, (int) ceil($total / $perPage));
+    $page = max(1, min($pages, $page));
+    return [
+        'rows' => llama_ridb_refresh_changes($ridbDb, $runId, $type, $query, $perPage, ($page - 1) * $perPage),
+        'total' => $total,
+        'page' => $page,
+        'pages' => $pages,
+    ];
 }
