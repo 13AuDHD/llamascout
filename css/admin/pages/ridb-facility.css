@@ -220,3 +220,13 @@
 .ridb-facility-inspection .ridb-duplicate-summary {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin:0;border:1px solid var(--border);border-radius:8px;flex-wrap:wrap;}
 .ridb-facility-inspection .ridb-duplicate-summary > div {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
 .ridb-facility-inspection .ridb-duplicate-summary span {color:var(--text-muted);}
+
+.ridb-facility-inspection .ridb-source-activities {margin-top:4px;margin-bottom:12px;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(1) {width:20%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(2) {width:15%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(3) {width:39%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(4) {width:13%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(5) {width:13%;text-align:center;}
+.ridb-facility-inspection .ridb-site-table td {padding:6px 7px;}
+.ridb-facility-inspection .ridb-site-table .ridb-site-actions {text-align:center;}
+.ridb-facility-inspection .ridb-site-table .ridb-site-actions .admin-button {justify-content:center;padding:5px 7px;}

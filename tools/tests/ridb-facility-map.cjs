@@ -13,8 +13,9 @@ const css = read('css/admin/pages/ridb-facility.css');
 
 const addresses = page.indexOf('<h2>Addresses</h2>');
 const mapSection = page.indexOf('data-ridb-facility-map');
-const activities = page.indexOf('<h2>Activities</h2>');
-assert.ok(addresses >= 0 && addresses < mapSection && mapSection < activities);
+const sourceSummary = page.indexOf('ridb-source-summary');
+const activities = page.indexOf('ridb-source-activities');
+assert.ok(sourceSummary >= 0 && sourceSummary < activities && activities < addresses && addresses < mapSection);
 assert.match(page, /llama_ridb_import_coordinate_pair\(\$latitude, \$longitude\)/);
 assert.ok(page.includes('if ($ridbFacilityMapReady): ?>\n<script src="https://unpkg.com/leaflet@1.9.4'));
 assert.ok(header.includes("$adminScriptName === 'ridb-facility.php' && !empty($ridbFacilityMapReady)"));

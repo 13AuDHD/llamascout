@@ -223,12 +223,15 @@ $facility =
 
 // Automatically check the same bounded RIDB candidates as the manual review.
 $possibleMatches = null;
+$placeId = null;
 if ($selectedCampsiteId === '' && $facility && $error === '') {
     try {
         require_once dirname(__DIR__) . '/app/ridb-duplicate-review.php';
         $possibleMatches = llama_ridb_duplicate_review($ridbDb,db(),$facilityId);
+        $placeId = !empty($possibleMatches['anchor']['linked_place']['place_id']) ? (int)$possibleMatches['anchor']['linked_place']['place_id'] : null;
     } catch (Throwable $duplicateError) {
         $possibleMatches = null;
+        try { $placeId = llama_ridb_import_find_place(db(),$facilityId); } catch (Throwable $lookupError) {}
     }
 }
 
@@ -594,26 +597,6 @@ require __DIR__ . '/_header.php';
                 Back to RIDB
             </a>
 
-            <?php if ($facility): ?>
-                <form method="post" action="/ridb-import.php">
-                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <input type="hidden" name="facility_ids[]" value="<?= moderation_e($facilityId) ?>">
-                    <input type="hidden" name="return_url" value="<?= moderation_e($inspectionReturn) ?>">
-                    <button class="admin-button" type="submit">Import / synchronize this facility</button>
-                </form>
-            <?php endif; ?>
-
-            <?php if (!empty($placeId)): ?>
-                <form method="post" action="/recreation-sync.php" data-recreation-sync="manual">
-                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-                    <input type="hidden" name="facility" value="<?= moderation_e((string)$facilityId) ?>">
-                    <button class="admin-button is-secondary" type="submit">Sync Recreation.gov</button>
-                    <small role="status"></small>
-                </form>
-                <a class="admin-button is-secondary" href="/ridb-import.php?view=coverage&amp;id=<?= rawurlencode($facilityId) ?>">Extraction coverage</a>
-            <?php endif; ?>
-            <?php if ($pendingGroups): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites (<?= count($pendingGroups) ?>)</a><?php endif; ?>
-
             <form method="post">
                 <input
                     type="hidden"
@@ -650,6 +633,15 @@ require __DIR__ . '/_header.php';
                 </button>
             </form>
 
+            <?php if ($facility): ?>
+                <form method="post" action="/ridb-import.php">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="facility_ids[]" value="<?= moderation_e($facilityId) ?>">
+                    <input type="hidden" name="return_url" value="<?= moderation_e($inspectionReturn) ?>">
+                    <button class="admin-button" type="submit"><?= !empty($placeId) ? 'Synchronize this facility' : 'Import this facility' ?></button>
+                </form>
+            <?php endif; ?>
+
             <a
                 class="admin-button is-secondary"
                 href="/ridb-schema.php"
@@ -657,7 +649,16 @@ require __DIR__ . '/_header.php';
                 Schema Explorer
             </a>
 
-
+            <?php if (!empty($placeId)): ?>
+                <form method="post" action="/recreation-sync.php" data-recreation-sync="manual">
+                    <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
+                    <input type="hidden" name="facility" value="<?= moderation_e((string)$facilityId) ?>">
+                    <button class="admin-button is-secondary" type="submit">Sync Recreation.gov</button>
+                    <small role="status"></small>
+                </form>
+                <a class="admin-button is-secondary" href="/ridb-import.php?view=coverage&amp;id=<?= rawurlencode($facilityId) ?>">Extraction coverage</a>
+            <?php endif; ?>
+            <?php if ($pendingGroups): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites (<?= count($pendingGroups) ?>)</a><?php endif; ?>
         </div>
     </div>
 </section>
@@ -725,6 +726,25 @@ require __DIR__ . '/_header.php';
             <span>Links</span>
         </div>
     </div>
+
+    <?php if ($activities): ?>
+    <div class="ridb-facility-pill-list ridb-source-activities" aria-label="Activities">
+        <?php foreach ($activities as $activity): ?>
+            <span>
+                <?= moderation_e(
+                    (string) llama_ridb_record_value(
+                        $activity,
+                        [
+                            'ActivityName',
+                            'activityName',
+                        ],
+                        'Unnamed activity'
+                    )
+                ) ?>
+            </span>
+        <?php endforeach; ?>
+    </div>
+    <?php endif; ?>
 
     <dl class="admin-user-definition-list">
         <div>
@@ -854,33 +874,6 @@ require __DIR__ . '/_header.php';
 </section>
 <?php endif; ?>
 
-<?php if ($activities): ?>
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Facility data</p>
-            <h2>Activities</h2>
-        </div>
-    </header>
-
-    <div class="ridb-facility-pill-list">
-        <?php foreach ($activities as $activity): ?>
-            <span>
-                <?= moderation_e(
-                    (string) llama_ridb_record_value(
-                        $activity,
-                        [
-                            'ActivityName',
-                            'activityName',
-                        ],
-                        'Unnamed activity'
-                    )
-                ) ?>
-            </span>
-        <?php endforeach; ?>
-    </div>
-</section>
-<?php endif; ?>
 
 <?php if ($links): ?>
 <section class="admin-panel">
@@ -1146,7 +1139,9 @@ require __DIR__ . '/_header.php';
                                 ) ?></small>
                         </td>
 
-                        <td><?= moderation_e($siteIdentityPreview['site:' . $siteId]['status'] ?? 'Not evaluated') ?></td>
+                        <td><?php $siteReviewStatus=$siteIdentityPreview['site:' . $siteId]['status']??'Not evaluated'; ?>
+                            <?= moderation_e($siteReviewStatus==='Eligible to import'?'Eligible':$siteReviewStatus) ?>
+                        </td>
                         <td class="ridb-site-actions">
                             <?php if ($siteId !== ''): ?>
                                 <?php if (!empty($siteIdentityPreview['site:' . $siteId]['reviewable']) && $sourceLinksReady): ?>
