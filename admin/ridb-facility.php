@@ -115,11 +115,22 @@ try {
             $action
             === 'refresh_facility'
         ) {
+            unset($_SESSION['ridb_boundary_previews'][$facilityId]);
             $result =
                 llama_ridb_inspector_refresh_facility(
                     $ridbDb,
-                    $facilityId
+                    $facilityId,
+                    true
                 );
+            // Keep a small, short-lived preview, never a published boundary.
+            $boundaryPreviews=(array)($_SESSION['ridb_boundary_previews']??[]);
+            try {
+                $boundaryPreview=llama_ridb_inspector_boundary_preview(db(),$facilityId,$result['boundary_inputs']??[]);
+            } catch (Throwable $boundaryException) {
+                $boundaryPreview=['state'=>'unavailable'];
+            }
+            $boundaryPreviews[$facilityId]=['checked_at'=>time(),'preview'=>$boundaryPreview];
+            $_SESSION['ridb_boundary_previews']=array_slice($boundaryPreviews,-10,null,true);
 
             $notice =
                 'Facility refreshed from RIDB. '
@@ -422,40 +433,17 @@ $facilityName =
         )
     );
 
-$adminPageTitle =
-    $facilityName !== ''
-        ? $facilityName
-        : 'RIDB Facility';
+require_once dirname(__DIR__) . '/app/place-report/definitions.php';
+$stateLabel=llama_place_report_state_value((string)($bundle['location']['state']??''));
+$cityLabel=trim((string)($bundle['location']['city']??''));
+$locationLabel=implode(', ',array_filter([$cityLabel,$stateLabel]));
+$adminPageTitle = $facilityName !== '' ? $facilityName : 'RIDB Facility';
 
 $adminPageEyebrow =
     'RIDB Facility';
 
 $adminActiveNav =
     'ridb';
-
-$mapping =
-    llama_ridb_place_mapping_preview(
-        $facility,
-        $addresses,
-        $media,
-        $links,
-        $activities,
-        array_map(
-            static function (
-                array $row
-            ): array {
-                $decoded =
-                    llama_ridb_inspector_decode_json(
-                        $row['source_json']
-                        ?? ''
-                    );
-
-                return $decoded
-                    ?: $row;
-            },
-            $campsites
-        )
-    );
 
 $description =
     trim(
@@ -504,11 +492,37 @@ $longitude =
 // Use the same coordinate validation as the import, including missing (0, 0).
 [$mapLatitude, $mapLongitude] = llama_ridb_import_coordinate_pair($latitude, $longitude);
 $ridbFacilityMapReady = $mapLatitude !== null && $mapLongitude !== null;
+$boundaryEntry=$_SESSION['ridb_boundary_previews'][$facilityId]??null;
+$boundaryPreview=is_array($boundaryEntry) && ($boundaryEntry['checked_at']??0)>time()-1800
+    ? (array)($boundaryEntry['preview']??[]) : ['state'=>'unchecked'];
+if (!empty($placeId) && $selectedCampsiteId==='') {
+    // Show the real saved geometry after importing instead of a stale preview.
+    try {
+        $boundaryPreview=llama_ridb_inspector_boundary_preview(db(),$facilityId,['facility'=>$facility]);
+    } catch (Throwable $boundaryException) {
+        $boundaryPreview=['state'=>'unavailable'];
+    }
+}
+$boundaryState=(string)($boundaryPreview['state']??'unchecked');
+$boundaryMessage=match($boundaryState) {
+    'matched'=>match($boundaryPreview['lookup_origin']??'') {
+        'agency_gis'=>'Agency campground outline found.',
+        'site_estimate'=>'Estimated outline from eligible Site coordinates; not an official boundary.',
+        default=>'OpenStreetMap campground outline found.'
+    } . ' Preview only; import checks again before saving.',
+    'existing_boundary'=>'Existing Place boundary shown; synchronization preserves it.',
+    'existing_place'=>'Existing Place has no saved boundary; use its map editor if needed.',
+    'manual_required','ambiguous'=>'No reliable outline found; review or draw a boundary after import.',
+    'not_applicable'=>'No campground outline check for this location or road type.',
+    'unavailable'=>'Boundary lookup unavailable. RIDB information is still available.',
+    default=>'Boundary not checked. Refresh facility from RIDB to check the outline.'
+};
 
 require __DIR__ . '/_header.php';
 ?>
 
 <?php require __DIR__ . '/partials/ridb-site-reconciliation.php'; ?>
+<div class="ridb-facility-inspection">
 
 <?php if ($notice !== ''): ?>
 <section class="admin-panel">
@@ -547,9 +561,7 @@ require __DIR__ . '/_header.php';
 
     <div class="admin-user-action-box">
         <p>
-            Opening this page reads the local RIDB database only. Use the
-            refresh button when you explicitly want to contact Recreation.gov
-            for the latest facility data.
+            Facility details are cached. Refresh from RIDB checks the latest facility, Site list and campground outline without changing a Llama Scout Place.
         </p>
 
         <div class="admin-user-form-actions">
@@ -638,7 +650,7 @@ require __DIR__ . '/_header.php';
     <header class="admin-panel-header">
         <div>
             <p>Source facility</p>
-            <h2><?= moderation_e($facilityName) ?></h2>
+            <h2><?= moderation_e($facilityName) ?><?php if ($locationLabel !== ''): ?> · <?= moderation_e($locationLabel) ?><?php endif; ?></h2>
         </div>
     </header>
 
@@ -749,88 +761,6 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </section>
 
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Translation preview</p>
-            <h2>Preview as a Llama Scout Place</h2>
-        </div>
-    </header>
-
-    <div class="admin-table-wrap">
-        <table class="admin-table">
-            <thead>
-            <tr>
-                <th>Llama Scout field</th>
-                <th>RIDB status</th>
-                <th>Preview</th>
-            </tr>
-            </thead>
-
-            <tbody>
-            <?php foreach (
-                $mapping['rows']
-                ?? []
-                as $row
-            ): ?>
-                <tr>
-                    <td>
-                        <strong>
-                            <?= moderation_e(
-                                (string) (
-                                    $row['field']
-                                    ?? ''
-                                )
-                            ) ?>
-                        </strong>
-                    </td>
-
-                    <td>
-                        <?= (
-                            $row['status']
-                            ?? ''
-                        ) === 'import'
-                            ? 'Can import'
-                            : 'Needs review' ?>
-                    </td>
-
-                    <td>
-                        <?php
-                        $preview =
-                            trim(
-                                (string) (
-                                    $row['value']
-                                    ?? ''
-                                )
-                            );
-
-                        if (
-                            mb_strlen($preview)
-                            > 260
-                        ) {
-                            $preview =
-                                mb_substr(
-                                    $preview,
-                                    0,
-                                    257
-                                )
-                                . '...';
-                        }
-                        ?>
-
-                        <?= moderation_e(
-                            $preview !== ''
-                                ? $preview
-                                : 'Not provided'
-                        ) ?>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</section>
-
 <?php if ($addresses): ?>
 <section class="admin-panel">
     <header class="admin-panel-header">
@@ -892,13 +822,14 @@ require __DIR__ . '/_header.php';
             data-latitude="<?= moderation_e((string) $mapLatitude) ?>"
             data-longitude="<?= moderation_e((string) $mapLongitude) ?>"
             data-name="<?= moderation_e($facilityName) ?>"
+            data-boundary-preview="<?= moderation_e(json_encode($boundaryPreview['geometries']??[],JSON_THROW_ON_ERROR)) ?>"
             aria-label="RIDB facility location"></div>
         <div class="ridb-facility-map-styles" role="group" aria-label="Map style">
             <button type="button" data-map-style="street" class="is-active" aria-pressed="true" disabled>Street</button>
             <button type="button" data-map-style="satellite" aria-pressed="false" disabled>Satellite</button>
         </div>
     </div>
-    <p class="ridb-facility-map-status" data-editor-status role="status"></p>
+    <p class="ridb-facility-map-status" data-editor-status role="status"><?= moderation_e($boundaryMessage) ?></p>
     <noscript>Enable JavaScript to view the facility map.</noscript>
 </section>
 <?php else: ?>
@@ -1766,4 +1697,5 @@ require __DIR__ . '/_header.php';
 <?php endif; ?>
 
 <script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
+</div>
 <?php require __DIR__ . '/_footer.php'; ?>

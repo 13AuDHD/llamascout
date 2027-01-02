@@ -149,7 +149,7 @@ function llama_ridb_inspector_load_facility(
 ): array {
     $stmt =
         $ridbDb->prepare(
-            'SELECT source_json
+            'SELECT source_json, city, state_code
              FROM ridb_facilities
              WHERE ridb_facility_id = ?
              LIMIT 1'
@@ -159,9 +159,10 @@ function llama_ridb_inspector_load_facility(
         $facilityId,
     ]);
 
+    $facilityRow=$stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     $facility =
         llama_ridb_inspector_decode_json(
-            $stmt->fetchColumn()
+            $facilityRow['source_json']??''
         );
 
     if (!$facility) {
@@ -197,6 +198,7 @@ function llama_ridb_inspector_load_facility(
     return [
         'facility' =>
             $facility,
+        'location' => ['city'=>(string)($facilityRow['city']??''),'state'=>(string)($facilityRow['state_code']??'')],
 
         'addresses' =>
             llama_ridb_inspector_related_rows(
@@ -514,7 +516,8 @@ function llama_ridb_inspector_load_campsite(
 
 function llama_ridb_inspector_refresh_facility(
     PDO $ridbDb,
-    string $facilityId
+    string $facilityId,
+    bool $includeBoundaryInputs = false
 ): array {
     $facilityResponse =
         llama_ridb_facility(
@@ -674,7 +677,7 @@ function llama_ridb_inspector_refresh_facility(
             !empty(
                 $campsiteResponse['truncated']
             ),
-    ];
+    ] + ($includeBoundaryInputs ? ['boundary_inputs'=>['facility'=>$facility,'campsites'=>$campsites]] : []);
 }
 
 function llama_ridb_inspector_refresh_campsite(
@@ -740,4 +743,56 @@ function llama_ridb_inspector_refresh_campsite(
         'attributes' =>
             count($attributes),
     ];
+}
+
+/** Build the same candidate evidence as a new RIDB import, without writing a Place. */
+function llama_ridb_inspector_boundary_preview(PDO $mainDb,string $facilityId,array $inputs,?callable $lookup=null): array {
+    require_once __DIR__.'/ridb-import.php';
+    require_once __DIR__.'/ridb-site-source-review.php';
+    require_once __DIR__.'/osm-place-boundary.php';
+    $facility=(array)($inputs['facility']??[]);
+    if (!$facility) return ['state'=>'unavailable'];
+    $existing=llama_ridb_import_find_place($mainDb,$facilityId);
+    if ($existing!==null) {
+        $q=$mainDb->prepare("SELECT ST_AsGeoJSON(geometry,7) FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 AND geometry_type='polygon'");
+        $q->execute([$existing]);$geometries=[];
+        foreach ($q->fetchAll(PDO::FETCH_COLUMN) as $raw) {
+            $geometry=json_decode((string)$raw,true);
+            if (is_array($geometry)) $geometries[]=$geometry;
+        }
+        return ['state'=>$geometries?'existing_boundary':'existing_place','geometries'=>$geometries,'place_id'=>$existing];
+    }
+    $name=trim((string)llama_ridb_record_value($facility,['FacilityName','facilityName'],''));
+    $type=llama_ridb_import_place_type($name);
+    if ($type==='dispersed-camping') return ['state'=>'not_applicable'];
+    [$lat,$lon]=llama_ridb_import_coordinate_pair(
+        llama_ridb_record_value($facility,['FacilityLatitude','facilityLatitude']),
+        llama_ridb_record_value($facility,['FacilityLongitude','facilityLongitude'])
+    );
+    if ($lat===null || $lon===null) return ['state'=>'not_applicable'];
+    $rows=[];
+    foreach ((array)($inputs['campsites']??[]) as $row) {
+        $id=trim((string)llama_ridb_record_value($row,['CampsiteID','campsiteID','campsite_id'],''));
+        if ($id!=='') $rows['site:'.$id]=$row;
+    }
+    $held=llama_ridb_site_collision_review($rows,[],llama_ridb_site_loop_storage_ready($mainDb)?$facilityId:null);
+    $points=[];
+    foreach ($rows as $key=>$row) {
+        if (isset($held[$key])) continue;
+        [$a,$o]=llama_ridb_import_coordinate_pair(
+            llama_ridb_record_value($row,['CampsiteLatitude','Latitude','latitude']),
+            llama_ridb_record_value($row,['CampsiteLongitude','Longitude','longitude'])
+        );
+        if ($a!==null && $o!==null) $points[$a.','.$o]=['latitude'=>$a,'longitude'=>$o];
+    }
+    $target=['name'=>$name,'type'=>$type,'latitude'=>$lat,'longitude'=>$lon,'site_points'=>array_values($points)];
+    if (!llama_osm_boundary_baselines_ready($mainDb)) return ['state'=>'unavailable'];
+    $match=llama_osm_boundary_resolve($mainDb,$target,$lookup);
+    $geometries=[];
+    if (($match['state']??'')==='matched') {
+        foreach ($match['parts']??[$match] as $part) {
+            if (is_array($part['geometry']??null)) $geometries[]=$part['geometry'];
+        }
+    }
+    return ['state'=>$match['state']??'unavailable','lookup_origin'=>$match['lookup_origin']??'','geometries'=>$geometries];
 }

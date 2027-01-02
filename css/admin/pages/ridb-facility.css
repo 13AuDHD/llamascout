@@ -161,3 +161,17 @@
 .ridb-facility-map-status:empty {
     display: none;
 }
+
+/* Match Admin panel spacing for the source inspector, without widening tables. */
+.ridb-facility-inspection {display:grid;gap:12px;min-width:0;}
+.ridb-facility-inspection > .admin-panel {min-width:0;}
+.ridb-facility-inspection > .admin-panel > :not(.admin-panel-header):not(.admin-table-wrap):not(script) {margin-left:var(--admin-panel-padding);margin-right:var(--admin-panel-padding);}
+.ridb-facility-inspection > .admin-panel > .admin-table-wrap {margin:0 var(--admin-panel-padding) var(--admin-panel-padding);max-width:calc(100% - 2 * var(--admin-panel-padding));overflow:auto;}
+.ridb-facility-inspection > .admin-panel > :last-child {margin-bottom:var(--admin-panel-padding);}
+.ridb-facility-inspection .admin-table th,.ridb-facility-inspection .admin-table td {padding:7px 9px;vertical-align:middle;overflow-wrap:anywhere;}
+.ridb-facility-inspection .admin-integration-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:8px;}
+.ridb-facility-inspection .admin-integration-summary > div {min-width:0;padding:9px;border:1px solid var(--border);border-radius:8px;}
+.ridb-facility-inspection .ridb-facility-media-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));}
+.ridb-facility-inspection .ridb-facility-map-panel {padding-top:var(--admin-panel-padding);}
+.ridb-facility-inspection .ridb-facility-map-status {color:var(--text-muted);}
+.ridb-facility-inspection .admin-user-form-actions {display:flex;flex-wrap:wrap;gap:8px;}

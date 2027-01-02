@@ -406,23 +406,9 @@ function llama_osm_boundary_recheck_catalog(array $target,array $local,?callable
     return $local;
 }
 
-/** Explicit editor action and new-import hook share the same no-overwrite path. */
-function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?callable $lookup=null,bool $allowUnlisted=false): array {
-    if ($actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place and user required.');
-    require_once __DIR__.'/admin-users.php';
-    if ($db->inTransaction()) throw new LogicException('Boundary lookup requires a committed Place.');
-    try {
-        $q=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=?');
-        $q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
-        if (!$place || !in_array($place['type'],['developed-campground','rv-park-resort','dispersed-camping','camping-area'],true)
-            || !in_array($place['status'],$allowUnlisted ? ['active','featured','unlisted'] : ['active','featured'],true)
-            ) return ['state'=>'not_applicable'];
-        $existing=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1");
-        $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) return ['state'=>'existing_boundary'];
-        $sites=llama_osm_boundary_site_points($db,$placeId);
-        if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
-        if (!llama_osm_boundary_baselines_ready($db)) return ['state'=>'unavailable','reason'=>'baseline_schema_missing'];
-        $target=$place+['site_points'=>$sites];$match=null;$response=null;$deadline=microtime(true)+26;
+/** Resolve a boundary candidate without saving Place or map feature data. */
+function llama_osm_boundary_resolve(PDO $db,array $target,?callable $lookup=null): array {
+        $match=null;$response=null;$deadline=microtime(true)+26;
         if ($lookup===null) {
             $local=llama_osm_campground_catalog_lookup($db,llama_osm_boundary_centers($target));
             if ($local!==null) {
@@ -468,7 +454,29 @@ function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?call
             $match=llama_boundary_choose_fallback($target,$match,$agency,$response,static fn($p)=>llama_boundary_cpw_estimate($p,null,$deadline));
             $lookupOrigin=$match['fallback_origin']??$lookupOrigin;
         }
+        return ($match['state']??'')==='matched' ? $match+['lookup_origin'=>$lookupOrigin] : $match;
+}
+
+/** Explicit editor action and new-import hook share the same no-overwrite path. */
+function llama_osm_boundary_import_missing(PDO $db,int $placeId,int $actor,?callable $lookup=null,bool $allowUnlisted=false): array {
+    if ($actor<1 || $placeId<1) throw new InvalidArgumentException('Authorized Place and user required.');
+    require_once __DIR__.'/admin-users.php';
+    if ($db->inTransaction()) throw new LogicException('Boundary lookup requires a committed Place.');
+    try {
+        $q=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=?');
+        $q->execute([$placeId]);$place=$q->fetch(PDO::FETCH_ASSOC);
+        if (!$place || !in_array($place['type'],['developed-campground','rv-park-resort','dispersed-camping','camping-area'],true)
+            || !in_array($place['status'],$allowUnlisted ? ['active','featured','unlisted'] : ['active','featured'],true)
+            ) return ['state'=>'not_applicable'];
+        $existing=$db->prepare("SELECT id FROM place_map_features WHERE place_id=? AND feature_type='place_boundary' AND is_active=1 LIMIT 1");
+        $existing->execute([$placeId]);if ($existing->fetchColumn()!==false) return ['state'=>'existing_boundary'];
+        $sites=llama_osm_boundary_site_points($db,$placeId);
+        if (!$sites && !llama_resource_coordinates_valid($place['latitude'],$place['longitude'])) return ['state'=>'not_applicable'];
+        if (!llama_osm_boundary_baselines_ready($db)) return ['state'=>'unavailable','reason'=>'baseline_schema_missing'];
+        $target=$place+['site_points'=>$sites];
+        $match=llama_osm_boundary_resolve($db,$target,$lookup);
         if ($match['state']!=='matched') return $match;
+        $lookupOrigin=$match['lookup_origin']??'live_osm';
         $db->beginTransaction();
         $locked=$db->prepare('SELECT id,name,type,latitude,longitude,status FROM places WHERE id=? FOR UPDATE');
         $locked->execute([$placeId]);if ($locked->fetch(PDO::FETCH_ASSOC)!==$place) { $db->rollBack();return ['state'=>'place_changed']; }
