@@ -98,8 +98,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 }
 
 $adminPageTitle = 'USFS Enrichment';
-$adminPageEyebrow = 'Reference Data';
-$adminActiveNav = 'reference-data';
+$adminPageEyebrow = 'Map Data';
+$adminActiveNav = 'public-lands-importer';
 $adminPageStyles = [];
 $adminFeatureStyles = [];
 require __DIR__ . '/_header.php';

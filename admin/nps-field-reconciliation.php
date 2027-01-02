@@ -16,8 +16,8 @@ require_once dirname(__DIR__) . '/app/official-source-reconciliation.php';
 
 $adminUser = moderation_require_admin();
 $adminPageTitle = 'NPS / RIDB Field Reconciliation';
-$adminPageEyebrow = 'Reference Data';
-$adminActiveNav = 'reference-data';
+$adminPageEyebrow = 'Map Data';
+$adminActiveNav = 'nps-importer';
 
 function llama_official_review_label(string $state): string
 {

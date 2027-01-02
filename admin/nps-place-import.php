@@ -6,7 +6,7 @@ require_once dirname(__DIR__).'/app/nps-place-combine.php';
 
 $adminUser=moderation_require_admin();
 $adminPageTitle='Importer: NPS Campgrounds';
-$adminPageEyebrow='Reference Data';
+$adminPageEyebrow='Map Data';
 $adminActiveNav='nps-importer';
 $query=mb_substr(trim((string)($_GET['q'] ?? $_POST['q'] ?? '')),0,100);
 $park=trim((string)($_GET['park'] ?? $_POST['park'] ?? ''));

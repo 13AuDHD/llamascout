@@ -843,8 +843,8 @@ if (($_GET['format'] ?? '') === 'csv' && !$error && $npsReady && $ridbReady) {
 }
 
 $adminPageTitle = 'NPS / RIDB comparison';
-$adminPageEyebrow = 'Reference Data';
-$adminActiveNav = 'reference-data';
+$adminPageEyebrow = 'Map Data';
+$adminActiveNav = 'nps-importer';
 require __DIR__ . '/_header.php';
 ?>
 

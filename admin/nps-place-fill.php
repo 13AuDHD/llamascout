@@ -11,8 +11,8 @@ require_once dirname(__DIR__) . '/app/nps-reviewed-publication-plan.php';
 
 $adminUser = moderation_require_admin();
 $adminPageTitle = 'NPS Place Enrichment';
-$adminPageEyebrow = 'Reference Data';
-$adminActiveNav = 'reference-data';
+$adminPageEyebrow = 'Map Data';
+$adminActiveNav = 'nps-importer';
 
 $query = trim((string) ($_GET['q'] ?? $_POST['q'] ?? 'Tuolumne'));
 $query = mb_substr($query, 0, 100);

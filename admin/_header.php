@@ -720,6 +720,12 @@ function admin_shell_nav_class(string $key, string $active): string
             <span>Public Lands Importer</span>
         </a>
 
+        <a class="<?= admin_shell_nav_class('pad-us', $adminActiveNav) ?>"
+           href="<?= moderation_e($adminUrl . '/pad-us-sync.php') ?>">
+            <i aria-hidden="true"><?= llama_icon('database') ?></i>
+            <span>PAD-US Sync</span>
+        </a>
+
         <a class="<?= admin_shell_nav_class('usfs-road-catalog', $adminActiveNav) ?>"
            href="<?= moderation_e($adminUrl . '/usfs-road-catalog.php') ?>">
             <i aria-hidden="true"><?= llama_icon('map') ?></i>
@@ -858,14 +864,6 @@ function admin_shell_nav_class(string $key, string $active): string
         >
             <i  aria-hidden="true"><?= llama_icon('plug') ?></i>
             <span>Integrations</span>
-        </a>
-
-        <a
-            class="<?= admin_shell_nav_class('reference-data', $adminActiveNav) ?>"
-            href="<?= moderation_e($adminUrl . '/reference-data.php') ?>"
-        >
-            <i aria-hidden="true"><?= llama_icon('map') ?></i>
-            <span>Reference Data</span>
         </a>
 
         <a

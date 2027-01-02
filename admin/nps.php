@@ -50,8 +50,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
 }
 
 $adminPageTitle = 'National Park Service';
-$adminPageEyebrow = 'Reference Data';
-$adminActiveNav = 'reference-data';
+$adminPageEyebrow = 'Map Data';
+$adminActiveNav = 'nps-importer';
 
 $resources = llama_nps_resources();
 $parks = llama_nps_parks();
