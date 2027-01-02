@@ -342,6 +342,18 @@ function llama_ridb_inspector_load_campsite(
             )
             : [];
 
+    // Never show a mirror payload that identifies a different selected Site or facility.
+    $matchesRequested=static function(array $record) use ($facilityId,$campsiteId): bool {
+        $rawSite=(string)llama_ridb_record_value($record,['CampsiteID','campsiteID','campsite_id'],'');
+        $rawFacility=(string)llama_ridb_record_value($record,['FacilityID','facilityID','facility_id'],'');
+        return ($rawSite==='' || $rawSite===$campsiteId) && ($rawFacility==='' || $rawFacility===$facilityId);
+    };
+    if ($rawRecord && !$matchesRequested($rawRecord)) {
+        $warnings[]='Mirror payload identifies a different Site; using the exact cached Site instead.';
+        $rawRecord=[];
+        $rawRow=null;
+    }
+
     /*
      * If the lossless mirror row is unavailable, the normalized campsite
      * cache still retains the full campsite JSON.
@@ -355,6 +367,10 @@ function llama_ridb_inspector_load_campsite(
                 $selected['source_json']
                 ?? ''
             );
+    }
+
+    if ($rawRecord && !$matchesRequested($rawRecord)) {
+        throw new RuntimeException('Cached source data identifies a different Site. Refresh this campsite before reviewing it.');
     }
 
     $embeddedAttributes =
@@ -795,4 +811,78 @@ function llama_ridb_inspector_boundary_preview(PDO $mainDb,string $facilityId,ar
         }
     }
     return ['state'=>$match['state']??'unavailable','lookup_origin'=>$match['lookup_origin']??'','geometries'=>$geometries];
+}
+
+/** Human-readable inspection only; never infer, save or normalize production facts here. */
+function llama_ridb_inspector_readable_value(mixed $value,bool $booleanWords=false): string {
+    if ($value===null || $value==='') return 'Not provided';
+    if (is_bool($value)) return $value?'Yes':'No';
+    if (is_scalar($value)) {
+        $value=trim((string)$value);
+        if ($booleanWords) {
+            if (in_array(strtolower($value),['y','yes','true'],true)) return 'Yes';
+            if (in_array(strtolower($value),['n','no','false'],true)) return 'No';
+        }
+        return $value===''?'Not provided':$value;
+    }
+    if (is_array($value)) return implode(', ',array_map(static fn($v)=>llama_ridb_inspector_readable_value($v,$booleanWords),$value));
+    return 'Not provided';
+}
+
+function llama_ridb_inspector_readable_site(array $detail): array {
+    $raw=(array)($detail['raw_record']??[]);
+    $basic=[
+        'Site'=>['CampsiteName','campsiteName'],
+        'RIDB Site ID'=>['CampsiteID','campsiteID'],
+        'Facility ID'=>['FacilityID','facilityID'],
+        'Loop'=>['Loop','loop'],
+        'Type'=>['CampsiteType','campsiteType'],
+        'Use'=>['TypeOfUse','typeOfUse'],
+        'Accessible'=>['CampsiteAccessible','campsiteAccessible'],
+        'Reservable'=>['CampsiteReservable','campsiteReservable'],
+        'Latitude'=>['CampsiteLatitude','latitude'],
+        'Longitude'=>['CampsiteLongitude','longitude'],
+        'Last updated'=>['LastUpdatedDate','lastUpdatedDate'],
+    ];
+    $facts=[];
+    foreach ($basic as $label=>$keys) {
+        $facts[$label]=llama_ridb_inspector_readable_value(llama_ridb_record_value($raw,$keys,null),in_array($label,['Accessible','Reservable'],true));
+    }
+    $attributes=[];
+    foreach (['embedded_attributes','normalized_attributes','mirrored_attributes'] as $kind) {
+        foreach ((array)($detail[$kind]??[]) as $item) {
+            $row=(array)($item['record']??$item);
+            $name=trim((string)llama_ridb_record_value($row,['AttributeName','attributeName','attribute_name'],''));
+            if ($name==='') continue;
+            $value=llama_ridb_inspector_readable_value(llama_ridb_record_value($row,['AttributeValue','attributeValue','attribute_value'],null),true);
+            $key=mb_strtolower($name);
+            if (!isset($attributes[$key])) $attributes[$key]=['name'=>$name,'values'=>[]];
+            $attributes[$key]['values'][$value]=$value;
+        }
+    }
+    foreach ($attributes as &$entry) {
+        if (count($entry['values'])>1) unset($entry['values']['Not provided']);
+    }
+    unset($entry);
+    uasort($attributes,static fn($a,$b)=>strcasecmp($a['name'],$b['name']));
+    $equipment=[];
+    foreach (['embedded_equipment','mirrored_equipment'] as $kind) {
+        foreach ((array)($detail[$kind]??[]) as $item) {
+            $row=(array)($item['record']??$item);
+            $name=trim((string)llama_ridb_record_value($row,['EquipmentName','equipmentName','equipment_name'],''));
+            if ($name==='') continue;
+            $length=llama_ridb_record_value($row,['MaxLength','maxLength','max_length'],null);
+            $value=llama_ridb_inspector_readable_value($length);
+            if ($length!==null && is_numeric($length)) $value.=' ft';
+            $key=mb_strtolower($name);
+            if (!isset($equipment[$key])) $equipment[$key]=['name'=>$name,'values'=>[]];
+            $equipment[$key]['values'][$value]=$value;
+        }
+    }
+    foreach ($equipment as &$entry) {
+        if (count($entry['values'])>1) unset($entry['values']['Not provided']);
+    }
+    unset($entry);
+    uasort($equipment,static fn($a,$b)=>strcasecmp($a['name'],$b['name']));
+    return ['facts'=>$facts,'attributes'=>array_values($attributes),'equipment'=>array_values($equipment)];
 }

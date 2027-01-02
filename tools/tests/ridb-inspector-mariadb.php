@@ -48,6 +48,18 @@ inspect_check(count($detail['embedded_media'])===1 && count($detail['normalized_
 inspect_check(count($detail['mirrored_media'])===3 && count($detail['mirrored_attributes'])===1 &&
     count($detail['mirrored_equipment'])===1,'Exact paths exclude unrelated records and deduplicate media');
 inspect_check(!$detail['mirror_warnings'],'Indexed fixture completes without warnings');
+$readable=llama_ridb_inspector_readable_site($detail);
+inspect_check($readable['facts']['Site']==='Scanpay 1' && $readable['facts']['RIDB Site ID']==='18','Readable facts retain exact Site identity.');
+inspect_check(count($readable['attributes'])===1 && array_values($readable['attributes'][0]['values'])===['6'],
+    'Identical cached attributes are shown once and missing mirror values do not create false conflicts.');
+inspect_check($readable['equipment'][0]['name']==='Tent','Supplementary equipment is readable.');
+$bad=$raw;$bad['CampsiteID']='19';$bad['CampsiteName']='Wrong Site';
+$update=$db->prepare("UPDATE ridb_raw_records SET source_json=? WHERE feed='campsites' AND source_record_id='18'");
+$update->execute([json_encode($bad,JSON_THROW_ON_ERROR)]);
+$guarded=llama_ridb_inspector_load_campsite($db,'100','18');
+inspect_check($guarded['raw_record']['CampsiteID']==='18' && count($guarded['mirror_warnings'])===1,
+    'Wrong mirror Site payload is rejected in favor of the exact local cache.');
+$update->execute([json_encode($raw,JSON_THROW_ON_ERROR)]);
 inspect_check((int)$db->query('SELECT COUNT(*) FROM ridb_raw_records')->fetchColumn()===$before,'Inspect is read-only');
 $rejected=false;
 try { llama_ridb_inspector_load_campsite($db,'999','18'); } catch (RuntimeException) {$rejected=true;}

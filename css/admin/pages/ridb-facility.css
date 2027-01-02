@@ -205,3 +205,14 @@
     .ridb-facility-inspection .ridb-site-table tbody td:nth-child(2)::before {content:"Loop: ";font-weight:600;}
     .ridb-facility-inspection .ridb-site-table tbody td:nth-child(5) {grid-column:1/-1;}
 }
+/* Facility types are words, not numeric counters. Scale to the actual card width. */
+.ridb-facility-inspection .ridb-source-summary > div:nth-child(2) {container-type:inline-size;}
+.ridb-facility-inspection .ridb-source-summary > div:nth-child(2) > strong {font-size:.78rem;font-size:clamp(.625rem,11.5cqi,.94rem);max-width:100%;overflow-wrap:normal;word-break:normal;}
+
+/* Plain-language Site evidence, with raw records only in the final disclosure. */
+.ridb-facility-inspection .ridb-readable-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;}
+.ridb-facility-inspection .ridb-readable-facts > div {padding:8px 10px;border:1px solid var(--border);border-radius:6px;min-width:0;}
+.ridb-facility-inspection .ridb-readable-facts dt {font-size:.72rem;color:var(--text-muted);}
+.ridb-facility-inspection .ridb-readable-facts dd {margin:3px 0 0;overflow-wrap:anywhere;}
+.ridb-facility-inspection .ridb-readable-table th:first-child {width:45%;}
+.ridb-facility-inspection .ridb-readable-table td small {display:block;color:var(--text-muted);}
