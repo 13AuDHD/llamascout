@@ -1,0 +1,22 @@
+/* Forest Service Road catalog and review use the common Admin theme. */
+.usfs-road-panel > p,.usfs-road-panel > .admin-form,.usfs-road-panel > .admin-user-notice { margin-left:var(--admin-panel-padding); margin-right:var(--admin-panel-padding); }
+.usfs-road-filters { display:flex; align-items:end; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
+.usfs-road-filters label { display:grid; gap:5px; min-width:0; flex:1 1 170px; font-size:.76rem; }
+.usfs-road-filters select,.usfs-road-filters input { min-width:0; width:100%; box-sizing:border-box; padding:8px 10px; min-height:38px; border:1px solid var(--border); border-radius:var(--admin-control-radius); background:var(--background); color:var(--text); font:inherit; }
+.usfs-road-results,.usfs-road-review { padding:0 var(--admin-panel-padding) var(--admin-panel-padding); min-width:0; }
+.usfs-road-results nav { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:10px; }
+.usfs-road-results nav form { display:flex; gap:5px; align-items:center; }
+.usfs-road-results nav select { color:var(--text); background:var(--background); border:1px solid var(--border); padding:5px; border-radius:6px; }
+.usfs-road-row-actions { display:flex; flex-wrap:wrap; gap:5px; margin:0; }
+.usfs-road-row-actions .admin-button { flex:0 1 auto; min-width:0; min-height:30px; padding:5px 9px; font-size:.7rem; white-space:normal; }
+.usfs-road-panel .admin-table-wrap { max-width:100%; overflow:auto; }
+.usfs-road-panel .admin-table { width:100%; border-collapse:collapse; font-size:.76rem; }
+.usfs-road-panel .admin-table th,.usfs-road-panel .admin-table td { padding:7px 9px; text-align:left; border-bottom:1px solid var(--border); vertical-align:middle; overflow-wrap:anywhere; }
+.usfs-road-panel .admin-table th { color:var(--text-muted); font-size:.68rem; }
+.usfs-road-results .admin-table { table-layout:fixed; }
+.usfs-road-results .admin-table th:nth-child(1) { width:35%; }
+.usfs-road-results .admin-table th:nth-child(2) { width:36%; }
+.usfs-road-results .admin-table th:nth-child(3) { width:29%; }
+.usfs-road-review .admin-form { display:grid; gap:10px; margin-top:12px; }
+.usfs-road-review .admin-form input[type=checkbox] { width:16px;height:16px;vertical-align:middle; }
+.usfs-road-family { display:grid; gap:4px; padding-left:20px; }

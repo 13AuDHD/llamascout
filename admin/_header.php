@@ -424,6 +424,10 @@ function admin_shell_nav_class(string $key, string $active): string
         'research-rates-ai.php' => ['pages' => ['research-results.css'], 'features' => []],
         'research-review.php' => ['pages' => ['research-results.css'], 'features' => []],
         'research-campground.php' => ['pages' => ['research-results.css'], 'features' => []],
+        'usfs-road-catalog.php' => [
+            'pages' => ['usfs-road-catalog.css'],
+            'features' => [],
+        ],
         'ridb.php' => [
             'pages' => ['ridb.css'],
             'features' => [],

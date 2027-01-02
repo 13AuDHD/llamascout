@@ -71,17 +71,22 @@ function llama_road_discovery(string $road,string $name,mixed $lat,mixed $lon,?c
 function llama_road_discovery_source(array $plan): array {
     $key=$plan['route_key'];
     return ['record_id'=>hash('sha256','USFS road:'.$key),
-        'source_url'=>!empty($plan['catalog_mvum'])?llama_usfs_catalog_source_url($key):'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0'];
+        'source_url'=>!empty($plan['catalog_mvum'])?(count($plan['route_keys']??[])>1?llama_usfs_catalog_group_source_url($plan['route_keys']):llama_usfs_catalog_source_url($key)):'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RoadBasic_01/MapServer/0'];
 }
 function llama_road_discovery_conflicts(PDO $db,array $plan): array {
-    $source=llama_road_discovery_source($plan);
-    $q=$db->prepare("SELECT p.id,p.name FROM place_external_sources s JOIN places p ON p.id=s.place_id
-        WHERE s.source_provider='universal' AND s.source_external_id=? LIMIT 1");
-    $q->execute([$source['record_id']]);$linked=$q->fetch(PDO::FETCH_ASSOC)?:null;
-    if (!$linked) {
-        $q=$db->prepare("SELECT p.id,p.name FROM place_dispersed_roads r JOIN places p ON p.id=r.place_id
-            WHERE JSON_CONTAINS(r.sections_json,JSON_OBJECT('route_key',?))=1 LIMIT 1");
-        $q->execute([$plan['route_key']]);$linked=$q->fetch(PDO::FETCH_ASSOC)?:null;
+    $keys=$plan['route_keys']??[$plan['route_key']];
+    $linked=null;
+    // All official identities in a group must pass the existing exact checks.
+    foreach ($keys as $key) {
+        $q=$db->prepare("SELECT p.id,p.name FROM place_external_sources s JOIN places p ON p.id=s.place_id
+            WHERE s.source_provider='universal' AND s.source_external_id=? ORDER BY p.id LIMIT 1");
+        $q->execute([hash('sha256','USFS road:'.$key)]);$linked=$q->fetch(PDO::FETCH_ASSOC)?:null;
+        if (!$linked) {
+            $q=$db->prepare("SELECT p.id,p.name FROM place_dispersed_roads r JOIN places p ON p.id=r.place_id
+                WHERE JSON_CONTAINS(r.sections_json,JSON_OBJECT('route_key',?))=1 ORDER BY p.id LIMIT 1");
+            $q->execute([$key]);$linked=$q->fetch(PDO::FETCH_ASSOC)?:null;
+        }
+        if ($linked) break;
     }
     [$south,$west,$north,$east]=$plan['bounds'];
     $q=$db->prepare("SELECT id,name,status FROM places WHERE name=? OR
@@ -171,7 +176,7 @@ function llama_road_discovery_publish(PDO $db,int $actor,array $plan,array $keys
             }
         }
         admin_users_audit($db,$actor,null,'universal_import.road_created','Imported reviewed USFS route and selected mapped or manually pinned camping points.',
-            ['place_id'=>$id,'route_key'=>$plan['route_key'],'sites'=>$added,'held'=>$held,'manual_pins'=>count(array_filter($sites,static fn($site)=>$site['url']===null))]);
+            ['place_id'=>$id,'route_key'=>$plan['route_key'],'route_keys'=>$plan['route_keys']??[$plan['route_key']],'sites'=>$added,'held'=>$held,'manual_pins'=>count(array_filter($sites,static fn($site)=>$site['url']===null))]);
         $db->commit();
         return ['place_id'=>$id,'sites'=>$added,'held'=>$held,'mvum'=>$mvum];
     } catch (Throwable $e) {if ($db->inTransaction()) $db->rollBack();throw $e;}

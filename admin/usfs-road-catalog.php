@@ -47,13 +47,16 @@ try {
         }
         $_SESSION['usfs_road_catalog']=$catalog;
         if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
-            if ($action==='inspect') {
+            if (in_array($action,['inspect','inspect_family'],true)) {
                 unset($_SESSION['usfs_road_catalog_review']);
                 $key=(string)($_POST['route']??'');$row=null;
                 foreach ($catalog['batch']['rows'] as $candidate) if ($candidate['key']===$key) {$row=$candidate;break;}
                 if (!$row) throw new InvalidArgumentException('Choose a listed official road.');
                 if (!llama_dispersed_road_ready(db())) throw new RuntimeException('Road storage is unavailable.');
-                $review=llama_usfs_catalog_plan($state,$row,$catalog['geometry']);
+                $completeFamilyRows=null;
+                $roadSearch=trim(preg_replace('/^(?:FR|FSR|NFSR|FOREST (?:SERVICE )?ROAD)\\s+/i','',$road)??$road);
+                if ($action==='inspect_family'&&$roadSearch===$row['id']&&$batchIndex===0&&$catalog['batch']['next']==='') $completeFamilyRows=$catalog['batch']['rows'];
+                $review=$action==='inspect_family'?llama_usfs_catalog_family_plan($state,$row,$catalog['geometry'],null,$completeFamilyRows):llama_usfs_catalog_plan($state,$row,$catalog['geometry']);
                 $review['conflicts']=llama_road_discovery_conflicts(db(),$review);
                 $review['token']=bin2hex(random_bytes(16));
                 $_SESSION['usfs_road_catalog_review']=['actor'=>$actor,'state'=>$state,'expires'=>time()+1800,'plan'=>$review];
@@ -98,16 +101,16 @@ if ($visible) {
 }
 require __DIR__.'/_header.php';
 ?>
-<section class="admin-panel">
+<section class="admin-panel usfs-road-panel">
     <header class="admin-panel-header"><div><h2>Forest Service Roads</h2></div></header>
-    <form method="get" action="/usfs-road-catalog.php" class="admin-form">
+    <form method="get" action="/usfs-road-catalog.php" class="admin-form usfs-road-filters">
         <label>State <select name="state" onchange="this.form.submit()"><option value="">Choose a state</option>
             <?php foreach ($states as $slug=>$name): ?><option value="<?= $e($slug) ?>" <?= $state===$slug?'selected':'' ?>><?= $e($name) ?></option><?php endforeach; ?>
         </select></label><noscript><button class="admin-button">Show roads</button></noscript>
     </form>
     <p><a href="https://data.fs.usda.gov/geodata/edw/datasets.php?xmlKeyword=Motor+vehicle+Use+Map" target="_blank" rel="noopener noreferrer">National MVUM data</a> · <a href="https://www.fs.usda.gov/visit/maps" target="_blank" rel="noopener noreferrer">Official forest maps</a></p>
     <?php if ($catalog && !$review): ?>
-        <form method="get" action="/usfs-road-catalog.php" class="admin-form">
+        <form method="get" action="/usfs-road-catalog.php" class="admin-form usfs-road-filters">
             <input type="hidden" name="state" value="<?= $e($state) ?>">
             <label>Forest / ranger district <select name="scope"><option value="">All forests and districts</option>
                 <?php foreach ($catalog['scopes']??[] as $key=>$s): ?><option value="<?= $e($key) ?>" <?= $scopeKey===$key?'selected':'' ?>><?= $e($s['forest'].($s['district']!==''?' · '.$s['district']:'')) ?></option><?php endforeach; ?>
@@ -124,22 +127,29 @@ require __DIR__.'/_header.php';
         </p>
     <?php endif; ?>
     <?php if ($review): ?>
+        <div class="usfs-road-review">
         <h3><?= $e($review['name']) ?></h3>
         <p><?= $e($review['row']['forest']) ?> · <?= $e($review['row']['district']) ?> · <?= number_format(llama_mvum_route_miles($review['sections']),2) ?> mi · <?= count($review['sections']) ?> sections</p>
         <?php if (!empty($review['mvum']['season'])): $season=$review['mvum']['season']; ?>
             <p><strong>Annual road access: <?= $e($season['start_mmdd']) ?>–<?= $e($season['end_mmdd']) ?></strong></p>
         <?php else: ?><p><strong>Road-wide access season not verified.</strong> Review individual vehicle dates.</p><?php endif; ?>
-        <p><a href="<?= $e(llama_usfs_catalog_source_url($review['route_key'])) ?>" target="_blank" rel="noopener noreferrer">Official road record</a></p>
+        <?php if (isset($review['family_included'])): ?>
+            <h4><?= count($review['family_included']) ?> connected roads in this review</h4>
+            <ul class="usfs-road-family"><?php foreach ($review['family_included'] as $member): ?><li>FR <?= $e($member['id']) ?><?= $member['name']!==''?' · '.$e($member['name']):'' ?> · <?= number_format($member['miles'],2) ?> mi<?= $member['via']!==null?' · connected':' · selected parent' ?></li><?php endforeach; ?></ul>
+            <?php if ($review['family_held']): ?><details><summary><?= count($review['family_held']) ?> same-family roads held for review</summary><ul><?php foreach ($review['family_held'] as $member): ?><li>FR <?= $e($member['id']) ?><?= $member['name']!==''?' · '.$e($member['name']):'' ?> — <?= $e($member['reason']) ?></li><?php endforeach; ?></ul></details><?php endif; ?>
+            <p>Each official route retains its own identity. The map shows the verified connected group only; no gap is filled with invented geometry.</p>
+        <?php endif; ?>
+        <p><a href="<?= $e(isset($review['route_keys'])?llama_usfs_catalog_group_source_url($review['route_keys']):llama_usfs_catalog_source_url($review['route_key'])) ?>" target="_blank" rel="noopener noreferrer">Official road record</a></p>
         <?php if ($review['access_details']): ?><details><summary>Vehicle access dates by road section</summary>
-            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Miles</th><?php foreach (llama_mvum_vehicle_classes() as $label): ?><th><?= $e($label) ?></th><?php endforeach; ?></tr></thead><tbody>
-            <?php foreach ($review['access_details'] as $section): ?><tr><td><?= $e($section['start'].'–'.$section['end']) ?></td>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><?php if(isset($review['family_included'])): ?><th>Road</th><?php endif; ?><th>Miles</th><?php foreach (llama_mvum_vehicle_classes() as $label): ?><th><?= $e($label) ?></th><?php endforeach; ?></tr></thead><tbody>
+            <?php foreach ($review['access_details'] as $section): ?><tr><?php if(isset($review['family_included'])): ?><td>FR <?= $e($section['road']??'') ?></td><?php endif; ?><td><?= $e($section['start'].'–'.$section['end']) ?></td>
                 <?php foreach ($section['vehicles'] as $v): ?><td><?= $e(trim($v['status'].' '.$v['dates'])?:'Unknown') ?></td><?php endforeach; ?>
             </tr><?php endforeach; ?></tbody></table></div>
         </details><?php endif; ?>
         <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
         <div id="road-import-map" style="height:clamp(300px,48vh,560px);width:100%;border-radius:8px" aria-label="Official road geometry"></div>
         <script type="application/json" id="road-import-map-data"><?= json_encode(['sections'=>$review['sections'],'sites'=>[],'manual'=>json_decode((string)($_POST['road_manual_sites']??'[]'),true)],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR) ?></script>
-        <?php if ($review['conflicts']['linked']): $l=$review['conflicts']['linked']; ?><p>Already imported: <a href="/place.php?id=<?= (int)$l['id'] ?>"><?= $e($l['name']) ?></a></p>
+        <?php if ($review['conflicts']['linked']): $l=$review['conflicts']['linked']; ?><p><?= isset($review['family_included'])?'A road in this group is already imported:':'Already imported:' ?> <a href="/place.php?id=<?= (int)$l['id'] ?>"><?= $e($l['name']) ?></a></p>
         <?php else: ?>
             <form method="post" action="/usfs-road-catalog.php" class="admin-form" id="road-import-review">
                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
@@ -156,16 +166,18 @@ require __DIR__.'/_header.php';
                     <p id="road-map-status" role="status" aria-live="polite"></p><ul id="road-manual-list"></ul>
                 </details>
                 <label><input type="checkbox" required name="confirm" value="1"> I verified dispersed camping is appropriate here. Road access alone does not establish camping permission.</label>
-                <button class="admin-button" name="action" value="publish">Import road</button>
+                <button class="admin-button" name="action" value="publish"><?= count($review['route_keys']??[])>1?'Import connected road group':'Import road' ?></button>
             </form>
         <?php endif; ?>
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
         <script src="<?= $e(rtrim($siteUrl??'https://llamascout.com','/').'/js/road-import-review.js') ?>"></script>
         <p><a href="<?= $e($url($page,$batchIndex)) ?>">Back to roads</a></p>
+        </div>
     <?php elseif ($catalog): ?>
         <?php if (!$rows): ?><p><?= $road!==''||$scopeKey!==''?'No matching roads in the selected state.':'No designated Forest Service roads returned in this state by the national MVUM dataset. Check official forest maps for coverage gaps.' ?></p>
         <?php else: ?>
-            <p><?= number_format(count($rows)) ?> roads in batch <?= $batchIndex+1 ?><?= $catalog['batch']['next']!==''?' · more available':'' ?> · Page <?= $page ?> of <?= $pages ?></p>
+            <div class="usfs-road-results">
+            <p><?= number_format(count($rows)) ?> roads in batch <?= $batchIndex+1 ?><?= $catalog['batch']['next']!==''?' · more available':'' ?> · Page <?= $page ?> of <?= $pages ?> · 50 roads per page</p>
             <?php if ($pages>1||$catalog['batch']['next']!==''||$batchIndex>0): ?><nav class="admin-user-form-actions" aria-label="Road catalog pages">
                 <?php if ($batchIndex>0): ?><a class="admin-button is-secondary" href="<?= $e($url(1,$batchIndex-1)) ?>">Previous batch</a><?php endif; ?>
                 <?php if ($page>1): ?><a class="admin-button is-secondary" href="<?= $e($url($page-1,$batchIndex)) ?>">Previous</a><?php endif; ?>
@@ -181,13 +193,15 @@ require __DIR__.'/_header.php';
                 <td>FR <?= $e($row['id']?:'—') ?><?php if ($row['name']!==''): ?> · <?= $e($row['name']) ?><?php endif; ?></td>
                 <td><?= $e($row['forest']) ?><br><small><?= $e($row['district']) ?></small></td>
                 <td><?php if (isset($linked[$row['key']])): ?><a href="/place.php?id=<?= (int)$linked[$row['key']]['id'] ?>">Imported</a><?php else: ?>
-                    <form method="post" action="/usfs-road-catalog.php">
+                    <form method="post" action="/usfs-road-catalog.php" class="usfs-road-row-actions">
                         <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>"><input type="hidden" name="state" value="<?= $e($state) ?>">
                         <input type="hidden" name="route" value="<?= $e($row['key']) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>"><input type="hidden" name="page" value="<?= $page ?>">
                         <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
                         <button class="admin-button is-secondary" name="action" value="inspect">Inspect</button>
+                        <?php if(preg_match('/^[0-9]+$/D',$row['id'])&&$row['forest']!==''&&$row['district']!==''): ?><button class="admin-button is-secondary" name="action" value="inspect_family">Review spurs</button><?php endif; ?>
                     </form><?php endif; ?></td>
             </tr><?php endforeach; ?></tbody></table></div>
+            </div>
 
         <?php endif; ?>
     <?php endif; ?>
