@@ -221,6 +221,17 @@ $facility =
         ?? []
     );
 
+// Automatically check the same bounded RIDB candidates as the manual review.
+$possibleMatches = null;
+if ($selectedCampsiteId === '' && $facility && $error === '') {
+    try {
+        require_once dirname(__DIR__) . '/app/ridb-duplicate-review.php';
+        $possibleMatches = llama_ridb_duplicate_review($ridbDb,db(),$facilityId);
+    } catch (Throwable $duplicateError) {
+        $possibleMatches = null;
+    }
+}
+
 $addresses =
     (array) (
         $bundle['addresses']
@@ -316,6 +327,9 @@ if ($campsites) {
         $siteIdentityPreviewError = 'Site identity preview unavailable. Import will still evaluate Site identities.';
     }
 }
+// Only unresolved multi-record Site groups are actionable.
+$pendingGroups=array_filter($duplicateGroups,static fn(array $g):bool=>
+    count($g)>1 && count(array_filter($g,static fn(array $r):bool=>!$r['retained']))>0);
 if ($error === '' && $selectedCampsiteId !== '' && isset($_GET['review_sources'])) {
     try {
         $sourceReview = llama_ridb_site_source_plan(db(),$ridbDb,$facilityId,$selectedCampsiteId);
@@ -521,7 +535,6 @@ $boundaryMessage=match($boundaryState) {
 require __DIR__ . '/_header.php';
 ?>
 
-<?php require __DIR__ . '/partials/ridb-site-reconciliation.php'; ?>
 <div class="ridb-facility-inspection">
 
 <?php if ($notice !== ''): ?>
@@ -555,9 +568,17 @@ require __DIR__ . '/_header.php';
             <h2>Facility inspection</h2>
         </div>
 
-        <span class="admin-status-pill">
-            Local-first
-        </span>
+        <?php if ($facility): ?>
+        <div class="ridb-duplicate-summary">
+            <div><strong>Possible matches</strong>
+                <?php if ($possibleMatches === null): ?><span>Check unavailable</span>
+                <?php else: ?><span><?= count($possibleMatches['candidates']) ?> to review<?php if ($possibleMatches['truncated'] || $possibleMatches['generic_name']): ?> · Limited search<?php endif; ?></span><?php endif; ?>
+            </div>
+            <?php if ($possibleMatches === null || count($possibleMatches['candidates']) > 0 || $possibleMatches['truncated'] || $possibleMatches['generic_name']): ?>
+                <a class="admin-button is-secondary" href="/ridb-duplicates.php?<?= moderation_e(http_build_query(['id'=>$facilityId,'return_url'=>$inspectionReturn])) ?>">Review</a>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
     </header>
 
     <div class="admin-user-action-box">
@@ -591,8 +612,7 @@ require __DIR__ . '/_header.php';
                 </form>
                 <a class="admin-button is-secondary" href="/ridb-import.php?view=coverage&amp;id=<?= rawurlencode($facilityId) ?>">Extraction coverage</a>
             <?php endif; ?>
-            <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicate Places</a>
-            <?php if (!empty($duplicateGroups)): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites</a><?php endif; ?>
+            <?php if ($pendingGroups): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites (<?= count($pendingGroups) ?>)</a><?php endif; ?>
 
             <form method="post">
                 <input
@@ -1153,6 +1173,7 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </section>
 
+<?php if ($pendingGroups) require __DIR__ . '/partials/ridb-site-reconciliation.php'; ?>
 <?php endif; ?>
 <?php if ($sourceReview !== null || $sourceReviewError !== ''): ?>
 <section class="admin-panel" id="ridb-source-review">
