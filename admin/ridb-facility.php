@@ -547,6 +547,7 @@ require __DIR__ . '/_header.php';
 </section>
 <?php endif; ?>
 
+<?php if ($selectedCampsiteId === ''): ?>
 <section class="admin-panel">
     <header class="admin-panel-header">
         <div>
@@ -1030,7 +1031,7 @@ require __DIR__ . '/_header.php';
 </section>
 <?php endif; ?>
 
-<section class="admin-panel">
+<section class="admin-panel" id="ridb-campsites">
     <header class="admin-panel-header">
         <div>
             <h2>Individual campsites</h2>
@@ -1152,6 +1153,7 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </section>
 
+<?php endif; ?>
 <?php if ($sourceReview !== null || $sourceReviewError !== ''): ?>
 <section class="admin-panel" id="ridb-source-review">
     <header class="admin-panel-header"><h2>Review duplicate Site sources</h2></header>
@@ -1221,22 +1223,10 @@ require __DIR__ . '/_header.php';
 >
     <header class="admin-panel-header">
         <div>
-            <p>Local campsite inspection</p>
-            <h2>
-                <?= moderation_e(
-                    (string) (
-                        $selectedCampsite[
-                            'campsite_name'
-                        ]
-                        ?? (
-                            $rawCampsite[
-                                'CampsiteName'
-                            ]
-                            ?? $selectedCampsiteId
-                        )
-                    )
-                ) ?>
-            </h2>
+            <p><?= moderation_e($facilityName) ?> · RIDB <?= moderation_e($selectedCampsiteId) ?></p>
+            <h2>Site <?= moderation_e((string)($selectedCampsite['campsite_name']??$rawCampsite['CampsiteName']??$selectedCampsiteId)) ?>
+                <?php if (!empty($rawCampsite['Loop'])): ?> · <?= moderation_e((string)$rawCampsite['Loop']) ?><?php endif; ?></h2>
+            <a class="admin-button is-secondary" href="<?= moderation_e($inspectionReturn.'#ridb-campsites') ?>">Back to campsites</a>
         </div>
 
         <form method="post">
@@ -1310,70 +1300,7 @@ require __DIR__ . '/_header.php';
         </div>
     <?php endif; ?>
 
-    <div class="admin-integration-summary">
-        <div>
-            <strong>
-                <?= moderation_e(
-                    $selectedCampsiteId
-                ) ?>
-            </strong>
-            <span>RIDB campsite ID</span>
-        </div>
-
-        <div>
-            <strong>
-                <?= number_format(
-                    count(
-                        $embeddedAttributes
-                    )
-                ) ?>
-            </strong>
-            <span>Embedded attributes</span>
-        </div>
-
-        <div>
-            <strong>
-                <?= number_format(
-                    count(
-                        $embeddedEquipment
-                    )
-                ) ?>
-            </strong>
-            <span>Permitted equipment</span>
-        </div>
-
-        <div>
-            <strong>
-                <?= number_format(
-                    count($embeddedMedia)
-                ) ?>
-            </strong>
-            <span>Embedded site photos</span>
-        </div>
-
-        <div>
-            <strong>
-                <?= number_format(
-                    count(
-                        $mirroredAttributes
-                    )
-                ) ?>
-            </strong>
-            <span>Extracted attribute rows</span>
-        </div>
-
-        <div>
-            <strong>
-                <?= number_format(
-                    count(
-                        $mirroredEquipment
-                    )
-                ) ?>
-            </strong>
-            <span>Extracted equipment rows</span>
-        </div>
-    </div>
-</section>
+    </section>
 
 <?php if (!empty($campsiteDetail['mirror_warnings'])): ?>
 <section class="admin-panel">
@@ -1479,201 +1406,71 @@ require __DIR__ . '/_header.php';
         </div>
     <?php endif; ?>
 
-    <details class="ridb-facility-json">
-        <summary>
-            Mirrored campsite media rows
-            (<?= number_format(
-                count($mirroredMedia)
-            ) ?>)
-        </summary>
-
-        <pre><?= moderation_e(
-            llama_ridb_inspector_pretty_json(
-                $mirroredMedia
-            )
-        ) ?></pre>
-    </details>
 </section>
 <?php endif; ?>
 
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Campsite-specific data</p>
-            <h2>Attributes & equipment</h2>
-        </div>
-    </header>
-
-    <?php if ($normalizedAttributes): ?>
-        <div class="admin-table-wrap">
-            <table class="admin-table">
-                <thead>
-                <tr>
-                    <th>Attribute</th>
-                    <th>Value</th>
-                </tr>
-                </thead>
-
-                <tbody>
-                <?php foreach (
-                    $normalizedAttributes
-                    as $attribute
-                ): ?>
-                    <tr>
-                        <td>
-                            <?= moderation_e(
-                                (string) (
-                                    $attribute[
-                                        'attribute_name'
-                                    ]
-                                    ?? ''
-                                )
-                            ) ?>
-                        </td>
-
-                        <td>
-                            <?= moderation_e(
-                                (string) (
-                                    $attribute[
-                                        'attribute_value'
-                                    ]
-                                    ?? ''
-                                )
-                            ) ?>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
+<section class="admin-panel" id="ridb-site-facts">
+    <header class="admin-panel-header"><h2>Attributes &amp; equipment</h2></header>
+    <?php $readableSite=llama_ridb_inspector_readable_site($campsiteDetail); ?>
+    <dl class="ridb-readable-facts">
+        <?php foreach ($readableSite['facts'] as $label=>$value): ?>
+            <div><dt><?= moderation_e($label) ?></dt><dd><?= moderation_e($value) ?></dd></div>
+        <?php endforeach; ?>
+    </dl>
+    <h3>Site attributes</h3>
+    <?php if (!$readableSite['attributes']): ?><p>No campsite attributes available in the cache.</p><?php else: ?>
+    <div class="admin-table-wrap"><table class="admin-table ridb-readable-table">
+        <thead><tr><th>Attribute</th><th>Value</th></tr></thead><tbody>
+        <?php foreach ($readableSite['attributes'] as $attr): ?>
+            <tr><td><?= moderation_e($attr['name']) ?></td><td><?= moderation_e(implode(' / ',array_values($attr['values']))) ?><?php if(count($attr['values'])>1): ?><small>Source values differ</small><?php endif; ?></td></tr>
+        <?php endforeach; ?>
+        </tbody></table></div>
     <?php endif; ?>
-
-    <div class="ridb-facility-json-columns">
-        <details
-            class="ridb-facility-json"
-            open
-        >
-            <summary>
-                Embedded ATTRIBUTES
-                (<?= number_format(
-                    count(
-                        $embeddedAttributes
-                    )
-                ) ?>)
-            </summary>
-
-            <pre><?= moderation_e(
-                llama_ridb_inspector_pretty_json(
-                    $embeddedAttributes
-                )
-            ) ?></pre>
-        </details>
-
-        <details
-            class="ridb-facility-json"
-            open
-        >
-            <summary>
-                Embedded PERMITTEDEQUIPMENT
-                (<?= number_format(
-                    count(
-                        $embeddedEquipment
-                    )
-                ) ?>)
-            </summary>
-
-            <pre><?= moderation_e(
-                llama_ridb_inspector_pretty_json(
-                    $embeddedEquipment
-                )
-            ) ?></pre>
-        </details>
-    </div>
-
-    <div class="ridb-facility-json-columns">
-        <details class="ridb-facility-json">
-            <summary>
-                Extracted attribute mirror rows
-                (<?= number_format(
-                    count(
-                        $mirroredAttributes
-                    )
-                ) ?>)
-            </summary>
-
-            <pre><?= moderation_e(
-                llama_ridb_inspector_pretty_json(
-                    $mirroredAttributes
-                )
-            ) ?></pre>
-        </details>
-
-        <details class="ridb-facility-json">
-            <summary>
-                Extracted equipment mirror rows
-                (<?= number_format(
-                    count(
-                        $mirroredEquipment
-                    )
-                ) ?>)
-            </summary>
-
-            <pre><?= moderation_e(
-                llama_ridb_inspector_pretty_json(
-                    $mirroredEquipment
-                )
-            ) ?></pre>
-        </details>
-    </div>
-</section>
-
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Lossless source record</p>
-            <h2>Full campsite JSON</h2>
-        </div>
-    </header>
-
-    <details
-        class="ridb-facility-json"
-        open
-    >
-        <summary>
-            Raw RIDB campsite record
-        </summary>
-
-        <pre><?= moderation_e(
-            llama_ridb_inspector_pretty_json(
-                $rawCampsite
-            )
-        ) ?></pre>
-    </details>
+    <h3>Permitted equipment</h3>
+    <?php if (!$readableSite['equipment']): ?><p>No permitted equipment details available in the cache.</p><?php else: ?>
+    <div class="admin-table-wrap"><table class="admin-table ridb-readable-table">
+        <thead><tr><th>Equipment</th><th>Maximum length</th></tr></thead><tbody>
+        <?php foreach ($readableSite['equipment'] as $equipment): ?>
+            <tr><td><?= moderation_e($equipment['name']) ?></td><td><?= moderation_e(implode(' / ',array_values($equipment['values']))) ?><?php if(count($equipment['values'])>1): ?><small>Source values differ</small><?php endif; ?></td></tr>
+        <?php endforeach; ?>
+        </tbody></table></div>
+    <?php endif; ?>
 </section>
 <?php endif; ?>
 
 <section class="admin-panel">
     <header class="admin-panel-header">
-        <div>
-            <p>Lossless source record</p>
-            <h2>Full facility JSON</h2>
-        </div>
+        <div><p>Lossless source record</p><h2><?= $selectedCampsiteId !== '' ? 'Full campsite JSON' : 'Full facility JSON' ?></h2></div>
     </header>
-
     <details class="ridb-facility-json">
-        <summary>
-            Raw RIDB facility record
-        </summary>
-
-        <pre><?= moderation_e(
-            llama_ridb_inspector_pretty_json(
-                $facility
-            )
-        ) ?></pre>
+        <summary><?= $selectedCampsiteId !== '' ? 'Raw RIDB campsite and facility records' : 'Raw RIDB facility record' ?></summary>
+        <?php if ($selectedCampsiteId !== '') {
+            $cacheMetadata=$selectedCampsite; unset($cacheMetadata['source_json']);
+            $rawMeta=(array)($campsiteDetail['raw_row']??[]); unset($rawMeta['source_json']);
+            $cachedSource=llama_ridb_inspector_decode_json($selectedCampsite['source_json']??'');
+            $rawEvidence=[
+                'campsite'=>$rawCampsite,
+                'facility'=>$facility,
+                'facility_related'=>['addresses'=>$addresses,'activities'=>$activities,'links'=>$links,'media'=>$media],
+                'site_cache_metadata'=>$cacheMetadata,
+                'raw_mirror_metadata'=>$rawMeta,
+                'separate_site_evidence'=>[
+                    'normalized_attributes'=>$normalizedAttributes,
+                    'mirrored_attributes'=>$mirroredAttributes,
+                    'mirrored_equipment'=>$mirroredEquipment,
+                    'mirrored_media'=>$mirroredMedia,
+                ],
+                'inspection_warnings'=>$campsiteDetail['mirror_warnings']??[],
+            ];
+            if ($cachedSource && $cachedSource!==$rawCampsite) { $rawEvidence['cached_campsite_source']=$cachedSource; }
+        } else {
+            $rawEvidence=['facility'=>$facility,'related'=>['addresses'=>$addresses,'activities'=>$activities,'links'=>$links,'media'=>$media]];
+        } ?>
+        <pre><?= moderation_e(llama_ridb_inspector_pretty_json($rawEvidence)) ?></pre>
     </details>
 </section>
 
-<?php if ($ridbFacilityMapReady): ?>
+<?php if ($ridbFacilityMapReady && $selectedCampsiteId===''): ?>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
 <script src="<?= moderation_e($siteUrl . '/js/place-map-editor/map-styles.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/place-map-editor/map-styles.js') ?>" defer></script>
 <script src="<?= moderation_e($siteUrl . '/js/admin/ridb-facility-map.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/ridb-facility-map.js') ?>" defer></script>
