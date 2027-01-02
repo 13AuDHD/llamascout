@@ -181,7 +181,15 @@ function llama_short_link_url(string $code): string
 function llama_short_link_search(PDO $db, string $query, string $kind): array
 {
     $query = trim($query);
-    if (strlen($query) < 2 || strlen($query) > 100) return [];
+    if ($query === '' || strlen($query) > 100) return [];
+    $byNumber = preg_match('/\A#?([0-9]+)\z/D', $query, $number) === 1;
+    if ($byNumber) {
+        $digits = ltrim($number[1], '0');
+        if ($digits === '' || strlen($digits) > 18) return [];
+        $entityId = (int) $digits;
+    } elseif (strlen($query) < 2) {
+        return [];
+    }
     if (!in_array($kind, ['place', 'resource'], true)) throw new InvalidArgumentException('Select Places or Resources.');
     $escaped = strtr($query, ['!' => '!!', '%' => '!%', '_' => '!_']);
     $contains = '%' . $escaped . '%';
@@ -189,20 +197,24 @@ function llama_short_link_search(PDO $db, string $query, string $kind): array
     $visible = llama_short_link_place_visibility(0, true);
     $anonymous = llama_place_visibility_sql('p', 0);
     if ($kind === 'place') {
+        $match = $byNumber ? 'p.id = ?' : "p.name LIKE ? ESCAPE '!'";
+        $order = $byNumber ? 'p.id' : "CASE WHEN p.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.name, p.id";
         $sql = "SELECT p.id, p.name, p.slug, p.city, p.state AS region, l.code, CASE WHEN $anonymous THEN 0 ELSE 1 END AS member_only
             FROM places p LEFT JOIN short_links l ON l.target_key = CONVERT(SHA2(CONCAT('place:', p.id), 256) USING ascii) COLLATE ascii_bin
-            WHERE $visible AND p.name LIKE ? ESCAPE '!'
+            WHERE $visible AND $match
               AND p.slug <> ''
-            ORDER BY CASE WHEN p.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, p.name, p.id LIMIT 24";
+            ORDER BY $order LIMIT 24";
     } else {
+        $match = $byNumber ? 'r.id = ?' : "r.name LIKE ? ESCAPE '!'";
+        $order = $byNumber ? 'r.id' : "CASE WHEN r.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, r.name, r.id";
         $sql = "SELECT r.id, r.name, r.slug, r.city, r.state_region AS region, l.code, CASE WHEN $anonymous THEN 0 ELSE 1 END AS member_only
             FROM resources r LEFT JOIN places p ON p.id = r.parent_place_id
             LEFT JOIN short_links l ON l.target_key = CONVERT(SHA2(CONCAT('resource:', r.id), 256) USING ascii) COLLATE ascii_bin
             WHERE r.is_active = 1 AND (COALESCE(r.parent_place_id, 0) = 0 OR ($visible))
-              AND r.name LIKE ? ESCAPE '!' AND r.slug <> ''
-            ORDER BY CASE WHEN r.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END, r.name, r.id LIMIT 24";
+              AND $match AND r.slug <> ''
+            ORDER BY $order LIMIT 24";
     }
     $stmt = $db->prepare($sql);
-    $stmt->execute([$contains, $prefix]);
+    $stmt->execute($byNumber ? [$entityId] : [$contains, $prefix]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }

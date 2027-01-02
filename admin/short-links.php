@@ -50,9 +50,9 @@ require __DIR__ . '/_header.php';
             <option value="place" <?= $searchKind === 'place' ? 'selected' : '' ?>>Places</option>
             <option value="resource" <?= $searchKind === 'resource' ? 'selected' : '' ?>>Resources</option>
         </select></label>
-        <label for="short-search"><span>Search by name</span>
-        <input id="short-search" type="search" name="q" required minlength="2" maxlength="100"
-               placeholder="<?= $searchKind === 'resource' ? 'e.g. Dump Station' : 'e.g. Airport Park' ?>"
+        <label for="short-search"><span>Search by name or number</span>
+        <input id="short-search" type="search" name="q" required maxlength="100"
+               placeholder="<?= $searchKind === 'resource' ? 'e.g. Dump Station or 123' : 'e.g. Airport Park or 124' ?>"
                value="<?= moderation_e($searchQuery) ?>"></label>
         <div><button type="submit" class="admin-button">Search</button></div>
     </form>
@@ -62,7 +62,8 @@ require __DIR__ . '/_header.php';
             <?php foreach ($searchResults as $result): ?>
                 <div class="short-link-row short-link-result">
                     <div><strong><?= moderation_e($result['name']) ?></strong><br>
-                        <?= moderation_e(implode(', ', array_filter([$result['city'], $result['region']]))) ?>
+                        <?= $searchKind === 'resource' ? 'Resource' : 'Place' ?> #<?= (int) $result['id'] ?>
+                        <?php if ($result['city'] || $result['region']): ?> · <?= moderation_e(implode(', ', array_filter([$result['city'], $result['region']]))) ?><?php endif; ?>
                         <?php if (!empty($result['member_only'])): ?> · <strong>Access required</strong><?php endif; ?>
                     </div>
                     <?php if ($result['code']): ?>
