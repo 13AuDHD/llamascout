@@ -1,0 +1,15 @@
+/* The source explorer has one job per view. */
+.nps-source-layout { display:grid; gap:12px; min-width:0; }
+.nps-source-layout .admin-panel { min-width:0; }
+.nps-source-layout .admin-panel > :not(.admin-panel-header):not(.admin-table-wrap) { margin-left:var(--admin-panel-padding); margin-right:var(--admin-panel-padding); }
+.nps-source-layout .admin-panel > .admin-table-wrap { margin:0 var(--admin-panel-padding) var(--admin-panel-padding); max-width:calc(100% - 2 * var(--admin-panel-padding)); overflow:auto; }
+.nps-source-layout .admin-panel > :last-child { margin-bottom:var(--admin-panel-padding); }
+.nps-source-layout .admin-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:.76rem; }
+.nps-source-layout .admin-table th,.nps-source-layout .admin-table td { padding:7px 9px; text-align:left; vertical-align:middle; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.nps-source-layout .admin-table th { color:var(--text-muted); font-size:.68rem; }
+.nps-source-layout .admin-table progress { width:100%; }
+.nps-source-layout [data-nps-error]:empty {display:none;}
+.nps-source-layout .admin-integration-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; }
+.nps-source-layout .admin-integration-summary > div { border:1px solid var(--border); border-radius:8px; padding:9px; background:var(--background); min-width:0; }
+.nps-source-layout .admin-integration-summary strong {display:block;font-size:1.18rem;}
+.nps-source-layout .admin-integration-summary span {font-size:.72rem;color:var(--text-muted);}

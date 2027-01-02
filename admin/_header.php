@@ -424,6 +424,7 @@ function admin_shell_nav_class(string $key, string $active): string
         'research-rates-ai.php' => ['pages' => ['research-results.css'], 'features' => []],
         'research-review.php' => ['pages' => ['research-results.css'], 'features' => []],
         'research-campground.php' => ['pages' => ['research-results.css'], 'features' => []],
+        'nps.php' => ['pages' => ['nps-place-import.css','nps-source-explorer.css'], 'features' => []],
         'nps-place-import.php' => ['pages' => ['nps-place-import.css'], 'features' => []],
         'resource-map-data.php' => ['pages' => ['resource-map-data.css'], 'features' => []],
         'state-parks-import.php' => ['pages' => ['state-parks-import.css'], 'features' => []],
