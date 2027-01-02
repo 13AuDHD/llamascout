@@ -863,40 +863,43 @@ function llama_pad_us_start_run(
 }
 
 
-function llama_pad_us_recent_runs(
-    PDO $db,
-    int $limit = 40
-): array {
-    $source =
-        llama_pad_us_source($db);
+/** Latest run and active reference counts for every state, including never-synced states. */
+function llama_pad_us_state_overview(PDO $db, int $sourceId): array
+{
+    $stmt = $db->prepare('SELECT r.*, x.last_completed
+        FROM reference_sync_runs r
+        INNER JOIN (SELECT state_code, MAX(id) AS last_id, MAX(CASE WHEN status = "completed" THEN completed_at END) AS last_completed
+            FROM reference_sync_runs WHERE source_id = ? GROUP BY state_code) x ON r.id = x.last_id');
+    $stmt->execute([$sourceId]);
+    $latest = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $latest[$row['state_code']] = $row;
+    $stmt = $db->prepare('SELECT state_code, COUNT(*) AS units FROM reference_units WHERE source_id = ? AND active = 1 GROUP BY state_code');
+    $stmt->execute([$sourceId]);
+    $counts = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) $counts[$row['state_code']] = (int) $row['units'];
+    $result = [];
+    foreach (llama_pad_us_states() as $code=>$name) {
+        $run = $latest[$code] ?? null;
+        $result[] = ['state_code'=>$code, 'name'=>$name, 'latest'=>$run, 'last_completed'=>$run['last_completed']??null, 'units'=>$counts[$code]??0];
+    }
+    return $result;
+}
 
-    $limit =
-        max(
-            1,
-            min(
-                100,
-                $limit
-            )
-        );
-
-    $stmt =
-        $db->prepare(
-            'SELECT *
-             FROM reference_sync_runs
-             WHERE source_id = ?
-             ORDER BY id DESC
-             LIMIT '
-             . $limit
-        );
-
-    $stmt->execute([
-        (int) $source['id'],
-    ]);
-
-    return
-        $stmt->fetchAll(
-            PDO::FETCH_ASSOC
-        );
+/** Paginated full run history. The state overview is never limited by this page size. */
+function llama_pad_us_run_history(PDO $db, int $sourceId, string $state, int $page): array
+{
+    $where = 'source_id = ?';
+    $params = [$sourceId];
+    if (isset(llama_pad_us_states()[$state])) { $where .= ' AND state_code = ?'; $params[] = $state; }
+    $stmt = $db->prepare('SELECT COUNT(*) FROM reference_sync_runs WHERE '.$where);
+    $stmt->execute($params);
+    $total = (int)$stmt->fetchColumn();
+    $perPage = 25;
+    $pages = max(1,(int)ceil($total/$perPage));
+    $page = max(1,min($pages,$page));
+    $stmt = $db->prepare('SELECT * FROM reference_sync_runs WHERE '.$where.' ORDER BY id DESC LIMIT '.$perPage.' OFFSET '.(($page-1)*$perPage));
+    $stmt->execute($params);
+    return ['rows'=>$stmt->fetchAll(PDO::FETCH_ASSOC), 'total'=>$total, 'page'=>$page, 'pages'=>$pages];
 }
 
 
