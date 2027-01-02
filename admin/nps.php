@@ -49,10 +49,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
     exit;
 }
 
-$adminPageTitle = 'National Park Service';
+$adminPageTitle = 'NPS Source Explorer';
 $adminPageEyebrow = 'Map Data';
 $adminActiveNav = 'nps-importer';
 
+$view=(string)($_GET['view']??(isset($_GET['resource'])||isset($_GET['park_code'])?'records':'overview'));
+if (!in_array($view,['overview','sample','records','fields'],true)) $view='overview';
+if (($_SERVER['REQUEST_METHOD']??'')==='POST') $view='sample';
+$page=max(1,min(10000,(int)($_GET['page']??1)));$total=0;$pages=1;
 $resources = llama_nps_resources();
 $parks = llama_nps_parks();
 $resource = strtolower(trim((string) (
@@ -140,9 +144,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
 if ($schemaReady && $npsDatabase instanceof PDO) {
     try {
-        $counts = llama_nps_cache_summary($npsDatabase);
-        $records = llama_nps_sample_rows($npsDatabase, $resource, $parkCode);
-        $inventory = llama_nps_field_inventory($npsDatabase, $resource, $parkCode);
+        if($view==='overview') $counts=llama_nps_cache_summary($npsDatabase);
+        if($view==='records'){
+            $stmt=$npsDatabase->prepare('SELECT COUNT(*) FROM nps_raw_records WHERE resource_type=? AND park_code=?');
+            $stmt->execute([$resource,$parkCode]);$total=(int)$stmt->fetchColumn();$pages=max(1,(int)ceil($total/50));$page=min($page,$pages);
+            $stmt=$npsDatabase->prepare('SELECT record_id,record_name,source_url,source_updated_at,fetched_at FROM nps_raw_records WHERE resource_type=? AND park_code=? ORDER BY record_name,record_id LIMIT 50 OFFSET '.(($page-1)*50));
+            $stmt->execute([$resource,$parkCode]);$records=$stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        if($view==='fields'){
+            $inventory=llama_nps_field_inventory($npsDatabase,$resource,$parkCode);
+            $total=count($inventory['fields']);$pages=max(1,(int)ceil($total/50));$page=min($page,$pages);
+            $inventory['fields']=array_slice($inventory['fields'],($page-1)*50,50,true);
+        }
     } catch (Throwable) {
         $dbError = 'The NPS table exists, but the cache could not be read. Confirm the installed schema.';
     }
@@ -153,7 +166,7 @@ foreach ($resources as $type => $label) {
     $importSummary['resources'][] = ['resource' => $type, 'label' => $label,
         'status' => 'not_started', 'processed' => 0, 'total' => null, 'error' => ''];
 }
-if ($schemaReady && $npsDatabase instanceof PDO) {
+if ($view==='overview' && $schemaReady && $npsDatabase instanceof PDO) {
     try {
         $importSummary = llama_nps_import_summary($npsDatabase);
     } catch (PDOException) {
@@ -164,14 +177,17 @@ $importStatuses = ['not_started' => 'Not started', 'pending' => 'Ready to resume
     'paused' => 'Paused', 'error' => 'Needs retry', 'complete' => 'Complete'];
 
 $viewQuery = http_build_query([
+    'view' => $view,
     'resource' => $resource,
     'park_code' => $parkCode,
     'limit' => $limit,
 ], '', '&', PHP_QUERY_RFC3986);
 
+$sourceUrl=static fn(string $v,int $p=1)=>'/nps.php?'.http_build_query(['view'=>$v,'resource'=>$resource,'park_code'=>$parkCode,'limit'=>$limit,'page'=>$p],'','&',PHP_QUERY_RFC3986);
 require __DIR__ . '/_header.php';
 ?>
 
+<div class="nps-source-layout">
 <?php if ($error !== ''): ?>
 <section class="admin-panel">
     <div class="admin-user-notice is-error" role="alert">
@@ -200,25 +216,23 @@ require __DIR__ . '/_header.php';
     <header class="admin-panel-header">
         <div>
             <p>Official NPS source data</p>
-            <h2>National Park Service</h2>
+            <h2>NPS Source Explorer</h2>
         </div>
         <span class="admin-status-pill">
             <?= $schemaReady ? 'Source database ready' : 'Setup required' ?>
         </span>
     </header>
 
-    <p>
-        Import and inspect original NPS information in the separate NPS source
-        database, including its identifiers, source dates, and full record contents.
-    </p>
-
-    <div class="admin-user-form-actions">
-        <a class="admin-button" href="/nps-place-import.php">Import NPS campgrounds</a>
-        <a class="admin-button is-secondary" href="/ridb.php">RIDB control center</a>
-        <a class="admin-button is-secondary" href="/ridb-schema.php">RIDB schema explorer</a>
-    </div>
+    <p>Inspect and refresh official records in the NPS source cache. Source refreshes do not publish Llama Scout Places.</p>
+    <nav class="nps-catalog-pages" aria-label="NPS source views">
+        <?php foreach(['overview'=>'Source overview','sample'=>'Live samples','records'=>'Cached records','fields'=>'Field paths'] as $key=>$label): ?>
+            <a class="admin-button<?= $view===$key?' is-primary':' is-secondary' ?>" href="<?= moderation_e($sourceUrl($key)) ?>"<?= $view===$key?' aria-current="page"':'' ?>><?= moderation_e($label) ?></a>
+        <?php endforeach; ?>
+        <a class="admin-button is-secondary" href="/nps-place-import.php">Import NPS campgrounds</a>
+    </nav>
 </section>
 
+<?php if($view==='overview'): ?>
 <section class="admin-panel" data-nps-import data-endpoint="/nps.php"
     data-summary="<?= moderation_e(json_encode($importSummary, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) ?>">
     <header class="admin-panel-header">
@@ -227,12 +241,7 @@ require __DIR__ . '/_header.php';
             <h2>National source import</h2>
         </div>
     </header>
-    <p>
-        Import all parks, campgrounds, alerts and closures, fees and passes,
-        parking lots, and road events. Existing source records are refreshed
-        using their saved identities.
-    </p>
-    <p>Keep this page open while importing. You can pause and resume from the last saved batch.</p>
+    <p>Refresh all six source record types. Keep this page open while importing; pause and resume from the last saved batch.</p>
     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
     <div class="admin-user-form-actions">
         <button class="admin-button" type="button" data-nps-start <?= $schemaReady ? '' : 'disabled' ?>>
@@ -283,11 +292,13 @@ require __DIR__ . '/_header.php';
     </div>
 </section>
 
+<?php endif; ?>
+<?php if($view==='sample'): ?>
 <section class="admin-panel">
     <header class="admin-panel-header">
         <div>
             <p>Inspect a small sample</p>
-            <h2>Connection and source records</h2>
+            <h2>Live samples and connection test</h2>
         </div>
     </header>
 
@@ -375,17 +386,20 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
 </section>
 <?php endif; ?>
+<?php endif; ?>
 
+<?php if(in_array($view,['records','fields'],true)): ?>
 <section class="admin-panel">
     <header class="admin-panel-header">
         <div>
-            <p>Saved source inventory</p>
+            <p><?= $view==='fields'?'Cached source field paths':'Saved source inventory' ?></p>
             <h2><?= moderation_e($resources[$resource]) ?> — <?= moderation_e($parks[$parkCode]) ?></h2>
         </div>
-        <span><?= number_format(count($records)) ?> saved record(s) / <?= number_format(count($inventory['fields'])) ?> field paths</span>
+        <span><?= number_format($total) ?> <?= $view==='fields'?'field paths':'cached records' ?> · Page <?= $page ?> of <?= $pages ?> · 50 per page</span>
     </header>
 
     <form method="get" action="/nps.php">
+        <input type="hidden" name="view" value="<?= moderation_e($view) ?>">
         <div class="admin-user-form-grid">
             <label>
                 <span>National Park</span>
@@ -405,10 +419,11 @@ require __DIR__ . '/_header.php';
             </label>
         </div>
         <div class="admin-user-form-actions">
-            <button class="admin-button is-secondary" type="submit">View cached inventory</button>
+            <button class="admin-button is-secondary" type="submit">Apply filters</button>
         </div>
     </form>
 
+    <?php if($view==='records'): ?>
     <?php if (!$records): ?>
         <div class="admin-empty-state">
             <p>No NPS source records are cached for this park and resource yet.</p>
@@ -430,6 +445,10 @@ require __DIR__ . '/_header.php';
             </table>
         </div>
 
+    <?php endif; ?>
+    <?php else: ?>
+        <p>Field paths are sampled from up to 100 cached records (<?= number_format((int)$inventory['records']) ?> examined), not an exhaustive API schema.</p>
+        <?php if(!$inventory['fields']): ?><p>No cached field paths for this park and resource.</p><?php else: ?>
         <div class="admin-table-wrap">
             <table class="admin-table">
                 <thead><tr><th>Original NPS field path</th><th>Data type</th><th>Occurrences</th><th>Sample value</th></tr></thead>
@@ -445,9 +464,19 @@ require __DIR__ . '/_header.php';
                 </tbody>
             </table>
         </div>
+        <?php endif; ?>
     <?php endif; ?>
+    <?php if($pages>1): ?><nav class="nps-catalog-pages" aria-label="Source pages">
+        <?php if($page>1): ?><a class="admin-button is-secondary" href="<?= moderation_e($sourceUrl($view,$page-1)) ?>">Previous</a><?php endif; ?>
+        <?php $numbers=array_values(array_unique(array_merge([1,$pages],range(max(1,$page-2),min($pages,$page+2)))));sort($numbers);$last=0;foreach($numbers as $num): ?>
+            <?php if($last&&$num>$last+1): ?><span>…</span><?php endif; ?>
+            <?php if($num===$page): ?><span class="admin-button is-primary" aria-current="page"><?= $num ?></span><?php else: ?><a class="admin-button is-secondary" href="<?= moderation_e($sourceUrl($view,$num)) ?>"><?= $num ?></a><?php endif; ?><?php $last=$num; ?>
+        <?php endforeach; ?>
+        <?php if($page<$pages): ?><a class="admin-button is-secondary" href="<?= moderation_e($sourceUrl($view,$page+1)) ?>">Next</a><?php endif; ?>
+    </nav><?php endif; ?>
 </section>
-
+<?php endif; ?>
+</div>
 <script src="https://llamascout.com/js/admin-nps-import.js" defer></script>
 <?php require __DIR__ . '/_footer.php'; ?>
 
