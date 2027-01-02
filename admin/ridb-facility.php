@@ -654,12 +654,12 @@ require __DIR__ . '/_header.php';
         </div>
     </header>
 
-    <div class="admin-integration-summary">
+    <div class="admin-integration-summary ridb-source-summary">
         <div>
             <strong>
                 <?= moderation_e($facilityId) ?>
             </strong>
-            <span>RIDB facility ID</span>
+            <span>Facility ID</span>
         </div>
 
         <div>
@@ -679,7 +679,7 @@ require __DIR__ . '/_header.php';
                     count($campsites)
                 ) ?>
             </strong>
-            <span>Cached campsites</span>
+            <span>Campsites</span>
         </div>
 
         <div>
@@ -688,7 +688,7 @@ require __DIR__ . '/_header.php';
                     count($media)
                 ) ?>
             </strong>
-            <span>Facility media</span>
+            <span>Media</span>
         </div>
 
         <div>
@@ -706,7 +706,7 @@ require __DIR__ . '/_header.php';
                     count($links)
                 ) ?>
             </strong>
-            <span>Official links</span>
+            <span>Links</span>
         </div>
     </div>
 
@@ -1038,12 +1038,10 @@ require __DIR__ . '/_header.php';
 <section class="admin-panel">
     <header class="admin-panel-header">
         <div>
-            <p>Cached RIDB campsites</p>
             <h2>Individual campsites</h2>
             <?php if ($siteIdentityPreview): ?>
-                <small><?= number_format(count($siteIdentityPreview)) ?> cached source records;
-                    <?= number_format(count(array_filter($siteIdentityPreview, static fn(array $row): bool => $row['held']))) ?>
-                    held for review. Actual import checks current records.</small>
+                <?php $heldCount = count(array_filter($siteIdentityPreview, static fn(array $row): bool => $row['held'])); ?>
+                <?php if ($heldCount > 0): ?><small><?= number_format($heldCount) ?> held for review</small><?php endif; ?>
                 <?php if (!$siteIdentityLoopReady): ?>
                     <small>Loop identity migration not installed. Repeated numbers remain held.</small>
                 <?php endif; ?>
@@ -1053,7 +1051,7 @@ require __DIR__ . '/_header.php';
         </div>
 
         <span>
-            <?= number_format(count($campsites)) ?>
+            <?= number_format(count($campsites)) ?> source records
         </span>
     </header>
     <?php if (!$campsites): ?>
@@ -1064,16 +1062,14 @@ require __DIR__ . '/_header.php';
         </div>
     <?php else: ?>
         <div class="admin-table-wrap">
-            <table class="admin-table">
+            <table class="admin-table ridb-site-table">
                 <thead>
                 <tr>
                     <th>Site</th>
                     <th>Loop</th>
                     <th>Type</th>
-                    <th>Accessible</th>
-                    <th>RIDB ID</th>
-                    <th>Import review</th>
-                    <th></th>
+                    <th>Review</th>
+                    <th>Action</th>
                 </tr>
                 </thead>
 
@@ -1103,6 +1099,7 @@ require __DIR__ . '/_header.php';
                                     )
                                 ) ?>
                             </strong>
+                            <small class="ridb-site-id">RIDB <?= moderation_e($siteId) ?></small>
                         </td>
 
                         <td><?= moderation_e(($siteIdentityPreview['site:' . $siteId]['loop'] ?? '') ?: 'Not supplied') ?></td>
@@ -1115,10 +1112,7 @@ require __DIR__ . '/_header.php';
                                     ?? ''
                                 )
                             ) ?>
-                        </td>
-
-                        <td>
-                            <?= (
+                            <small class="ridb-site-access">Accessible: <?= (
                                 $site[
                                     'campsite_accessible'
                                 ]
@@ -1133,17 +1127,11 @@ require __DIR__ . '/_header.php';
                                     )
                                         ? 'Yes'
                                         : 'No'
-                                ) ?>
-                        </td>
-
-                        <td>
-                            <?= moderation_e(
-                                $siteId
-                            ) ?>
+                                ) ?></small>
                         </td>
 
                         <td><?= moderation_e($siteIdentityPreview['site:' . $siteId]['status'] ?? 'Not evaluated') ?></td>
-                        <td>
+                        <td class="ridb-site-actions">
                             <?php if ($siteId !== ''): ?>
                                 <?php if (!empty($siteIdentityPreview['site:' . $siteId]['reviewable']) && $sourceLinksReady): ?>
                                     <a class="admin-button is-secondary"
