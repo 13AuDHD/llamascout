@@ -267,12 +267,6 @@ require __DIR__.'/_header.php';
         <button class="admin-button" type="submit">Extract and review</button>
     </form></details>
     <p>Source inspection is read-only. Maximum 5 MB, 100 structured records, 30 PDF pages or 250 visual Site candidates plus 50 features. Free unless AI extraction is selected. Publication requires a separate review and confirmation.</p>
-    <div class="admin-user-form-actions">
-        <a class="admin-button is-secondary" href="/ridb-import.php">RIDB</a>
-        <a class="admin-button is-secondary" href="/nps-place-import.php">NPS</a>
-        <a class="admin-button is-secondary" href="/public-lands-import.php">USFS / BLM</a>
-        <a class="admin-button is-secondary" href="/usfs-road-catalog.php">Forest Service Roads</a>
-    </div>
 </section>
 <?php if ($workspace['sources']): require __DIR__.'/partials/universal-import-focus.php'; endif; ?>
 <?php if (!$advanced): ?>
