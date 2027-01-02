@@ -541,26 +541,14 @@ require __DIR__ . '/_header.php';
 <div class="ridb-facility-inspection">
 
 <?php if ($notice !== ''): ?>
-<section class="admin-panel">
-    <div
-        class="admin-user-notice is-success"
-        role="status"
-    >
-        <?= moderation_e($notice) ?>
-    </div>
-</section>
+<div class="admin-user-notice is-success ridb-inspection-notice" role="status"><?= moderation_e($notice) ?></div>
 <?php endif; ?>
 
 <?php if ($error !== ''): ?>
-<section class="admin-panel">
-    <div
-        class="admin-user-notice is-error"
-        role="alert"
-    >
-        <strong>RIDB error</strong>
-        <p><?= moderation_e($error) ?></p>
-    </div>
-</section>
+<div class="admin-user-notice is-error ridb-inspection-notice" role="alert">
+    <strong>RIDB error</strong>
+    <p><?= moderation_e($error) ?></p>
+</div>
 <?php endif; ?>
 
 <?php if ($selectedCampsiteId === ''): ?>
