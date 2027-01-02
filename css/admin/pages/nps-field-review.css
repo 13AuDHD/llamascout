@@ -1,0 +1,14 @@
+.nps-field-layout .nps-field-filters {display:grid;grid-template-columns:minmax(110px,1fr) minmax(130px,1fr) auto auto;gap:8px;align-items:end;}
+.nps-field-layout .nps-field-filters label,.nps-field-layout .nps-field-filters input,.nps-field-layout .nps-field-filters select {min-width:0;width:100%;}
+.nps-field-layout .admin-table th:nth-child(1) {width:21%;}
+.nps-field-layout .admin-table th:nth-child(2) {width:18%;}
+.nps-field-layout .admin-table th:nth-child(3),.nps-field-layout .admin-table th:nth-child(4) {width:17%;}
+.nps-field-layout .admin-table th:nth-child(5) {width:27%;}
+.nps-field-layout .admin-table td {vertical-align:top;}
+.nps-field-layout .admin-table td p {margin:4px 0;}
+.nps-field-layout .nps-field-stale,.nps-field-layout .nps-field-details {border:1px solid var(--border);border-radius:6px;padding:8px;}
+.nps-field-layout .nps-field-details summary,.nps-field-layout .nps-field-stale summary {font-weight:600;cursor:pointer;}
+.nps-field-layout .nps-field-details form {display:grid;gap:8px;margin-top:8px;}
+.nps-field-layout .nps-field-details input,.nps-field-layout .nps-field-details select,.nps-field-layout .nps-field-details textarea {max-width:100%;min-width:0;}
+.nps-field-layout .nps-field-details .admin-button {white-space:normal;}
+@media(max-width:700px){.nps-field-layout .nps-field-filters {grid-template-columns:1fr 1fr;}.nps-field-layout .admin-table {min-width:590px;}}
