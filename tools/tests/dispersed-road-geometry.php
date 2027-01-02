@@ -448,3 +448,23 @@ check(str_contains(llama_usfs_catalog_search_filter('Lime Creek'),"UPPER(name) L
 $failed=false;try {llama_usfs_catalog_search_filter("591%");}catch(InvalidArgumentException $e){$failed=true;}
 check($failed,'User input cannot introduce wildcard query expressions');
 echo "Nationwide forest/district and road-name filters passed\n";
+
+check(llama_usfs_catalog_family_member('253','253.1A')&&llama_usfs_catalog_family_member('253','253A')&&!llama_usfs_catalog_family_member('253','2530')&&!llama_usfs_catalog_family_member('253','253'),'Only explicit numbered branches are family candidates.');
+$familyRoot=['key'=>'parent','id'=>'253','name'=>'Big Meadows','forest'=>'Same Forest','district'=>'Same District'];
+$familyRows=[
+    ['key'=>'a','id'=>'253.1A','name'=>'Branch','forest'=>'Same Forest','district'=>'Same District'],
+    ['key'=>'b','id'=>'253.1B','name'=>'Branch','forest'=>'Same Forest','district'=>'Same District'],
+    ['key'=>'c','id'=>'253.1C','name'=>'Branch','forest'=>'Other Forest','district'=>'Same District'],
+    ['key'=>'d','id'=>'253','name'=>'Other parent','forest'=>'Same Forest','district'=>'Same District'],
+    ['key'=>'e','id'=>'2531','name'=>'Not branch','forest'=>'Same Forest','district'=>'Same District'],
+    ['key'=>'f','id'=>'253.1F','name'=>'Branch','forest'=>'Same Forest','district'=>'Other District'],
+];
+check(array_keys(llama_usfs_catalog_family_candidates($familyRoot,$familyRows))===['a','b'],'Do not combine repeated identifiers or different forest/district scopes.');
+$sectionFor=static fn($key,$coords)=>['sections'=>[['geometry'=>['coordinates'=>$coords]]],'invalid'=>false];
+$familyGeometry=['parent'=>$sectionFor('parent',[[-107,39],[-107,39.01]]),
+    'direct'=>$sectionFor('direct',[[-107,39.005],[-107.002,39.005]]),
+    'transitive'=>$sectionFor('transitive',[[-107.002,39.005],[-107.003,39.006]]),
+    'held'=>$sectionFor('held',[[-107.02,39.02],[-107.03,39.025]])];
+$familyConnected=llama_usfs_catalog_connected_family('parent',$familyGeometry);
+check(array_keys($familyConnected)===['parent','direct','transitive']&&$familyConnected['transitive']['via']==='direct','Connected spurs can extend through a genuine connector; disconnected routes held.');
+echo "Connected USFS road family checks passed\n";
