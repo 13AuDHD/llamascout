@@ -31,9 +31,12 @@
             for(const [region,row] of Object.entries(data.rows)){
                 const tr=overview.querySelector('[data-overview-row="'+region+'"]');
                 if(!tr)continue;
+                tr.dataset.overviewGroup=row.group||'idle';
                 tr.querySelector('[data-overview-stage]').textContent=row.stage;
                 tr.querySelector('[data-overview-detail]').textContent=row.detail;
-                tr.querySelector('[data-overview-change]').textContent=row.updated||'—';
+                const change=tr.querySelector('[data-overview-change]');
+                change.textContent=row.updated?String(row.updated).slice(0,10):'—';
+                change.title=row.updated||'';
                 for(const el of tr.querySelectorAll('[data-overview-count]')) {
                     const value=row[el.dataset.overviewCount];
                     el.textContent=value==null?'—':Number(value).toLocaleString();
