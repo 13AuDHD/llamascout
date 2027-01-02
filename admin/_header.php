@@ -439,6 +439,7 @@ function admin_shell_nav_class(string $key, string $active): string
             'pages' => ['ridb.css'],
             'features' => [],
         ],
+        'ridb-import.php' => ['pages' => ['ridb.css','ridb-receipt.css'], 'features' => []],
         'ridb-facility.php' => [
             'pages' => ['ridb-facility.css'],
             'features' => [],

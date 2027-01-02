@@ -1,0 +1,15 @@
+.ridb-receipt-layout {display:grid;gap:12px;min-width:0;}
+.ridb-receipt-layout .admin-panel {min-width:0;}
+.ridb-receipt-layout .admin-panel > :not(.admin-panel-header):not(.admin-integration-table-wrap) {margin-left:var(--admin-panel-padding);margin-right:var(--admin-panel-padding);}
+.ridb-receipt-layout .admin-panel > :last-child {margin-bottom:var(--admin-panel-padding);}
+.ridb-receipt-layout .admin-panel > .admin-integration-table-wrap {margin:0 var(--admin-panel-padding) var(--admin-panel-padding);max-width:calc(100% - 2 * var(--admin-panel-padding));overflow:auto;}
+.ridb-receipt-layout .ridb-receipt-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:8px;margin-top:10px;}
+.ridb-receipt-layout .ridb-receipt-metrics > div {text-align:center;padding:10px;border:1px solid var(--border);border-radius:8px;}
+.ridb-receipt-layout .ridb-receipt-metrics strong,.ridb-receipt-layout .ridb-receipt-metrics span {display:block;}
+.ridb-receipt-layout .ridb-receipt-metrics strong {font-size:1.2rem;}
+.ridb-receipt-layout .ridb-receipt-metrics span {color:var(--text-muted);font-size:.75rem;}
+.ridb-receipt-layout .ridb-receipt-audit {border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:12px;}
+.ridb-receipt-layout .ridb-receipt-audit summary {cursor:pointer;font-weight:600;}
+.ridb-receipt-layout .ridb-receipt-details {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;}
+.ridb-receipt-layout .ridb-receipt-details dd {margin:2px 0 0;}
+.ridb-receipt-layout [data-recreation-retry-only] button[hidden] {display:none!important;}
