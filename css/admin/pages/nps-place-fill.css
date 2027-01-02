@@ -1,0 +1,11 @@
+.nps-fill-layout .admin-panel-body {padding:0;min-width:0;}
+.nps-fill-layout .nps-match-filters {display:grid;grid-template-columns:minmax(160px,1fr) auto auto;align-items:end;gap:8px;}
+.nps-fill-layout .nps-match-filters label {min-width:0;}
+.nps-fill-layout .nps-match-filters input {width:100%;min-width:0;}
+.nps-fill-layout .admin-table th,.nps-fill-layout .admin-table td {vertical-align:middle;padding:7px 8px;}
+.nps-fill-layout .admin-table td p,.nps-fill-layout .admin-table small {display:block;margin:2px 0;}
+.nps-fill-layout .admin-table-scroll {overflow:auto;max-width:100%;}
+.nps-fill-layout .admin-table th:first-child {width:36%;}
+.nps-fill-layout .admin-table td .admin-button {white-space:normal;}
+.nps-fill-layout .admin-panel-body details {padding:8px;border:1px solid var(--border);border-radius:6px;margin:8px 0;}
+@media(max-width:650px){.nps-fill-layout .nps-match-filters {grid-template-columns:1fr 1fr;}.nps-fill-layout .nps-match-filters label {grid-column:1/-1;}.nps-fill-layout .admin-table {min-width:480px;}}
