@@ -183,3 +183,25 @@
 .ridb-facility-inspection .ridb-source-summary > div > span {display:block;margin-top:4px;font-size:.72rem;line-height:1.25;color:var(--text-muted);}
 @media(max-width:700px){.ridb-facility-inspection .ridb-source-summary {grid-template-columns:repeat(3,minmax(0,1fr));}}
 @media(max-width:360px){.ridb-facility-inspection .ridb-source-summary {grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Denser Site catalog: ID under Site, accessibility under Type. Never split short headings or action words. */
+.ridb-facility-inspection .ridb-site-table {width:100%;table-layout:fixed;}
+.ridb-facility-inspection .ridb-site-table th {white-space:nowrap;word-break:normal;overflow-wrap:normal;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(1) {width:20%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(2) {width:15%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(3) {width:25%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(4) {width:22%;}
+.ridb-facility-inspection .ridb-site-table th:nth-child(5) {width:18%;}
+.ridb-facility-inspection .ridb-site-table td {word-break:normal;overflow-wrap:break-word;vertical-align:middle;}
+.ridb-facility-inspection .ridb-site-id {display:block;white-space:nowrap;font-size:.71rem;color:var(--text-muted);}
+.ridb-facility-inspection .ridb-site-access {display:block;font-size:.71rem;color:var(--text-muted);}
+.ridb-facility-inspection .ridb-site-actions .admin-button {display:inline-flex;white-space:nowrap;word-break:normal;overflow-wrap:normal;max-width:100%;font-size:.74rem;padding:6px 8px;}
+.ridb-facility-inspection .ridb-site-actions .admin-button:first-child:not(:last-child) {white-space:normal;margin-bottom:4px;}
+@media(max-width:600px) {
+    .ridb-facility-inspection .ridb-site-table,.ridb-facility-inspection .ridb-site-table tbody {display:block;}
+    .ridb-facility-inspection .ridb-site-table thead {display:none;}
+    .ridb-facility-inspection .ridb-site-table tbody tr {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:8px 0;border-bottom:1px solid var(--border);}
+    .ridb-facility-inspection .ridb-site-table tbody td {display:block;width:auto;border:0;}
+    .ridb-facility-inspection .ridb-site-table tbody td:nth-child(2)::before {content:"Loop: ";font-weight:600;}
+    .ridb-facility-inspection .ridb-site-table tbody td:nth-child(5) {grid-column:1/-1;}
+}
