@@ -217,6 +217,6 @@
 .ridb-facility-inspection .ridb-readable-table th:first-child {width:45%;}
 .ridb-facility-inspection .ridb-readable-table td small {display:block;color:var(--text-muted);}
 
-.ridb-facility-inspection .ridb-duplicate-summary {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin:8px 0;border:1px solid var(--border);border-radius:8px;}
+.ridb-facility-inspection .ridb-duplicate-summary {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;margin:0;border:1px solid var(--border);border-radius:8px;flex-wrap:wrap;}
 .ridb-facility-inspection .ridb-duplicate-summary > div {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
 .ridb-facility-inspection .ridb-duplicate-summary span {color:var(--text-muted);}

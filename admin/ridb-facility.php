@@ -566,16 +566,6 @@ require __DIR__ . '/_header.php';
             <h2>Facility inspection</h2>
         </div>
 
-        <span class="admin-status-pill">
-            Local-first
-        </span>
-    </header>
-
-    <div class="admin-user-action-box">
-        <p>
-            Facility details are cached. Refresh from RIDB checks the latest facility, Site list and campground outline without changing a Llama Scout Place.
-        </p>
-
         <?php if ($facility): ?>
         <div class="ridb-duplicate-summary">
             <div><strong>Possible matches</strong>
@@ -587,6 +577,13 @@ require __DIR__ . '/_header.php';
             <?php endif; ?>
         </div>
         <?php endif; ?>
+    </header>
+
+    <div class="admin-user-action-box">
+        <p>
+            Facility details are cached. Refresh from RIDB checks the latest facility, Site list and campground outline without changing a Llama Scout Place.
+        </p>
+
         <div class="admin-user-form-actions">
             <a
                 class="admin-button is-secondary"
