@@ -1043,7 +1043,6 @@ $statusPlaceId = (int) ($row['place_id'] ?? ($imported['place_id'] ?? 0));
         >
             Inspect
         </a>
-        <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicates</a>
 
     </div>
 </td>
