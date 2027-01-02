@@ -62,7 +62,11 @@ function llama_nps_match_distance_miles(
     ?float $latB,
     ?float $lonB
 ): ?float {
-    if ($latA === null || $lonA === null || $latB === null || $lonB === null) {
+    if ($latA === null || $lonA === null || $latB === null || $lonB === null
+        || abs($latA) > 90.0 || abs($latB) > 90.0 || abs($lonA) > 180.0 || abs($lonB) > 180.0
+        || ($latA == 0.0 && $lonA == 0.0) || ($latB == 0.0 && $lonB == 0.0)) {
+        // Official source caches sometimes use (0,0) as a missing-location
+        // sentinel. Do not interpret it as a geographic contradiction.
         return null;
     }
 
@@ -1206,7 +1210,7 @@ require __DIR__ . '/_header.php';
                                     <button class="admin-button is-secondary" type="submit">Reviewed: no RIDB link identified</button>
                                 </form>
                                 <?php elseif (!$review): ?>
-                                <p>Official facility ID not yet verified. Review the source records before confirmation.</p>
+                                <p>Confirmation unavailable: investigate the official ID, name or coordinates. No match can be confirmed while evidence conflicts.</p>
                                 <?php endif; ?>
                                 <?php if ($review): ?>
                                 <form method="post" action="<?= moderation_e($matchUrl(['page' => $data['page']])) ?>">
