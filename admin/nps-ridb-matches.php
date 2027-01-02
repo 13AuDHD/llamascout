@@ -62,7 +62,11 @@ function llama_nps_match_distance_miles(
     ?float $latB,
     ?float $lonB
 ): ?float {
-    if ($latA === null || $lonA === null || $latB === null || $lonB === null) {
+    if ($latA === null || $lonA === null || $latB === null || $lonB === null
+        || abs($latA) > 90.0 || abs($latB) > 90.0 || abs($lonA) > 180.0 || abs($lonB) > 180.0
+        || ($latA == 0.0 && $lonA == 0.0) || ($latB == 0.0 && $lonB == 0.0)) {
+        // Official source caches sometimes use (0,0) as a missing-location
+        // sentinel. Do not interpret it as a geographic contradiction.
         return null;
     }
 
@@ -279,16 +283,147 @@ function llama_nps_match_existing_places(PDO $main, array $ridbIds): array
     return $result;
 }
 
-function llama_nps_match_audit(PDO $nps, PDO $ridb, ?PDO $main): array
+/**
+ * Rank exact official ID candidates across the filtered catalog without
+ * running the more expensive fuzzy/nearby search for every campground.
+ * The full candidate lookup and confirmation safeguards still run per page.
+ */
+function llama_nps_match_priority(PDO $nps, PDO $ridb, string $predicate, array $params): array
 {
-    $stmt = $nps->query(
-        "SELECT record_id, park_code, record_name, source_url, source_json,
-                  source_hash
-           FROM nps_raw_records
-          WHERE resource_type = 'campgrounds'
-          ORDER BY park_code, record_name
-          LIMIT 100"
+    $metadata = $nps->prepare(
+        "SELECT record_id, park_code, record_name, source_hash,
+                JSON_VALUE(source_json, '$.name') AS source_name,
+                JSON_VALUE(source_json, '$.reservationUrl') AS reservation_url,
+                JSON_VALUE(source_json, '$.latitude') AS latitude,
+                JSON_VALUE(source_json, '$.longitude') AS longitude
+           FROM nps_raw_records WHERE " . $predicate
     );
+    $metadata->execute($params);
+    $rows = $metadata->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $ids = [];
+    foreach ($rows as &$row) {
+        $row['reservation_id'] = llama_nps_match_ridb_id(['reservationUrl' => $row['reservation_url']]);
+        if ($row['reservation_id'] !== '') {
+            $ids[$row['reservation_id']] = $row['reservation_id'];
+        }
+    }
+    unset($row);
+    $facilities = [];
+    foreach (array_chunk(array_values($ids), 200) as $batch) {
+        $stmt = $ridb->prepare('SELECT ridb_facility_id, facility_name, latitude, longitude FROM ridb_facilities WHERE ridb_facility_id IN (' .
+            implode(',', array_fill(0, count($batch), '?')) . ')');
+        $stmt->execute($batch);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $facility) {
+            $facilities[(string) $facility['ridb_facility_id']] = $facility;
+        }
+    }
+    $reviews = [];
+    try {
+        $history = $nps->query(
+            "SELECT e.nps_park_code, e.nps_record_id, e.decision, e.nps_source_hash, e.ridb_facility_id
+               FROM nps_ridb_review_events e
+               JOIN (SELECT MAX(id) AS id FROM nps_ridb_review_events GROUP BY nps_park_code,nps_record_id) latest ON latest.id=e.id"
+        );
+        foreach ($history->fetchAll(PDO::FETCH_ASSOC) ?: [] as $review) {
+            $reviews[$review['nps_park_code'] . ':' . $review['nps_record_id']] = $review;
+        }
+    } catch (PDOException $exception) {
+        if (($exception->errorInfo[1] ?? null) !== 1146) {
+            throw $exception;
+        }
+        // Installation notice is handled by the existing review flow.
+    }
+    $strong = 0;
+    foreach ($rows as &$row) {
+        $key = $row['park_code'] . ':' . $row['record_id'];
+        $review = $reviews[$key] ?? null;
+        $id = $row['reservation_id'];
+        $facility = $facilities[$id] ?? null;
+        $category = '';
+        $distance = null;
+        if ($facility !== null) {
+            $distance = llama_nps_match_distance_miles(
+                llama_nps_match_float($row['latitude']),
+                llama_nps_match_float($row['longitude']),
+                llama_nps_match_float($facility['latitude']),
+                llama_nps_match_float($facility['longitude'])
+            );
+            $nameScore = llama_nps_match_name_similarity((string) ($row['source_name'] ?? $row['record_name']), (string) $facility['facility_name']);
+            [$category] = llama_nps_match_category(true, $nameScore, $distance);
+        }
+        $verified = $review !== null && $review['nps_source_hash'] === $row['source_hash']
+            && (($review['decision'] === 'confirmed_match' && (string) $review['ridb_facility_id'] === $id
+                && $category === 'Strong candidate — review')
+                || ($review['decision'] === 'nps_only_reviewed' && $id === ''));
+        // Exact-ID candidates first; unknown/contradictory IDs next;
+        // NPS-only or fuzzy suggestions next; current reviewed decisions last.
+        $row['priority'] = $verified ? 3 : ($category === 'Strong candidate — review' ? 0 : ($id !== '' ? 1 : 2));
+        $row['distance'] = $distance ?? INF;
+        if ($row['priority'] === 0) {
+            $strong++;
+        }
+    }
+    unset($row);
+    usort($rows, static function (array $a, array $b): int {
+        $rank = $a['priority'] <=> $b['priority'];
+        if ($rank !== 0) return $rank;
+        if ($a['priority'] === 0 && ($distance = $a['distance'] <=> $b['distance']) !== 0) return $distance;
+        return strcasecmp((string) $a['park_code'], (string) $b['park_code'])
+            ?: strcasecmp((string) $a['record_name'], (string) $b['record_name'])
+            ?: strcmp((string) $a['record_id'], (string) $b['record_id']);
+    });
+    return ['rows' => $rows, 'strong' => $strong];
+}
+
+function llama_nps_match_audit(PDO $nps, PDO $ridb, ?PDO $main, string $park = '', string $search = '', int $page = 1, bool $export = false, string $sort = 'review'): array
+{
+    $where = ["resource_type = 'campgrounds'"];
+    $params = [];
+    if ($park !== '') {
+        $where[] = 'LOWER(park_code) = ?';
+        $params[] = $park;
+    }
+    if ($search !== '') {
+        $where[] = '(record_name LIKE ? OR record_id = ? OR park_code = ?)';
+        $params[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search) . '%';
+        $params[] = $search;
+        $params[] = strtolower($search);
+    }
+    $predicate = implode(' AND ', $where);
+    $count = $nps->prepare("SELECT COUNT(*) FROM nps_raw_records WHERE " . $predicate);
+    $count->execute($params);
+    $total = (int) $count->fetchColumn();
+    $perPage = 25;
+    $pages = max(1, (int) ceil($total / $perPage));
+    $page = max(1, min($pages, $page));
+    $priority = null;
+    $orderedKeys = [];
+    if ($sort === 'review' && !$export) {
+        $priority = llama_nps_match_priority($nps, $ridb, $predicate, $params);
+        $selected = array_slice($priority['rows'], ($page - 1) * $perPage, $perPage);
+        $pairs = [];
+        $queryParams = [];
+        foreach ($selected as $record) {
+            $pairs[] = '(park_code = ? AND record_id = ?)';
+            $queryParams[] = $record['park_code'];
+            $queryParams[] = $record['record_id'];
+            $orderedKeys[$record['park_code'] . ':' . $record['record_id']] = count($orderedKeys);
+        }
+        $stmt = $nps->prepare(
+            "SELECT record_id, park_code, record_name, source_url, source_json, source_hash
+               FROM nps_raw_records WHERE resource_type='campgrounds' AND (" .
+            ($pairs ? implode(' OR ', $pairs) : '1=0') . ")"
+        );
+        $stmt->execute($queryParams);
+    } else {
+        $limit = $export ? '' : ' LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage);
+        $stmt = $nps->prepare(
+            "SELECT record_id, park_code, record_name, source_url, source_json, source_hash
+               FROM nps_raw_records WHERE " . $predicate .
+            " ORDER BY park_code, record_name, record_id" . $limit
+        );
+        $stmt->execute($params);
+    }
 
     $rows = [];
     $seen = 0;
@@ -348,7 +483,11 @@ function llama_nps_match_audit(PDO $nps, PDO $ridb, ?PDO $main): array
     }
     unset($row);
 
-    return ['rows' => $rows, 'checked' => $seen, 'link_notice' => $linkNotice];
+    if ($orderedKeys) {
+        usort($rows, static fn(array $a, array $b): int =>
+            $orderedKeys[$a['park'] . ':' . $a['nps_id']] <=> $orderedKeys[$b['park'] . ':' . $b['nps_id']]);
+    }
+    return ['rows' => $rows, 'strong' => $priority['strong'] ?? null, 'checked' => $seen, 'total' => $total, 'page' => $page, 'pages' => $pages, 'link_notice' => $linkNotice];
 }
 
 /**
@@ -647,6 +786,18 @@ function llama_nps_match_reviewed_ridb_source_export(
     ];
 }
 
+$parkFilter = strtolower(trim((string) ($_GET['park'] ?? '')));
+$searchFilter = substr(trim((string) ($_GET['q'] ?? '')), 0, 200);
+$selectedPage = max(1, (int) ($_GET['page'] ?? 1));
+$sortFilter = ($_GET['sort'] ?? 'review') === 'park' ? 'park' : 'review';
+$exportRequested = in_array((string) ($_GET['format'] ?? ''), ['csv','ridb-source-json'], true)
+    && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST';
+$parkOptions = [];
+$matchUrl = static function (array $overrides = []) use ($parkFilter, $searchFilter, $selectedPage, $sortFilter): string {
+    return '/nps-ridb-matches.php?' . http_build_query(array_merge(
+        ['park' => $parkFilter, 'q' => $searchFilter, 'page' => $selectedPage, 'sort' => $sortFilter], $overrides));
+};
+
 $error = '';
 $ridbError = '';
 $npsError = '';
@@ -667,6 +818,7 @@ try {
          FROM nps_raw_records LIMIT 1'
     );
     $npsReady = true;
+    $parkOptions = $nps->query("SELECT DISTINCT park_code FROM nps_raw_records WHERE resource_type='campgrounds' AND park_code <> '' ORDER BY park_code")->fetchAll(PDO::FETCH_COLUMN) ?: [];
 } catch (Throwable $exception) {
     $npsError = 'NPS source cache check failed: ' . $exception->getMessage();
 }
@@ -691,7 +843,7 @@ if ($npsReady && $ridbReady) {
         } catch (Throwable) {
             // The RIDB/NPS comparison remains available independently.
         }
-        $data = llama_nps_match_audit($nps, $ridb, $main);
+        $data = llama_nps_match_audit($nps, $ridb, $main, $parkFilter, $searchFilter, $selectedPage, $exportRequested, $sortFilter);
         $missingFacilityIds = llama_nps_match_uncached_ridb_ids($ridb, $data);
 
         try {
@@ -714,11 +866,19 @@ if ($npsReady && $ridbReady) {
             $park = trim((string) ($_POST['nps_park_code'] ?? ''));
             $id = trim((string) ($_POST['nps_record_id'] ?? ''));
             $reviewAction = (string) $_POST['action'];
+            if ($park === '' || $id === '') {
+                throw new InvalidArgumentException('Choose an NPS campground to review.');
+            }
+            // A ranked queue can move while an admin is reading it. Recompute
+            // the exact submitted campground and revalidate its evidence.
+            $targetData = llama_nps_match_audit($nps, $ridb, $main, strtolower($park), $id, 1, false, 'park');
             llama_nps_match_review_write(
-                $nps, $ridb, $data, $reviewHistory, $reviewAction,
+                $nps, $ridb, $targetData, $reviewHistory, $reviewAction,
                 $park, $id, (string) ($_POST['review_note'] ?? ''),
                 (int) ($adminUser['id'] ?? 0)
             );
+            $data = llama_nps_match_audit($nps, $ridb, $main, $parkFilter, $searchFilter, $selectedPage, false, $sortFilter);
+            $missingFacilityIds = llama_nps_match_uncached_ridb_ids($ridb, $data);
             $reviewHistory = llama_nps_match_review_history($nps, $data);
             $reviewNotice = 'Review decision saved in the NPS audit trail. No Llama Scout Place was changed.';
         }
@@ -760,8 +920,9 @@ if ($npsReady && $ridbReady) {
             $sourceNotice = 'RIDB facility ' . $requestedId
                 . ' was added to the source cache. No Place was created or modified.';
             // Re-evaluate the report using the newly cached official record.
-            $data = llama_nps_match_audit($nps, $ridb, $main);
+            $data = llama_nps_match_audit($nps, $ridb, $main, $parkFilter, $searchFilter, $selectedPage, $exportRequested, $sortFilter);
             $missingFacilityIds = llama_nps_match_uncached_ridb_ids($ridb, $data);
+            $reviewHistory = llama_nps_match_review_history($nps, $data);
             llama_nps_match_apply_reviews($data, $reviewHistory);
         }
     } catch (Throwable $exception) {
@@ -774,7 +935,7 @@ if ($npsReady && $ridbReady) {
 // The NPS source export was already supplied for Phase 1B. Exporting the
 // paired original RIDB records completes the source-to-source evidence set.
 // This endpoint remains owner/admin-only through moderation_require_admin().
-if (($_GET['format'] ?? '') === 'ridb-source-json'
+if ($exportRequested && ($_GET['format'] ?? '') === 'ridb-source-json'
     && $error === '' && $npsReady && $ridbReady && $reviewReady) {
     try {
         $payload = llama_nps_match_reviewed_ridb_source_export(
@@ -797,7 +958,7 @@ if (($_GET['format'] ?? '') === 'ridb-source-json'
     }
 }
 
-if (($_GET['format'] ?? '') === 'csv' && !$error && $npsReady && $ridbReady) {
+if ($exportRequested && ($_GET['format'] ?? '') === 'csv' && !$error && $npsReady && $ridbReady) {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="nps-ridb-match-audit.csv"');
     header('Cache-Control: no-store');
@@ -842,39 +1003,31 @@ if (($_GET['format'] ?? '') === 'csv' && !$error && $npsReady && $ridbReady) {
     exit;
 }
 
-$adminPageTitle = 'NPS / RIDB comparison';
+$adminPageTitle = 'Review source matches';
 $adminPageEyebrow = 'Map Data';
 $adminActiveNav = 'nps-importer';
 require __DIR__ . '/_header.php';
 ?>
 
+<div class="nps-source-layout nps-match-layout">
 <section class="admin-panel">
     <header class="admin-panel-header">
-        <div>
-            <p>Issue #6 — Phase 1B</p>
-            <h2>NPS / RIDB campground matching</h2>
-        </div>
-        <span class="admin-status-pill">Source comparison</span>
+        <h2>Review source matches</h2>
+        <a class="admin-button is-secondary" href="/nps-place-import.php">Back to campgrounds</a>
     </header>
-    <p>
-        Compare cached NPS campground records with RIDB facilities. Confirmed
-        identities can also be exported with their original RIDB source JSON for
-        field-level reconciliation. Names, coordinates, and Recreation.gov identifiers provide candidates only.
-        You may cache one missing RIDB source record at a time for inspection.
-        Reviewed identity decisions are stored in an append-only NPS audit log.
-        Confirming an identity does not yet link or modify a published Place.
-        No published Places are created, merged, approved, or modified here.
-    </p>
-    <div class="admin-user-form-actions">
-        <a class="admin-button is-secondary" href="/nps.php">NPS source explorer</a>
-        <a class="admin-button is-secondary" href="/ridb.php">RIDB control center</a>
-        <?php if ($npsReady && $ridbReady && $error === ''): ?>
-            <a class="admin-button" href="/nps-ridb-matches.php?format=csv">Export comparison CSV</a>
-            <?php if ($reviewReady): ?>
-                <a class="admin-button is-secondary" href="/nps-ridb-matches.php?format=ridb-source-json">Export confirmed RIDB sources (JSON)</a>
-            <?php endif; ?>
-        <?php endif; ?>
-    </div>
+    <p>Compare NPS and RIDB campground identities. Confirming a match records a review only; it never changes a Place.</p>
+    <?php if ($npsReady && $ridbReady && $error === ''): ?>
+    <form class="nps-match-filters" method="get" action="/nps-ridb-matches.php">
+        <label><span>Park</span><select name="park"><option value="">All parks</option>
+        <?php foreach ($parkOptions as $park): ?>
+            <option value="<?= moderation_e((string) $park) ?>" <?= strtolower((string) $park) === $parkFilter ? 'selected' : '' ?>><?= moderation_e(strtoupper((string) $park)) ?></option>
+        <?php endforeach; ?></select></label>
+        <label><span>Campground, park code or NPS ID</span><input name="q" value="<?= moderation_e($searchFilter) ?>" placeholder="Search campgrounds"></label>
+        <label><span>Sort</span><select name="sort"><option value="review" <?= $sortFilter === 'review' ? 'selected' : '' ?>>Needs review first</option><option value="park" <?= $sortFilter === 'park' ? 'selected' : '' ?>>Park / campground</option></select></label>
+        <button class="admin-button" type="submit">Apply filters</button>
+        <a class="admin-button is-secondary" href="/nps-ridb-matches.php">Clear</a>
+    </form>
+    <?php endif; ?>
 </section>
 
 <?php if ($reviewNotice !== ''): ?>
@@ -912,16 +1065,14 @@ require __DIR__ . '/_header.php';
     <header class="admin-panel-header">
         <div>
             <p>Cached source coverage</p>
-            <h2><?= number_format($data['checked']) ?> NPS campground records compared</h2>
+            <h2><?= number_format($data['total']) ?> matching NPS campgrounds</h2>
         </div>
     </header>
-    <p>
-        The comparison reads the existing RIDB source cache. Uncached
-        Recreation.gov facility IDs can be checked individually against the
-        official RIDB API using the controlled action below.
-    </p>
+    <p>Page <?= (int) $data['page'] ?> of <?= (int) $data['pages'] ?> · <?= (int) $data['checked'] ?> records compared · 25 per page</p>
+    <?php if ($data['strong'] !== null): ?><p><strong><?= (int) $data['strong'] ?> strong exact-ID candidates need review.</strong> Closest first; confirmation is manual.</p><?php endif; ?>
     <?php if ($missingFacilityIds): ?>
-        <form method="post" action="/nps-ridb-matches.php">
+    <details class="nps-match-export"><summary><?= count($missingFacilityIds) ?> uncached Recreation.gov IDs on this page</summary>
+        <form method="post" action="<?= moderation_e($matchUrl(['page' => $data['page']])) ?>">
             <input type="hidden" name="csrf_token"
                 value="<?= moderation_e(moderation_csrf_token()) ?>">
             <input type="hidden" name="action" value="fetch_ridb_facility">
@@ -946,6 +1097,7 @@ require __DIR__ . '/_header.php';
                 Repeat only for the IDs you want to inspect.
             </p>
         </form>
+    </details>
     <?php endif; ?>
     <?php if (!$data['rows']): ?>
         <div class="admin-empty-state">
@@ -957,10 +1109,10 @@ require __DIR__ . '/_header.php';
                 <thead>
                     <tr>
                         <th>NPS campground</th>
-                        <th>NPS facts</th>
+                        
                         <th>RIDB candidate(s)</th>
                         <th>Existing Place link</th>
-                        <th>Source-identity review</th>
+                        <th>Review</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -968,16 +1120,7 @@ require __DIR__ . '/_header.php';
                     <tr>
                         <td>
                             <strong><?= moderation_e($row['name']) ?></strong>
-                            <p><?= moderation_e(strtoupper($row['park'])) ?>
-                            · NPS ID: <?= moderation_e($row['nps_id']) ?></p>
-                            <?php if (preg_match('~^https://~i', $row['nps_url'])): ?>
-                                <a href="<?= moderation_e($row['nps_url']) ?>" target="_blank" rel="noopener noreferrer">NPS source</a>
-                            <?php endif; ?>
-                        </td>
-                        <td>
-                            <p>Sites: <?= moderation_e($row['nps_total_sites'] !== '' ? $row['nps_total_sites'] : 'Not provided') ?></p>
-                            <p>Reservable: <?= moderation_e($row['nps_reservable_sites'] !== '' ? $row['nps_reservable_sites'] : 'Not provided') ?></p>
-                            <p>RV limit: <?= moderation_e($row['nps_rv_max_ft'] !== '' ? $row['nps_rv_max_ft'] . ' ft' : 'Not provided') ?></p>
+                            <p><?= moderation_e(strtoupper($row['park'])) ?></p>
                         </td>
                         <td>
                             <?php if (!$row['matches']): ?>
@@ -989,10 +1132,8 @@ require __DIR__ . '/_header.php';
                                         (<?= moderation_e($candidate['ridb_id']) ?>)
                                     </p>
                                     <p><?= moderation_e($candidate['category']) ?></p>
-                                    <p><?= moderation_e($candidate['reason']) ?></p>
-                                    <?php if ($candidate['distance'] !== null): ?>
-                                        <p>Distance: <?= number_format($candidate['distance'], 2) ?> miles</p>
-                                    <?php endif; ?>
+                                    
+
                                 <?php endforeach; ?>
                             <?php endif; ?>
                         </td>
@@ -1013,7 +1154,18 @@ require __DIR__ . '/_header.php';
                         </td>
                         <td>
                             <?php $review = (array) ($row['review'] ?? []); ?>
-                            <p><strong><?= moderation_e((string) ($review['decision'] ?? 'Unreviewed')) ?></strong></p>
+                            <p><strong><?= moderation_e(match ($review['decision'] ?? '') {'confirmed_match'=>'Confirmed','nps_only_reviewed'=>'NPS only','unresolved'=>'Open',default=>'Unreviewed'}) ?></strong></p>
+                            <?php if (!empty($row['review_stale'])): ?><p><strong>Source changed</strong></p><?php endif; ?>
+                            <details class="nps-match-review"><summary><?= $row['confirmable'] !== null && (($review['decision'] ?? '') !== 'confirmed_match' || !empty($row['review_stale'])) ? 'Review candidate' : 'Review details' ?></summary>
+                            <p>NPS ID: <?= moderation_e($row['nps_id']) ?></p>
+                            <?php if (preg_match('~^https://~i', $row['nps_url'])): ?>
+                                <a href="<?= moderation_e($row['nps_url']) ?>" target="_blank" rel="noopener noreferrer">NPS source</a>
+                            <?php endif; ?>
+                            <p>Sites: <?= moderation_e($row['nps_total_sites'] !== '' ? $row['nps_total_sites'] : 'Not provided') ?> · Reservable: <?= moderation_e($row['nps_reservable_sites'] !== '' ? $row['nps_reservable_sites'] : 'Not provided') ?> · RV limit: <?= moderation_e($row['nps_rv_max_ft'] !== '' ? $row['nps_rv_max_ft'] . ' ft' : 'Not provided') ?></p>
+                            <?php foreach ($row['matches'] as $candidate): ?>
+                                <p><strong><?= moderation_e($candidate['ridb_name']) ?></strong>: <?= moderation_e($candidate['reason']) ?>
+                                <?php if ($candidate['distance'] !== null): ?> · <?= number_format($candidate['distance'], 2) ?> mi<?php endif; ?></p>
+                            <?php endforeach; ?>
                             <?php if (!empty($review['ridb_facility_id'])): ?>
                                 <p>RIDB #<?= moderation_e((string) $review['ridb_facility_id']) ?></p>
                             <?php endif; ?>
@@ -1030,7 +1182,7 @@ require __DIR__ . '/_header.php';
                                 <?php if ($row['confirmable'] !== null
                                     && (($review['decision'] ?? '') !== 'confirmed_match'
                                         || !empty($row['review_stale']))): ?>
-                                <form method="post" action="/nps-ridb-matches.php">
+                                <form method="post" action="<?= moderation_e($matchUrl(['page' => $data['page']])) ?>">
                                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                                     <input type="hidden" name="action" value="confirm_pair">
                                     <input type="hidden" name="nps_park_code" value="<?= moderation_e($row['park']) ?>">
@@ -1041,21 +1193,21 @@ require __DIR__ . '/_header.php';
                                 <?php elseif ($row['reservation_id'] === ''
                                     && (($review['decision'] ?? '') !== 'nps_only_reviewed'
                                         || !empty($row['review_stale']))): ?>
-                                <form method="post" action="/nps-ridb-matches.php">
+                                <form method="post" action="<?= moderation_e($matchUrl(['page' => $data['page']])) ?>">
                                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                                     <input type="hidden" name="action" value="nps_only_reviewed">
                                     <input type="hidden" name="nps_park_code" value="<?= moderation_e($row['park']) ?>">
                                     <input type="hidden" name="nps_record_id" value="<?= moderation_e($row['nps_id']) ?>">
-                                    <label><span>Investigation notes (optional)</span>
+                                    <label><span>Investigation notes (required)</span>
                                         <input name="review_note" maxlength="1000" required placeholder="Search performed or reason RIDB has no counterpart">
                                     </label>
                                     <button class="admin-button is-secondary" type="submit">Reviewed: no RIDB link identified</button>
                                 </form>
                                 <?php elseif (!$review): ?>
-                                <p>Official facility ID not yet verified. Review the source records before confirmation.</p>
+                                <p>Confirmation unavailable: investigate the official ID, name or coordinates. No match can be confirmed while evidence conflicts.</p>
                                 <?php endif; ?>
                                 <?php if ($review): ?>
-                                <form method="post" action="/nps-ridb-matches.php">
+                                <form method="post" action="<?= moderation_e($matchUrl(['page' => $data['page']])) ?>">
                                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                                     <input type="hidden" name="action" value="reopen_review">
                                     <input type="hidden" name="nps_park_code" value="<?= moderation_e($row['park']) ?>">
@@ -1064,6 +1216,7 @@ require __DIR__ . '/_header.php';
                                 </form>
                                 <?php endif; ?>
                             <?php endif; ?>
+                            </details>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -1071,7 +1224,14 @@ require __DIR__ . '/_header.php';
             </table>
         </div>
     <?php endif; ?>
+    <?php if ($data['pages'] > 1): ?>
+        <nav class="nps-catalog-pages" aria-label="Match review pages">
+            <?php for ($p = 1; $p <= $data['pages']; $p++): ?>
+                <a class="admin-button <?= $p === $data['page'] ? '' : 'is-secondary' ?>" href="<?= moderation_e($matchUrl(['page'=>$p])) ?>" <?= $p === $data['page'] ? 'aria-current="page"' : '' ?>><?= $p ?></a>
+            <?php endfor; ?>
+        </nav>
+    <?php endif; ?>
 </section>
 <?php endif; ?>
-
+</div>
 <?php require __DIR__ . '/_footer.php'; ?>
