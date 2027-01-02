@@ -1,0 +1,79 @@
+/* RIDB workflow tabs, compact catalog and source-feed tables. */
+.ridb-workflow-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: var(--admin-panel-gap);
+}
+.ridb-workflow-tabs .admin-button { flex: 0 1 auto; }
+.admin-integration-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.admin-integration-summary > div {
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--background);
+}
+.admin-integration-summary > div > strong,
+.admin-integration-summary > div > span { display: block; }
+.admin-integration-summary > div > span { color: var(--text-muted); font-size: .7rem; }
+.admin-integration-summary > label { display: grid; gap: 5px; min-width: 0; align-content: start; }
+.admin-integration-summary > label > span { font-size: .7rem; color: var(--text-muted); }
+.admin-integration-summary input:not([type="checkbox"]),
+.admin-integration-summary select { width: 100%; min-width: 0; min-height: 38px; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--admin-control-radius); background: var(--background); color: var(--text); font: inherit; }
+.ridb-catalog-filters .admin-integration-summary {
+    grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(100px, 1fr));
+}
+.ridb-catalog-filters .admin-integration-summary > label:has(input[type="checkbox"]) {
+    grid-column: span 3;
+    align-content: center;
+}
+.ridb-feed-filters .admin-integration-summary { grid-template-columns: minmax(140px, 1fr) minmax(180px, 2fr); }
+.admin-integration-table-wrap { max-width: 100%; overflow-x: auto; }
+.admin-integration-table { width: 100%; border-collapse: collapse; font-size: .75rem; }
+.admin-integration-table th, .admin-integration-table td {
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+}
+.admin-integration-table th { font-size: .66rem; color: var(--text-muted); white-space: nowrap; }
+.admin-integration-table td > strong, .admin-integration-table td > small { display: block; }
+.admin-integration-table td > small { font-size: .67rem; color: var(--text-muted); margin-top: 2px; }
+.ridb-facility-table { min-width: 940px; }
+.ridb-facility-table td[data-label="Facility"] { min-width: 155px; }
+.ridb-facility-table td[data-label="Location"] { min-width: 95px; }
+.ridb-not-indexed { white-space: nowrap; color: var(--text-muted); }
+.ridb-facility-table td[data-label="Reservable"] { white-space: nowrap; }
+.ridb-row-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
+.ridb-row-actions .admin-button, .admin-integration-table td > .admin-button {
+    min-height: 30px;
+    padding: 5px 8px;
+    font-size: .68rem;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+.ridb-pagination { flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+@media (max-width: 1200px) {
+    .ridb-catalog-filters .admin-integration-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+    .ridb-workflow-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ridb-catalog-filters .admin-integration-summary, .ridb-feed-filters .admin-integration-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ridb-catalog-filters .admin-integration-summary > label:first-child,
+    .ridb-catalog-filters .admin-integration-summary > label:has(input[type="checkbox"]) { grid-column: 1 / -1; }
+    .admin-integration-table { min-width: 0; }
+    .admin-integration-table, .admin-integration-table tbody, .admin-integration-table tr { display: block; width: 100%; }
+    .admin-integration-table thead { display: none; }
+    .admin-integration-table tr { border-bottom: 1px solid var(--border); padding: 6px 0; }
+    .admin-integration-table td { display: grid; grid-template-columns: minmax(90px, .4fr) minmax(0, 1fr); gap: 8px; border: 0; padding: 4px 6px; }
+    .admin-integration-table td::before { content: attr(data-label); color: var(--text-muted); font-size: .66rem; }
+    .admin-integration-table td > * { grid-column: 2; }
+    .admin-integration-table td::before { grid-column: 1; grid-row: 1; }
+    .ridb-row-actions { flex-wrap: wrap; }
+}
