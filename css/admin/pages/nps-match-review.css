@@ -1,4 +1,4 @@
-.nps-match-layout .nps-match-filters {display:grid;grid-template-columns:minmax(110px,1fr) minmax(160px,2fr) auto auto;gap:10px;align-items:end;}
+.nps-match-layout .nps-match-filters {display:grid;grid-template-columns:minmax(105px,1fr) minmax(130px,2fr) minmax(130px,1fr) auto auto;gap:10px;align-items:end;}
 .nps-match-layout .nps-match-filters label {min-width:0;}
 .nps-match-layout .nps-match-filters input,.nps-match-layout .nps-match-filters select {width:100%;min-width:0;}
 .nps-match-layout .nps-match-export,.nps-match-layout .nps-match-review {padding:8px;border:1px solid var(--border);border-radius:6px;}
