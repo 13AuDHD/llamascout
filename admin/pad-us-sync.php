@@ -44,7 +44,10 @@ require __DIR__ . '/_header.php';
 </nav>
 <?php if ($tab === 'states'): ?>
 <div class="pad-sync-summary">
-    <div><span>Source version</span><strong><?= moderation_e((string) ($source['version'] ?? 'PAD-US')) ?></strong></div>
+    <div><span>Saved source version</span><strong><?= moderation_e((string) ($source['version'] ?? 'PAD-US')) ?></strong>
+        <button class="admin-button is-secondary pad-latest-button" type="button" data-pad-us-latest>PAD-US Latest</button>
+        <small class="pad-latest-status" data-pad-us-latest-status role="status" aria-live="polite">Live source not checked.</small>
+    </div>
     <div><span>States completed</span><strong><?= $complete ?> / <?= count($states) ?></strong></div>
     <div><span>States with reference units</span><strong><?= $withUnits ?> / <?= count($states) ?></strong></div>
     <div><span>Active reference units</span><strong><?= number_format($unitTotal) ?></strong></div>

@@ -14,6 +14,39 @@
     const errorBox = form.querySelector('[data-pad-us-error]');
     const successBox = form.querySelector('[data-pad-us-success]');
     const csrf = String(form.querySelector('[name="csrf_token"]')?.value || '');
+    const latestButton = document.querySelector('[data-pad-us-latest]');
+    const latestStatus = document.querySelector('[data-pad-us-latest-status]');
+    if (latestButton && latestStatus) {
+        latestButton.addEventListener('click', async () => {
+            latestButton.disabled = true;
+            latestStatus.className = 'pad-latest-status';
+            latestStatus.textContent = 'Checking USGS source…';
+            try {
+                const response = await fetch('/pad-us-latest.php', {
+                    method: 'POST',
+                    body: new URLSearchParams({csrf_token: csrf}),
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                });
+                const data = await response.json();
+                if (!response.ok || !data.ok) throw new Error(data.error || 'Unable to verify live source.');
+                const release = data.release;
+                const label = 'USGS source ' + release.version + (release.released ? ' · '+release.released : '');
+                if (release.status === 'match') {
+                    latestStatus.textContent = label + ' · Matches saved version';
+                    latestStatus.classList.add('is-current');
+                } else {
+                    latestStatus.textContent = label + (release.status === 'newer' ? ' · New version available' : ' · Older than saved version') + ' — review before syncing.';
+                    latestStatus.classList.add('is-warning');
+                }
+            } catch (error) {
+                latestStatus.textContent = 'Unable to verify live source. No synchronization was started.';
+                latestStatus.classList.add('is-warning');
+            } finally {
+                latestButton.disabled = false;
+            }
+        });
+    }
 
     const states = [
         'AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA',

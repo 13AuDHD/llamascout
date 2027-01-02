@@ -117,8 +117,10 @@ function llama_pad_us_source(PDO $db): array
 
 function llama_pad_us_http_json(
     string $url,
-    array $params = []
+    array $params = [],
+    int $timeout = 60
 ): array {
+    $timeout = max(1, min(60, $timeout));
     if ($params) {
         $query =
             http_build_query(
@@ -157,9 +159,9 @@ function llama_pad_us_http_json(
                 CURLOPT_FOLLOWLOCATION =>
                     true,
                 CURLOPT_CONNECTTIMEOUT =>
-                    15,
+                    min(15, $timeout),
                 CURLOPT_TIMEOUT =>
-                    60,
+                    $timeout,
                 CURLOPT_USERAGENT =>
                     'LlamaScout/1.0 PAD-US Reference Sync',
                 CURLOPT_HTTPHEADER =>
@@ -201,7 +203,7 @@ function llama_pad_us_http_json(
                         'method' =>
                             'GET',
                         'timeout' =>
-                            60,
+                            $timeout,
                         'ignore_errors' =>
                             true,
                         'header' =>
@@ -291,6 +293,43 @@ function llama_pad_us_http_json(
     }
 
     return $decoded;
+}
+
+
+/** Read the version from the official PAD-US Manager Name layer metadata.
+ * The stable USGS feature view follows upstream data updates; require its
+ * layer name and citation to agree instead of guessing from edit timestamps.
+ */
+function llama_pad_us_service_release(array $metadata): array
+{
+    $name = (string) ($metadata['name'] ?? '');
+    $citation = (string) ($metadata['copyrightText'] ?? '');
+    if (!preg_match('/^PADUS([0-9]+(?:_[0-9]+){0,2})_?Manager_?Name$/iD', $name, $layer)
+        || !preg_match('/\\(PAD-US\\)\\s+([0-9]+(?:\\.[0-9]+){0,2})\\s*:/i', $citation, $cite)) {
+        throw new RuntimeException('The PAD-US version is not identifiable from the live layer.');
+    }
+    $normalize = static fn(string $version): string => str_contains($version,'.') ? $version : $version.'.0';
+    $version = $normalize(str_replace('_','.',$layer[1]));
+    if (version_compare($version, $normalize($cite[1]), '!=')) {
+        throw new RuntimeException('The PAD-US layer version and citation disagree.');
+    }
+    $released = '';
+    if (preg_match_all('/Revised\\s*[-–—]\\s*([A-Za-z]+\\s+[0-9]{4})\\s*\\(Version\\s+([0-9]+(?:\\.[0-9]+){0,2})\\)/u', (string)($metadata['description']??''), $dates, PREG_SET_ORDER)) {
+        foreach ($dates as $date) {
+            if (version_compare($version,$normalize($date[2]),'==')) $released=$date[1];
+        }
+    }
+    return ['version'=>$version,'released'=>$released];
+}
+
+function llama_pad_us_version_check(array $source, array $metadata): array
+{
+    $saved = trim((string)($source['version']??''));
+    if (!preg_match('/^[0-9]+(?:\\.[0-9]+){0,2}$/D', $saved)) throw new RuntimeException('The saved PAD-US source version is not identifiable.');
+    if (!str_contains($saved,'.')) $saved.='.0';
+    $release = llama_pad_us_service_release($metadata);
+    $compare = version_compare($release['version'],$saved);
+    return $release + ['saved_version'=>$saved, 'status'=>$compare>0?'newer':($compare<0?'older':'match')];
 }
 
 
