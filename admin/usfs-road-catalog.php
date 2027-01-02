@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__).'/app/bootstrap.php';
-require_once dirname(__DIR__).'/app/usfs-road-catalog.php';
+require_once dirname(__DIR__).'/app/usfs-road-catalog-cache.php';
 $admin=moderation_require_admin();
 $actor=(int)$admin['id'];
 $adminPageTitle='Forest Service Roads';
@@ -10,78 +10,59 @@ $adminActiveNav='usfs-road-catalog';
 $states=llama_osm_resource_states();
 $state=(string)($_POST['state']??$_GET['state']??'');
 if (!isset($states[$state])) $state='';
-$page=max(1,min(40,(int)($_POST['page']??$_GET['page']??1)));
-$batchIndex=max(0,min(100,(int)($_POST['batch']??$_GET['batch']??0)));
+$page=max(1,(int)($_POST['page']??$_GET['page']??1));
 $action=(string)($_POST['action']??'');
 $road=trim((string)($_POST['road']??$_GET['road']??''));
 $scopeKey=(string)($_POST['scope']??$_GET['scope']??'');
-$catalog=null;$review=null;$result=null;$error='';$savedDates=null;$linked=[];
+$catalog=null;$review=null;$result=null;$error='';$savedDates=null;$linked=[];$cacheReady=false;$pending=null;
+$visible=[];$total=0;$pages=1;$scope=[];
 $e=static fn($v)=>moderation_e((string)$v);
-$url=static fn(int $p,int $b)=>'/usfs-road-catalog.php?'.http_build_query(['state'=>$state,'page'=>$p,'batch'=>$b,'road'=>$road,'scope'=>$scopeKey],'','&',PHP_QUERY_RFC3986);
+$url=static fn(int $p)=>'/usfs-road-catalog.php?'.http_build_query(['state'=>$state,'page'=>$p,'road'=>$road,'scope'=>$scopeKey],'','&',PHP_QUERY_RFC3986);
 try {
     if (($_SERVER['REQUEST_METHOD']??'')==='POST' && !moderation_verify_csrf((string)($_POST['csrf_token']??''))) throw new InvalidArgumentException('Session expired. Reload this page.');
-    if ($state!=='') {
-        $saved=$_SESSION['usfs_road_catalog']??[];
-        if (($saved['actor']??null)!==$actor||($saved['state']??null)!==$state||($saved['expires']??0)<time()) {
-            $s=llama_usfs_catalog_start($state);
-            $catalog=['actor'=>$actor,'state'=>$state,'expires'=>time()+3600,'geometry'=>$s['geometry'],'offset'=>$s['offset'],
-                'batch'=>$s['batch'],'index'=>0,'cursors'=>[0=>''],'filter'=>['road'=>'','scope'=>'']];
-            $batchIndex=0;$page=1;
-        } else $catalog=$saved;
-        if (!isset($catalog['scopes'])) {
-            try {$catalog['scopes']=llama_usfs_catalog_scopes($catalog['geometry']);}
-            catch (RuntimeException $t) {$catalog['scopes']=[];$catalog['scope_error']=true;}
-        }
-        if ($scopeKey!==''&&!isset($catalog['scopes'][$scopeKey])) throw new InvalidArgumentException('Choose a listed forest or district.');
-        $filter=['road'=>$road,'scope'=>$scopeKey];$scope=$catalog['scopes'][$scopeKey]??[];
-        if (($catalog['filter']??['road'=>'','scope'=>''])!==$filter) {
-            $catalog['batch']=llama_usfs_catalog_batch($catalog['geometry'],'',null,$road,$scope);
-            $catalog['index']=0;$catalog['cursors']=[0=>''];$catalog['filter']=$filter;
-            $batchIndex=0;$page=1;
-        } elseif ($batchIndex!==$catalog['index']) {
-            if ($batchIndex===$catalog['index']+1&&$catalog['batch']['next']!=='')
-                $catalog['cursors'][$batchIndex]=$catalog['batch']['next'];
-            if (!array_key_exists($batchIndex,$catalog['cursors'])) throw new InvalidArgumentException('Choose an available road catalog page.');
-            $catalog['batch']=llama_usfs_catalog_batch($catalog['geometry'],$catalog['cursors'][$batchIndex],null,$road,$scope);
-            $catalog['index']=$batchIndex;
-        }
-        $_SESSION['usfs_road_catalog']=$catalog;
-        if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
-            if (in_array($action,['inspect','inspect_family'],true)) {
-                unset($_SESSION['usfs_road_catalog_review']);
-                $key=(string)($_POST['route']??'');$row=null;
-                foreach ($catalog['batch']['rows'] as $candidate) if ($candidate['key']===$key) {$row=$candidate;break;}
-                if (!$row) throw new InvalidArgumentException('Choose a listed official road.');
-                if (!llama_dispersed_road_ready(db())) throw new RuntimeException('Road storage is unavailable.');
-                $completeFamilyRows=null;
-                $roadSearch=trim(preg_replace('/^(?:FR|FSR|NFSR|FOREST (?:SERVICE )?ROAD)\\s+/i','',$road)??$road);
-                if ($action==='inspect_family'&&$roadSearch===$row['id']&&$batchIndex===0&&$catalog['batch']['next']==='') $completeFamilyRows=$catalog['batch']['rows'];
-                $review=$action==='inspect_family'?llama_usfs_catalog_family_plan($state,$row,$catalog['geometry'],null,$completeFamilyRows):llama_usfs_catalog_plan($state,$row,$catalog['geometry']);
-                $review['conflicts']=llama_road_discovery_conflicts(db(),$review);
-                $review['token']=bin2hex(random_bytes(16));
-                $_SESSION['usfs_road_catalog_review']=['actor'=>$actor,'state'=>$state,'expires'=>time()+1800,'plan'=>$review];
-            } elseif ($action==='publish') {
-                $savedReview=$_SESSION['usfs_road_catalog_review']??[];
-                if (($savedReview['actor']??null)!==$actor||($savedReview['state']??null)!==$state||($savedReview['expires']??0)<time()
-                    ||!hash_equals((string)($savedReview['plan']['token']??''),(string)($_POST['token']??'')))
-                    throw new InvalidArgumentException('Road review expired. Inspect the road again.');
-                $review=$savedReview['plan'];
-                $result=llama_road_discovery_publish(db(),$actor,$review,[],($_POST['confirm']??'')==='1',
-                    ($_POST['distinct']??'')==='1',(string)($_POST['road_manual_sites']??'[]'));
-                $savedDates=$review['mvum']['season']??null;
-                unset($_SESSION['usfs_road_catalog_review']);$review=null;
-            } else throw new InvalidArgumentException('Choose a road action.');
+    $reference=reference_db();
+    $cacheReady=llama_usfs_cache_ready($reference);
+    if ($state!==''&&$cacheReady) {
+        $active=llama_usfs_cache_run($reference,$state,'completed');
+        $pending=llama_usfs_cache_run($reference,$state,'running');
+        if ($active) {
+            $runId=(int)$active['id'];
+            $catalog=['run_id'=>$runId,'updated_at'=>$active['completed_at'],'geometry'=>json_decode((string)$active['geometry_json'],true,512,JSON_THROW_ON_ERROR),'scopes'=>llama_usfs_cache_scopes($reference,$runId)];
+            if ($scopeKey!==''&&!isset($catalog['scopes'][$scopeKey])) throw new InvalidArgumentException('Choose a listed forest or district.');
+            $scope=$catalog['scopes'][$scopeKey]??[];
+            $browse=llama_usfs_cache_browse($reference,$runId,$road,$scope,$page);
+            $visible=$browse['rows'];$total=$browse['total'];$page=$browse['page'];$pages=$browse['pages'];
+            if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
+                if ((int)($_POST['catalog_run']??0)!==$runId) throw new InvalidArgumentException('A newer catalog is available. Reload and inspect the road again.');
+                if (in_array($action,['inspect','inspect_family'],true)) {
+                    unset($_SESSION['usfs_road_catalog_review']);
+                    $key=(string)($_POST['route']??'');
+                    $row=llama_usfs_cache_route($reference,$runId,$key,$scope);
+                    if (!$row) throw new InvalidArgumentException('Choose a listed official road.');
+                    if (!llama_dispersed_road_ready(db())) throw new RuntimeException('Road storage is unavailable.');
+                    $review=$action==='inspect_family'
+                        ?llama_usfs_catalog_family_plan($state,$row,$catalog['geometry'],null,llama_usfs_cache_family($reference,$runId,$row))
+                        :llama_usfs_catalog_plan($state,$row,$catalog['geometry']);
+                    $review['conflicts']=llama_road_discovery_conflicts(db(),$review);
+                    $review['token']=bin2hex(random_bytes(16));
+                    $_SESSION['usfs_road_catalog_review']=['actor'=>$actor,'state'=>$state,'run_id'=>$runId,'expires'=>time()+1800,'plan'=>$review];
+                } elseif ($action==='publish') {
+                    $savedReview=$_SESSION['usfs_road_catalog_review']??[];
+                    if (($savedReview['actor']??null)!==$actor||($savedReview['state']??null)!==$state||($savedReview['run_id']??null)!==$runId||($savedReview['expires']??0)<time()
+                        ||!hash_equals((string)($savedReview['plan']['token']??''),(string)($_POST['token']??'')))
+                        throw new InvalidArgumentException('Road review expired. Inspect the road again.');
+                    $review=$savedReview['plan'];
+                    $result=llama_road_discovery_publish(db(),$actor,$review,[],($_POST['confirm']??'')==='1',($_POST['distinct']??'')==='1',(string)($_POST['road_manual_sites']??'[]'));
+                    $savedDates=$review['mvum']['season']??null;
+                    unset($_SESSION['usfs_road_catalog_review']);$review=null;
+                } else throw new InvalidArgumentException('Choose a road action.');
+            }
         }
     }
 } catch (Throwable $t) {
     $error=$t instanceof InvalidArgumentException||$t instanceof RuntimeException?$t->getMessage():'Road source unavailable. Try again.';
     if (function_exists('llama_log_caught_exception')) llama_log_caught_exception($t,'admin.usfs_road_catalog');
 }
-$rows=$catalog['batch']['rows']??[];
-// Keep source cursor order untouched; browse the retrieved batch by forest/road number.
-usort($rows,static fn($a,$b)=>strnatcasecmp($a['forest'],$b['forest'])?:strnatcasecmp($a['district'],$b['district'])?:strnatcasecmp($a['id'],$b['id'])?:strcmp($a['key'],$b['key']));
-$pages=max(1,(int)ceil(count($rows)/50));$page=min($page,$pages);
-$visible=array_slice($rows,($page-1)*50,50);
 if ($visible) {
     try {
         $hashes=[];
@@ -109,6 +90,23 @@ require __DIR__.'/_header.php';
         </select></label><noscript><button class="admin-button">Show roads</button></noscript>
     </form>
     <p><a href="https://data.fs.usda.gov/geodata/edw/datasets.php?xmlKeyword=Motor+vehicle+Use+Map" target="_blank" rel="noopener noreferrer">National MVUM data</a> · <a href="https://www.fs.usda.gov/visit/maps" target="_blank" rel="noopener noreferrer">Official forest maps</a></p>
+    <?php if ($state!=='' && !$review): ?>
+        <?php if (!$cacheReady): ?><p class="admin-user-notice is-error">Install the reference road catalog migration before downloading a state.</p>
+        <?php else: ?>
+            <div class="usfs-road-sync">
+                <div><strong><?= $e($states[$state]) ?> local road catalog</strong>
+                <p><?= $catalog?'Last complete snapshot: '.$e(llama_format_viewer_datetime((string)$catalog['updated_at'])):'No complete catalog downloaded yet.' ?></p>
+                <?php if($pending): ?><p><?= number_format((int)$pending['rows_cached']) ?> roads saved in an unfinished download. Resume to continue.</p><?php endif; ?></div>
+                <form data-usfs-cache-form data-run-id="<?= (int)($pending['id']??0) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>"><input type="hidden" name="state" value="<?= $e($state) ?>">
+                    <button type="submit" class="admin-button" data-cache-start><?= $pending?'Resume catalog download':($catalog?'Refresh road catalog':'Download road catalog') ?></button>
+                    <button type="button" class="admin-button is-secondary" data-cache-stop hidden>Stop after batch</button>
+                    <p role="status" aria-live="polite" data-cache-progress></p>
+                </form>
+                <p class="usfs-road-sync-note">Downloads source road metadata only. Keep this page open while downloading; an interrupted download can resume. Existing complete catalogs stay available until the replacement is complete.</p>
+            </div>
+        <?php endif; ?>
+    <?php endif; ?>
     <?php if ($catalog && !$review): ?>
         <form method="get" action="/usfs-road-catalog.php" class="admin-form usfs-road-filters">
             <input type="hidden" name="state" value="<?= $e($state) ?>">
@@ -118,7 +116,6 @@ require __DIR__.'/_header.php';
             <label>Road name or number <input name="road" maxlength="80" value="<?= $e($road) ?>" placeholder="591 or Lime Creek"></label>
             <button class="admin-button" type="submit">Apply filters</button>
         </form>
-        <?php if (!empty($catalog['scope_error'])): ?><p>Forest filters unavailable; road name/number search still works.</p><?php endif; ?>
     <?php endif; ?>
     <?php if ($error!==''): ?><p class="admin-user-notice is-error" role="alert"><?= $e($error) ?></p><?php endif; ?>
     <?php if ($result): ?>
@@ -153,7 +150,7 @@ require __DIR__.'/_header.php';
         <?php else: ?>
             <form method="post" action="/usfs-road-catalog.php" class="admin-form" id="road-import-review">
                 <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>">
-                <input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>"><input type="hidden" name="page" value="<?= $page ?>">
+                <input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="catalog_run" value="<?= $catalog['run_id'] ?>"><input type="hidden" name="page" value="<?= $page ?>">
                 <input type="hidden" name="token" value="<?= $e($review['token']) ?>">
                 <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
                 <?php if ($review['conflicts']['near']): ?><details open><summary>Possible existing Places</summary>
@@ -171,31 +168,33 @@ require __DIR__.'/_header.php';
         <?php endif; ?>
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
         <script src="<?= $e(rtrim($siteUrl??'https://llamascout.com','/').'/js/road-import-review.js') ?>"></script>
-        <p><a href="<?= $e($url($page,$batchIndex)) ?>">Back to roads</a></p>
+        <p><a href="<?= $e($url($page)) ?>">Back to roads</a></p>
         </div>
     <?php elseif ($catalog): ?>
-        <?php if (!$rows): ?><p><?= $road!==''||$scopeKey!==''?'No matching roads in the selected state.':'No designated Forest Service roads returned in this state by the national MVUM dataset. Check official forest maps for coverage gaps.' ?></p>
+        <?php if (!$visible): ?><p><?= $road!==''||$scopeKey!==''?'No matching roads in the selected state.':'No designated Forest Service roads returned in this state by the national MVUM dataset. Check official forest maps for coverage gaps.' ?></p>
         <?php else: ?>
             <div class="usfs-road-results">
-            <p><?= number_format(count($rows)) ?> roads in batch <?= $batchIndex+1 ?><?= $catalog['batch']['next']!==''?' · more available':'' ?> · Page <?= $page ?> of <?= $pages ?> · 50 roads per page</p>
-            <?php if ($pages>1||$catalog['batch']['next']!==''||$batchIndex>0): ?><nav class="admin-user-form-actions" aria-label="Road catalog pages">
-                <?php if ($batchIndex>0): ?><a class="admin-button is-secondary" href="<?= $e($url(1,$batchIndex-1)) ?>">Previous batch</a><?php endif; ?>
-                <?php if ($page>1): ?><a class="admin-button is-secondary" href="<?= $e($url($page-1,$batchIndex)) ?>">Previous</a><?php endif; ?>
-                <form method="get" action="/usfs-road-catalog.php"><input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>">
-                    <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
-                    <label>Page <select name="page" onchange="this.form.submit()"><?php for ($p=1;$p<=$pages;$p++): ?><option value="<?= $p ?>" <?= $p===$page?'selected':'' ?>><?= $p ?></option><?php endfor; ?></select></label><noscript><button class="admin-button">Go</button></noscript>
+            <p><?= number_format($total) ?> matching cached roads · Page <?= number_format($page) ?> of <?= number_format($pages) ?> · 50 roads per page</p>
+            <?php if ($pages>1): ?>
+            <?php $numbers=array_values(array_unique(array_merge([1,$pages],range(max(1,$page-2),min($pages,$page+2)))));sort($numbers); ?>
+            <nav class="admin-user-form-actions" aria-label="Road catalog pages">
+                <?php if($page>1): ?><a class="admin-button is-secondary" href="<?= $e($url($page-1)) ?>">Previous</a><?php endif; ?>
+                <?php $last=0;foreach($numbers as $number):if($last&&$number>$last+1): ?><span aria-hidden="true">…</span><?php endif; ?>
+                    <?php if($number===$page): ?><span class="admin-button" aria-current="page"><?= $number ?></span><?php else: ?><a class="admin-button is-secondary" href="<?= $e($url($number)) ?>"><?= $number ?></a><?php endif; ?>
+                <?php $last=$number;endforeach; ?>
+                <?php if($page<$pages): ?><a class="admin-button is-secondary" href="<?= $e($url($page+1)) ?>">Next</a><?php endif; ?>
+                <form method="get" action="/usfs-road-catalog.php"><input type="hidden" name="state" value="<?= $e($state) ?>"><input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
+                    <label>Go to page <input type="number" name="page" min="1" max="<?= $pages ?>" value="<?= $page ?>" required style="width:6em"></label><button type="submit" class="admin-button is-secondary">Go</button>
                 </form>
-                <?php if ($page<$pages): ?><a class="admin-button is-secondary" href="<?= $e($url($page+1,$batchIndex)) ?>">Next</a><?php endif; ?>
-                <?php if ($catalog['batch']['next']!==''): ?><a class="admin-button is-secondary" href="<?= $e($url(1,$batchIndex+1)) ?>">Next batch</a><?php endif; ?>
             </nav><?php endif; ?>
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Road</th><th>Forest / District</th><th></th></tr></thead><tbody>
             <?php foreach ($visible as $row): ?><tr>
                 <td>FR <?= $e($row['id']?:'—') ?><?php if ($row['name']!==''): ?> · <?= $e($row['name']) ?><?php endif; ?></td>
-                <td><?= $e($row['forest']) ?><br><small><?= $e($row['district']) ?></small></td>
+                <td><?= $e($row['forest']) ?><br><small><?= $e($row['district']) ?><?php if((int)($row['scope_count']??1)>1): ?> · crosses scopes<?php endif; ?></small></td>
                 <td><?php if (isset($linked[$row['key']])): ?><a href="/place.php?id=<?= (int)$linked[$row['key']]['id'] ?>">Imported</a><?php else: ?>
                     <form method="post" action="/usfs-road-catalog.php" class="usfs-road-row-actions">
                         <input type="hidden" name="csrf_token" value="<?= $e(moderation_csrf_token()) ?>"><input type="hidden" name="state" value="<?= $e($state) ?>">
-                        <input type="hidden" name="route" value="<?= $e($row['key']) ?>"><input type="hidden" name="batch" value="<?= $batchIndex ?>"><input type="hidden" name="page" value="<?= $page ?>">
+                        <input type="hidden" name="route" value="<?= $e($row['key']) ?>"><input type="hidden" name="catalog_run" value="<?= $catalog['run_id'] ?>"><input type="hidden" name="page" value="<?= $page ?>">
                         <input type="hidden" name="road" value="<?= $e($road) ?>"><input type="hidden" name="scope" value="<?= $e($scopeKey) ?>">
                         <button class="admin-button is-secondary" name="action" value="inspect">Inspect</button>
                         <?php if(preg_match('/^[0-9]+$/D',$row['id'])&&$row['forest']!==''&&$row['district']!==''): ?><button class="admin-button is-secondary" name="action" value="inspect_family">Review spurs</button><?php endif; ?>
@@ -206,4 +205,5 @@ require __DIR__.'/_header.php';
         <?php endif; ?>
     <?php endif; ?>
 </section>
+<script defer src="<?= $e(rtrim($siteUrl??'https://llamascout.com','/').'/js/admin/usfs-road-catalog-sync.js') ?>?v=<?= (int)filemtime(dirname(__DIR__).'/js/admin/usfs-road-catalog-sync.js') ?>"></script>
 <?php require __DIR__.'/_footer.php'; ?>

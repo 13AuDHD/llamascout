@@ -20,3 +20,11 @@
 .usfs-road-review .admin-form { display:grid; gap:10px; margin-top:12px; }
 .usfs-road-review .admin-form input[type=checkbox] { width:16px;height:16px;vertical-align:middle; }
 .usfs-road-family { display:grid; gap:4px; padding-left:20px; }
+
+.usfs-road-sync { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0 var(--admin-panel-padding) 12px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--background); }
+.usfs-road-sync p { margin:5px 0 0; color:var(--text-muted); font-size:.76rem; }
+.usfs-road-sync-note { grid-column:1/-1; }
+.usfs-road-sync [hidden] { display:none; }
+.usfs-road-sync form .admin-button { margin-right:5px; }
+.usfs-road-results nav input { color:var(--text); background:var(--background); border:1px solid var(--border); padding:5px; border-radius:6px; }
+@media(max-width:660px){.usfs-road-sync{grid-template-columns:1fr;}}
