@@ -48,12 +48,12 @@
 .ridb-results .admin-integration-table-wrap { container-type: inline-size; }
 .ridb-facility-table { min-width: 0; table-layout: fixed; }
 .ridb-facility-table th, .ridb-facility-table td { box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
-.ridb-facility-table th:nth-child(1) { width: 6%; }
+.ridb-facility-table th:nth-child(1) { width: 8%; white-space: nowrap; overflow-wrap: normal; text-align: center; }
 .ridb-facility-table th:nth-child(2) { width: 27%; }
 .ridb-facility-table th:nth-child(3) { width: 20%; }
 .ridb-facility-table th:nth-child(4) { width: 15%; }
 .ridb-facility-table th:nth-child(5) { width: 13%; }
-.ridb-facility-table th:nth-child(6) { width: 19%; }
+.ridb-facility-table th:nth-child(6) { width: 17%; }
 .ridb-not-indexed { color: var(--text-muted); }
 .ridb-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .ridb-facility-ids a { text-decoration: underline; }
