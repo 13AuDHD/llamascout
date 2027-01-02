@@ -506,77 +506,43 @@ function llama_pad_us_review_classifications(
     PDO $db,
     string $stateCode = ''
 ): array {
-    $source =
-        llama_pad_us_source(
-            $db
-        );
-
-    $params = [
-        (int) $source['id'],
-    ];
-
-    $where =
-        'u.source_id = ?
-         AND u.active = 1
-         AND u.source_designation IS NOT NULL
-         AND u.source_designation <> ""';
-
+    $sourceId = (int) llama_pad_us_source($db)['id'];
+    $params = [$sourceId];
+    $where = 'u.source_id = ?
+        AND u.active = 1
+        AND u.source_designation IS NOT NULL
+        AND u.source_designation <> ""';
     if ($stateCode !== '') {
-        $where .=
-            ' AND u.state_code = ?';
-
-        $params[] =
-            $stateCode;
+        $where .= ' AND u.state_code = ?';
+        $params[] = $stateCode;
     }
 
-    $stmt =
-        $db->prepare(
-            'SELECT
-                u.source_designation,
-                MIN(u.source_designation_code)
-                    AS source_designation_code,
-                COUNT(*) AS unit_count,
-                SUM(
-                    CASE
-                        WHEN u.property_type_slug IS NULL
-                          OR u.property_type_slug = ""
-                        THEN 1
-                        ELSE 0
-                    END
-                ) AS unmapped_count,
-                m.property_type_slug,
-                m.reviewed,
-                m.surface_in_place_form,
-                m.notes
+    // Aggregate narrow reference values first. The mapping is unique per
+    // source/designation, so join its notes and other fields once per
+    // designation instead of once per individual reference unit.
+    $stmt = $db->prepare(
+        'SELECT q.source_designation, q.source_designation_code,
+                q.unit_count, q.unmapped_count, m.property_type_slug,
+                m.reviewed, m.surface_in_place_form, m.notes
+         FROM (
+             SELECT u.source_designation,
+                    MIN(u.source_designation_code) AS source_designation_code,
+                    COUNT(*) AS unit_count,
+                    SUM(CASE WHEN u.property_type_slug IS NULL OR u.property_type_slug = ""
+                             THEN 1 ELSE 0 END) AS unmapped_count
              FROM reference_units u
-             LEFT JOIN reference_property_type_mappings m
-                ON m.source_id = u.source_id
-               AND m.source_designation =
-                    u.source_designation
-               AND m.active = 1
-             WHERE '
-             . $where
-             . '
-             GROUP BY
-                u.source_designation,
-                m.property_type_slug,
-                m.reviewed,
-                m.surface_in_place_form,
-                m.notes
-             ORDER BY
-                unmapped_count DESC,
-                unit_count DESC,
-                u.source_designation ASC'
-        );
-
-    $stmt->execute(
-        $params
+             WHERE ' . $where . '
+             GROUP BY u.source_designation
+         ) q
+         LEFT JOIN reference_property_type_mappings m
+             ON m.source_id = ?
+             AND m.source_designation = q.source_designation
+             AND m.active = 1
+         ORDER BY q.unmapped_count DESC, q.unit_count DESC, q.source_designation ASC'
     );
-
-    return
-        $stmt->fetchAll(
-            PDO::FETCH_ASSOC
-        );
+    $params[] = $sourceId;
+    $stmt->execute($params);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 
