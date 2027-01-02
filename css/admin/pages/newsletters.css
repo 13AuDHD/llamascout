@@ -353,3 +353,35 @@
         padding: 10px;
     }
 }
+
+/* Rendered newsletter preview */
+.admin-newsletter-preview {
+    scroll-margin-top: 100px;
+}
+.admin-newsletter-preview-subject {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 10px;
+    padding: 12px;
+    background: var(--background);
+    border-radius: var(--admin-control-radius);
+}
+.admin-newsletter-preview-subject span {
+    color: var(--text-muted);
+}
+.admin-newsletter-preview-frame {
+    display: block;
+    width: 100%;
+    min-height: 680px;
+    border: 1px solid var(--border);
+    border-radius: var(--admin-panel-radius);
+    background: #f2eee6;
+}
+.admin-newsletter-preview-text {
+    margin-top: 12px;
+}
+.admin-newsletter-preview-text pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

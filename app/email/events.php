@@ -724,9 +724,7 @@ function send_contribution_review_email(
    NEWSLETTER DELIVERY
    ========================================================= */
 
-function send_newsletter_issue_email(
-    PDO $db,
-    array $user,
+function llama_newsletter_email_context(
     string $subject,
     string $title,
     string $typeLabel,
@@ -734,36 +732,13 @@ function send_newsletter_issue_email(
     string $bodyHtml,
     string $preferencesUrl,
     bool $accountNotice = false
-): bool {
-    $email =
-        trim(
-            (string) (
-                $user['email']
-                ?? ''
-            )
-        );
-
-    if (
-        $email === ''
-        || !filter_var(
-            $email,
-            FILTER_VALIDATE_EMAIL
-        )
-    ) {
-        return false;
-    }
-
-    $userId =
-        isset($user['id'])
-            ? (int) $user['id']
-            : null;
-
+): array {
     $footerCopy =
         $accountNotice
             ? 'This is an account-wide Llama Scout notice. Manage optional email preferences'
             : 'Manage which optional Llama Scout emails you receive';
 
-    $context = [
+    return [
         'newsletter_subject' =>
             trim($subject),
 
@@ -798,6 +773,51 @@ function send_newsletter_issue_email(
                 $bodyHtml,
         ],
     ];
+}
+
+function send_newsletter_issue_email(
+    PDO $db,
+    array $user,
+    string $subject,
+    string $title,
+    string $typeLabel,
+    string $bodyText,
+    string $bodyHtml,
+    string $preferencesUrl,
+    bool $accountNotice = false
+): bool {
+    $email =
+        trim(
+            (string) (
+                $user['email']
+                ?? ''
+            )
+        );
+
+    if (
+        $email === ''
+        || !filter_var(
+            $email,
+            FILTER_VALIDATE_EMAIL
+        )
+    ) {
+        return false;
+    }
+
+    $userId =
+        isset($user['id'])
+            ? (int) $user['id']
+            : null;
+
+    $context = llama_newsletter_email_context(
+        $subject,
+        $title,
+        $typeLabel,
+        $bodyText,
+        $bodyHtml,
+        $preferencesUrl,
+        $accountNotice
+    );
 
     return llama_email_send_template(
         $db,
