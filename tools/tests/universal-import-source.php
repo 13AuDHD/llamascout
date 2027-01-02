@@ -32,3 +32,18 @@ $assert(count($r['rows'])===100 && $r['warnings'],'Record limit missing.');
 $r=llama_import_source_inspect('Quiet hours 10 PM to 7 AM.','Pasted text');
 $assert($r['text']==='Quiet hours 10 PM to 7 AM.' && !$r['rows'],'Text must remain evidence, not invented inventory.');
 echo "PASS: source URL/address guards, ArcGIS layer request, CSV, JSON/GIS, HTML, KML, bounds and raw text.\n";
+
+require_once __DIR__.'/../../app/state-park-source-import.php';
+$parkCalls=0;
+$parkCatalog=llama_state_park_catalog('colorado',static function($url)use(&$parkCalls,$assert){
+    ++$parkCalls;parse_str(parse_url($url,PHP_URL_QUERY),$q);
+    $assert((int)$q['resultOffset']===$parkCalls-1&&$q['returnDistinctValues']==='true','State park full catalog pagination must advance.');
+    return ['body'=>json_encode(['features'=>[['attributes'=>['PARK_ID'=>$parkCalls===1?'Z':'A','PROPNAME'=>$parkCalls===1?'Zeta Park':'Alpha Park']]],'exceededTransferLimit'=>$parkCalls===1])];
+});
+$assert($parkCalls===2&&array_column($parkCatalog,'id')===['A','Z'],'State park catalog includes all pages and sorts by name.');
+$assert(llama_state_park_catalog_filter($parkCatalog,'')===$parkCatalog,'An empty search browses all park candidates.');
+$assert(array_column(llama_state_park_catalog_filter($parkCatalog,'alpha'),'id')===['A'],'State park name search is case-insensitive.');
+$assert(array_column(llama_state_park_catalog_filter($parkCatalog,'Z'),'id')===['Z'],'State park source ID can be searched exactly.');
+$incomplete=false;try {llama_state_park_catalog('colorado',static fn($url)=>['body'=>json_encode(['features'=>[['attributes'=>['PARK_ID'=>'A','PROPNAME'=>'Alpha Park']]],'exceededTransferLimit'=>true])]);}catch(RuntimeException $e){$incomplete=true;}
+$assert($incomplete,'Repeated source page must not become a complete catalog.');
+echo "PASS: state park catalog browsing, pagination, optional search and incomplete-source protection.\n";
