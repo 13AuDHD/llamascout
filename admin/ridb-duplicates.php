@@ -9,6 +9,8 @@ $adminUser = moderation_require_admin();
 header('Cache-Control: private, no-store');
 $id = is_string($_GET['id'] ?? null) ? trim($_GET['id']) : '';
 $compareId = is_string($_GET['compare_id'] ?? null) ? trim($_GET['compare_id']) : '';
+$returnUrl = $_POST['return_url'] ?? $_GET['return_url'] ?? '';
+if (!is_string($returnUrl) || strlen($returnUrl)>4096 || !preg_match('~^/ridb-facility\.php\?[^#\r\n]+$~D',$returnUrl)) $returnUrl='';
 $review = null;
 $error = '';
 $notice = '';
@@ -83,11 +85,12 @@ $renderRecord = static function(array $record): void {
 ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>Source comparison and linking</p><h2>Find related RIDB facilities</h2></div>
-        <a class="admin-button is-secondary" href="/ridb.php">Back to Importer</a>
+        <a class="admin-button is-secondary" href="<?= moderation_e($returnUrl ?: '/ridb.php') ?>"><?= $returnUrl !== '' ? 'Back to facility' : 'Back to Importer' ?></a>
     </header>
     <div class="admin-user-action-box">
         <p>Review cached facilities that may describe the same Place. Comparison alone changes nothing. With explicit confirmation, import two unimported records as one Place, or link an unimported record to an active existing Place. Linking adds eligible cached Sites. Existing Place consolidation is not supported.</p>
         <form method="get" action="/ridb-duplicates.php">
+            <?php if ($returnUrl !== ''): ?><input type="hidden" name="return_url" value="<?= moderation_e($returnUrl) ?>"><?php endif; ?>
             <p><label for="duplicate-id">RIDB facility ID</label><br>
                 <input id="duplicate-id" name="id" inputmode="numeric" pattern="[0-9]{1,20}" required value="<?= moderation_e($id) ?>"></p>
             <p><label for="compare-id">Compare a specific second ID (optional)</label><br>
@@ -136,6 +139,7 @@ $renderRecord = static function(array $record): void {
                     <?php $plan = llama_ridb_link_plan($review['anchor'],$candidate); ?>
                     <?php if ($plan !== null): ?>
                         <form method="post" action="/ridb-duplicates.php">
+                            <?php if ($returnUrl !== ''): ?><input type="hidden" name="return_url" value="<?= moderation_e($returnUrl) ?>"><?php endif; ?>
                             <input type="hidden" name="action" value="link_source">
                             <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                             <input type="hidden" name="id" value="<?= moderation_e((string)$review['anchor']['ridb_facility_id']) ?>">

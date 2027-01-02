@@ -221,6 +221,17 @@ $facility =
         ?? []
     );
 
+// Automatically check the same bounded RIDB candidates as the manual review.
+$possibleMatches = null;
+if ($selectedCampsiteId === '' && $facility && $error === '') {
+    try {
+        require_once dirname(__DIR__) . '/app/ridb-duplicate-review.php';
+        $possibleMatches = llama_ridb_duplicate_review($ridbDb,db(),$facilityId);
+    } catch (Throwable $duplicateError) {
+        $possibleMatches = null;
+    }
+}
+
 $addresses =
     (array) (
         $bundle['addresses']
@@ -565,6 +576,17 @@ require __DIR__ . '/_header.php';
             Facility details are cached. Refresh from RIDB checks the latest facility, Site list and campground outline without changing a Llama Scout Place.
         </p>
 
+        <?php if ($facility): ?>
+        <div class="ridb-duplicate-summary">
+            <div><strong>Possible matches</strong>
+                <?php if ($possibleMatches === null): ?><span>Check unavailable</span>
+                <?php else: ?><span><?= count($possibleMatches['candidates']) ?> to review<?php if ($possibleMatches['truncated'] || $possibleMatches['generic_name']): ?> · Limited search<?php endif; ?></span><?php endif; ?>
+            </div>
+            <?php if ($possibleMatches === null || count($possibleMatches['candidates']) > 0 || $possibleMatches['truncated'] || $possibleMatches['generic_name']): ?>
+                <a class="admin-button is-secondary" href="/ridb-duplicates.php?<?= moderation_e(http_build_query(['id'=>$facilityId,'return_url'=>$inspectionReturn])) ?>">Review</a>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
         <div class="admin-user-form-actions">
             <a
                 class="admin-button is-secondary"
@@ -591,7 +613,6 @@ require __DIR__ . '/_header.php';
                 </form>
                 <a class="admin-button is-secondary" href="/ridb-import.php?view=coverage&amp;id=<?= rawurlencode($facilityId) ?>">Extraction coverage</a>
             <?php endif; ?>
-            <a class="admin-button is-secondary" href="/ridb-duplicates.php?id=<?= rawurlencode($facilityId) ?>">Find duplicate Places</a>
             <?php if (!empty($duplicateGroups)): ?><a class="admin-button is-secondary" href="#ridb-site-reconciliation">Reconcile Sites</a><?php endif; ?>
 
             <form method="post">
