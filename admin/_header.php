@@ -404,6 +404,10 @@ function admin_shell_nav_class(string $key, string $active): string
             'pages' => [],
             'features' => ['audit-console.css'],
         ],
+        'pad-us-sync.php' => [
+            'pages' => ['pad-us-sync.css'],
+            'features' => [],
+        ],
         'cell-coverage.php' => [
             'pages' => ['cell-coverage.css'],
             'features' => [],
