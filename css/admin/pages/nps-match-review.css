@@ -13,3 +13,11 @@
 .nps-match-layout .admin-table th:nth-child(3) {width:23%;}
 .nps-match-layout .admin-table th:nth-child(4) {width:24%;}
 @media(max-width:700px){.nps-match-layout .nps-match-filters {grid-template-columns:1fr 1fr;}.nps-match-layout .admin-table {min-width:560px;}}
+
+.nps-match-layout .nps-match-evidence {display:grid;grid-template-columns:minmax(66px,1fr) minmax(36px,.7fr) minmax(64px,1fr);gap:3px 6px;padding:6px 0;border-top:1px solid var(--border);font-size:.69rem;line-height:1.25;}
+.nps-match-layout .nps-match-evidence strong {color:var(--text-muted);}
+.nps-match-layout .nps-match-caption {color:var(--text-muted);font-size:.74rem;}
+.nps-match-layout .admin-table th:nth-child(1) {width:20%;}
+.nps-match-layout .admin-table th:nth-child(2) {width:39%;}
+.nps-match-layout .admin-table th:nth-child(3) {width:19%;}
+.nps-match-layout .admin-table th:nth-child(4) {width:22%;}
