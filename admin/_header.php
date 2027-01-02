@@ -223,6 +223,10 @@ function admin_shell_nav_class(string $key, string $active): string
             'pages' => ['users.css'],
             'features' => ['list-filters.css'],
         ],
+        'short-links.php' => [
+            'pages' => ['short-links.css'],
+            'features' => [],
+        ],
         'staff-management.php' => [
             'pages' => ['staff-management.css'],
             'features' => [],

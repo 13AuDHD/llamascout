@@ -44,29 +44,30 @@ require __DIR__ . '/_header.php';
 <?php if ($error): ?><div class="admin-user-notice is-error"><?= moderation_e($error) ?></div><?php endif; ?>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>Social media and sharing</p><h2>Create Short Link</h2></div></header>
-    <form method="get" style="padding:1rem;display:grid;gap:.75rem">
-        <label for="short-kind">Find</label>
+    <form method="get" class="admin-form short-link-search">
+        <label for="short-kind"><span>Find</span>
         <select id="short-kind" name="kind">
             <option value="place" <?= $searchKind === 'place' ? 'selected' : '' ?>>Places</option>
             <option value="resource" <?= $searchKind === 'resource' ? 'selected' : '' ?>>Resources</option>
-        </select>
-        <label for="short-search">Search by name</label>
-        <input id="short-search" type="search" name="q" required minlength="2" maxlength="100"
-               placeholder="<?= $searchKind === 'resource' ? 'e.g. Dump Station' : 'e.g. Airport Park' ?>"
-               value="<?= moderation_e($searchQuery) ?>">
+        </select></label>
+        <label for="short-search"><span>Search by name or number</span>
+        <input id="short-search" type="search" name="q" required maxlength="100"
+               placeholder="<?= $searchKind === 'resource' ? 'e.g. Dump Station or 123' : 'e.g. Airport Park or 124' ?>"
+               value="<?= moderation_e($searchQuery) ?>"></label>
         <div><button type="submit" class="admin-button">Search</button></div>
     </form>
     <?php if ($searchQuery !== ''): ?>
-        <div style="padding:0 1rem 1rem">
+        <div class="short-link-results">
             <?php if (!$searchResults): ?><p>No matching active <?= $searchKind === 'place' ? 'Places' : 'Resources' ?>.</p><?php endif; ?>
             <?php foreach ($searchResults as $result): ?>
-                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;padding:.75rem 0;border-bottom:1px solid var(--border)">
+                <div class="short-link-row short-link-result">
                     <div><strong><?= moderation_e($result['name']) ?></strong><br>
-                        <?= moderation_e(implode(', ', array_filter([$result['city'], $result['region']]))) ?>
+                        <?= $searchKind === 'resource' ? 'Resource' : 'Place' ?> #<?= (int) $result['id'] ?>
+                        <?php if ($result['city'] || $result['region']): ?> · <?= moderation_e(implode(', ', array_filter([$result['city'], $result['region']]))) ?><?php endif; ?>
                         <?php if (!empty($result['member_only'])): ?> · <strong>Access required</strong><?php endif; ?>
                     </div>
                     <?php if ($result['code']): ?>
-                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem">
+                        <div class="short-link-copy">
                             <input type="text" readonly id="result-<?= moderation_e($result['code']) ?>"
                                    value="<?= moderation_e(llama_short_link_url($result['code'])) ?>" onclick="this.select()">
                             <button type="button" data-copy-link="result-<?= moderation_e($result['code']) ?>" class="admin-button is-secondary">Copy</button>
@@ -82,17 +83,17 @@ require __DIR__ . '/_header.php';
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
-    <details style="padding:1rem">
+    <details class="short-link-paste">
         <summary>Paste a public URL instead</summary>
-    <form method="post" style="display:grid;gap:.75rem;padding-top:.75rem">
+    <form method="post" class="admin-form short-link-paste-form">
         <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
-        <label for="destination">Llama Scout page URL</label>
-        <input id="destination" type="text" name="destination" required maxlength="1024" placeholder="https://llamascout.com/place.php?slug=airport-park">
+        <label for="destination"><span>Llama Scout page URL</span>
+        <input id="destination" type="text" name="destination" required maxlength="1024" placeholder="https://llamascout.com/place.php?slug=airport-park"></label>
         <div><button type="submit" class="admin-button">Create or find link</button></div>
     </form>
     </details>
     <?php if ($created): ?>
-        <div style="padding:1rem;display:grid;gap:.75rem">
+        <div class="short-link-results short-link-created">
             <label for="new-link">Your short link</label>
             <input id="new-link" type="text" readonly value="<?= moderation_e(llama_short_link_url($created['code'])) ?>" onclick="this.select()">
             <div><button type="button" data-copy-link="new-link" class="admin-button is-secondary">Copy</button></div>
@@ -101,13 +102,13 @@ require __DIR__ . '/_header.php';
 </section>
 <section class="admin-panel">
     <header class="admin-panel-header"><div><p>Permanent aliases</p><h2>Saved Short Links</h2></div></header>
-    <div style="overflow:auto;padding:1rem">
+    <div class="short-link-saved">
         <?php if (!$links): ?><p>No short links on this page.</p><?php endif; ?>
         <?php foreach (array_slice($links, 0, 50) as $link): ?>
             <?php $inputId = 'short-' . (string) $link['code']; ?>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.75rem 0;border-bottom:1px solid currentColor">
-                <input type="text" readonly id="<?= moderation_e($inputId) ?>" value="<?= moderation_e(llama_short_link_url($link['code'])) ?>" onclick="this.select()">
-                <button type="button" data-copy-link="<?= moderation_e($inputId) ?>" class="admin-button is-secondary">Copy</button>
+            <div class="short-link-row short-link-saved-row">
+                <div class="short-link-copy"><input type="text" readonly aria-label="Saved short link" id="<?= moderation_e($inputId) ?>" value="<?= moderation_e(llama_short_link_url($link['code'])) ?>" onclick="this.select()">
+                <button type="button" data-copy-link="<?= moderation_e($inputId) ?>" class="admin-button is-secondary">Copy</button></div>
                 <span><?= moderation_e($link['destination_name'] ?: ucfirst($link['target_kind']) . ' #' . $link['entity_id']) ?></span>
             </div>
         <?php endforeach; ?>
