@@ -468,3 +468,30 @@ $familyGeometry=['parent'=>$sectionFor('parent',[[-107,39],[-107,39.01]]),
 $familyConnected=llama_usfs_catalog_connected_family('parent',$familyGeometry);
 check(array_keys($familyConnected)===['parent','direct','transitive']&&$familyConnected['transitive']['via']==='direct','Connected spurs can extend through a genuine connector; disconnected routes held.');
 echo "Connected USFS road family checks passed\n";
+
+require_once __DIR__.'/../../app/usfs-road-catalog-cache.php';
+$scopedRow=static fn($key,$forest,$district,$id)=>['attributes'=>['rte_cn'=>$key,'forestname'=>$forest,'districtname'=>$district,'roadid'=>$id,'roadname'=>'Road']];
+$cacheCalls=0;
+$sourceBatch=llama_usfs_cache_source_batch($stateGeometry,'',static function($params)use(&$cacheCalls,$scopedRow){
+    ++$cacheCalls;
+    check($params['groupByFieldsForStatistics']==='rte_cn,forestname,districtname','Cache captures real scope pairs for each route.');
+    return $cacheCalls===1?['features'=>[$scopedRow('100','Forest A','District A','253'),$scopedRow('101','Forest A','District A','253.1A')],'exceededTransferLimit'=>true]:
+        ['features'=>[$scopedRow('101','Forest A','District A','253.1A'),$scopedRow('101','Forest B','District B','253.1A')]];
+});
+check($cacheCalls===2&&$sourceBatch['next']==='101'&&count($sourceBatch['rows'])===3,'Boundary route scopes are completed before cursor advances.');
+[$where,$params]=llama_usfs_cache_where(1,'FR 253',['forest'=>'Forest A','district'=>'District A']);
+check($params===[1,'Forest A','District A','253%']&&str_contains($where,'road_id LIKE ?'),'Local road search keeps forest, district and exact numeric family prefix.');
+if (($dsn=getenv('LLAMA_DISPERSED_TEST_DSN'))!==false&&$dsn!=='') {
+    $cacheDb=new PDO($dsn,'root',(string)getenv('LLAMA_DISPERSED_TEST_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    $cacheDb->exec(file_get_contents(__DIR__.'/../migrations/20270102_usfs_road_catalog_reference.sql'));
+    $cacheDb->exec("INSERT INTO usfs_road_catalog_runs(state_slug,geometry_json,status,rows_cached,completed_at) VALUES ('colorado','{}','completed',2,UTC_TIMESTAMP())");
+    $run=(int)$cacheDb->lastInsertId();
+    $q=$cacheDb->prepare('INSERT INTO usfs_road_catalog_routes(run_id,route_key,scope_key,road_id,road_name,forest,district) VALUES (?,?,?,?,?,?,?)');
+    foreach($sourceBatch['rows'] as $row)$q->execute([$run,$row['key'],$row['scope_key'],$row['id'],$row['name'],$row['forest'],$row['district']]);
+    $all=llama_usfs_cache_browse($cacheDb,$run,'253',[],1);
+    $second=llama_usfs_cache_browse($cacheDb,$run,'253',['forest'=>'Forest B','district'=>'District B'],1);
+    check($all['total']===2&&count($all['rows'])===2,'Local unfiltered catalog counts unique route identities, not scope overlaps.');
+    check($second['total']===1&&$second['rows'][0]['key']==='101','Route crossing districts is searchable in each actual scope.');
+    check(llama_usfs_cache_run($cacheDb,'colorado','completed')['id']==$run,'Completed generation is selected.');
+    echo "Local USFS catalog storage checks passed\n";
+}
