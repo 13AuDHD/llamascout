@@ -90,3 +90,25 @@
 .pad-latest-status { display:block; margin-top:6px; color:var(--text-muted); font-size:.72rem; overflow-wrap:anywhere; }
 .pad-latest-status.is-current { color:#3d9f62; }
 .pad-latest-status.is-warning { color:#d6a537; }
+
+.pad-review-loading {
+    position:fixed; z-index:1000; inset:0; display:grid; place-items:center;
+    background:color-mix(in srgb,var(--background) 72%,transparent);
+    pointer-events:none;
+}
+.pad-review-loading[hidden] { display:none; }
+.pad-review-loading > div {
+    display:flex; align-items:center; gap:12px; max-width:calc(100% - 32px);
+    border:1px solid var(--border); border-radius:12px; padding:16px 20px;
+    background:var(--surface); color:var(--text);
+    box-shadow:0 6px 20px #0003; font-size:.85rem;
+}
+.pad-review-loading strong,.pad-review-loading small { display:block; }
+.pad-review-loading small { color:var(--text-muted); font-size:.73rem; margin-top:3px; }
+.pad-review-loading-spinner {
+    flex:0 0 24px; height:24px; box-sizing:border-box; border-radius:50%;
+    border:3px solid var(--border); border-top-color:#3d9f62;
+    animation:pad-review-spin 1s linear infinite;
+}
+@keyframes pad-review-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .pad-review-loading-spinner { animation:none; } }

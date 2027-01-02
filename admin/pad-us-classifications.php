@@ -152,4 +152,5 @@ require __DIR__ . '/_header.php';
     <?php endif; ?>
     </section>
 </div>
+<script defer src="<?= moderation_e($siteUrl . '/js/admin/pad-us-review-loading.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/pad-us-review-loading.js') ?>"></script>
 <?php require __DIR__ . '/_footer.php'; ?>
