@@ -482,20 +482,57 @@ function llama_email_replace_variables(
     );
 }
 
+// Rich newsletter issues may already carry an official branded masthead.
+function llama_email_newsletter_has_brand_logo(string $bodyHtml): bool
+{
+    $document = new DOMDocument();
+    if (!$document->loadHTML(
+        '<meta charset="utf-8">' . $bodyHtml,
+        LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
+    )) {
+        return false;
+    }
+    $brandLogos = [llama_brand_logo_dark_url(), llama_brand_logo_light_url()];
+    foreach ($document->getElementsByTagName('img') as $image) {
+        if (in_array(trim($image->getAttribute('src')), $brandLogos, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+
 function llama_email_html_shell(
     string $preheader,
-    string $bodyHtml
+    string $bodyHtml,
+    bool $compactNewsletter = false
 ): string {
     $safePreheader = htmlspecialchars(
         $preheader,
         ENT_QUOTES | ENT_SUBSTITUTE,
         'UTF-8'
     );
-$logoUrl = htmlspecialchars(
-    llama_brand_logo_dark_url(),
-    ENT_QUOTES | ENT_SUBSTITUTE,
-    'UTF-8'
-);
+    $logoUrl = htmlspecialchars(
+        llama_brand_logo_dark_url(),
+        ENT_QUOTES | ENT_SUBSTITUTE,
+        'UTF-8'
+    );
+    $logo = $compactNewsletter ? '' : <<<HTML
+    <div style="padding:0 0 18px;text-align:center;">
+      <img
+        src="{$logoUrl}"
+        alt="Llama Scout"
+        width="220"
+        style="display:inline-block;max-width:220px;height:auto;border:0;"
+      >
+    </div>
+HTML;
+    $containerStyle = $compactNewsletter
+        ? 'max-width:680px;margin:0 auto;padding:24px 16px;'
+        : 'max-width:640px;margin:0 auto;padding:32px 16px;';
+    $cardStyle = $compactNewsletter
+        ? 'padding:0;'
+        : 'background:#ffffff;border:1px solid #dedbd3;border-radius:16px;padding:32px;';
     return <<<HTML
 <!doctype html>
 <html lang="en">
@@ -510,17 +547,9 @@ $logoUrl = htmlspecialchars(
     {$safePreheader}
   </div>
 
-  <div style="max-width:640px;margin:0 auto;padding:32px 16px;">
-    <div style="padding:0 0 18px;text-align:center;">
-      <img
-        src="{$logoUrl}"
-        alt="Llama Scout"
-        width="220"
-        style="display:inline-block;max-width:220px;height:auto;border:0;"
-      >
-    </div>
-
-    <div style="background:#ffffff;border:1px solid #dedbd3;border-radius:16px;padding:32px;">
+  <div style="{$containerStyle}">
+    {$logo}
+    <div style="{$cardStyle}">
       {$bodyHtml}
 
       <hr style="border:0;border-top:1px solid #e4e4e0;margin:30px 0 20px;">
@@ -624,7 +653,8 @@ HTML;
         'text' => $text,
         'html' => llama_email_html_shell(
             $preheader,
-            $bodyHtml
+            $bodyHtml,
+            $templateKey === 'newsletter_issue' && llama_email_newsletter_has_brand_logo($bodyHtml)
         ),
     ];
 }
