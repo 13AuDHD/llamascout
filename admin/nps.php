@@ -241,7 +241,7 @@ require __DIR__ . '/_header.php';
             <h2>National source import</h2>
         </div>
     </header>
-    <p>Refresh all six source record types. Keep this page open while importing; pause and resume from the last saved batch.</p>
+    <p>Refresh all six source record types. Records read tracks the run; Cached is the current stored inventory. Keep this page open during import; pause and resume as needed.</p>
     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
     <div class="admin-user-form-actions">
         <button class="admin-button" type="button" data-nps-start <?= $schemaReady ? '' : 'disabled' ?>>
@@ -254,12 +254,13 @@ require __DIR__ . '/_header.php';
     </p>
     <div class="admin-table-wrap">
         <table class="admin-table">
-            <thead><tr><th>Record type</th><th>Records read</th><th>Progress</th><th>Status</th></tr></thead>
+            <thead><tr><th>Record type</th><th>Records read</th><th>Cached</th><th>Progress</th><th>Status</th></tr></thead>
             <tbody>
             <?php foreach ($importSummary['resources'] as $item): ?>
                 <tr data-nps-resource="<?= moderation_e($item['resource']) ?>">
                     <td><?= moderation_e($item['label']) ?></td>
                     <td data-nps-count><?= number_format($item['processed']) ?> / <?= $item['total'] === null ? 'not fetched yet' : number_format($item['total']) ?></td>
+                    <td data-nps-cache-resource="<?= moderation_e($item['resource']) ?>"><?= number_format((int) ($counts[$item['resource']] ?? 0)) ?></td>
                     <td><progress data-nps-progress
                         aria-label="<?= moderation_e($item['label']) ?> import progress"
                         value="<?= $item['status'] === 'complete' ? max(1, $item['processed']) : $item['processed'] ?>"
@@ -272,24 +273,6 @@ require __DIR__ . '/_header.php';
         </table>
     </div>
     <noscript><p>JavaScript is required to continue importing batches automatically.</p></noscript>
-</section>
-
-<section class="admin-panel">
-    <header class="admin-panel-header">
-        <div>
-            <p>Official source mirror</p>
-            <h2>Cached record types</h2>
-        </div>
-    </header>
-
-    <div class="admin-integration-summary">
-        <?php foreach ($counts as $type => $count): ?>
-            <div>
-                <strong data-nps-cache-resource="<?= moderation_e($type) ?>"><?= number_format($count) ?></strong>
-                <span><?= moderation_e($resources[$type]) ?></span>
-            </div>
-        <?php endforeach; ?>
-    </div>
 </section>
 
 <?php endif; ?>
