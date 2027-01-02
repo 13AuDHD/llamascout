@@ -1,0 +1,25 @@
+/* Compact NPS browse and deliberate inspection; use shared Admin theme. */
+.nps-import-layout { display:grid; gap:12px; min-width:0; }
+.nps-import-layout .admin-panel { min-width:0; }
+.nps-import-layout .admin-panel > :not(.admin-panel-header):not(.admin-table-wrap) { margin-left:var(--admin-panel-padding); margin-right:var(--admin-panel-padding); }
+.nps-import-layout .admin-panel > :last-child { margin-bottom:var(--admin-panel-padding); }
+.nps-import-layout .admin-panel .admin-table-wrap { max-width:100%; overflow:auto; }
+.nps-catalog-filters { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-block:10px; }
+.nps-catalog-filters label { display:grid; gap:4px; flex:1 1 240px; min-width:0;font-size:.76rem; }
+.nps-catalog-filters label:first-child { flex:0 1 230px; }
+.nps-catalog-filters select,.nps-catalog-filters input { width:100%; min-width:0; min-height:38px; padding:7px 9px; border:1px solid var(--border); border-radius:var(--admin-control-radius); background:var(--background); color:var(--text); font:inherit; box-sizing:border-box; }
+.nps-catalog-results .admin-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:.76rem; }
+.nps-catalog-results .admin-table th,.nps-catalog-results .admin-table td { padding:7px 8px; vertical-align:middle; text-align:left; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.nps-catalog-results .admin-table th { color:var(--text-muted); font-size:.68rem; }
+.nps-catalog-results .admin-table th:nth-child(1) { width:11%; }
+.nps-catalog-results .admin-table th:nth-child(2) { width:43%; }
+.nps-catalog-results .admin-table th:nth-child(3) { width:30%; }
+.nps-catalog-results .admin-table th:nth-child(4) { width:16%; }
+.nps-catalog-results .admin-table small { color:var(--text-muted); font-size:.68rem; }
+.nps-catalog-results .admin-table .admin-button { min-width:0; min-height:30px; font-size:.7rem; padding:5px 8px; white-space:normal; }
+.nps-catalog-pages { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.nps-review dl { display:grid; grid-template-columns:minmax(100px,1fr) minmax(0,3fr); gap:8px 14px; }
+.nps-review dl dt { font-weight:600; overflow-wrap:anywhere; }
+.nps-review dl dd { margin:0; overflow-wrap:anywhere; }
+.nps-review .admin-form input:not([type=checkbox]):not([type=hidden]),.nps-review .admin-form select { max-width:100%; }
+@media(max-width:560px){.nps-review dl{grid-template-columns:1fr;gap:3px}.nps-review dl dd{margin-bottom:9px;}.nps-catalog-filters label:first-child{flex:1 1 200px;}}
