@@ -347,292 +347,106 @@ if (
     }
 }
 
-// The import has committed. Offer direct navigation to each successfully saved Place.
-$researchPlaces = [];
-if (!$coverageOnly) {
-    foreach ($results as $saved) {
-        $id = (int)($saved['place_id'] ?? 0);
-        if (!empty($saved['ok']) && $id > 0) $researchPlaces[$id] = true;
-    }
+// The import has committed. Show one receipt per saved facility. The
+// questionnaire audit is optional on results; the explicit coverage view
+// still opens the full diagnostics without performing any import.
+$placeNames=[];
+$placeIds=array_values(array_unique(array_filter(array_map(static fn($r)=>(int)($r['place_id']??0),$results))));
+if ($placeIds) {
+    try {
+        $stmt=db()->prepare("SELECT id,name FROM places WHERE id IN (".implode(',',array_fill(0,count($placeIds),'?')).")");
+        $stmt->execute($placeIds);
+        $placeNames=$stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    } catch (Throwable $nameError) {}
 }
-$singleResearchPlace = count($researchPlaces) === 1 ? (int)array_key_first($researchPlaces) : 0;
-
 require __DIR__ . '/_header.php';
 ?>
+<div class="ridb-receipt-layout">
+<?php if ($error !== ''): ?><div class="admin-user-notice is-error" role="alert"><?= moderation_e($error) ?></div><?php endif; ?>
 
-<?php if ($error !== ''): ?>
+<?php if ($coverageOnly || count($results)!==1): ?>
 <section class="admin-panel">
-    <div
-        class="admin-user-notice is-error"
-        role="alert"
-    >
-        <?= moderation_e($error) ?>
-    </div>
+    <header class="admin-panel-header">
+        <h2><?= $coverageOnly ? 'Questionnaire coverage' : ($results ? 'Import results' : 'RIDB to Llama Scout') ?></h2>
+        <a class="admin-button is-secondary" href="<?= moderation_e($returnUrl) ?>"><?= $pairRequested ? 'Back to duplicate review' : ($returnToInspector ? 'Back to facility inspection' : 'Back to RIDB catalog') ?></a>
+    </header>
+    <?php if ($coverageOnly): ?><p>Read-only comparison of cached source records and saved answers. No import is performed.</p>
+    <?php elseif ($results): ?><p>Review the saved Place and anything that needs attention before moving on.</p>
+    <?php else: ?><p>Select facilities in the RIDB catalog to import or synchronize.</p><?php endif; ?>
 </section>
 <?php endif; ?>
-
-<section class="admin-panel">
-<header class="admin-panel-header">
-    <div>
-        <p>Production import</p>
-        <h2><?= $coverageOnly ? 'Cached extraction coverage' : 'RIDB to Llama Scout' ?></h2>
-    </div>
-</header>
-
-<?php if ($coverageOnly): ?>
-<p>Read-only comparison of the local RIDB cache and existing questionnaire answers. No download or import is performed.</p>
-<?php else: ?>
-<p><?= $researchPlaces ? 'Saved Places are ready for research. Existing Scout answers and photos are protected.' : 'Import or refresh RIDB data without overwriting existing Scout answers and photos.' ?></p>
-<?php endif; ?>
-
-<div class="admin-user-form-actions">
-<?php if ($singleResearchPlace > 0): ?>
-    <a class="admin-button" href="/research-campground.php?id=<?= $singleResearchPlace ?>">Research entire campground</a>
-<?php elseif (!$results && !$coverageOnly): ?>
-    <a class="admin-button is-secondary" href="/nps-place-import.php">Import NPS campgrounds</a>
-<?php endif; ?>
-<a
-    class="admin-button is-secondary"
-    href="<?= moderation_e(
-        $returnUrl
-    ) ?>"
->
-    <?= $pairRequested ? 'Back to duplicate review' : ($returnToInspector ? 'Back to facility inspection' : 'Back to RIDB catalog') ?>
-</a>
-</div>
-</section>
-
 <?php if ($results): ?>
 <?php foreach ($results as $result): ?>
-    <?php if (!empty($result['answer_coverage_unavailable'])): ?>
-        <section class="admin-panel"><p>Import saved. Questionnaire verification unavailable for Facility <?= moderation_e((string)$result['facility_id']) ?>. See Admin Error Log.</p></section>
-    <?php elseif (isset($result['answer_coverage'])): ?>
-        <?php $coverage=$result['answer_coverage']; ?>
-        <?php require __DIR__ . '/partials/ridb-answer-coverage.php'; ?>
+    <?php if ($coverageOnly): ?>
+        <?php if (isset($result['answer_coverage'])): $coverage=$result['answer_coverage']; require __DIR__ . '/partials/ridb-answer-coverage.php'; endif; ?>
+        <?php continue; ?>
     <?php endif; ?>
-<?php endforeach; ?>
-<?php if (!$coverageOnly): ?>
-<section class="admin-panel">
-<div class="admin-integration-table-wrap">
-<table class="admin-integration-table">
-<thead>
-<tr>
-    <th>RIDB facility</th>
-    <th>Status</th>
-    <th>Mode</th>
-    <th>Place</th>
-    <th>Campsites</th>
-    <th>Attributes processed</th>
-    <th>Site details</th>
-    <th>Site photos</th>
-    <th>Place answer candidates</th>
-    <th>Location fields</th>
-    <th>Nearest Services</th>
-    <th>Place photos</th>
-    <th>Official links</th>
-    <th></th>
-</tr>
-</thead>
-<tbody>
-
-<?php foreach ($results as $result): ?>
-<tr>
-<td data-label="RIDB facility">
-    <?= moderation_e(
-        (string) (
-            $result['facility_id']
-            ?? ''
-        )
-    ) ?>
-</td>
-
-<td data-label="Status">
-    <?php if (!empty($result['ok'])): ?>
-        <?= !empty($result['created'])
-            ? 'Imported'
-            : 'Synchronized' ?>
-        <?php if (($result['rec_sync'] ?? '')==='unlinked'): ?>
-            <small>Recreation.gov: No linked campsites.</small>
-        <?php elseif (isset($result['rec_sync'])): ?>
-            <form method="post" action="/recreation-sync.php" data-recreation-sync="<?= moderation_e($result['rec_sync']) ?>">
+    <?php $placeId=(int)($result['place_id']??0);
+        $name=$placeNames[$placeId]??('RIDB '.(string)($result['facility_id']??'Unknown'));
+        $saved=!empty($result['ok']);
+        $mode=!empty($result['created'])?'Imported':(($result['sync_mode']??'')==='linked'?'Source linked':'Synchronized');
+        $boundary=!empty($result['osm_boundary'])?llama_osm_boundary_message($result['osm_boundary']):'';
+        $sync=$result['rec_sync']??null;
+        $coverage=$result['answer_coverage']??null;
+    ?>
+    <section class="admin-panel">
+        <header class="admin-panel-header">
+            <div><p>RIDB <?= moderation_e((string)($result['facility_id']??'')) ?><?= $placeId>0?' · Place #'.number_format($placeId):'' ?></p>
+                <h2><?= moderation_e((string)$name) ?></h2></div>
+            <span class="admin-status-pill <?= $saved?'is-success':'is-error' ?>"><?= $saved?moderation_e($mode):'Import failed' ?></span>
+        </header>
+        <?php if (!$saved): ?><div class="admin-user-notice is-error" role="alert"><?= moderation_e((string)($result['error']??'Import unavailable. See Admin Error Log.')) ?></div>
+            <?php if (count($results)===1): ?><p><a class="admin-button is-secondary" href="<?= moderation_e($returnUrl) ?>">Back to <?= $pairRequested?'duplicate review':($returnToInspector?'facility inspection':'RIDB catalog') ?></a></p><?php endif; ?>
+        <?php else: ?>
+            <div class="admin-user-form-actions">
+                <?php if (count($results)===1): ?><a class="admin-button is-secondary" href="<?= moderation_e($returnUrl) ?>"><?= $pairRequested ? 'Back to duplicate review' : ($returnToInspector ? 'Back to facility inspection' : 'Back to RIDB catalog') ?></a><?php endif; ?>
+                <?php if ($placeId>0): ?><a class="admin-button" href="/place.php?id=<?= $placeId ?>">Open Place</a>
+                    <a class="admin-button is-secondary" href="/research-campground.php?id=<?= $placeId ?>">Research entire campground</a><?php endif; ?>
+                <?php if (!empty($result['slug'])): ?><a class="admin-button is-secondary" href="https://llamascout.com/place.php?slug=<?= rawurlencode((string)$result['slug']) ?>" target="_blank" rel="noopener">View public listing</a><?php endif; ?>
+            </div>
+            <?php if ($sync === 'unlinked'): ?><p>Recreation.gov: no linked Sites to synchronize.</p>
+            <?php elseif ($sync !== null): ?>
+                <form method="post" action="/recreation-sync.php" data-recreation-sync="<?= moderation_e((string)$sync) ?>" data-recreation-retry-only>
                     <input type="hidden" name="csrf_token" value="<?= moderation_e(moderation_csrf_token()) ?>">
                     <input type="hidden" name="facility" value="<?= moderation_e((string)$result['facility_id']) ?>">
-                    <button class="admin-button is-secondary" type="submit">Sync Recreation.gov</button>
-                    <small role="status"><?= $result['rec_sync']==='auto' ? 'Recreation.gov queued.' : 'Could not queue Recreation.gov. See Admin Error Log.' ?></small>
+                    <p role="status"><?= $sync==='auto'?'Recreation.gov: queued automatically.':'Recreation.gov: could not queue sync.' ?></p>
+                    <button class="admin-button is-secondary" type="submit" <?= $sync==='auto'?'hidden':'' ?>>Retry Recreation.gov sync</button>
                 </form>
-        <?php endif; ?>
-        <?php if (!empty($result['osm_boundary'])): ?><small><?= moderation_e(llama_osm_boundary_message($result['osm_boundary'])) ?></small><?php endif; ?>
-    <?php else: ?>
-        Failed
-        <small>
-            <?= moderation_e(
-                (string) (
-                    $result['error']
-                    ?? ''
-                )
-            ) ?>
-        </small>
-    <?php endif; ?>
-</td>
-
-<td data-label="Mode">
-    <?php if (!empty($result['ok'])): ?>
-        <?= match ($result['sync_mode'] ?? '') {
-            'safe'=>'Safe source sync','linked'=>'Linked source sync',default=>'New import',
-        } ?>
-    <?php endif; ?>
-</td>
-
-<td data-label="Place">
-    <?php if (!empty($result['place_id'])): ?>
-        #<?= number_format(
-            (int) $result['place_id']
-        ) ?>
-    <?php endif; ?>
-</td>
-
-<td data-label="Campsites">
-    <?= isset($result['campsites'])
-        ? number_format(
-            (int) $result['campsites']
-        )
-        : '' ?>
-    <?php if (($result['sync_mode'] ?? '') === 'linked'): ?>
-        <small><?= (int)$result['existing_sites'] ?> existing retained.</small>
-    <?php endif; ?>
-    <?php if (!empty($result['linked_source_records'])): ?>
-        <small><?= (int)$result['linked_source_records'] ?> confirmed source records retained without creating or overwriting Sites.</small>
-    <?php endif; ?>
-    <?php if (!empty($result['camp_hosts']['unavailable'])): ?>
-        <small>Camp Host Resource import unavailable; check Admin Error Log. Place import retained.</small>
-    <?php elseif (array_sum($result['camp_hosts']??[])>0): ?>
-        <small>Camp Host Resources: <?= (int)$result['camp_hosts']['added'] ?> imported, <?= (int)$result['camp_hosts']['existing'] ?> already linked, <?= (int)$result['camp_hosts']['held'] ?> held for review.</small>
-    <?php endif; ?>
-    <?php if (!empty($result['review_sites'])): ?>
-        <small><?= (int)$result['review_sites'] ?> source records held for Site identity review; not imported as new Sites.</small>
-        <?php if (!empty($result['site_identity_review'])): ?>
-            <details>
-                <summary>View held Site records</summary>
-                <?php foreach ($result['site_identity_review'] as $held): ?>
-                    <small><?= moderation_e($held['name'] !== '' ? $held['name'] : '(unnamed)') ?>
-                        <?php if (!empty($held['loop'])): ?>
-                            (<?= moderation_e($held['loop']) ?>)
-                        <?php endif; ?>
-                        (RIDB <?= moderation_e($held['id']) ?>): <?= moderation_e($held['reason']) ?></small>
+            <?php endif; ?>
+            <?php if (!empty($result['created'])): ?><p>Place saved. Verify the listing before moving on.</p>
+            <?php else: ?><p>Source data updated. Existing Scout answers and photos are protected.</p><?php endif; ?>
+            <div class="ridb-receipt-metrics">
+                <?php foreach (['campsites'=>!empty($result['created'])?'Sites imported':'Sites processed','site_media_imported'=>'Site photos','media_imported'=>'Place photos','facility_links_imported'=>'Links'] as $key=>$label): ?>
+                    <?php if (isset($result[$key])): ?><div><strong><?= number_format((int)$result[$key]) ?></strong><span><?= moderation_e($label) ?></span></div><?php endif; ?>
                 <?php endforeach; ?>
+            </div>
+            <?php if ($boundary !== ''): ?><p><strong>Boundary:</strong> <?= moderation_e($boundary) ?></p><?php endif; ?>
+            <?php if (!empty($result['review_sites'])): ?>
+                <div class="admin-user-notice"><strong><?= (int)$result['review_sites'] ?> source records held for Site identity review.</strong> They were not created as new Sites.
+                    <?php if (!empty($result['site_identity_review'])): ?><details><summary>View held Site records</summary>
+                        <ul><?php foreach ($result['site_identity_review'] as $held): ?><li><?= moderation_e((string)($held['name']?:'(unnamed)')) ?><?= !empty($held['loop'])?' ('.moderation_e($held['loop']).')':'' ?> (RIDB <?= moderation_e($held['id']) ?>): <?= moderation_e($held['reason']) ?></li><?php endforeach; ?></ul>
+                    </details><?php endif; ?>
+                    <a href="/ridb-facility.php?id=<?= rawurlencode((string)$result['facility_id']) ?>">Review facility</a>
+                </div>
+            <?php endif; ?>
+            <?php if (($result['source_refresh']??'')==='cached'): ?><p>Live RIDB refresh was unavailable; cached source data was used.</p><?php endif; ?>
+            <?php if (!empty($result['camp_hosts']['unavailable'])): ?><p>Camp Host Resource import unavailable; Place import retained.</p>
+            <?php elseif (array_sum($result['camp_hosts']??[])>0): ?><p>Camp Host Resources: <?= (int)$result['camp_hosts']['added'] ?> imported, <?= (int)$result['camp_hosts']['existing'] ?> already linked, <?= (int)$result['camp_hosts']['held'] ?> held.</p><?php endif; ?>
+            <?php if (!empty($result['answer_coverage_unavailable'])): ?><p>Questionnaire verification unavailable. The Place was saved; see Admin Error Log for details.</p><?php endif; ?>
+            <details class="ridb-receipt-audit">
+                <summary>Import details<?= $coverage!==null?' and questionnaire audit':'' ?></summary>
+                <dl class="ridb-receipt-details">
+                <?php foreach (['attributes'=>'Attributes processed','site_metadata_imported'=>'Site details','canonical_answers'=>'Place answer candidates','core_fields_imported'=>'Location fields','existing_sites'=>'Existing Sites retained','linked_source_records'=>'Linked source records retained'] as $key=>$label): ?>
+                    <?php if (isset($result[$key])): ?><div><dt><?= moderation_e($label) ?></dt><dd><?= number_format((int)$result[$key]) ?></dd></div><?php endif; ?>
+                <?php endforeach; ?>
+                </dl>
+                <?php if (is_array($result['location_lookup']??null)): ?><p>Location: <?= moderation_e(match($result['location_lookup']['state']) {'ready'=>number_format((int)$result['location_lookup']['filled']).' answers filled','complete'=>'Already complete','no_coordinates'=>'No coordinates','coordinates_changed'=>'Coordinates changed; lookup skipped',default=>'Lookup unavailable'}) ?></p><?php endif; ?>
+                <?php if (is_array($result['nearest_services']??null)): ?><p>Nearest services: <?= moderation_e(match($result['nearest_services']['state']) {'ready'=>number_format((int)$result['nearest_services']['filled']).' filled','no_coordinates'=>'No coordinates',default=>'Lookup unavailable'}) ?></p><?php endif; ?>
+                <?php if ($coverage!==null): require __DIR__ . '/partials/ridb-answer-coverage.php'; endif; ?>
             </details>
         <?php endif; ?>
-    <?php endif; ?>
-</td>
-
-<td data-label="Attributes processed">
-    <?= isset($result['attributes'])
-        ? number_format(
-            (int) $result['attributes']
-        )
-        : '' ?>
-</td>
-
-<td data-label="Site details">
-    <?= isset(
-        $result['site_metadata_imported']
-    )
-        ? number_format(
-            (int) $result['site_metadata_imported']
-        )
-        : '' ?>
-</td>
-
-<td data-label="Site photos">
-    <?= isset(
-        $result['site_media_imported']
-    )
-        ? number_format(
-            (int) $result['site_media_imported']
-        )
-        : '' ?>
-</td>
-
-<td data-label="Place answer candidates">
-    <?= isset($result['canonical_answers'])
-        ? number_format(
-            (int) $result['canonical_answers']
-        )
-        : '' ?>
-</td>
-
-<td data-label="Location fields">
-    <?= isset($result['core_fields_imported'])
-        ? number_format(
-            (int) $result['core_fields_imported']
-        )
-        : '' ?>
-    <?php if (is_array($result['location_lookup'] ?? null)): ?>
-        <div><?= match ($result['location_lookup']['state']) {
-            'ready' => number_format($result['location_lookup']['filled']) . ' location answers filled',
-            'complete' => 'Location already complete',
-            'no_coordinates' => 'No coordinates',
-            'coordinates_changed' => 'Coordinates changed; lookup skipped',
-            default => 'Location lookup unavailable',
-        } ?></div>
-    <?php endif; ?>
-</td>
-
-<td data-label="Nearest Services">
-    <?php $nearest = $result['nearest_services'] ?? null; ?>
-    <?php if (is_array($nearest)): ?>
-        <?= match ($nearest['state']) {
-            'ready' => number_format($nearest['filled']) . ' filled',
-            'no_coordinates' => 'No coordinates',
-            default => 'Lookup unavailable',
-        } ?>
-    <?php endif; ?>
-</td>
-
-<td data-label="Place photos">
-    <?php if (($result['source_refresh'] ?? '') === 'cached'): ?><div>Live RIDB refresh unavailable; cached source used.</div><?php endif; ?>
-    <?= isset($result['media_imported'])
-        ? number_format(
-            (int) $result['media_imported']
-        )
-        : '' ?>
-</td>
-
-<td data-label="Official links">
-    <?= isset(
-        $result['facility_links_imported']
-    )
-        ? number_format(
-            (int) $result['facility_links_imported']
-        )
-        : '' ?>
-</td>
-
-<td data-label="Action">
-    <?php if ($singleResearchPlace === 0 && !empty($result['ok']) && isset($researchPlaces[(int)($result['place_id'] ?? 0)])): ?>
-        <a class="admin-button" href="/research-campground.php?id=<?= (int)$result['place_id'] ?>">Research entire campground</a>
-    <?php endif; ?>
-    <?php if (!empty($result['slug'])): ?>
-        <a
-            class="admin-button"
-            href="https://llamascout.com/place.php?slug=<?= rawurlencode(
-                (string) $result['slug']
-            ) ?>"
-            target="_blank"
-            rel="noopener"
-        >
-            Open Place
-        </a>
-    <?php endif; ?>
-</td>
-</tr>
+    </section>
 <?php endforeach; ?>
-
-</tbody>
-</table>
-</div>
-</section>
-<?php endif; ?>
 <?php endif; ?>
 
 <?php if (!$coverageOnly && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'): ?>
@@ -651,4 +465,5 @@ require __DIR__ . '/_header.php';
 <?php endif; ?>
 
 <script defer src="<?= moderation_e($siteUrl . '/js/admin/recreation-sync.js') ?>?v=<?= (int) filemtime(dirname(__DIR__) . '/js/admin/recreation-sync.js') ?>"></script>
+</div>
 <?php require __DIR__ . '/_footer.php'; ?>

@@ -60,13 +60,14 @@ try {
     }
     $receipt=null;
     $jobs=llama_rec_refresh($db,1,$facility,$receipt,'llama_rec_fetch',true);
+    $retryRecommended=false;
     if ($receipt!==null) {
         $message=sprintf('%d Sites matched, %d seasons and %d Site prices added. ',
             $receipt['matched'],$receipt['seasons'],$receipt['prices']);
         if ($receipt['annual']) $message.='Jan 1 through Dec 31 repeats annually. ';
         if (!$receipt['matched']) $message.='No matching Recreation.gov Site IDs. Check the facility link. ';
         if (!empty($receipt['answers'])) $message.=$receipt['answers'].' missing amenity or Site fields filled. ';
-        if (!empty($receipt['answer_error'])) $message.='Could not save Site or amenity details. See Admin Error Log. ';
+        if (!empty($receipt['answer_error'])) { $message.='Could not save Site or amenity details. See Admin Error Log. '; $retryRecommended=true; }
         if ($receipt['held']) $message.=$receipt['held'].' periods or groups held for review. ';
         if ($receipt['invalid']) $message.='Existing pricing needs review. ';
         $message.=isset($receipt['calendar']) ? $receipt['calendar'].' Sites with current-month calendar data.'
@@ -75,9 +76,10 @@ try {
         $message='No work due. A sync may already be complete, running or waiting for maintenance.';
     } else {
         $message='Sync failed. See Admin Error Log. Maintenance will retry.';
+        $retryRecommended=true;
         if (preg_match('/HTTP ([0-9]{3})/',(string)reset($jobs),$m)) $message.=' HTTP '.$m[1].'.';
     }
-    echo json_encode(['message'=>$message]);
+    echo json_encode(['message'=>$message,'retry_recommended'=>$retryRecommended]);
 } catch (Throwable $e) {
     llama_log_caught_exception($e,'recreation.admin.sync');
     http_response_code(500);

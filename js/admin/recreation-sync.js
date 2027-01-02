@@ -17,6 +17,7 @@
                 const result = await response.json();
                 if (!result.message) throw new Error();
                 status.textContent = 'Recreation.gov: ' + result.message;
+                if (form.dataset.recreationRetryOnly !== undefined) button.hidden = response.ok && result.retry_recommended !== true;
                 if (batch && result.review) {
                     const link = document.createElement('a');
                     link.href = '/ridb-facility.php?id=' + encodeURIComponent(result.review);
@@ -29,6 +30,7 @@
             } while (true);
         } catch {
             status.textContent = 'Could not confirm Recreation.gov sync. Check Seasons & Rates before retrying.';
+            if (form.dataset.recreationRetryOnly !== undefined) button.hidden = false;
         } finally {
             button.disabled = false;
         }
