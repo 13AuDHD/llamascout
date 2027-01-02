@@ -254,6 +254,13 @@
     margin-left: var(--admin-sidebar-width);
 }
 
+/* Road-review Leaflet panes and controls must stay below the Admin shell. */
+#road-import-map {
+    position: relative;
+    isolation: isolate;
+    z-index: 0;
+}
+
 .admin-topbar {
     position: sticky;
     top: 0;
