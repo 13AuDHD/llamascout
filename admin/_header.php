@@ -408,6 +408,14 @@ function admin_shell_nav_class(string $key, string $active): string
             'pages' => ['pad-us-sync.css'],
             'features' => [],
         ],
+        'pad-us-units.php' => [
+            'pages' => ['pad-us-sync.css'],
+            'features' => [],
+        ],
+        'pad-us-classifications.php' => [
+            'pages' => ['pad-us-sync.css'],
+            'features' => [],
+        ],
         'cell-coverage.php' => [
             'pages' => ['cell-coverage.css'],
             'features' => [],
